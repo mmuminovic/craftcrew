@@ -4,7 +4,7 @@ id: c76aac05-e75c-44b6-bd2d-95c259d2a255
 slug: ffmpeg-skill-i-zavisnosti
 title: ffmpeg-skill u CraftCrewu i instalacija zavisnosti
 order: 51
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

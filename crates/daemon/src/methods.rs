@@ -550,6 +550,8 @@ pub fn builtin() -> Registry {
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = config::get(&d.paths, &key).ok().flatten();
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
+        // A port, a path or a token file may have changed: the apps are looked at anew.
+        crate::app_calls::forget_status(d, None);
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
         log::info!("config.set {key} = {} (by {})", shown.as_deref().unwrap_or(""), crate::origin::who(ctx));
         // A setting that decides what agents may do without asking: who changed it, from what.
@@ -677,6 +679,7 @@ pub fn builtin() -> Registry {
         let AppParams { app, force, .. } = params("apps.stop", p)?;
         let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string());
+        crate::app_calls::forget_status(d, Some(app));
         if stopped.is_ok() {
             crate::started::forget(d, app);
         }
@@ -1039,6 +1042,7 @@ fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<cr
     // An app CraftCrew started stays its own after a restart; one the user opened stays the user's.
     let ours = crate::started::recorded(d, app);
     let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string());
+    crate::app_calls::forget_status(d, Some(app));
     if let (Ok(s), true) = (&started, ours) {
         crate::started::remember(d, &s.status);
     }
@@ -1064,6 +1068,7 @@ pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::
 pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string());
+    crate::app_calls::forget_status(d, Some(app));
     if let Ok(s) = &started
         && !s.attached
     {

@@ -2,7 +2,7 @@
 
 CraftCrew is a local program, written in **Rust**, from which the user drives the **official
 ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft,
-SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft)
+SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft, AniCraft)
 installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
 user's monthly subscription, work directly in the apps: they run commands, click, take
 screenshots, transfer files from one app to another and run recipes (combinations across
@@ -163,6 +163,11 @@ You → craftcrew (window) / craftcrew (terminal)
   the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
   descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
   permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **An app's status is read once per call.** Reading it costs a process list, the app's
+  `Info.plist`, a connection with `ui.inspect` and a look at who listens on its port, and one hub
+  call used to ask up to four times. The daemon keeps each app's status for 1.5 s
+  (`app_calls::status`) and drops it when CraftCrew starts, stops, restarts or installs the app,
+  when a setting changes and when a request does not reach the app.
 - **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
   for one reply. The control client starts it without waiting and follows it by asking
   (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a
@@ -248,6 +253,22 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
+- **Hub tools without an app** (`narrate`, `fetch_file`, `media_run`; the tool subject,
+  `craftcrew_proto::subject::Subject`): a permission decision and an approval are about an app
+  or about such a tool. `Policy::tool(mode, what, effect)` decides by what the call would do
+  (`ToolEffect`: `Read`, `Look`, `Write` a new file in the task's folders, `Risky {why, risk}`,
+  `Fenced {why}`), in the strictest mode of the task's apps (a task without apps: its own):
+  reading always; a new file everywhere but `read`; risky asked in `standard`, refused in `read`
+  and `auto`; `dangerous` allows everything. In the hub one call does it,
+  `Hub::tool_allowed(backend, tool, &effect, &params) -> Result<PermissionMode, String>` (or
+  `tool_allowed_as`, with the words for people and the action's name): `Ok` when the call may go
+  on (allowed, or approved by the user after waiting), `Err` with what the agent is told. An
+  approval of a tool has `"tool": "<name>"` where an app's has `"app": "<app>"`, in
+  `ApprovalRequest`, `ApprovalInfo`, the `ApprovalNeeded` event and the audit (`#[serde(flatten)]`;
+  what was written before reads as it did), and `approvals.tool` where `approvals.app` is NULL
+  (migration 22; exactly one of the two is set). "Always for this task" covers the same action
+  of the same subject. "Allow always for this command" (`always_command`) is for an app's
+  command and is refused for a tool.
 - **Where a new file goes:** a new file inside `~/CraftCrew` or anywhere a person keeps files
   (`~/Pictures`, the folder with the user's material) is a plain change. A new file where it
   changes how the computer or its programs behave is risky like an overwrite: among the home
@@ -401,8 +422,9 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   app's release; without it "Both" is disabled with an explanation. `craftcrew recipe pick <id> <step>`
   opens the chosen step's result (`result.*` from its folder) as a new document in the app with
   a window.
-- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`; PdfCraft once it is
-  added): an app whose window's channel has nothing an agent can use is always used through its
+- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`: PdfCraft, and
+  AniCraft, whose CLI is in the app's bundle and whose tools are `anicraft_run`,
+  `anicraft_commands`, `anicraft_document` and `anicraft_render`): an app whose window's channel has nothing an agent can use is always used through its
   task's headless session, in every task, as "Both" uses the others: the hub never starts or
   restarts its window (`HubBackend::headless_app`), `apps_list` shows it as `"headless": true`,
   `transfer` to or from it is refused with "export into the task folder and open it with its
@@ -422,7 +444,21 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   and is logged as an event, and at the end a screenshot of the target is taken into
   `tasks/<id>/screenshots/`. A given name (`--name`) that already exists is risky (saving over an
   existing file, also inside `~/CraftCrew`).
-- `--with-agent`, or a step the app can't do without AI (e.g. placing into PhotoCraft, a format
+- **From a file:** the IPC `transfer {file, to, as}` and the hub tool's `from_file` start from a
+  file instead of an app's document: it is copied into `exchange/` as `<name>-<time>.<ext>` and
+  placed or opened. The hub takes only a file inside the workspace or the task's material folders
+  (links resolved; a path relative to the task folder is allowed), and refuses in a read-only task
+  before anything is copied.
+- **Placing into PhotoCraft**, whose automation refuses the Place commands, is a plan of six
+  requests (`craftcrew_craft::adapters`): `ui.inspect` (the active document is the target),
+  `app.open {path}`, `ui.inspect` again (the active one must now be that file: its index is the
+  source, and the target's moves up if the new tab landed before it), `layer.copyToDocument
+  {document, source, center: true}`, `document.activate {document}` where the version has it, and
+  `file.close {document: <source>, save: "discard"}`. The close is of the plan's own, unchanged
+  document, so it is decided as a change and nobody is asked. When the file did not open as a
+  document of its own, or another document is active than the one just opened, nothing is copied
+  and nothing closed. A PhotoCraft without `layer.copyToDocument` cannot place: an agent does it.
+- `--with-agent`, or a step the app can't do without AI (a format
   it doesn't export, a command that version doesn't have), gives a "one agent for all" agent
   task for both apps, with transfer instructions and checking with screenshots. When this only
   becomes known during the work, the transfer ends as failed and the agent continues it
@@ -1883,6 +1919,36 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   "worked" while the row is still not `ok` is an error. A failed step changes nothing and gives the
   installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
   once and prints the steps as they happen.
+- **Settings › Media tools** (desktop app, `crates/ui-egui/src/media_tools_view.rs`,
+  `MediaToolsState`; the Settings screen only calls `media_tools_view::show`). A row per registry
+  row: what it is for, its state (Installed, Missing, Too old, Incomplete, Could not be checked;
+  an optional one that is missing reads "Not installed"), the version and path found, what an
+  incomplete one lacks, and **Install**, whose hover says the exact command, its size and that
+  nothing runs before the user confirms. **Install all missing (N)** takes every row that is not
+  `ok` and has something to run. Both first ask `deps.prepare` and show the answer in the group:
+  the steps, "CraftCrew will run exactly this:" with each command as text that can be selected, the
+  size, whether a terminal window or the administrator password comes into it, and the plan's
+  warnings; only **Install now** sends `deps.install` (on a connection of its own that waits up to
+  two hours, `DaemonLink::call_patiently`; the steps arrive as `Push::Dep` over the link's
+  connection and are shown beside a spinner: "Installing FFmpeg (full build): … (step 2 of 3)").
+  Each row then says how it went: "Installed.", that a terminal window is open, or the
+  installer's error as text that can be selected with the log's path. **Check again** is
+  `deps.check`. The requests are `Action::Deps(DepsCall)` and the answers `LinkEvent::Deps(DepsEvent)`.
+  The sample state (`--demo`) shows its own rows and their plan and installs nothing.
+- **A message that needs what is missing.** `skills::REQUIRES` (beside `COMPANIONS`) says which
+  built-in skills need which registry rows: `video-editing` needs `ffmpeg`, `python` and
+  `ffmpeg-skill` (a test holds the table to the skills whose `SKILL.md` sends the agent to
+  `media_tools`: a skill that works in an app and only measures its export with `probe` is not
+  in it, and the hub says what is missing when that call comes).
+  `sessions.send` looks at the message's skills (or the session's) and its template's: when a row
+  they need is `missing` or `too_old` (`deps::lacking_for`), the answer says so in `warnings`
+  ("the skill video-editing needs the media tools, and on this computer … is missing: … Install
+  it in Settings › Media tools, or with `craftcrew deps install …`") and lists the rows in
+  `SessionSent.missing_deps`, before the task's agent starts. The message is still sent (the user
+  may want the plan, and the agent is told the same by the hub); a `talk` message is not warned
+  about. The CLI prints the warning on stderr; the desktop app shows it above the chat with an
+  **Install** action (`media_tools_view::session_note`) that opens the confirmation in Settings ›
+  Media tools.
 - **The user's own copy of the tool pack.** `[media] skill_dir` in `config.toml` (or
   `CRAFTCREW_FFMPEG_SKILL`) names a folder used instead of the pinned copy, e.g.
   `~/.claude/skills/ffmpeg-skill`; CraftCrew only reads it. A folder without `mcp/server.py` reads
@@ -1893,10 +1959,11 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
 No agent can run a media program itself (Claude has no Bash, `agy` refuses a shell, skills carry no
 scripts). The hub does it for them, for every agent, in every mode, with or without an app:
 
-- **Two hub tools** (`craftcrew_core::media`), also for a task without apps:
+- **Three hub tools** (`craftcrew_core::media`), also for a task without apps:
   `media_tools {tool?}` lists every tool of the tool pack in one line with its role (`reads`,
   `looks`, `writes`), or gives one tool's arguments (its input schema) and examples;
-  `media_run {tool, arguments}` runs one. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
+  `media_run {tool, arguments, background?}` runs one; `media_job {id, wait_seconds?}` reads one
+  that was started in the background. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
   caption, audio, loudness, graphics, export, render and about thirty more).
 - **The engine** (`craftcrew_daemon::media`) is the pack's own MCP server, one per task, started on
   first use as `<python> -B <tool pack>/mcp/server.py` in the task's folder (in a session: the
@@ -1920,13 +1987,18 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   | Mode | Reads (`probe`, `check`) | `look` into `screenshots/` | A new file in the task's folders | Over a file, or outside the task's folders | Reading outside the task's folders, the material and the workspace |
   |---|---|---|---|---|---|
   | `read` | allowed | allowed | refused | refused | refused |
-  | `standard` | allowed | allowed | allowed | risky: refused for now, with what to do instead | refused |
+  | `standard` | allowed | allowed | allowed | risky: the user is asked, and the call waits | refused |
   | `auto` | allowed | allowed | allowed | refused | refused |
   | `dangerous` | allowed | allowed | allowed | allowed | allowed |
 
   In `dangerous` nothing is fenced (no `FFMPEG_SKILL_ROOTS`, a raw `argv` is taken), and every call
-  is in the audit. The approvals of a risky media call (`standard`) are a later unit; until then it
-  is refused and the agent is told to write a new file in the task's folders.
+  is in the audit. A risky call in `standard` is an approval with the media tools as its subject
+  (§ Permission modes › Hub tools without an app): the question names the file ("media tool `cut`:
+  it would write over the existing file …"), the action is `<tool>.<risk>` (`cut.overwrite`,
+  `cut.files`), so "always for this task" covers the same tool and the same kind of risk. An
+  output the user allowed outside everything the server may touch has its folder added to that
+  task's `FFMPEG_SKILL_ROOTS` (the server is started again with it); the hub still checks every
+  later call.
 - **What a call leaves:** `ToolCall` and `ToolResult` events as for every hub tool; a `FileWritten`
   event per file the call wrote (the outputs its arguments named and the files its answer names,
   when they are new); one audit record `media_run {tool, mode, fenced, role, ok, files}` per call
@@ -1935,9 +2007,30 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   agent (what is missing, that the user installs it in Settings › Media tools or with `craftcrew
   deps install --missing`, and not to try another way) and, once per task, an `Error` event of the
   task for the user.
+- **Background jobs.** One call ends after 10 minutes (the answer then says to use the
+  background). `media_run {…, background: true}` on a tool that writes is checked and decided as
+  any call (a risky one waits for the user first), then started on **a server of its own**
+  (`craftcrew_daemon::media::start`) and answered at once with `{job: "m1", state: "running",
+  outputs, next}`; a tool that only reads or looks answers at once either way. The job may take
+  `[media] job_minutes` (120; its server's `FFMPEG_SKILL_TIMEOUT` is a minute less), and a task
+  has at most two running at once. `media_job {id, wait_seconds?}` waits for its end (30 s
+  unless said, at most 600) and answers `running` with the last progress line, or a line about
+  the job (`state` `done` or `failed`, `elapsed_s`, `files`) followed by what the tool said; a
+  job that got to no answer (out of time, its server lost) is an error with the reason. It only
+  reads, so it works in every mode.
+  - What the server says about how far it is becomes the task's `AgentEvent::Progress`
+    ("media export (job m1): 42% (encoding)", at most one in two seconds), between "started in
+    the background" and "finished" / "failed: …". When the job ends, the daemon itself records
+    the `FileWritten` events and the audit record (`media_run {…, job}`), whether or not the
+    agent asks again.
+  - **Jobs end with their task.** When the task ends or is cancelled (`media::end`), and when
+    the daemon stops (`media::stop_all`), each running job's server is stopped at once with its
+    process group. A task that was cancelled says so itself; one that ended while its job still
+    ran gets an `Error` event saying the file was not made. The tool's description and the hub's
+    instructions tell the agent to wait for a job before it finishes.
 - **Known limits:** a side file a tool names after one of its inputs (not after its output) may
-  land next to that input, inside the folders the server may touch; a call longer than 10 minutes
-  needs the background jobs that come later.
+  land next to that input, inside the folders the server may touch. A background job does not
+  outlive its task, so in a session a render must be waited for in the message that started it.
 
 ## Folders
 
@@ -2240,7 +2333,7 @@ daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT
 pub enum AgentKind { Claude, Codex, Gemini }   // "claude" | "codex" | "gemini" (CLI `agy`); is_extra(): Gemini
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
-pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft }   // group(), works_headless()
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft, AniCraft }   // group(), works_headless()
 pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
 
 // ipc.rs: where CraftCrew runs, which picks the package of an official release

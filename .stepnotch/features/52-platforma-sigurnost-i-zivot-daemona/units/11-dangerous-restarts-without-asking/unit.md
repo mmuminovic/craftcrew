@@ -4,7 +4,7 @@ id: bd070aba-53e9-4222-bc64-610093fb9d37
 slug: dangerous-restarts-without-asking
 title: Dangerous režim restartuje aplikaciju bez pitanja
 order: 11
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: c193cb9030adb4dea60fef1d2750fd8c1f9cff6f
 git_base: c193cb9030adb4dea60fef1d2750fd8c1f9cff6f

@@ -53,6 +53,10 @@ pub const LONG_JOB_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// A file a long command writes counts as finished when it has not grown for this long (an
 /// encoder may pause between writes; where the app has jobs, their state is asked instead).
 pub const FILE_QUIET: Duration = Duration::from_secs(3);
+/// How long a request is sent again while the app answers that it is still starting, and how
+/// often.
+pub const STARTING_WAIT: Duration = Duration::from_secs(30);
+const STARTING_RETRY: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const JOB_POLL: Duration = Duration::from_millis(250);
 /// A job that is not in the list yet (or no longer) is looked for this long before that counts.
@@ -223,6 +227,8 @@ pub struct ControlClient {
     this_reply: Option<Duration>,
     job_timeout: Duration,
     file_quiet: Duration,
+    /// How long a request is sent again while the app answers that it is still starting.
+    starting_wait: Duration,
 }
 
 impl ControlClient {
@@ -244,6 +250,7 @@ impl ControlClient {
             this_reply: None,
             job_timeout,
             file_quiet: FILE_QUIET,
+            starting_wait: STARTING_WAIT,
         }
     }
 
@@ -288,6 +295,12 @@ impl ControlClient {
     /// How long a followed file must not grow to count as finished.
     pub fn with_file_quiet(mut self, quiet: Duration) -> Self {
         self.file_quiet = quiet;
+        self
+    }
+
+    /// How long a request is sent again while the app answers that it is still starting.
+    pub fn with_starting_wait(mut self, wait: Duration) -> Self {
+        self.starting_wait = wait;
         self
     }
 
@@ -701,7 +714,27 @@ impl ControlClient {
     /// One request, one reply. When the app's answer is that it already closed a reused
     /// connection for being idle (its error line arrived just after our request went out), the
     /// request was never read, so it goes once more on a new connection.
+    ///
+    /// An app whose channel listens before it is ready answers "… is still starting; send the
+    /// request again": the request was not run, so it is sent again, for at most
+    /// `starting_wait`.
     fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let began = Instant::now();
+        loop {
+            let outcome = self.exchange_live(method, params);
+            match &outcome {
+                Err(ControlError::AppError { message, .. }) if crate::probe::is_starting(message) && began.elapsed() < self.starting_wait => {
+                    if began.elapsed() < STARTING_RETRY {
+                        log::info!("{} is still starting; {method} is sent again until it is ready", self.app.display_name());
+                    }
+                    std::thread::sleep(STARTING_RETRY);
+                }
+                _ => return outcome,
+            }
+        }
+    }
+
+    fn exchange_live(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
         let reused = self.conn.is_some();
         match self.exchange_once(method, params) {
             Err(ControlError::NotSent { reason, .. }) if reused && is_idle_close(&reason) => {

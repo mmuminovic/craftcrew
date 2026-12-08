@@ -49,7 +49,8 @@ fn craftcrew_apps_lists_every_app() {
          CADCraft     not installed\n\
          SolidCraft   not installed\n\
          TextureCraft not installed\n\
-         MaterialCraft not installed\n",
+         MaterialCraft not installed\n\
+         AniCraft     not installed\n",
         vc = vc.display(),
         pc = pc.display(),
         pid = running.id(),

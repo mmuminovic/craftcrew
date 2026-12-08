@@ -173,6 +173,12 @@ pub struct Daemon {
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
+    /// Each app's status as it was last read, for the calls of the next moment
+    /// (`app_calls::status`): one hub call asks for it several times.
+    statuses: Mutex<HashMap<CraftApp, (std::time::Instant, craftcrew_proto::ipc::AppStatus)>>,
+    /// The CLIs already said to be from another release than their app (`official::cli`):
+    /// `(app, app version, CLI version)`, so the log says it once, not on every call.
+    stale_clis: Mutex<std::collections::HashSet<(CraftApp, String, String)>>,
     /// Wakes calls waiting for an approval when one is decided.
     approvals: (Mutex<()>, std::sync::Condvar),
     /// The task queue.
@@ -194,12 +200,20 @@ pub struct Daemon {
     /// When the daily cleanup of old history is looked at next (`history`).
     history: history::State,
     methods: Vec<String>,
+    /// The daemon itself, for work that outlives the request that started it (a background
+    /// media job); set once it is shared.
+    me: std::sync::OnceLock<std::sync::Weak<Daemon>>,
 }
 
 impl Daemon {
     /// The methods the daemon answers, sorted.
     pub fn methods(&self) -> &[String] {
         &self.methods
+    }
+
+    /// The daemon as something a thread can keep, once it serves.
+    pub(crate) fn shared(&self) -> Option<Arc<Daemon>> {
+        self.me.get().and_then(std::sync::Weak::upgrade)
     }
 
     /// The lock of session `id`: whoever adds a message to a session (`sessions.send`, a task
@@ -312,6 +326,8 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
+        statuses: Mutex::new(HashMap::new()),
+        stale_clis: Mutex::new(std::collections::HashSet::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
         headless: Mutex::new(HashMap::new()),
@@ -323,6 +339,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         settings: settings::State::default(),
         history: history::State::default(),
         methods: registry.names(),
+        me: std::sync::OnceLock::new(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
     methods::reapply_always_on(&daemon);
@@ -330,11 +347,13 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     runner::recover(&daemon);
     recipes::recover(&daemon);
     let daemon = Arc::new(daemon);
+    let _ = daemon.me.set(Arc::downgrade(&daemon));
     let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
     log::info!("daemon started: pid {}, version {VERSION}, socket {}", std::process::id(), socket.display());
     let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
     daemon.runner.wake();
     narration::stop_preview(&daemon);
+    media::stop_all(&daemon);
     if let Some(s) = scheduler {
         let _ = s.join();
     }

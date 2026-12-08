@@ -695,6 +695,39 @@ fn current(d: &Daemon, id: DepId) -> Option<Detected> {
     cache.rows.get(&id).cloned()
 }
 
+/// What the skills of a message need ([`craftcrew_core::skills::REQUIRES`]) that is not on this
+/// computer (missing, or too old to be used): the rows, and the sentence for the user. A row
+/// that could not be checked is not called missing.
+pub fn lacking_for(d: &Daemon, skills: &[String]) -> Option<(Vec<DepId>, String)> {
+    let lacking: Vec<(DepStatus, Vec<&str>)> = craftcrew_core::skills::requires(skills)
+        .into_iter()
+        .filter_map(|(id, by)| Some((status(d, id)?, by)))
+        .filter(|(row, _)| matches!(row.state, DepState::Missing | DepState::TooOld))
+        .collect();
+    if lacking.is_empty() {
+        return None;
+    }
+    let mut by: Vec<&str> = lacking.iter().flat_map(|(_, by)| by.iter().copied()).collect();
+    by.sort_unstable();
+    by.dedup();
+    let rows: Vec<String> = lacking
+        .iter()
+        .map(|(row, _)| if row.state == DepState::TooOld { format!("{} is too old", row.title) } else { format!("{} is missing", row.title) })
+        .collect();
+    let ids: Vec<DepId> = lacking.iter().map(|(row, _)| row.id).collect();
+    let sentence = format!(
+        "{} {} the media tools, and on this computer {}: the agent cannot cut, caption or export a video until that is installed. Install it in Settings › Media tools, or with `craftcrew deps install {}`.",
+        if by.len() == 1 { "the skill" } else { "the skills" },
+        match by.as_slice() {
+            [one] => format!("{one} needs"),
+            many => format!("{} need", many.join(", ")),
+        },
+        rows.join(", "),
+        ids.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(" ")
+    );
+    Some((ids, sentence))
+}
+
 /// The row `id` as the clients see it.
 pub fn status(d: &Daemon, id: DepId) -> Option<DepStatus> {
     current(d, id).map(|row| row.status)

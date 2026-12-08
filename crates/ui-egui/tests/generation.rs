@@ -359,7 +359,7 @@ fn one_more_picture_than_the_limit_is_asked_on_the_approval_card() {
         message.approvals = vec![craftcrew_proto::ipc::ApprovalInfo {
             id: 7,
             task_id: message.task.summary.id.clone(),
-            app: craftcrew_proto::CraftApp::PhotoCraft,
+            subject: craftcrew_proto::CraftApp::PhotoCraft.into(),
             action: generation_view::ACTION.into(),
             params: json!({"n": 9, "max": 8, "prompt": "One more angle of the thermos"}),
             reason: Some(

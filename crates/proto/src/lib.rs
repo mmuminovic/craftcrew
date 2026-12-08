@@ -23,6 +23,7 @@ pub mod questions;
 pub mod results;
 pub mod settings;
 pub mod skills;
+pub mod subject;
 pub mod text;
 
 /// A value that is not one of an enum's names.
@@ -219,6 +220,7 @@ named_enum! {
         SolidCraft = "solidcraft",
         TextureCraft = "texturecraft",
         MaterialCraft = "materialcraft",
+        AniCraft = "anicraft",
     }
 }
 
@@ -243,12 +245,15 @@ impl CraftApp {
             Self::SolidCraft => "SolidCraft",
             Self::TextureCraft => "TextureCraft",
             Self::MaterialCraft => "MaterialCraft",
+            Self::AniCraft => "AniCraft",
         }
     }
 
     /// Agents work in this app only through its official `<app>-cli mcp`, headless and confined
     /// to the task's folder, never in its window: the window's channel has nothing an agent can
-    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel).
+    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel), or
+    /// there is no channel at all (AniCraft: its window takes no requests; `anicraft-cli` is its
+    /// whole engine, in the app's bundle).
     pub const fn works_headless(self) -> bool {
         match self {
             Self::VectorCraft
@@ -266,7 +271,7 @@ impl CraftApp {
             | Self::SolidCraft
             | Self::TextureCraft
             | Self::MaterialCraft => false,
-            Self::PdfCraft => true,
+            Self::PdfCraft | Self::AniCraft => true,
         }
     }
 
@@ -274,7 +279,7 @@ impl CraftApp {
     pub const fn group(self) -> AppGroup {
         match self {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
-            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
+            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft | Self::AniCraft => AppGroup::VideoAudio,
             Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft | Self::PdfCraft => AppGroup::Documents,
             Self::CADCraft | Self::SolidCraft | Self::TextureCraft | Self::MaterialCraft => AppGroup::ThreeD,
         }
@@ -697,9 +702,12 @@ pub enum AgentEvent {
         resets_at_ms: Option<i64>,
         raw: String,
     },
+    /// A risky action waits for the user. The subject is one key: `app`, or `tool` for a hub tool
+    /// that works without an app.
     ApprovalNeeded {
         request_id: String,
-        app: CraftApp,
+        #[serde(flatten)]
+        subject: subject::Subject,
         action: String,
     },
     Error {

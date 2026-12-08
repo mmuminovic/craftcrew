@@ -4,7 +4,7 @@ id: 56146248-5dc9-49d3-b8a8-d8fb931b7a4b
 slug: settings-media-tools
 title: Settings › Media tools i upozorenje prije slanja
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429

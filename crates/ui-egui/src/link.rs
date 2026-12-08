@@ -137,6 +137,25 @@ impl DaemonLink {
         });
     }
 
+    /// `method` on a connection of its own that waits up to `timeout` for the answer (an install
+    /// that takes long); `done` as for [`Self::call`]. What is pushed meanwhile comes over the
+    /// link's own connection.
+    pub fn call_patiently(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        done: impl FnOnce(Result<Value, String>) -> Option<LinkEvent> + Send + 'static,
+    ) {
+        let (socket, name, tx, ctx, method) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone(), method.to_owned());
+        std::thread::spawn(move || {
+            let answer = open(&socket, &name, timeout).and_then(|c| c.call::<_, Value>(&method, &params)).map_err(|e| e.to_string());
+            if let Some(event) = done(answer) {
+                send(&tx, &ctx, event);
+            }
+        });
+    }
+
     /// Load task `id` in full (its info, every event, the approvals still waiting):
     /// [`LinkEvent::TaskLoaded`], or [`LinkEvent::TaskError`].
     pub fn load_task(&self, id: &str) {

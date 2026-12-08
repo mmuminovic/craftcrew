@@ -218,7 +218,7 @@ fn a_plan_whose_steps_need_each_other() {
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names,
-        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"],
+        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run", "media_job"],
         "and the tools that need no app: speech to text, image files and the media tools"
     );
     // While the message goes on, the session is busy.

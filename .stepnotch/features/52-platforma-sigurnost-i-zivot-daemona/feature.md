@@ -4,7 +4,7 @@ id: 387d68d3-54d3-42c2-90f8-eb9a0d71ff97
 slug: platforma-sigurnost-i-zivot-daemona
 title: 'Platforma: sigurnost, život daemona, CLI i MCP'
 order: 52
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

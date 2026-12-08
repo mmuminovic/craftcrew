@@ -164,6 +164,80 @@ pub fn started_from(command: &str, form: &str, windows: bool) -> bool {
     command.get(..form.len()).is_some_and(|head| head.eq_ignore_ascii_case(form)) && command.get(form.len()..).is_some_and(rest_ok)
 }
 
+/// The pids that listen on TCP `port` of this machine, on any address. `None`: it could not be
+/// told (no tool for it here, or the tool failed), which is not "nobody".
+///
+/// Unix: `lsof -nP -iTCP:<port> -sTCP:LISTEN -Fp`, and where there is no `lsof` (many Linux
+/// installs) `ss -H -ltnp`. Windows: `netstat -ano -p tcp`.
+pub fn listeners(port: u16) -> Option<Vec<u32>> {
+    let run = |tool: &str, args: &[&str]| {
+        craftcrew_proto::process::command(tool).args(args).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()
+    };
+    if cfg!(windows) {
+        let out = run("netstat", &["-ano", "-p", "tcp"])?;
+        return out.status.success().then(|| parse_netstat(&String::from_utf8_lossy(&out.stdout), port));
+    }
+    if let Some(out) = run("lsof", &["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fp"]) {
+        // It exits with 1 when nothing matches: nobody listens.
+        let text = String::from_utf8_lossy(&out.stdout);
+        if out.status.success() || (out.status.code() == Some(1) && text.trim().is_empty()) {
+            return Some(parse_lsof(&text));
+        }
+    }
+    let out = run("ss", &["-H", "-ltnp"])?;
+    out.status.success().then(|| parse_ss(&String::from_utf8_lossy(&out.stdout), port))
+}
+
+/// The pids of `lsof -Fp`: one `p<pid>` line per process.
+pub fn parse_lsof(output: &str) -> Vec<u32> {
+    let mut pids: Vec<u32> = output.lines().filter_map(|line| line.strip_prefix('p')?.trim().parse().ok()).collect();
+    pids.dedup();
+    pids
+}
+
+/// The pids of `ss -H -ltnp` that listen on `port`: `LISTEN 0 128 127.0.0.1:7979 0.0.0.0:*
+/// users:(("vectorcraft",pid=4242,fd=12))`. A line without `users:` (another user's process)
+/// names none.
+pub fn parse_ss(output: &str, port: u16) -> Vec<u32> {
+    let suffix = format!(":{port}");
+    let mut pids = Vec::new();
+    for line in output.lines() {
+        let mut words = line.split_whitespace();
+        if !words.nth(3).is_some_and(|local| local.ends_with(&suffix)) {
+            continue;
+        }
+        for part in line.split("pid=").skip(1) {
+            let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+            if let Ok(pid) = digits.parse()
+                && !pids.contains(&pid)
+            {
+                pids.push(pid);
+            }
+        }
+    }
+    pids
+}
+
+/// The pids of `netstat -ano -p tcp` that listen on `port`: `TCP 127.0.0.1:7979 0.0.0.0:0
+/// LISTENING 4242`.
+pub fn parse_netstat(output: &str, port: u16) -> Vec<u32> {
+    let suffix = format!(":{port}");
+    let mut pids = Vec::new();
+    for line in output.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if let [proto, local, _, state, pid] = words.as_slice()
+            && proto.eq_ignore_ascii_case("tcp")
+            && local.ends_with(&suffix)
+            && state.eq_ignore_ascii_case("listening")
+            && let Ok(pid) = pid.parse()
+            && !pids.contains(&pid)
+        {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
 /// The port of `--control <port>` on a command line (`0`, "any free port", says nothing).
 pub fn control_port_from_command(command: &str) -> Option<u16> {
     let mut words = command.split_whitespace();
@@ -301,6 +375,31 @@ mod tests {
         assert!(list().unwrap().iter().any(|p| p.pid == me));
         assert!(is_alive(me));
         assert!(!is_alive(u32::MAX));
+    }
+
+    #[test]
+    fn who_listens_on_a_port() {
+        assert_eq!(parse_lsof("p4242\nf12\np4242\np77\n"), [4242, 77]);
+        assert_eq!(parse_lsof(""), Vec::<u32>::new());
+        let ss = "LISTEN 0 128 127.0.0.1:7979 0.0.0.0:* users:((\"vectorcraft\",pid=4242,fd=12))\n\
+                  LISTEN 0 128 0.0.0.0:17979 0.0.0.0:* users:((\"other\",pid=9,fd=3))\n\
+                  LISTEN 0 128 [::]:7979 [::]:* users:((\"a\",pid=4242,fd=13),(\"b\",pid=51,fd=13))\n\
+                  LISTEN 0 128 127.0.0.1:7980 0.0.0.0:*\n";
+        assert_eq!(parse_ss(ss, 7979), [4242, 51]);
+        assert_eq!(parse_ss(ss, 7980), Vec::<u32>::new());
+        let netstat = "  Proto  Local Address          Foreign Address        State           PID\r\n\
+                       \x20 TCP    127.0.0.1:7979         0.0.0.0:0              LISTENING       4242\r\n\
+                       \x20 TCP    127.0.0.1:17979        0.0.0.0:0              LISTENING       9\r\n\
+                       \x20 TCP    127.0.0.1:7979         127.0.0.1:50123        ESTABLISHED     4242\r\n";
+        assert_eq!(parse_netstat(netstat, 7979), [4242]);
+        // This test's own listener, asked of the system (where it has a tool for that).
+        let mine = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = mine.local_addr().unwrap().port();
+        if let Some(pids) = listeners(port) {
+            assert_eq!(pids, [std::process::id()]);
+        }
+        drop(mine);
+        assert!(listeners(port).is_none_or(|pids| pids.is_empty()));
     }
 
     #[test]

@@ -231,7 +231,7 @@ fn the_task_list_is_filtered_in_the_daemon_and_approvals_are_one_list() {
     // Approvals of every task, answered or not, oldest first.
     let approval = |task: &str, action: &str| NewApproval {
         task_id: task.to_owned(),
-        app: CraftApp::VectorCraft,
+        subject: craftcrew_proto::subject::Subject::App(CraftApp::VectorCraft),
         action: action.into(),
         params: json!({}),
         reason: None,

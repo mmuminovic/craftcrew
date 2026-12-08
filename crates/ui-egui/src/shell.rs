@@ -119,6 +119,8 @@ pub enum Action {
     SignInAgent(craftcrew_proto::AgentKind),
     /// `doctor` again: how each agent CLI is signed in now.
     RecheckAgents,
+    /// A request of Settings › Media tools (`deps.*`).
+    Deps(crate::media_tools_view::DepsCall),
     /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
     LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
 }

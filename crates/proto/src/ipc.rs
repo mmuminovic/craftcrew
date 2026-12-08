@@ -528,6 +528,10 @@ pub struct SessionSent {
     /// What may not be what was meant, e.g. a model the CLI does not list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The media tools the message's skills or template need that are not on this computer
+    /// (one of `warnings` says so in words): what an Install action would install.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_deps: Vec<crate::deps::DepId>,
 }
 
 /// `tasks.enqueue`: the tasks made, and what may not be what was meant.
@@ -690,6 +694,11 @@ pub struct AppStatus {
     pub channel: ChannelState,
     /// The official `<app>-cli` CraftCrew can use.
     pub cli_version: Option<String>,
+    /// Is that CLI from the release of the installed app ([`cli_matches`])? `Some(false)`: it is
+    /// not, so CraftCrew does not use it and the app's official tools are missing until the
+    /// matching one is installed. `None`: no app, no CLI, or a CLI whose version is not known.
+    #[serde(default)]
+    pub cli_matches: Option<bool>,
     /// Something wrong with the installation, for people.
     pub problem: Option<String>,
     /// CraftCrew started this process (not the user, and not one it only attached to), so
@@ -702,6 +711,17 @@ pub struct AppStatus {
     /// Built from source: the commit, short (7 characters).
     #[serde(default)]
     pub commit: Option<String>,
+}
+
+/// Is an `<app>-cli` of `cli_version` from the release of the app at `version`? An app and its
+/// CLI are built together and the CLI's tools follow the app's commands, so only the same
+/// version counts. `None` when either is unknown (a configured CLI outside a version folder is
+/// `"unknown"`).
+pub fn cli_matches(version: Option<&str>, cli_version: Option<&str>) -> Option<bool> {
+    match (version, cli_version) {
+        (Some(app), Some(cli)) if cli != "unknown" && !app.is_empty() => Some(app == cli),
+        _ => None,
+    }
 }
 
 /// What CraftCrew can do with an app right now.
@@ -733,7 +753,9 @@ pub enum ChannelState {
 pub struct ApprovalRequest {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
     pub action: String,
     pub params: Value,
     pub reason: Option<String>,
@@ -745,8 +767,11 @@ pub struct ApprovalRequest {
 pub struct ApprovalInfo {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
-    /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
+    /// The kind of action (`file.close`, `app.quit`, `apps.restart`; for a hub tool what it would
+    /// do, e.g. `cut.overwrite`).
     pub action: String,
     pub params: Value,
     /// What the agent wants, for the user.
@@ -2049,6 +2074,22 @@ mod tests {
 
     use super::*;
 
+    /// A CLI counts only when it is of the app's own version; what is not known is not judged.
+    #[test]
+    fn a_cli_matches_only_its_apps_version() {
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.22.0")), Some(true));
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.20.1")), Some(false));
+        assert_eq!(cli_matches(Some("0.22.0"), None), None, "no CLI");
+        assert_eq!(cli_matches(None, Some("0.20.1")), None, "no app");
+        assert_eq!(cli_matches(Some("0.22.0"), Some("unknown")), None, "a configured CLI outside a version folder");
+        // An older daemon does not say: read as unknown.
+        let old: AppStatus = serde_json::from_value(serde_json::json!({"app": "figcraft", "state": "not_running", "installed": true,
+            "path": null, "version": "0.19.0", "running": false, "pid": null, "control_port": 7982, "channel": "no_answer",
+            "cli_version": "0.18.1", "problem": null}))
+        .unwrap();
+        assert_eq!(old.cli_matches, None);
+    }
+
     #[test]
     fn shutdown_says_what_works() {
         let idle = ShutdownReply { stopping: true, ..Default::default() };
@@ -2197,6 +2238,7 @@ mod tests {
                 control_port: Some(7878),
                 channel: ChannelState::TokenMissing,
                 cli_version: None,
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: false,
                 source: crate::AppSource::Release,
@@ -2205,7 +2247,7 @@ mod tests {
             Push::Approval(ApprovalRequest {
                 id: 4,
                 task_id: "abc123".into(),
-                app: CraftApp::PhotoCraft,
+                subject: CraftApp::PhotoCraft.into(),
                 action: "app.quit".into(),
                 params: json!({}),
                 reason: Some("quitting".into()),

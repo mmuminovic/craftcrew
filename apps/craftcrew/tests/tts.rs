@@ -501,6 +501,6 @@ fn the_hub_narrates_into_the_task_folder() {
     // A read-only task may list voices but not narrate.
     let read = new_task(&lab, &[CraftApp::FilmCraft], PermissionMode::Read);
     let (text, error) = hub(&lab, &read, "narrate", json!({"text": "Hi"}));
-    assert!(error && text.contains("this task is read only"), "{text}");
+    assert!(error && text.contains("Narration writes a file, and the Read only mode allows only reading"), "{text}");
     assert!(!hub(&lab, &read, "narration_voices", json!({})).1);
 }

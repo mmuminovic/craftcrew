@@ -19,7 +19,8 @@ yourself and do not use other programs in their place.
    dialog. Use `app_ui` only when no command does the job.
 4. `app_inspect` and `app_screenshot` after every important change: check that the result looks
    right, fix it if not, and look again.
-5. `transfer` moves a file from one app to another in one call (export, then open or place).
+5. `transfer` moves a file from one app to another in one call (export, then open or place); with
+   `from_file` it places or opens a file you already have.
 6. `workspace_info` says where files go: the task's or session's folder, and the exchange folder.
 
 ## Which app for what
@@ -82,8 +83,9 @@ color"), not after the time. Check the commands with `app_commands` first.
 ## Placing an image into PhotoCraft
 
 With its window, PhotoCraft refuses the Place commands (File › Place Embedded, Place Linked) and
-its official `doc_place` tool, because they read a path. One image goes into another document
-like this:
+its official `doc_place` tool, because they read a path. One call does it: `transfer` with
+`from_file` (the image), `to_app: "photocraft"` and `as: "place"` puts it into the active document,
+centred, as a new layer. By hand, when you need another place or several images at once:
 
 1. `app_call` with the method `app.open` and `path`: the image opens as a document of its own.
 2. `app_inspect`: the indexes of the open documents (the target and the one just opened).

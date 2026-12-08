@@ -1,18 +1,20 @@
 //! `approvals`: risky actions waiting for (or given) the user's decision.
 
+use craftcrew_proto::subject::Subject;
 use craftcrew_proto::{ApprovalDecision, CraftApp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
-use super::{json, parse, parse_opt, to_json};
+use super::{json, parse_opt, to_json};
 use crate::db::{DbError, now_ms};
 
 /// A risky action to ask about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewApproval {
     pub task_id: String,
-    pub app: CraftApp,
-    /// The command or tool, e.g. `app.quit`.
+    /// The app, or the hub tool that works without one.
+    pub subject: Subject,
+    /// The command or tool, e.g. `app.quit`; for a hub tool what it would do (`cut.overwrite`).
     pub action: String,
     pub params: Value,
     /// Why it is risky, shown to the user.
@@ -24,7 +26,7 @@ pub struct Approval {
     /// The number the user types (`craftcrew approve <id>`).
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
+    pub subject: Subject,
     pub action: String,
     pub params: Value,
     pub reason: Option<String>,
@@ -34,13 +36,22 @@ pub struct Approval {
     pub decided_at: Option<i64>,
 }
 
-const COLUMNS: &str = "id, task_id, app, action, params_json, reason, decision, created_at, decided_at";
+const COLUMNS: &str = "id, task_id, app, tool, action, params_json, reason, decision, created_at, decided_at";
+
+/// The row's subject: its app (every row from before the tool subject has one), else its tool.
+fn subject(row: &Row<'_>) -> rusqlite::Result<Subject> {
+    if let Some(app) = parse_opt::<CraftApp>(row, "app")? {
+        return Ok(Subject::App(app));
+    }
+    let tool: Option<String> = row.get("tool")?;
+    tool.map(Subject::Tool).ok_or_else(|| rusqlite::Error::InvalidColumnType(0, "app or tool".into(), rusqlite::types::Type::Null))
+}
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Approval> {
     Ok(Approval {
         id: row.get("id")?,
         task_id: row.get("task_id")?,
-        app: parse(row, "app")?,
+        subject: subject(row)?,
         action: row.get("action")?,
         params: json(row, "params_json")?,
         reason: row.get("reason")?,
@@ -51,8 +62,16 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Approval> {
 }
 
 pub fn insert_approval(conn: &Connection, new: &NewApproval) -> Result<Approval, DbError> {
-    conn.prepare_cached("INSERT INTO approvals (task_id, app, action, params_json, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
-        .execute(params![new.task_id, new.app.as_str(), new.action, to_json(&new.params)?, new.reason, now_ms()])?;
+    conn.prepare_cached("INSERT INTO approvals (task_id, app, tool, action, params_json, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?
+        .execute(params![
+        new.task_id,
+        new.subject.app().map(CraftApp::as_str),
+        new.subject.tool_name(),
+        new.action,
+        to_json(&new.params)?,
+        new.reason,
+        now_ms()
+    ])?;
     let id = conn.last_insert_rowid();
     get_approval(conn, id)?.ok_or(DbError::Sqlite(rusqlite::Error::QueryReturnedNoRows))
 }
@@ -104,7 +123,7 @@ mod tests {
     use crate::repo::testing::{task, temp_db};
 
     fn quit_again(task: &str) -> NewApproval {
-        NewApproval { task_id: task.to_owned(), app: CraftApp::PhotoCraft, action: "app.quit".into(), params: json!({}), reason: None }
+        NewApproval { task_id: task.to_owned(), subject: CraftApp::PhotoCraft.into(), action: "app.quit".into(), params: json!({}), reason: None }
     }
 
     #[test]
@@ -114,14 +133,19 @@ mod tests {
             let t = task(c)?;
             let quit = NewApproval {
                 task_id: t.clone(),
-                app: CraftApp::PhotoCraft,
+                subject: CraftApp::PhotoCraft.into(),
                 action: "app.quit".into(),
                 params: json!({}),
                 reason: Some("quitting the app".into()),
             };
             let a = insert_approval(c, &quit)?;
             assert_eq!((a.decision, a.decided_at), (None, None));
-            assert_eq!((a.app, a.action.as_str(), a.reason.as_deref()), (CraftApp::PhotoCraft, "app.quit", Some("quitting the app")));
+            assert_eq!((a.subject.app(), a.action.as_str(), a.reason.as_deref()), (Some(CraftApp::PhotoCraft), "app.quit", Some("quitting the app")));
+            // A hub tool that works without an app.
+            let cut = NewApproval { subject: Subject::tool("media_run"), action: "cut.overwrite".into(), ..quit.clone() };
+            let m = insert_approval(c, &cut)?;
+            assert_eq!((m.subject.clone(), m.subject.app()), (Subject::tool("media_run"), None));
+            assert!(delete_approval(c, m.id)?);
             let b = insert_approval(c, &NewApproval { action: "file.close".into(), params: json!({"save": false}), reason: None, ..quit })?;
             assert_eq!(get_approval(c, a.id)?, Some(a.clone()));
             assert_eq!(pending_approvals(c)?.iter().map(|x| x.id).collect::<Vec<_>>(), [a.id, b.id]);

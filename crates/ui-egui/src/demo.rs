@@ -35,6 +35,7 @@ fn app(app: CraftApp, state: AppState, version: Option<&str>, port: u16) -> AppS
         control_port: Some(port),
         channel: if state == AppState::RunningWithChannel { ChannelState::Responds } else { ChannelState::NoAnswer },
         cli_version: None,
+        cli_matches: None,
         problem: None,
         started_by_craftcrew: false,
         source: craftcrew_proto::AppSource::Release,
@@ -317,7 +318,7 @@ pub fn session_view(info: craftcrew_proto::ipc::SessionInfo) -> crate::sessions_
 
 pub fn state() -> UiState {
     use CraftApp::*;
-    let mut s = UiState { connection: Connection::Demo, ..UiState::default() };
+    let mut s = UiState { connection: Connection::Demo, media_tools: crate::media_tools_view::demo(), ..UiState::default() };
     s.apps = vec![
         app(VectorCraft, AppState::RunningWithChannel, Some("0.9.0"), 7979),
         app(PhotoCraft, AppState::RunningWithChannel, Some("0.7.0"), 7878),
@@ -327,6 +328,7 @@ pub fn state() -> UiState {
         app(FilmCraft, AppState::NotInstalled, None, 9876),
         app(FigCraft, AppState::NotInstalled, None, 7982),
         app(SoundCraft, AppState::NotInstalled, None, 7801),
+        app(AniCraft, AppState::NotInstalled, None, 7992),
         app(MaterialCraft, AppState::NotInstalled, None, 7988),
         app(TextureCraft, AppState::NotInstalled, None, 7987),
         app(SolidCraft, AppState::NotInstalled, None, 7989),
@@ -346,6 +348,7 @@ pub fn state() -> UiState {
         update(FilmCraft, None, "0.6.0"),
         update(FigCraft, None, "0.6.0"),
         update(SoundCraft, None, "0.7.0"),
+        update(AniCraft, None, "0.3.0"),
         update(MaterialCraft, None, "0.2.0"),
         update(TextureCraft, None, "0.4.0"),
         update(SolidCraft, None, "0.30.1"),
@@ -1293,12 +1296,12 @@ pub fn detail(id: &str) -> Option<TaskDetail> {
                 tool("vectorcraft", "shape.rectangle"),
                 AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
                 say("The logo is ready, now tuning the typography."),
-                AgentEvent::ApprovalNeeded { request_id: "7".into(), app: CraftApp::VectorCraft, action: "file.close".into() },
+                AgentEvent::ApprovalNeeded { request_id: "7".into(), subject: CraftApp::VectorCraft.into(), action: "file.close".into() },
             ];
             let approval = ApprovalInfo {
                 id: 7,
                 task_id: id.into(),
-                app: CraftApp::VectorCraft,
+                subject: CraftApp::VectorCraft.into(),
                 action: "file.close".into(),
                 params: json!({"document": "old-draft.svg", "discard": true}),
                 reason: Some("Closes the document \"old-draft.svg\" without saving changes.".into()),

@@ -156,6 +156,7 @@ pub fn app_color(app: CraftApp) -> Color32 {
         CraftApp::SolidCraft => Color32::from_rgb(0x22, 0xd3, 0xee),
         CraftApp::TextureCraft => Color32::from_rgb(0xd9, 0x77, 0x06),
         CraftApp::MaterialCraft => Color32::from_rgb(0x67, 0xe8, 0xf9),
+        CraftApp::AniCraft => Color32::from_rgb(0xa3, 0xe6, 0x35),
     }
 }
 

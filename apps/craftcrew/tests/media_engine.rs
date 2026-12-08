@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use common::{BIN, Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
-use craftcrew_core::repo::{NewTask, Task, TaskFilter, insert_task, list_events, list_tasks};
+use craftcrew_core::repo::{NewTask, Task, TaskFilter, get_task, insert_task, list_audit, list_events, list_tasks};
 use craftcrew_mcp::{StdioClient, ToolResult};
+use craftcrew_proto::ipc::ApprovalInfo;
+use craftcrew_proto::subject::Subject;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
 use craftcrew_testkit::{fake_ffmpeg_skill_bin, make_fake_app_bundle};
 use serde_json::{Value, json};
@@ -131,6 +133,8 @@ fn the_same_calls_by_mode_for_every_agent() {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
+        // A risky call in the Standard mode waits for the user: here for one second.
+        lab.s.ok(&["config", "set", "approval_timeout_s", "1"]);
         lab
     };
     let material = lab.material.display().to_string();
@@ -158,7 +162,8 @@ fn the_same_calls_by_mode_for_every_agent() {
             // The refusals say why, and name no way around.
             match mode {
                 PermissionMode::Read => assert!(results[1].1.contains("Read only") && results[1].1.contains("writes a file"), "{}", results[1].1),
-                PermissionMode::Standard => assert!(results[2].1.contains("needs the user's approval"), "{}", results[2].1),
+                // Asked; nobody answers here, so it is refused when the time is up.
+                PermissionMode::Standard => assert!(results[2].1.contains("no answer came in time"), "{}", results[2].1),
                 PermissionMode::Auto => assert!(results[2].1.contains("Auto mode risky actions are denied"), "{}", results[2].1),
                 PermissionMode::Dangerous => {
                     assert!(lab.outside.join("out.mp4").is_file(), "{agent}: dangerous writes where it is told");
@@ -236,7 +241,7 @@ fn a_task_without_apps_has_the_media_tools() {
     let task = task_without_apps(&lab, PermissionMode::Standard);
     let mut hub = hub(&lab, &task);
     let names: Vec<String> = hub.list_tools().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"]);
+    assert_eq!(names, ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run", "media_job"]);
     assert!(lab.server_log().is_empty(), "listing the hub's tools starts no server");
 
     let listed: Value = serde_json::from_str(&text(&hub.call_tool("media_tools", json!({})).unwrap())).unwrap();
@@ -324,6 +329,8 @@ fn real_tool_pack_through_the_hub() {
     let lab =
         lab(false, &[("CRAFTCREW_FFMPEG_SKILL", skill), ("CRAFTCREW_PYTHON", python), ("CRAFTCREW_FFMPEG", ffmpeg), ("CRAFTCREW_FFPROBE", ffprobe)]);
     println!("--- craftcrew deps\n{}", lab.s.ok(&["deps"]));
+    // The two risky calls below wait for the user, who is not here: one second each.
+    lab.s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let task = task_without_apps(&lab, PermissionMode::Standard);
     let folder = lab.s.workspace().join("tasks").join(&task);
     std::fs::create_dir_all(&folder).unwrap();
@@ -373,4 +380,258 @@ fn real_tool_pack_through_the_hub() {
     }
     println!("--- craftcrew audit\n{}", lab.s.ok(&["audit"]));
     lab.s.ok(&["cancel", &task]);
+}
+
+fn waiting(lab: &Lab) -> Vec<ApprovalInfo> {
+    serde_json::from_str(&lab.s.ok(&["approvals", "--json"])).unwrap()
+}
+
+/// The request that waits, once there is one.
+fn wait_for_request(lab: &Lab) -> ApprovalInfo {
+    let started = Instant::now();
+    loop {
+        if let Some(a) = waiting(lab).into_iter().next() {
+            return a;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "no approval request");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `media_run` on a thread of its own: in the Standard mode it waits for the user.
+fn run_in_background(mut hub: StdioClient, arguments: Value) -> std::thread::JoinHandle<(ToolResult, StdioClient)> {
+    std::thread::spawn(move || {
+        let r = hub.call_tool("media_run", arguments).unwrap();
+        (r, hub)
+    })
+}
+
+#[test]
+fn writing_over_a_file_waits_for_the_user_in_standard_is_refused_in_auto_and_works_in_dangerous() {
+    let lab = lab(true, &[]);
+    let calls = |lab: &Lab| lab.server_log().iter().filter(|e| e.get("call").is_some()).count();
+    let prepare = |task: &str| {
+        let folder = lab.s.workspace().join("tasks").join(task);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("take.mov"), b"take").unwrap();
+        std::fs::write(folder.join("final.mov"), b"the old one").unwrap();
+        folder
+    };
+    let over = json!({"tool": "cut", "arguments": {"input": "take.mov", "output": "final.mov", "overwrite": true}});
+
+    // Standard: the call waits, the user is asked with the media tools as the subject.
+    let task = task_without_apps(&lab, PermissionMode::Standard);
+    let folder = prepare(&task);
+    let call = run_in_background(hub(&lab, &task), over.clone());
+    let a = wait_for_request(&lab);
+    assert_eq!((a.subject.clone(), a.action.as_str(), a.task_id.as_str()), (Subject::tool("media_run"), "cut.overwrite", task.as_str()));
+    assert_eq!(a.reason, Some(format!("media tool `cut`: it would write over the existing file {}", folder.join("final.mov").display())));
+    assert_eq!(a.params["tool"], "cut");
+    assert_eq!(lab.db().with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::WaitingApproval);
+    assert_eq!((calls(&lab), std::fs::read(folder.join("final.mov")).unwrap()), (0, b"the old one".to_vec()), "nothing done before the answer");
+    let listed = lab.s.ok(&["approvals"]);
+    assert!(listed.contains("Media tools") && listed.contains("write over the existing file") && listed.contains("— waiting"), "{listed}");
+    // "Allow always for this command" is for an app's command: refused, and the request still waits.
+    let wrong = lab.s.craftcrew(&["approve", &a.id.to_string(), "--always-command"]);
+    assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("about the hub tool media_run"), "{wrong:?}");
+    assert_eq!(waiting(&lab).len(), 1);
+    // Allowed: the call goes on and the file is replaced.
+    let answer = lab.s.ok(&["approve", &a.id.to_string()]);
+    assert!(answer.contains("allowed — Media tools: media tool `cut`"), "{answer}");
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_ne!(std::fs::read(folder.join("final.mov")).unwrap(), b"the old one".to_vec());
+    assert_eq!(calls(&lab), 1);
+    assert_eq!(lab.db().with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::Running);
+
+    // Denied: not done, and the agent is told not to try another way.
+    let call = run_in_background(agent, over.clone());
+    let b = wait_for_request(&lab);
+    lab.s.ok(&["approve", &b.id.to_string(), "--deny"]);
+    let (r, agent) = call.join().unwrap();
+    assert!(
+        r.is_error && text(&r).contains("The user did not allow this") && text(&r).contains("do not try it again in another way"),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(calls(&lab), 1);
+
+    // "Always for this task": the same tool and risk are not asked about again in this task.
+    let call = run_in_background(agent, over.clone());
+    let c = wait_for_request(&lab);
+    lab.s.ok(&["approve", &c.id.to_string(), "--always"]);
+    let (r, mut agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let again = agent.call_tool("media_run", over.clone()).unwrap();
+    assert!(!again.is_error && waiting(&lab).is_empty(), "{}", text(&again));
+    assert_eq!(calls(&lab), 3);
+    // Every decision is in the audit, under the tool.
+    let mut audit = lab.db().with(|c| list_audit(c, Some("approval"), None)).unwrap();
+    audit.reverse();
+    let decisions: Vec<(&str, &str)> = audit.iter().map(|r| (r.details["decision"].as_str().unwrap(), r.details["by"].as_str().unwrap())).collect();
+    // `by` is the program the answer came through (`craftcrew approve` here).
+    assert_eq!(
+        decisions,
+        [("approved", "craftcrew"), ("denied", "craftcrew"), ("always", "craftcrew"), ("always", "earlier \"always for this task\"")]
+    );
+    assert!(audit.iter().all(|r| r.details["tool"] == "media_run" && r.details.get("app").is_none()), "{audit:?}");
+    drop(agent);
+    lab.s.ok(&["cancel", &task]);
+
+    // Auto: refused without asking. Dangerous: done without asking.
+    let auto = task_without_apps(&lab, PermissionMode::Auto);
+    prepare(&auto);
+    let r = hub(&lab, &auto).call_tool("media_run", over.clone()).unwrap();
+    assert!(r.is_error && text(&r).contains("in Auto mode risky actions are denied without asking"), "{}", text(&r));
+    assert_eq!((calls(&lab), waiting(&lab).len()), (3, 0));
+    let dangerous = task_without_apps(&lab, PermissionMode::Dangerous);
+    let folder = prepare(&dangerous);
+    let r = hub(&lab, &dangerous).call_tool("media_run", over).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_ne!(std::fs::read(folder.join("final.mov")).unwrap(), b"the old one".to_vec());
+    assert_eq!((calls(&lab), waiting(&lab).len()), (4, 0));
+    let asked = lab.db().with(|c| list_audit(c, Some("approval"), None)).unwrap().len();
+    assert_eq!(asked, 4, "no request in Auto or Dangerous");
+    for task in [auto, dangerous] {
+        lab.s.ok(&["cancel", &task]);
+    }
+}
+
+/// A task with a take in its folder, and its hub.
+fn task_with_a_take(lab: &Lab) -> (String, PathBuf, StdioClient) {
+    let task = task_without_apps(lab, PermissionMode::Standard);
+    let folder = lab.s.workspace().join("tasks").join(&task);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("take.mov"), b"take").unwrap();
+    let hub = hub(lab, &task);
+    (task, folder, hub)
+}
+
+/// The process ids of the stand-in servers started so far, oldest first.
+fn server_pids(lab: &Lab) -> Vec<u64> {
+    lab.server_log().iter().filter_map(|e| e["start"]["pid"].as_u64()).collect()
+}
+
+#[test]
+fn work_longer_than_a_call_runs_in_the_background_and_is_read_as_a_job() {
+    // One call may take a second here; an export takes six.
+    let lab = lab(true, &[("CRAFTCREW_MEDIA_CALL_TIMEOUT_MS", "1000".to_owned()), ("FAKE_MEDIA_SLOW_MS", "6000".to_owned())]);
+    let (task, folder, mut hub) = task_with_a_take(&lab);
+    let export =
+        |output: &str, background: bool| json!({"tool": "export", "background": background, "arguments": {"input": "take.mov", "output": output}});
+
+    // In the call itself it is given up, and the answer says what to do instead.
+    let r = hub.call_tool("media_run", export("at-once.mov", false)).unwrap();
+    assert!(r.is_error && text(&r).contains("`export` did not finish within 1 second") && text(&r).contains("`background: true`"), "{}", text(&r));
+    assert!(!folder.join("at-once.mov").exists());
+
+    // In the background: an id at once.
+    let started = Instant::now();
+    let r = hub.call_tool("media_run", export("film.mov", true)).unwrap();
+    let said: Value = serde_json::from_str(&text(&r)).unwrap();
+    assert!(!r.is_error && started.elapsed() < Duration::from_secs(3), "{said}");
+    assert_eq!((&said["job"], &said["tool"], &said["state"]), (&json!("m1"), &json!("export"), &json!("running")));
+    assert_eq!(said["outputs"], json!([folder.join("film.mov")]));
+    // Asked at once: still running. The task's own server answers meanwhile.
+    let r = hub.call_tool("media_job", json!({"id": "m1", "wait_seconds": 0})).unwrap();
+    let said: Value = serde_json::from_str(&text(&r)).unwrap();
+    assert!(!r.is_error && said["state"] == "running" && !folder.join("film.mov").exists(), "{said}");
+    let probed = hub.call_tool("media_run", json!({"tool": "probe", "arguments": {"inputs": ["take.mov"]}})).unwrap();
+    assert!(!probed.is_error, "{}", text(&probed));
+    let r = hub.call_tool("media_job", json!({"id": "m1", "wait_seconds": 1})).unwrap();
+    let said: Value = serde_json::from_str(&text(&r)).unwrap();
+    assert!(
+        said["state"] == "running"
+            && said["progress"].as_str().is_some_and(|p| p.starts_with("media export (job m1): ") && p.ends_with("% (encoding)")),
+        "{said}"
+    );
+
+    // Waited for: it ended well past the call's own limit, and its result is read here.
+    let r = hub.call_tool("media_job", json!({"id": "m1", "wait_seconds": 30})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let about: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!((&about["state"], &about["files"]), (&json!("done"), &json!([folder.join("film.mov")])));
+    assert!(about["elapsed_s"].as_u64().is_some_and(|s| (5..30).contains(&s)), "{about}");
+    let result: Value = serde_json::from_str(r.content[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!((&result["status"], &result["output"]), (&json!("ok"), &json!(folder.join("film.mov"))));
+    assert!(folder.join("film.mov").is_file());
+    // Asked again, the same; a job that was never started is named as such.
+    let again = hub.call_tool("media_job", json!({"id": "m1"})).unwrap();
+    assert_eq!(again.content, r.content);
+    let none = hub.call_tool("media_job", json!({"id": "m9"})).unwrap();
+    assert!(none.is_error && text(&none).contains("no media job \"m9\" in this task; its jobs: m1."), "{}", text(&none));
+
+    // The task's events: started, how far, finished, and the file; the audit has the run.
+    let events = lab.db().with(|c| list_events(c, &task, 0, None)).unwrap();
+    let progress: Vec<&Value> = events.iter().filter(|e| e.payload["type"] == "progress").map(|e| &e.payload).collect();
+    let lines: Vec<&str> = progress.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains("(job m1)")).collect();
+    assert_eq!(lines.first().copied(), Some("media export (job m1): started in the background"), "{lines:?}");
+    assert_eq!(lines.last().copied(), Some("media export (job m1): finished"), "{lines:?}");
+    let counted: Vec<&&Value> = progress.iter().filter(|p| p["total"] == 100).collect();
+    assert!(!counted.is_empty() && counted.len() <= 4, "about one in two seconds: {lines:?}");
+    assert!(counted.iter().all(|p| p["text"].as_str().is_some_and(|t| t.ends_with("% (encoding)")) && p["done"].as_u64().is_some_and(|d| d <= 100)));
+    let written: Vec<&str> = events.iter().filter(|e| e.payload["type"] == "file_written").filter_map(|e| e.payload["path"].as_str()).collect();
+    assert_eq!(written, [folder.join("film.mov").display().to_string()]);
+    let audit = lab.db().with(|c| list_audit(c, Some("media_run"), None)).unwrap();
+    let of_the_job: Vec<&Value> = audit.iter().map(|r| &r.details).filter(|d| d["job"] == "m1").collect();
+    assert_eq!(of_the_job.len(), 1, "{audit:?}");
+    assert_eq!(
+        (&of_the_job[0]["tool"], &of_the_job[0]["ok"], &of_the_job[0]["mode"], &of_the_job[0]["files"]),
+        (&json!("export"), &json!(true), &json!("standard"), &json!([folder.join("film.mov")]))
+    );
+    // The job had a server of its own, which may take as long as the settings say (two hours)
+    // and is gone once the job ended.
+    let starts: Vec<Value> = lab.server_log().iter().filter(|e| e.get("start").is_some()).map(|e| e["start"].clone()).collect();
+    let jobs: Vec<&Value> = starts.iter().filter(|s| s["timeout"] == "7140").collect();
+    assert_eq!(jobs.len(), 1, "{starts:?}");
+    assert!(gone_within(jobs[0]["pid"].as_u64().unwrap(), Duration::from_secs(5)));
+
+    // Two at once, not three; the answer names the ones that run.
+    lab.s.ok(&["config", "set", "media.job_minutes", "30"]);
+    for (n, id) in [(2, "m2"), (3, "m3")] {
+        let r = hub.call_tool("media_run", export(&format!("film-{n}.mov"), true)).unwrap();
+        assert!(!r.is_error && text(&r).contains(&format!("\"job\":\"{id}\"")), "{}", text(&r));
+    }
+    let r = hub.call_tool("media_run", export("film-4.mov", true)).unwrap();
+    assert!(
+        r.is_error && text(&r).contains("2 media jobs of this task are running already (m2, m3)") && text(&r).contains("Nothing was started"),
+        "{}",
+        text(&r)
+    );
+    // The limit is read when a job starts.
+    assert_eq!(lab.server_log().iter().filter(|e| e["start"]["timeout"] == "1740").count(), 2);
+    lab.s.ok(&["cancel", &task]);
+}
+
+#[test]
+fn a_background_job_is_stopped_with_its_task_and_with_the_daemon() {
+    // An export that would take ten minutes.
+    let lab = lab(true, &[("FAKE_MEDIA_SLOW_MS", "600000".to_owned())]);
+    let export = json!({"tool": "export", "background": true, "arguments": {"input": "take.mov", "output": "film.mov"}});
+
+    // Cancelled: the job's server is gone at once, nothing was written, and the task's events
+    // do not call that an error.
+    let (task, folder, mut hub) = task_with_a_take(&lab);
+    let r = hub.call_tool("media_run", export.clone()).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let pid = *server_pids(&lab).last().unwrap();
+    assert!(runs(pid));
+    lab.s.ok(&["cancel", &task]);
+    assert!(gone_within(pid, Duration::from_secs(5)), "the job's server outlived its task");
+    assert!(!folder.join("film.mov").exists());
+    let after = hub.call_tool("media_job", json!({"id": "m1"})).unwrap();
+    assert!(after.is_error && text(&after).contains("This task has ended: its media jobs were stopped with it."), "{}", text(&after));
+    let events = lab.db().with(|c| list_events(c, &task, 0, None)).unwrap();
+    assert!(events.iter().all(|e| e.payload["type"] != "error"), "{:?}", events.iter().map(|e| &e.payload).collect::<Vec<_>>());
+    drop(hub);
+
+    // The daemon stops: so does the job of a task that still runs.
+    let (_task, folder, mut hub) = task_with_a_take(&lab);
+    let r = hub.call_tool("media_run", export).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let pid = *server_pids(&lab).last().unwrap();
+    assert!(runs(pid));
+    lab.s.ok(&["daemon", "--stop"]);
+    assert!(gone_within(pid, Duration::from_secs(5)), "the job's server outlived the daemon");
+    assert!(!folder.join("film.mov").exists());
 }
