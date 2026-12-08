@@ -106,6 +106,8 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/app-store-assets/SKILL.md")),
             ("reference.md", include_str!("../../../skills/app-store-assets/reference.md")),
+            ("listing.md", include_str!("../../../skills/app-store-assets/listing.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (
@@ -177,6 +179,8 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("mobile-app.md", include_str!("../../../skills/ui-screens/mobile-app.md")),
             ("ecommerce.md", include_str!("../../../skills/ui-screens/ecommerce.md")),
             ("productivity.md", include_str!("../../../skills/ui-screens/productivity.md")),
+            ("conversion.md", include_str!("../../../skills/ui-screens/conversion.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (
@@ -794,6 +798,30 @@ mod tests {
         // Codex is told about it too.
         let (given, _) = with_companions(pick(&["carousel"]), &all, &[]);
         assert!(index_text(Path::new("/w"), &given).contains("copywriting"));
+    }
+
+    /// The reference files of the copy, web and conversion skills are linked from their `SKILL.md`:
+    /// an agent reads a file only when the skill points to it.
+    #[test]
+    fn a_reference_file_is_linked_from_its_skill() {
+        const LINKED: &[(&str, &[&str])] = &[
+            ("copywriting", &["tells.md", "pages.md"]),
+            ("web-images", &["reference.md"]),
+            ("ui-screens", &["conversion.md"]),
+            ("app-store-assets", &["listing.md"]),
+        ];
+        for (skill, files) in LINKED {
+            let (_, all) = BUILTIN.iter().find(|(n, _)| n == skill).unwrap_or_else(|| panic!("no skill {skill}"));
+            let text = all.iter().find(|(p, _)| *p == SKILL_FILE).map(|(_, t)| *t).unwrap_or_default();
+            for file in *files {
+                assert!(all.iter().any(|(p, _)| p == file), "{skill}: {file} is not in its files");
+                assert!(text.contains(&format!("[{file}]({file})")), "{skill}: SKILL.md does not link {file}");
+            }
+            // A file that says where its license is has that file next to it.
+            if all.iter().any(|(_, t)| t.contains("NOTICE.md next to this file")) {
+                assert!(all.iter().any(|(p, _)| *p == "NOTICE.md"), "{skill}: no NOTICE.md");
+            }
+        }
     }
 
     /// The skills for a bigger result: each has a `## Phases` table.

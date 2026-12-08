@@ -52,6 +52,14 @@ Check every command and its parameters with `app_commands` for the installed ver
    headline shows the planned letter shapes (`typography`, step 7). A fallback font is an error:
    fix it before handing over.
 
+## The listing's text
+
+When the user asks for the listing itself, or for "launch assets" without saying which: the name,
+subtitle or short description, keywords, description, What's New and the line on every
+screenshot, each counted against Apple's and Google's limits, with what gets a listing rejected,
+are in [listing.md](listing.md). Deliver them as `listing.md` in the session's folder, and take
+the screenshot headlines of step 1 from its table (one message per screenshot).
+
 ## App preview (optional)
 
 15–30 s, real app footage, portrait at the reference's size, captions burned in, no device frame,
@@ -73,6 +81,8 @@ no price or "best" claims. Use the skill `promo-video` for the edit (FilmCraft o
       images).
 - [ ] Only real app UI; no other brands' devices or logos without permission.
 - [ ] Feature graphic: no important content within 10% of the edges.
+- [ ] Listing text, when made: every field counted within its limit and free of what the stores
+      reject (listing.md › Checks).
 
 ## At the end
 

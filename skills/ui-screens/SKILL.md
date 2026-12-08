@@ -21,6 +21,11 @@ Read only the one(s) that fit (they have sizes, required screens, patterns and c
 - online store, product pages, checkout: [ecommerce.md](ecommerce.md)
 - productivity (tasks, notes, documents, calendar, mail): [productivity.md](productivity.md)
 
+And, with any of them, when the work includes a screen that asks for a decision — a pricing page,
+a paywall or upgrade screen, a popup or banner, a signup form, the first run: what each must
+have, its order, the common mistakes and three ideas to test are in
+[conversion.md](conversion.md).
+
 The sizes and platform conventions are as of 2026-10; say which ones you used, and the user's win.
 
 ## Steps

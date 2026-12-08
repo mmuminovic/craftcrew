@@ -581,7 +581,8 @@ through CraftCrew's tools in the apps.
     script asks), each clip's length checked against the script, placed on a voice track in
     FilmCraft or EffectCraft with captions from its `.srt` and the music ducked 12–18 dB under it;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
-    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
+    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview,
+    and the listing's text counted against Apple's and Google's limits (`listing.md`);
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
     `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
   - `product-photo` — a matching set of product photos: developed and matched in LightCraft (also
@@ -594,7 +595,8 @@ through CraftCrew's tools in the apps.
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
-    sizes, prototype and Dev Mode hand-off, with the rules of each product type;
+    sizes, prototype and Dev Mode hand-off, with the rules of each product type and of the
+    screens that ask for a decision (pricing page, paywall, popup, signup, first run);
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
     the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
@@ -644,7 +646,8 @@ through CraftCrew's tools in the apps.
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). `copywriting` adapts marketingskills
   and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and claude-seo by
-  AgriciDaniel (MIT). The licenses and sources are in
+  AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`' listing text
+  marketingskills (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
