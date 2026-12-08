@@ -350,6 +350,119 @@ fn reasons_say_what_and_why() {
     assert!(reason.contains("the command `new.command` is not in this version's command list"), "{reason}");
 }
 
+/// A new file is a change wherever it goes, except where it changes how the computer or its
+/// programs behave: there Standard asks, Auto refuses, and Dangerous is as it was.
+#[test]
+fn a_new_file_in_a_sensitive_place_is_risky() {
+    let lab = lab();
+    let home = lab._tmp.path().join("home");
+    let own = lab._tmp.path().join("craftcrew-home");
+    let material = home.join("Desktop/shoot");
+    for dir in [home.join(".ssh"), home.join("Library/LaunchAgents"), home.join("Pictures"), material.clone(), own.clone()] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let policy = Policy::new(&lab.workspace).with_home(&home).with_guarded(&own);
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let at_home = |rest: &str| home.join(rest).display().to_string();
+    let rows: Vec<(String, Expect, &str)> = vec![
+        (at_home(".zshrc"), RISKY, "among the home folder's dot-files (`~/.zshrc`)"),
+        (at_home(".config/autostart/x.desktop"), RISKY, "among the home folder's dot-files (`~/.config`)"),
+        (at_home(".craftcrew/skills/x/SKILL.md"), RISKY, "among the home folder's dot-files (`~/.craftcrew`)"),
+        (at_home(".claude/settings.json"), RISKY, "among the home folder's dot-files (`~/.claude`)"),
+        (at_home(".codex/config.toml"), RISKY, "among the home folder's dot-files (`~/.codex`)"),
+        (at_home(".ssh/authorized_keys"), RISKY, "among the home folder's dot-files (`~/.ssh`)"),
+        (at_home("Library/LaunchAgents/com.example.agent.plist"), RISKY, "in `~/Library/LaunchAgents`, where programs that start at login are kept"),
+        (own.join("skills/x/SKILL.md").display().to_string(), RISKY, "in CraftCrew's own folder"),
+        ("/Applications/Poster.app/Contents/Info.plist".into(), RISKY, "in /Applications, a folder of the system or of its programs"),
+        ("/usr/local/bin/poster".into(), RISKY, "in /usr, a folder of the system or of its programs"),
+        ("/etc/poster.conf".into(), RISKY, "in /etc, a folder of the system or of its programs"),
+        ("/Library/LaunchDaemons/com.example.plist".into(), RISKY, "in /Library, a folder of the system or of its programs"),
+        ("/System/Library/x.plist".into(), RISKY, "in /System, a folder of the system or of its programs"),
+        // Places for files stay a plain change.
+        (at_home("Pictures/poster.png"), CHANGE, ""),
+        (material.join("poster-edit.png").display().to_string(), CHANGE, ""),
+        (at_home("Library/Mobile Documents/poster.pdf"), CHANGE, ""),
+        (lab.outside.join("new.svg").display().to_string(), CHANGE, ""),
+        (lab.workspace.join(".drafts/new.svg").display().to_string(), CHANGE, "a dot-folder inside the workspace"),
+    ];
+    for (path, expect, why) in rows {
+        for (app, id) in [(DesignCraft, "file.saveAs"), (VectorCraft, "document.export"), (FilmCraft, "file.exportMedia")] {
+            let params = json!({"command": id, "params": {"path": path}});
+            let call = AppCall::new("engine.execute", &params);
+            let class: Classification = classify(app, id).into();
+            for (mode, expected) in PermissionMode::ALL.iter().zip(expect) {
+                let d = policy.decide(*mode, app, &call, Some(&class));
+                assert_eq!(letter(&d), expected, "{app} {id} to {path} in mode {mode}: {d:?}");
+                if let Decision::NeedsApproval { reason, risk } = &d {
+                    assert!(reason.contains(why) && reason.contains(&path), "{reason}");
+                    assert_eq!(*risk, Some(craftcrew_proto::Risk::Profile));
+                }
+            }
+        }
+        // A screenshot to a path reads the app, and still writes a file there.
+        let params = json!({"path": path});
+        let shot = AppCall::new("ui.screenshot", &params);
+        let class: Classification = classify(PhotoCraft, "ui.screenshot").into();
+        let d = policy.decide(PermissionMode::Auto, PhotoCraft, &shot, Some(&class));
+        assert_eq!(letter(&d) == 'D', expect == RISKY, "a screenshot to {path}: {d:?}");
+    }
+    // A link in a material folder that leads into such a place is that place.
+    std::os::unix::fs::symlink(home.join(".ssh"), material.join("keys")).unwrap();
+    let params = json!({"command": "file.saveAs", "params": {"path": material.join("keys/authorized_keys")}});
+    let call = AppCall::new("engine.execute", &params);
+    let class: Classification = classify(DesignCraft, "file.saveAs").into();
+    assert!(matches!(policy.decide(PermissionMode::Auto, DesignCraft, &call, Some(&class)), Decision::Deny { .. }));
+    // The dot-files are those of the user's home folder, not of any folder.
+    assert_eq!(policy.sensitive(&home.join("Pictures/a.png")), None);
+    assert_eq!(Policy::new(&lab.workspace).sensitive(&home.join(".zshrc")), None, "another folder's dot-file");
+}
+
+/// Real input that quits or closes is risky as the command it stands for.
+#[test]
+fn quit_and_close_keys_and_the_button_that_drops_changes() {
+    let lab = lab();
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let rows: Vec<(CraftApp, Call, Expect, &str)> = vec![
+        (VectorCraft, method("ui.key", json!({"key": "q", "modifiers": ["cmd"]})), RISKY, "Cmd+Q"),
+        (FilmCraft, method("ui.key", json!({"key": "Cmd+Q"})), RISKY, "Cmd+Q as one chord"),
+        (SoundCraft, method("ui.key", json!({"key": "q", "ctrl": true})), RISKY, "Ctrl+Q with flags"),
+        (VectorCraft, method("ui.key", json!({"key": "F4", "modifiers": ["alt"]})), RISKY, "Alt+F4"),
+        (VectorCraft, method("ui.key", json!({"key": "w", "modifiers": ["cmd"]})), RISKY, "Cmd+W"),
+        (VectorCraft, method("ui.key", json!({"key": "w", "modifiers": ["cmd", "shift"]})), RISKY, "Cmd+Shift+W"),
+        (VectorCraft, method("ui.key", json!({"key": "s", "modifiers": ["cmd"]})), CHANGE, "Cmd+S"),
+        (VectorCraft, method("ui.key", json!({"key": "q"})), CHANGE, "typing q"),
+        (VectorCraft, method("ui.key", json!({"key": "Enter"})), CHANGE, "Enter"),
+        // The official servers' tools for the same.
+        (LightCraft, method("press_key", json!({"key": "q", "cmd": true})), RISKY, "press_key Cmd+Q"),
+        (VectorCraft, method("press_key", json!({"key": "W", "mods": {"cmd": true}})), RISKY, "press_key Cmd+W"),
+        (FilmCraft, method("ui_key", json!({"key": "Cmd+Q"})), RISKY, "ui_key Cmd+Q"),
+        (SoundCraft, method("key", json!({"key": "a", "cmd": true})), CHANGE, "key Cmd+A"),
+        // A click that names the button.
+        (LightCraft, method("click", json!({"widget": "button:quitAnyway"})), RISKY, "the official click tool on Quit Anyway"),
+        (FigCraft, method("ui.click", json!({"id": "button:dontSave"})), RISKY, "a click on Don't Save by id"),
+        (FigCraft, method("ui.click", json!({"id": "button:save"})), CHANGE, "a click on Save"),
+        (FigCraft, method("ui.click", json!({"x": 10, "y": 20})), CHANGE, "a click by coordinates (the hub looks at the screen first)"),
+    ];
+    for (app, call, expect, what) in rows {
+        check(&lab, app, call, expect, what);
+    }
+    let params = json!({"key": "q", "modifiers": ["cmd"]});
+    let call = AppCall::new("ui.key", &params);
+    let policy = Policy::new(&lab.workspace);
+    assert_eq!(
+        policy.decide(PermissionMode::Standard, VectorCraft, &call, None),
+        Decision::NeedsApproval {
+            reason: "VectorCraft: `ui.key` quits the app (the shortcut quits the app)".into(),
+            risk: Some(craftcrew_proto::Risk::Quit)
+        }
+    );
+    // While the prompt about unsaved work is open, any click or key may answer it.
+    let over = |mode| letter(&policy.input_over_dialog(mode, VectorCraft, "saveChanges"));
+    assert_eq!(PermissionMode::ALL.iter().map(|mode| over(*mode)).collect::<Vec<_>>(), ['D', 'N', 'D', 'A']);
+}
+
 #[test]
 fn a_symlink_out_of_the_workspace_is_outside() {
     let lab = lab();

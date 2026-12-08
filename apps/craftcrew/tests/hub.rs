@@ -301,6 +301,52 @@ fn a_large_screenshot_stays_whole_on_disk_and_comes_back_small() {
     c.close();
 }
 
+/// An export into a folder of the task that does not exist yet works: the hub makes the folder
+/// before the app is asked. Outside the workspace nothing is made, as before. And a quit
+/// shortcut is asked about like the quit it is.
+#[test]
+fn an_export_into_a_new_folder_of_the_task_and_a_quit_shortcut() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+    let export = |path: &Path| json!({"app": "vectorcraft", "command": "document.export", "params": {"path": path, "format": "png"}});
+
+    let picture = task_dir(&s, &task).join("a/b/c.png");
+    assert!(!picture.parent().unwrap().exists());
+    let r = c.call_tool("app_execute", export(&picture)).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(craftcrew_craft::control::png_size(&std::fs::read(&picture).unwrap()), Some((8, 6)), "the app wrote the file");
+
+    // Outside the workspace: allowed as a new file, and the app's own error when the folder is missing.
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("new/c.png");
+    let r = c.call_tool("app_execute", export(&elsewhere)).unwrap();
+    assert!(r.is_error && text(&r).contains("cannot write"), "{}", text(&r));
+    assert!(!outside.path().join("new").exists());
+    let r = c.call_tool("app_execute", export(&outside.path().join("c.png"))).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+
+    // Cmd+Q is quitting: asked about, and with no answer not sent.
+    let before = s.app_requests().len();
+    let methods =
+        |from: usize| -> Vec<String> { s.app_requests()[from..].iter().filter_map(|r| r["request"]["method"].as_str().map(str::to_owned)).collect() };
+    let quit = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "key", "key": "q", "modifiers": ["cmd"]})).unwrap();
+    assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("`ui.key` quits the app"), "{}", text(&quit));
+    assert!(methods(before).iter().all(|m| m == "ui.inspect"), "the key did not reach the app: {:?}", methods(before));
+    let approvals = Db::open(s.home().join("craftcrew.db")).unwrap().with(|c| list_approvals(c, &task)).unwrap();
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["ui.key"]);
+    // Another key goes through (the app's state is looked at first: no prompt is open).
+    let enter = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "key", "key": "Enter"})).unwrap();
+    assert!(!enter.is_error, "{}", text(&enter));
+    let sent = methods(before);
+    assert_eq!(sent.iter().filter(|m| *m == "ui.key").count(), 1, "{sent:?}");
+    assert_eq!(sent.last().map(String::as_str), Some("ui.key"), "{sent:?}");
+    assert!(sent[..sent.len() - 1].iter().all(|m| m == "ui.inspect") && sent.len() >= 2, "{sent:?}");
+    c.close();
+}
+
 #[test]
 fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let (s, apps, _) = sandbox_with_apps();

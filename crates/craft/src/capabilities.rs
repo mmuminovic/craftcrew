@@ -231,6 +231,130 @@ pub fn classify_tool(definition: &Value) -> Class {
     Class { kind: CommandKind::Modify, risk: None, note: None, basis: "<app>-cli mcp" }
 }
 
+// ---- real input: keys and clicks ---------------------------------------------------------------
+
+/// The calls that press a key: the channel's method, and the official servers' tools for it.
+const KEY_CALLS: &[&str] = &["ui.key", "ui_key", "key", "press_key", "key_press", "ui.keys", "ui.shortcut"];
+
+/// The calls that click: the channel's methods, and the official servers' tools for them.
+const CLICK_CALLS: &[&str] = &["ui.click", "ui_click", "click", "ui.clickWidget", "ui.dialog.confirm", "ui.dialog.click", "ui.dialog.set"];
+
+/// Is `id` a key press ([`key_risk`] reads its parameters)?
+pub fn is_key_call(id: &str) -> bool {
+    KEY_CALLS.contains(&id)
+}
+
+/// Is `id` a click?
+pub fn is_click_call(id: &str) -> bool {
+    CLICK_CALLS.contains(&id)
+}
+
+/// Letters and digits of `text`, in lowercase: `Don't Save`, `dontSave` and `dont_save` are one.
+fn squeezed(text: &str) -> String {
+    text.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// The keys of a key press, in lowercase: the key and every modifier held. The apps take them
+/// as `{key, modifiers: […]}`, `{key, cmd, ctrl, alt, shift}`, `{key, mods: {cmd: true}}` and as
+/// one chord (`{key: "Cmd+Q"}`).
+fn chord(params: &Value) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut words = |text: &str| {
+        // `+` alone is the plus key; in a chord it joins the keys.
+        if text.trim() == "+" {
+            keys.push("+".to_owned());
+        } else {
+            keys.extend(text.split('+').map(|k| k.trim().to_ascii_lowercase()).filter(|k| !k.is_empty()));
+        }
+    };
+    for name in ["key", "keys", "chord", "shortcut"] {
+        if let Some(text) = params.get(name).and_then(Value::as_str) {
+            words(text);
+        }
+    }
+    let held = |holder: &Value, words: &mut dyn FnMut(&str)| match holder {
+        Value::Object(flags) => flags.iter().filter(|(_, on)| on.as_bool() == Some(true)).for_each(|(name, _)| words(name)),
+        Value::Array(names) => names.iter().filter_map(Value::as_str).for_each(&mut *words),
+        Value::String(names) => words(names),
+        _ => {}
+    };
+    // The flags beside the key, and the ones in a holder of their own.
+    held(params, &mut words);
+    for name in ["modifiers", "mods"] {
+        if let Some(holder) = params.get(name) {
+            held(holder, &mut words);
+        }
+    }
+    keys
+}
+
+/// The risk of a key press, when it is a shortcut that quits the app or closes a window or a
+/// document on every platform's convention: Cmd+Q, Ctrl+Q and Alt+F4 quit; Cmd+W, Ctrl+W and
+/// Ctrl+F4 close (with Shift or Alt: all of them). As a command (`app.quit`, `file.close`) the
+/// same is risky by its name; as real input only the keys say it.
+pub fn key_risk(params: &Value) -> Option<(Risk, &'static str)> {
+    let keys = chord(params);
+    let has = |names: &[&str]| keys.iter().any(|k| names.contains(&k.as_str()));
+    let command = has(&["cmd", "command", "meta", "super", "win", "windows", "ctrl", "control"]);
+    let alt = has(&["alt", "option", "opt"]);
+    if (command && has(&["q"])) || (alt && has(&["f4"])) {
+        return Some((Risk::Quit, "the shortcut quits the app"));
+    }
+    if command && has(&["w", "f4"]) {
+        return Some((Risk::Discard, "the shortcut closes the window or the document"));
+    }
+    None
+}
+
+/// The words by which a prompt about unsaved work, or its button that drops it, is named in the
+/// apps (VectorCraft `saveChanges`, PhotoCraft `discard` / `unsavedChanges` / `dontSave`,
+/// LightCraft `quitPrompt` / `button:quitAnyway`).
+const UNSAVED_WORDS: &[&str] =
+    &["savechanges", "unsaved", "unwritten", "discard", "dontsave", "donotsave", "withoutsaving", "quitprompt", "quitanyway"];
+
+fn names_unsaved(text: &str) -> bool {
+    let text = squeezed(text);
+    UNSAVED_WORDS.iter().any(|w| text.contains(w))
+}
+
+/// The risk of a click that names what it clicks (`id`, `widget`, `button`, `choice`, `dialog`,
+/// `field`), when that is the button that drops unsaved work, or anything on the prompt about
+/// it but its Cancel and Save.
+pub fn click_risk(params: &Value) -> Option<(Risk, &'static str)> {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let choice = ["choice", "answer", "button", "id", "widget", "field", "value"].iter().filter_map(|k| text(k)).map(squeezed).collect::<Vec<_>>();
+    let drops = |c: &String| ["dontsave", "donotsave", "discard", "withoutsaving", "quitanyway"].iter().any(|w| c.contains(w));
+    if choice.iter().any(drops) && params.get("value").and_then(Value::as_bool) != Some(false) {
+        return Some((Risk::Discard, "the button drops unsaved changes"));
+    }
+    None
+}
+
+/// The prompt about unsaved work that `ui.inspect` shows open, by its name: any dialog, modal,
+/// sheet or prompt of the state whose id, kind, name or title says so. While it is open a click
+/// by coordinates or a key press may answer it.
+pub fn unsaved_dialog(inspect: &Value) -> Option<String> {
+    fn named(value: &Value, depth: usize) -> Option<String> {
+        match value {
+            Value::String(text) if names_unsaved(text) => Some(text.clone()),
+            Value::Array(items) if depth > 0 => items.iter().find_map(|item| named(item, depth - 1)),
+            Value::Object(map) if depth > 0 => {
+                ["id", "kind", "name", "type", "title", "dialog"].iter().find_map(|k| map.get(*k).and_then(|v| named(v, depth - 1)))
+            }
+            _ => None,
+        }
+    }
+    const HOLDERS: &[&str] = &["dialog", "dialogs", "modal", "modals", "sheet", "sheets", "prompt", "prompts", "pending"];
+    let within = |state: &Value| HOLDERS.iter().find_map(|k| state.get(*k).and_then(|v| named(v, 3)));
+    within(inspect).or_else(|| ["ui", "window", "app"].iter().find_map(|k| inspect.get(*k).and_then(within)))
+}
+
+/// Does a key press answer nothing: Escape, which cancels a prompt?
+pub fn key_cancels(params: &Value) -> bool {
+    let keys = chord(params);
+    !keys.is_empty() && keys.iter().all(|k| matches!(k.as_str(), "escape" | "esc"))
+}
+
 // ---- commands named by docs/APPS.md -----------------------------------------------------
 
 /// A command `docs/APPS.md` names (`pattern`: an id, or a prefix ending in `*`). `risk:
@@ -978,6 +1102,65 @@ pub fn diff(app: CraftApp, old_version: &str, old: &Value, new_version: &str, ne
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quit_and_close_shortcuts_in_every_spelling() {
+        use Risk::{Discard, Quit};
+        let risk = |params: Value| key_risk(&params).map(|(risk, _)| risk);
+        for (params, expected) in [
+            (json!({"key": "q", "modifiers": ["cmd"]}), Some(Quit)),
+            (json!({"key": "Q", "modifiers": ["Command"]}), Some(Quit)),
+            (json!({"key": "q", "modifiers": ["ctrl", "shift"]}), Some(Quit)),
+            (json!({"key": "q", "cmd": true}), Some(Quit)),
+            (json!({"key": "q", "cmd": false, "shift": true}), None),
+            (json!({"key": "Q", "mods": {"cmd": true}}), Some(Quit)),
+            (json!({"key": "Cmd+Q"}), Some(Quit)),
+            (json!({"key": "F4", "modifiers": ["alt"]}), Some(Quit)),
+            (json!({"key": "Alt+F4"}), Some(Quit)),
+            (json!({"key": "w", "modifiers": ["cmd"]}), Some(Discard)),
+            (json!({"key": "Cmd+Shift+W"}), Some(Discard)),
+            (json!({"key": "w", "ctrl": true, "alt": true}), Some(Discard)),
+            (json!({"key": "F4", "ctrl": true}), Some(Discard)),
+            // Typing and editing shortcuts are not it.
+            (json!({"key": "q"}), None),
+            (json!({"key": "w", "modifiers": ["shift"]}), None),
+            (json!({"key": "s", "modifiers": ["cmd"]}), None),
+            (json!({"key": "F4"}), None),
+            (json!({"key": "+", "modifiers": ["cmd"]}), None),
+            (json!({"key": "Enter"}), None),
+            (json!({}), None),
+        ] {
+            assert_eq!(risk(params.clone()), expected, "{params}");
+        }
+        assert!(is_key_call("ui.key") && is_key_call("press_key") && !is_key_call("ui.click"));
+        assert!(key_cancels(&json!({"key": "Escape"})) && !key_cancels(&json!({"key": "Enter"})) && !key_cancels(&json!({})));
+    }
+
+    #[test]
+    fn the_prompt_about_unsaved_work_and_its_buttons() {
+        // What each app's `ui.inspect` shows while it asks (docs/APPS.md).
+        for (state, dialog) in [
+            (json!({"dialogs": [{"id": "discard", "kind": "unsavedChanges"}]}), Some("discard")),
+            (json!({"dialog": "saveChanges"}), Some("saveChanges")),
+            (json!({"dialog": {"id": "saveChanges", "document": "poster.svg"}}), Some("saveChanges")),
+            (json!({"pending": "saveChanges"}), Some("saveChanges")),
+            (json!({"ui": {"modal": {"name": "quitPrompt"}}}), Some("quitPrompt")),
+            (json!({"dialogs": [{"id": "export", "kind": "file"}], "document": {"title": "Unsaved poster"}}), None),
+            (json!({"dialog": null, "dialogs": []}), None),
+            (json!({"app": "vectorcraft"}), None),
+        ] {
+            assert_eq!(unsaved_dialog(&state).as_deref(), dialog, "{state}");
+        }
+        let risk = |params: Value| click_risk(&params).map(|(risk, _)| risk);
+        assert_eq!(risk(json!({"id": "button:quitAnyway"})), Some(Risk::Discard));
+        assert_eq!(risk(json!({"dialog": "discard", "choice": "dontSave"})), Some(Risk::Discard));
+        assert_eq!(risk(json!({"widget": "Don't Save"})), Some(Risk::Discard));
+        assert_eq!(risk(json!({"field": "discard", "value": true})), Some(Risk::Discard));
+        assert_eq!(risk(json!({"field": "discard", "value": false})), None);
+        assert_eq!(risk(json!({"dialog": "export", "choice": "save"})), None);
+        assert_eq!(risk(json!({"x": 10, "y": 20})), None);
+        assert!(is_click_call("ui.click") && is_click_call("click") && !is_click_call("ui.key"));
+    }
 
     #[test]
     fn official_tools() {

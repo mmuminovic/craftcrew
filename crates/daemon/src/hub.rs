@@ -46,6 +46,8 @@ fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {
     Hub::new(hub_task(d, task))
         .with_max_narration_chars(usize::try_from(config.narration.max_chars).unwrap_or(usize::MAX))
         .with_limits(config.hub.limits())
+        // A new file in CraftCrew's own folder (settings, skills, tokens) is asked about.
+        .with_guarded(d.paths.home())
 }
 
 /// The hub and its backend for the task `task_id` (for a transfer task, too).

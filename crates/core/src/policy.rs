@@ -21,10 +21,18 @@
 //!    without it, and a harmless-looking call is risky with one (`ui.dialog.set {field:
 //!    "discard", value: true}`).
 //! 2. **Paths**: a call that writes a file is risky (overwrite) when it writes over an existing
-//!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file anywhere, is a change.
+//!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file elsewhere, is a
+//!    change, except in a place where a new file changes how the computer or its programs
+//!    behave ([`Policy::sensitive`]: the home folder's dot-files, `~/Library/LaunchAgents`,
+//!    CraftCrew's own folder, `/Applications`, the system's folders): there it is risky too.
 //!    A write whose target cannot be checked (no path, a relative one, `$1.path`) stays as
 //!    classified.
-//! 3. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
+//! 3. **Real input**: a key press that is a quit or close shortcut (Cmd+Q, Alt+F4, Cmd+W) and a
+//!    click on the button that drops unsaved work are risky as the commands they stand for
+//!    (`craftcrew_craft::capabilities::{key_risk, click_risk}`); a click by coordinates or a key
+//!    press while the prompt about unsaved work is open is decided by
+//!    [`Policy::input_over_dialog`] (the hub looks at `ui.inspect` first).
+//! 4. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
 //!    `calls: […]`): every step is decided, a batch inside a batch too, and the strictest
 //!    decision wins. A batch with a step that names no command is refused.
 //!
@@ -37,7 +45,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use craftcrew_craft::capabilities::classify;
+use craftcrew_craft::capabilities::{classify, click_risk, is_click_call, is_key_call, key_risk};
 use craftcrew_proto::ipc::CommandInfo;
 use craftcrew_proto::{CommandKind, CraftApp, PermissionMode, Risk};
 use serde_json::Value;
@@ -129,11 +137,145 @@ pub fn effective_mode(task: Option<PermissionMode>, app: CraftApp, config: &Conf
 #[derive(Debug, Clone)]
 pub struct Policy {
     workspace: PathBuf,
+    /// The user's home folder (`None`: not known, so nothing under it is told apart).
+    home: Option<PathBuf>,
+    /// More folders where a new file is risky: CraftCrew's own (`~/.craftcrew` or wherever
+    /// `CRAFTCREW_HOME` points).
+    guarded: Vec<PathBuf>,
+}
+
+/// Folders under the home folder, besides its dot-files, where a new file is run or loaded by
+/// the system without anyone opening it.
+const HOME_SENSITIVE: &[(&str, &str)] = &[
+    ("Library/LaunchAgents", "where programs that start at login are kept"),
+    ("Library/LaunchDaemons", "where programs that start with the system are kept"),
+    ("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "where programs that start at login are kept"),
+];
+
+/// Folders of the system and of its programs.
+#[cfg(unix)]
+const SYSTEM_FOLDERS: &[&str] = &[
+    "/Applications",
+    "/System",
+    "/Library",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/opt",
+    "/boot",
+    "/lib",
+    "/lib64",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/private/etc",
+    "/var/root",
+    "/var/db",
+    "/private/var/root",
+    "/private/var/db",
+];
+
+/// The system's folders: the unix ones as they are, the Windows ones from the environment.
+fn system_folders() -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        SYSTEM_FOLDERS.iter().map(PathBuf::from).collect()
+    }
+    #[cfg(windows)]
+    {
+        ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]
+            .iter()
+            .filter_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from))
+            .collect()
+    }
 }
 
 impl Policy {
+    /// The policy for the workspace `workspace`, with the home folder of whoever runs this.
     pub fn new(workspace: impl Into<PathBuf>) -> Self {
-        Self { workspace: workspace.into() }
+        Self { workspace: workspace.into(), home: crate::paths::user_home().ok(), guarded: Vec::new() }
+    }
+
+    /// With `home` as the user's home folder.
+    pub fn with_home(mut self, home: impl Into<PathBuf>) -> Self {
+        self.home = Some(home.into());
+        self
+    }
+
+    /// With `folder` as one more place where a new file is risky (CraftCrew's own folder).
+    pub fn with_guarded(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.guarded.push(folder.into());
+        self
+    }
+
+    /// Why a new file at `path` (absolute, outside the workspace) is more than a change: the
+    /// place holds settings, keys, programs or what starts by itself. `None`: a place for files
+    /// (`~/Pictures`, a material folder, a temporary folder).
+    pub fn sensitive(&self, path: &Path) -> Option<String> {
+        // As written and as it resolves: a link may lead into such a place.
+        let spellings = [lexical(path), resolve(&lexical(path))];
+        let within = |folder: &Path| {
+            let folders = [lexical(folder), resolve(&lexical(folder))];
+            spellings.iter().any(|p| folders.iter().any(|f| p.starts_with(f)))
+        };
+        if let Some(folder) = self.guarded.iter().find(|f| within(f)) {
+            return Some(format!("in CraftCrew's own folder {}, where its settings, skills and tokens are", folder.display()));
+        }
+        if let Some(home) = &self.home {
+            let homes = [lexical(home), resolve(&lexical(home))];
+            // What the path is called right under the home folder, in either spelling.
+            let firsts = spellings.iter().flat_map(|p| homes.iter().filter_map(|h| p.strip_prefix(h).ok()));
+            let mut firsts = firsts.filter_map(|rest| rest.components().next()).filter_map(|c| c.as_os_str().to_str());
+            if let Some(first) = firsts.find(|first| first.starts_with('.')) {
+                return Some(format!("among the home folder's dot-files (`~/{first}`), where settings, keys and start-up files are"));
+            }
+            if let Some((folder, what)) = HOME_SENSITIVE.iter().find(|(folder, _)| within(&home.join(folder))) {
+                return Some(format!("in `~/{folder}`, {what}"));
+            }
+        }
+        system_folders().iter().find(|f| within(f)).map(|folder| format!("in {}, a folder of the system or of its programs", folder.display()))
+    }
+
+    /// A click by coordinates or a key press sent to `app` while its prompt about unsaved work
+    /// (`dialog`, as `ui.inspect` names it) is open: it may be the answer that drops the work,
+    /// so it is risky as closing without saving is.
+    pub fn input_over_dialog(&self, mode: PermissionMode, app: CraftApp, dialog: &str) -> Decision {
+        let reason = format!("{}: real input while the prompt about unsaved changes (`{dialog}`) is open may drop the changes", app.display_name());
+        match mode {
+            PermissionMode::Dangerous => Decision::Allow,
+            PermissionMode::Standard => Decision::NeedsApproval { reason, risk: Some(Risk::Discard) },
+            PermissionMode::Auto => Decision::Deny { reason: format!("{reason} — in Auto mode risky actions are denied without asking") },
+            PermissionMode::Read => Decision::Deny { reason: format!("{reason} — the Read only mode allows only reading") },
+        }
+    }
+
+    /// The folders inside the workspace that `call` needs before it can write: the folder of
+    /// each file it writes, and each folder it writes into. Only for targets the path check
+    /// reads (absolute paths under known keys); a batch's steps too.
+    pub fn folders_needed(&self, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) -> Vec<PathBuf> {
+        let Ok((method, params)) = normalize(app, call.method, call.params) else { return Vec::new() };
+        let call = AppCall::new(&method, &params);
+        let (id, params) = call.target();
+        let workspace = resolve(&self.workspace);
+        let mut folders = Vec::new();
+        let mut collect = |id: &str, params: &Value, class: Classification| {
+            for target in write_targets(id, params, class.risk == Some(Risk::Overwrite)) {
+                let Some(path) = target.value.as_str().map(Path::new).filter(|p| p.is_absolute()).map(lexical) else { continue };
+                if !resolve(&path).starts_with(&workspace) {
+                    continue;
+                }
+                let folder = if target.folder { Some(path) } else { path.parent().map(Path::to_path_buf) };
+                if let Some(folder) = folder.filter(|f| !folders.contains(f)) {
+                    folders.push(folder);
+                }
+            }
+        };
+        collect(id, params, class.cloned().unwrap_or_else(|| classify(app, id).into()));
+        for (step, step_params) in batch_steps(params) {
+            collect(step, step_params, classify(app, step).into());
+        }
+        folders
     }
 
     /// Decide `call` to `app` in `mode`. `class` is the call's classification from the app's
@@ -231,6 +373,17 @@ impl Policy {
         let mut harmless = CommandKind::Modify;
         // The call replaces an existing file on purpose: the path does not make it harmless.
         let mut on_purpose = false;
+        // Real input that stands for a risky command.
+        let input = if is_key_call(id) {
+            key_risk(params)
+        } else if is_click_call(id) {
+            click_risk(params)
+        } else {
+            None
+        };
+        if let Some((risk, note)) = input {
+            class = risky(risk, note);
+        }
         if let Some(rule) = PARAM_RULES.iter().find(|r| r.app.is_none_or(|a| a == app) && r.command == id) {
             if let Effect::OnlyRiskyWhen(otherwise) | Effect::OnPurpose(otherwise) = rule.effect {
                 harmless = otherwise;
@@ -257,6 +410,9 @@ impl Policy {
                     let why = format!("{} already exists outside {}", path.display(), self.workspace.display());
                     return (risky(Risk::Overwrite, ""), Some(why));
                 }
+                Write::Sensitive(path, place) => {
+                    return (risky(Risk::Profile, ""), Some(format!("{} is {place}", path.display())));
+                }
             }
         }
         // Every target checked and none overwrites a file outside the workspace: a change.
@@ -276,6 +432,10 @@ impl Policy {
         if resolve(&path).starts_with(resolve(&self.workspace)) {
             return Write::Safe;
         }
+        // A new file is a change, except where it changes how the computer behaves.
+        if let Some(place) = self.sensitive(&path) {
+            return Write::Sensitive(path, place);
+        }
         let Ok(meta) = std::fs::symlink_metadata(&path) else { return Write::Safe };
         // A folder outside the workspace only matters when files in it may be replaced.
         if target.folder && meta.is_dir() && !overwrite_existing { Write::Safe } else { Write::OverExisting(path) }
@@ -286,6 +446,8 @@ enum Write {
     Safe,
     Unverifiable,
     OverExisting(PathBuf),
+    /// In a place where a new file is risky too, and what the place is.
+    Sensitive(PathBuf, String),
 }
 
 fn risky(risk: Risk, note: &'static str) -> Classification {

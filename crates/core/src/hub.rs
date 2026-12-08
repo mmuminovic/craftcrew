@@ -569,6 +569,13 @@ impl Hub {
         Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS, limits: HubLimits::default() }
     }
 
+    /// With `folder` as a place where a new file is risky too: CraftCrew's own folder
+    /// ([`Policy::with_guarded`]).
+    pub fn with_guarded(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.policy = self.policy.with_guarded(folder);
+        self
+    }
+
     /// Other limits on what an answer carries than the defaults.
     pub fn with_limits(mut self, limits: HubLimits) -> Self {
         self.limits = limits;
@@ -1244,7 +1251,43 @@ impl Hub {
         list.commands.iter().find(|c| c.id == id).map(Classification::from)
     }
 
-    /// The policy's decision for `method params` on `app`; `Ok(read_only)` when allowed.
+    /// A click by coordinates or a key press is real input: what it does depends on what is on
+    /// the screen. While the app's prompt about unsaved work is open it may be the answer that
+    /// drops the work, so the app's state is read first and the input decided as that
+    /// ([`Policy::input_over_dialog`]). Only where a risky action is asked about or refused
+    /// (Standard, Auto); input that is risky by itself (Cmd+Q, a named "Don't Save") is decided
+    /// with the call, and Escape only cancels.
+    fn input_guard(&self, backend: &mut dyn HubBackend, app: CraftApp, key: &str, params: &Value) -> Result<(), String> {
+        use craftcrew_craft::capabilities::{click_risk, is_click_call, is_key_call, key_cancels, key_risk, unsaved_dialog};
+        let mode = backend.mode(app);
+        if !matches!(mode, PermissionMode::Standard | PermissionMode::Auto) {
+            return Ok(());
+        }
+        let blind = (is_key_call(key) && !key_cancels(params) && key_risk(params).is_none())
+            || (is_click_call(key) && params.get("x").is_some() && click_risk(params).is_none());
+        if !blind {
+            return Ok(());
+        }
+        // An app that cannot say what it shows is not held up by that.
+        let Ok(state) = backend.call(app, "ui.inspect", json!({}), true) else { return Ok(()) };
+        let Some(dialog) = unsaved_dialog(&state) else { return Ok(()) };
+        self.settle(backend, app, key, params, self.policy.input_over_dialog(mode, app, &dialog))
+    }
+
+    /// The folders inside the workspace an allowed call writes into, made before it is sent: an
+    /// app does not make them, and "no such folder" was the most common failed call.
+    fn make_folders(&self, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) {
+        for folder in self.policy.folders_needed(app, call, class) {
+            if !folder.is_dir()
+                && let Err(e) = std::fs::create_dir_all(&folder)
+            {
+                log::warn!("hub: the folder {} could not be made: {e}", folder.display());
+            }
+        }
+    }
+
+    /// The policy's decision for `method params` on `app`; `Ok(read_only)` when allowed. An
+    /// allowed call's folders in the workspace are made ([`Hub::make_folders`]).
     pub(crate) fn allowed(
         &self,
         backend: &mut dyn HubBackend,
@@ -1262,13 +1305,19 @@ impl Hub {
         // A batch's steps as the app's list classifies them (with the user's reviews).
         let list = if crate::policy::batch_steps(step_params).is_empty() { None } else { backend.commands(app, None).ok() };
         let steps = |id: &str| list.as_ref().and_then(|l| l.commands.iter().find(|c| c.id == id)).map(Classification::from);
-        match self.policy.decide_with(mode, app, &call, class, &steps) {
+        self.input_guard(backend, app, key, step_params)?;
+        let read_only = match self.policy.decide_with(mode, app, &call, class, &steps) {
             Decision::Allow => {
                 let kind = class.map_or_else(|| craftcrew_craft::capabilities::classify(app, key).kind, |c| c.kind);
-                Ok(kind == CommandKind::Read)
+                kind == CommandKind::Read
             }
-            decision => self.settle(backend, app, key, params, decision).map(|()| false),
-        }
+            decision => {
+                self.settle(backend, app, key, params, decision)?;
+                false
+            }
+        };
+        self.make_folders(app, &call, class);
+        Ok(read_only)
     }
 
     /// A decision carried out: allowed, refused with the reason, or asked of the user (and
@@ -2332,6 +2381,101 @@ mod tests {
 
     fn texts(r: &ToolResult) -> Vec<&str> {
         r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect()
+    }
+
+    /// The folder a call writes into is made before the call goes out, when it is in the
+    /// workspace and the call is allowed; outside the workspace nothing is made.
+    #[test]
+    fn the_folder_of_a_write_in_the_workspace_is_made_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (workspace, outside) = (tmp.path().join("CraftCrew"), tmp.path().join("Desktop"));
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let mut t = task(&[CraftApp::VectorCraft], &workspace.join("tasks/t"));
+        t.workspace.clone_from(&workspace);
+        let hub = Hub::new(t);
+        let mut backend = Recording::new(PermissionMode::Standard);
+        let export = |path: &Path| json!({"app": "vectorcraft", "command": "document.export", "params": {"path": path, "format": "png"}});
+
+        let inside = workspace.join("tasks/t/a/b/c.png");
+        assert!(!hub.call(&mut backend, "app_execute", &export(&inside)).is_error);
+        assert!(workspace.join("tasks/t/a/b").is_dir(), "the file's folder, not the file");
+        assert!(!inside.exists());
+        // A folder the command writes into; a batch's steps; a screenshot to a path.
+        let frames = workspace.join("tasks/t/frames");
+        assert!(
+            !hub.call(&mut backend, "app_execute", &json!({"app": "vectorcraft", "command": "export.slices", "params": {"outDir": frames}})).is_error
+        );
+        assert!(frames.is_dir());
+        let batch = json!({"app": "vectorcraft", "command": "command.batch", "params": {"commands": [
+            {"command": "shape.rect", "params": {}},
+            {"command": "document.export", "params": {"path": workspace.join("tasks/t/batch/one.svg")}}]}});
+        assert!(!hub.call(&mut backend, "app_execute", &batch).is_error);
+        assert!(workspace.join("tasks/t/batch").is_dir());
+        let shot = json!({"app": "vectorcraft", "method": "ui.render", "params": {"path": workspace.join("tasks/t/renders/page.png")}});
+        assert!(!hub.call(&mut backend, "app_call", &shot).is_error);
+        assert!(workspace.join("tasks/t/renders").is_dir());
+        // Reading a file makes nothing.
+        let open = json!({"app": "vectorcraft", "command": "file.open", "params": {"path": workspace.join("tasks/t/missing/logo.svg")}});
+        assert!(!hub.call(&mut backend, "app_execute", &open).is_error);
+        assert!(!workspace.join("tasks/t/missing").exists());
+
+        // Outside the workspace: sent as before, and no folder is made.
+        let elsewhere = outside.join("new/poster.png");
+        assert!(!hub.call(&mut backend, "app_execute", &export(&elsewhere)).is_error);
+        assert!(!outside.join("new").exists());
+        assert_eq!(backend.sent.len(), 6);
+
+        // A call that is refused makes nothing either.
+        let mut read_only = Recording::new(PermissionMode::Read);
+        let refused = hub.call(&mut read_only, "app_execute", &export(&workspace.join("tasks/t/refused/c.png")));
+        assert!(refused.is_error && !workspace.join("tasks/t/refused").exists());
+    }
+
+    /// A click by coordinates or a key press while the app asks about unsaved work is asked
+    /// about (Standard) or refused (Auto); Escape and Dangerous go through; nothing is looked
+    /// up for other calls.
+    #[test]
+    fn real_input_over_the_prompt_about_unsaved_work() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], tmp.path()));
+        let click = json!({"app": "vectorcraft", "action": "click", "x": 420, "y": 300});
+        let enter = json!({"app": "vectorcraft", "action": "key", "key": "Enter"});
+        let methods = |b: &Recording| b.sent.iter().map(|(m, _)| m.clone()).collect::<Vec<_>>();
+
+        // Nothing is open: the state is read, then the input goes out.
+        let mut backend = Recording::new(PermissionMode::Standard);
+        assert!(!hub.call(&mut backend, "app_ui", &click).is_error);
+        assert_eq!(methods(&backend), ["ui.inspect", "ui.click"]);
+        assert!(backend.asked.is_empty());
+
+        // The prompt is open.
+        let mut backend = Recording::new(PermissionMode::Standard);
+        backend.reply = Some(json!({"dialog": "saveChanges", "document": {"dirty": true}}));
+        for input in [&click, &enter] {
+            let r = hub.call(&mut backend, "app_ui", input);
+            assert!(r.is_error && texts(&r)[0].contains("the prompt about unsaved changes (`saveChanges`) is open"), "{:?}", texts(&r));
+        }
+        assert_eq!(backend.asked, ["ui.click", "ui.key"]);
+        assert_eq!(methods(&backend), ["ui.inspect", "ui.inspect"], "nothing reached the app but the look");
+        // Escape cancels the prompt, a command and a named button are decided as themselves.
+        assert!(!hub.call(&mut backend, "app_ui", &json!({"app": "vectorcraft", "action": "key", "key": "Escape"})).is_error);
+        assert!(!hub.call(&mut backend, "app_execute", &json!({"app": "vectorcraft", "command": "shape.rect", "params": {"x": 1}})).is_error);
+        assert_eq!(methods(&backend)[2..], ["ui.key", "engine.execute"]);
+        let quit = hub.call(&mut backend, "app_ui", &json!({"app": "vectorcraft", "action": "key", "key": "q", "modifiers": ["cmd"]}));
+        assert!(quit.is_error && texts(&quit)[0].contains("`ui.key` quits the app"), "{:?}", texts(&quit));
+        assert_eq!(backend.sent.len(), 4, "Cmd+Q is asked about as it is, without a look");
+
+        let mut auto = Recording::new(PermissionMode::Auto);
+        auto.reply = Some(json!({"dialogs": [{"id": "discard", "kind": "unsavedChanges"}]}));
+        let r = hub.call(&mut auto, "app_ui", &click);
+        assert!(r.is_error && texts(&r)[0].contains("in Auto mode risky actions are denied without asking"), "{:?}", texts(&r));
+        assert!(auto.asked.is_empty());
+
+        let mut dangerous = Recording::new(PermissionMode::Dangerous);
+        dangerous.reply = Some(json!({"dialog": "saveChanges"}));
+        assert!(!hub.call(&mut dangerous, "app_ui", &click).is_error);
+        assert_eq!(methods(&dangerous), ["ui.click"], "nothing is checked in Dangerous");
     }
 
     /// `app_wait` only asks: it runs in every mode, sends nothing to the app, and hands the job,

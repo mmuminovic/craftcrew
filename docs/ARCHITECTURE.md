@@ -198,6 +198,27 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
+- **Where a new file goes:** a new file inside `~/CraftCrew` or anywhere a person keeps files
+  (`~/Pictures`, the folder with the user's material) is a plain change. A new file where it
+  changes how the computer or its programs behave is risky like an overwrite: among the home
+  folder's dot-files (`~/.zshrc`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.config`, `~/.craftcrew`),
+  in `~/Library/LaunchAgents`, in CraftCrew's own folder wherever `CRAFTCREW_HOME` puts it, in
+  `/Applications` and in the system's folders (`/System`, `/Library`, `/usr`, `/etc`, `/opt`, …;
+  on Windows the Windows, Program Files and ProgramData folders). Standard asks ("… is among the
+  home folder's dot-files"), Auto refuses, Dangerously skip permissions is unchanged
+  (`craftcrew_core::policy::Policy::sensitive`). A link that leads into such a place counts as
+  the place.
+- **Real input:** `ui.key` and `ui.click` (and the official servers' `key`, `press_key`,
+  `click` tools) do whatever is on the screen, so they are decided by what they stand for. A
+  quit or close shortcut (Cmd+Q, Ctrl+Q, Alt+F4; Cmd+W, Ctrl+W, Ctrl+F4, with Shift or Alt too)
+  is risky as quitting or closing is, and so is a click that names the button that drops unsaved
+  work. Before any other key press or click by coordinates the hub reads `ui.inspect` (Standard
+  and Auto only): while the app's prompt about unsaved changes is open, the input may be its
+  answer, so it is asked about or refused; Escape goes through.
+- **Folders that are not there yet:** before an allowed call is sent, the hub makes the folder
+  of each file it writes inside `~/CraftCrew` (and each folder it writes into). An app does not
+  make folders, and a missing one was the most common failed call. Outside `~/CraftCrew` nothing
+  is made.
 - **New commands not reviewed yet:** a command new in an installed version that the rules take
   for an edit only by default, with a suspicious word in its id or parameters (`delete`,
   `replace`, `load`, `publish`, …; `docs/APPS.md` § How CraftCrew knows what each version can do),
