@@ -551,6 +551,10 @@ through CraftCrew's tools in the apps.
     self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
     skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
     `pitch-deck`…) bring it along;
+  - `web-images` — images for a website: the format per image (WebP, AVIF, JPEG, PNG, SVG), the
+    shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
+    favicon and app icon set, names and alt text, exported from the apps into `web/` with
+    `alt.md` and every file measured;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
@@ -635,7 +639,8 @@ through CraftCrew's tools in the apps.
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). `copywriting` adapts marketingskills
-  and founder-skills by Ognjen Gatalo (MIT). The licenses and sources are in
+  and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and claude-seo by
+  AgriciDaniel (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

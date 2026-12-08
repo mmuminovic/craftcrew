@@ -303,6 +303,11 @@ Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
   of **founder-skills** by Ognjen Gatalo (https://github.com/ognjengt/founder-skills): two complete
   versions on two different frameworks with one recommendation, and the choice of a framework by
   awareness, length and angle. Rewritten as one skill that names no program, for any language.
+- `web-images` adapts the image optimization part of the `image` skill of **marketingskills** (the
+  format guide, the checklist, the link preview) and the image checks of the `seo-images` skill of
+  **claude-seo** by AgriciDaniel (https://github.com/AgriciDaniel/claude-seo): weight targets by
+  place, alt text, file names, and what the page's markup needs. Rewritten for export through the
+  ArtCraft apps, without its programs and scripts.
 
 They are used under the MIT License (the text is above, under marketingskills), with these
 copyright lines:
@@ -311,4 +316,5 @@ copyright lines:
 Copyright (c) 2025 Corey Haines
 Copyright (c) 2026 Ognjen Gatalo
 Copyright (c) 2026 Profound
+Copyright (c) 2026 agricidaniel
 ```
