@@ -1073,6 +1073,59 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
   dependency registry (`craftcrew_core::deps`) replaces this lookup.
 
+## Speech to text
+
+What is said in a recording, with when each word is heard: the hub tool `transcribe {path,
+language?, name?}` (rules in `craftcrew_core::transcript`, the work in
+`craftcrew_daemon::transcribe`, types in `craftcrew_proto::transcript`). Nothing leaves the
+computer: the speech model is whisper.cpp's, run by `whisper-cli`.
+
+- **Who has it:** every task, also one without apps (a session's coordinator, a talk-only
+  message), like the media tools. It is decided by the strictest mode of the task's apps (without
+  apps: the task's own): refused in `read`, since it writes files; otherwise it runs without
+  asking, because it only writes new files into the task's assets folder.
+- **Which file:** `path` is absolute or relative to the task folder, then the assets folder; after
+  following links it must be inside what the media tools may read (the task's folders, its
+  material, the workspace). In the Dangerous mode any file is read. `language` is two or three
+  letters (`en-US` → `en`; left out or `auto`: the model finds out); `name` is letters, digits,
+  `-`, `_` (default: the recording's own name).
+- **The work** (`transcribe::transcribe`): `ffmpeg -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le`
+  makes the first sound track a WAV in `~/.craftcrew/cache/transcribe/<run>/` (removed afterwards;
+  one left by a daemon that died goes after an hour), then `whisper-cli -m <model> -f <wav> -l
+  <language|auto> -ml 1 -sow -oj -pp` writes one JSON entry a word. Notes of what is no speech
+  (`[BLANK_AUDIO]`, `(music)`, `*laughs*`, `♪`) are left out and a mark standing alone joins the
+  word before it. Both programs together get ten minutes (`CRAFTCREW_TRANSCRIBE_TIMEOUT_MS`), a
+  minute less than the hub's bridge waits; they are stopped when the task is cancelled.
+  `whisper-cli`'s percent is passed on through `official::report_progress` (at most every 3 s),
+  the place the task's progress events come from.
+- **The files**, beside each other in the assets folder under the first name none of the three
+  has (`talk`, `talk-2`, …), never over a file: `<name>.srt` (`craftcrew_tts::srt`, as the
+  narrator's), `<name>.words.json` (`craftcrew_proto::captions::Words`, the form the narrator
+  writes) and `<name>.txt` (a new paragraph after each pause of 2 s). The answer is `{srt, words,
+  text, language, word_count, duration_s, model, source, note}` (and `filmcraft`: how to hand the
+  words to FilmCraft, in a task that has it); each file is a `FileWritten` event; the audit record
+  is `transcribe {task, source, srt, words, text, language, duration_ms, word_count, model,
+  seconds}`. A recording without a sound track, or one in which nothing was heard, is an error
+  and writes nothing.
+- **What is missing:** the programs and the model come only from the dependency registry
+  (`deps::find` of `ffmpeg`, `whisper`, `whisper-model`). Without one of them the agent gets
+  "Speech to text is not ready on this computer: … Tell the user: Settings › Media tools (or
+  `craftcrew deps install whisper whisper-model`) installs it …" and the user, once per task, an
+  `Error` event of the task with the same command. `transcribe` installs nothing.
+- **Into FilmCraft:** `transcript.set {item, transcript}` whose `transcript` is a string is taken
+  as the path of a `.words.json` of the task (what `transcribe` or `narrate` wrote; relative to
+  the assets folder, then the task folder; at most 16 MiB): the hub decides the call as the agent
+  wrote it and then sends the words in its place, as FilmCraft takes them
+  (`craftcrew_proto::transcript::film_transcript`: `{language?, speakers: [{name: "Speaker 1"}],
+  words: [{text, start, end, speaker: 0}]}`, times in ticks, 254 016 000 per millisecond). An
+  agent could not write them out itself: an hour of speech is some nine thousand words. After it
+  `transcript.inspect`, `transcript.removePauses`, `transcript.removeFillers` and
+  `transcript.createCaptions` work on CraftCrew's transcript, so FilmCraft's own speech model is
+  not needed (tried with `filmcraft-cli` 0.20.1 on a headless project).
+- **Tests** need no model: `craftcrew_testkit::fake_media::fake_whisper` writes what
+  `set_fake_transcript` says (`whisper_transcript` builds it); the registry's variables
+  `CRAFTCREW_WHISPER` and `CRAFTCREW_WHISPER_MODEL` point the daemon at it.
+
 ## References from the web
 
 The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`, the download in

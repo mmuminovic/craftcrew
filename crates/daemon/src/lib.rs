@@ -35,6 +35,7 @@ mod sessions;
 mod settings;
 mod started;
 mod templates;
+mod transcribe;
 mod transfer;
 mod updates;
 
@@ -178,6 +179,8 @@ pub struct Daemon {
     deps: deps::State,
     /// The media engine's server per task (`media`).
     media: media::State,
+    /// Whose user was told that speech to text is not installed (`transcribe`).
+    transcribe: transcribe::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
     methods: Vec<String>,
@@ -296,6 +299,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         narration: narration::State::default(),
         deps: deps::State::default(),
         media: media::State::default(),
+        transcribe: transcribe::State::default(),
         settings: settings::State::default(),
         methods: registry.names(),
     };

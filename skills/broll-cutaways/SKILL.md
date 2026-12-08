@@ -51,8 +51,12 @@ are examples; they change between versions), and run them with `app_execute`.
 2. **The words and their times.** `transcript.generate` with `items` (the base) and `language`,
    then `transcript.inspect`: the words with `start` and `end` in ticks (254 016 000 000 a
    second; divide). `transcript.search` with `query` finds a word. If it reports no speech
-   model, `transcript.models` lists them; downloading one (`transcript.downloadModel`) may need
-   the user's approval, otherwise use an `.srt`. From an `.srt`: `captions.import` with `path`,
+   model (`transcript.models` lists them), use the tool `transcribe` with the base's `path`: it
+   writes an `.srt`, a `.txt` and a `.words.json` with every word's `start_ms` and `end_ms`,
+   and `transcript.set` with `item` (the base's id in `project.inspect`) and `transcript` (the
+   path of that `.words.json`) puts those words into FilmCraft, so `transcript.inspect` and
+   `transcript.search` work. Downloading FilmCraft's own model (`transcript.downloadModel`) may
+   need the user's approval. From an `.srt` the user gave: `captions.import` with `path`,
    then `captions.list` for the timings (whole lines, not words: cut on line boundaries, or at a
    pause inside a line you can hear). Check a few times against the picture (`file.exportFrame`
    at a word's start).

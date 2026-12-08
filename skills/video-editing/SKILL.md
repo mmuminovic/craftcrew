@@ -43,10 +43,18 @@ sizes and safe areas).
    A delivery of another shape gets its own sequence later (› Another format).
 4. **Heavy sources** (4K, long recordings, high bit rates): `media.createProxies` with `items` and
    `preset: "h264_half"`; you cut on the proxies and the export uses the originals.
-5. **The words.** For anything with speech: `transcript.models` (is a speech model there?), then
-   `transcript.generate` with `items` and `language` (`"auto"` when you do not know), and
-   `transcript.inspect` for the text with times. Without a model, say so: `transcript.downloadModel`
-   is a download the user decides on. The transcript is your map: every cut below is found in it.
+5. **The words.** For anything with speech: the tool `transcribe` with the recording's `path`
+   (and `language` when you know it) writes an `.srt`, a `.words.json` (every word with
+   `start_ms` and `end_ms`) and a `.txt` into the assets folder, with the speech model on this
+   computer and without an app; read the `.txt` first. Give FilmCraft the same words:
+   `transcript.set` with `item` (the clip's id in `project.inspect`) and `transcript` (the path
+   of the `.words.json`; the hub sends the words in FilmCraft's ticks), then `transcript.inspect`
+   shows them on the timeline and the transcript commands of › Shorten and clean work on them.
+   FilmCraft's own `transcript.generate` with `items` and `language` does the same when
+   `transcript.models` shows a speech model there. When `transcribe` says the speech model is
+   missing, tell the user what it says (they install it in Settings › Media tools):
+   `transcript.downloadModel` is a download the user decides on too. The transcript is your map:
+   every cut below is found in it.
 
 ## 2. In the app or with a media tool
 
