@@ -7,7 +7,11 @@
 //! - every name starting with `CLAUDE_CODE_USE_` (Bedrock, Vertex, Foundry, …) or `GOOGLE_GENAI_USE_`
 //!   (Vertex AI);
 //! - Google's API and Cloud credentials ([`GOOGLE_VARS`]): with one of them `agy` and Google's
-//!   libraries bill a Gemini API key or a Cloud project instead of the Google AI Pro/Ultra plan.
+//!   libraries bill a Gemini API key or a Cloud project instead of the Google AI Pro/Ultra plan;
+//! - the other ways to another endpoint or credential that no pattern matches ([`OTHER_VARS`]).
+//!
+//! Names are compared without regard to case: on Windows `anthropic_api_key` is the same variable
+//! as `ANTHROPIC_API_KEY`, and nothing an agent needs differs from a removed name only by case.
 //!
 //! Variables that do not change billing, such as `ANTHROPIC_MODEL` or `GEMINI_MODEL`, stay.
 
@@ -48,6 +52,23 @@ pub const GOOGLE_VARS: &[&str] = &[
     "CLOUDSDK_CORE_PROJECT",
 ];
 
+/// Other ways to a different endpoint or credential, found in the CLIs' binaries (Claude Code
+/// 2.1.339, codex-cli 0.171.0, agy 1.5.25), whose names end in none of [`BILLING_SUFFIXES`]: an API
+/// base address and a key passed as a file descriptor (Claude Code), a socket and extra request
+/// headers for another gateway (Anthropic's SDK), identity token files for workload identity
+/// (Anthropic's and OpenAI's SDKs), another address for refreshing Codex's sign-in, and a Cloud
+/// project for `agy`.
+pub const OTHER_VARS: &[&str] = &[
+    "CLAUDE_CODE_API_BASE_URL",
+    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "ANTHROPIC_UNIX_SOCKET",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_IDENTITY_TOKEN_FILE",
+    "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+    "OPENAI_IDENTITY_TOKEN_FILE",
+    "ANTIGRAVITY_PROJECT_ID",
+];
+
 /// The ElevenLabs key under the names its tools read: the narrator calls ElevenLabs itself, so an
 /// agent never needs it (docs/ARCHITECTURE.md › Narration).
 pub const NARRATION_VARS: &[&str] = &["ELEVENLABS_API_KEY", "XI_API_KEY"];
@@ -58,14 +79,17 @@ const BILLING_SUFFIXES: &[&str] = &["KEY", "TOKEN", "BASE_URL"];
 /// Google's Vertex AI.
 const PROVIDER_SWITCHES: &[&str] = &["CLAUDE_CODE_USE_", "GOOGLE_GENAI_USE_"];
 
-/// Whether an agent must never see the variable `name`.
+/// Whether an agent must never see the variable `name` (in any case).
 pub fn is_removed(name: &str) -> bool {
-    is_billing(name) || NARRATION_VARS.contains(&name)
+    is_billing(name) || NARRATION_VARS.contains(&name.to_ascii_uppercase().as_str())
 }
 
-/// Whether `name` would bill an API instead of the subscription (what `doctor` warns about).
+/// Whether `name` (in any case) would bill an API instead of the subscription (what `doctor`
+/// warns about).
 pub fn is_billing(name: &str) -> bool {
-    if REMOVED_VARS.contains(&name) || GOOGLE_VARS.contains(&name) || PROVIDER_SWITCHES.iter().any(|s| name.starts_with(s)) {
+    let name = name.to_ascii_uppercase();
+    let name = name.as_str();
+    if [REMOVED_VARS, GOOGLE_VARS, OTHER_VARS].iter().any(|list| list.contains(&name)) || PROVIDER_SWITCHES.iter().any(|s| name.starts_with(s)) {
         return true;
     }
     PROVIDER_PREFIXES.iter().filter_map(|prefix| name.strip_prefix(prefix)).any(|rest| BILLING_SUFFIXES.iter().any(|suffix| rest.ends_with(suffix)))
@@ -197,11 +221,64 @@ mod tests {
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS_X",
             "CLAUDE_CONFIG_DIR",
             "MY_ANTHROPIC_API_KEY",
-            "anthropic_api_key",
+            "my_anthropic_api_key",
             "ANTHROPIC_API_KEY_FILE",
             "PATH",
             "HOME",
         ] {
+            assert!(!is_removed(name), "{name}");
+        }
+    }
+
+    /// On Windows a variable is the same in any case, so the names are compared that way.
+    #[test]
+    fn names_are_compared_without_regard_to_case() {
+        for name in [
+            "anthropic_api_key",
+            "Anthropic_Api_Key",
+            "openai_base_url",
+            "Codex_Access_Token",
+            "claude_code_use_bedrock",
+            "google_genai_use_vertexai",
+            "Google_Application_Credentials",
+            "agy_adc_auth",
+            "gemini_api_key",
+        ] {
+            assert!(is_billing(name) && is_removed(name), "{name}");
+        }
+        for name in ["elevenlabs_api_key", "Xi_Api_Key"] {
+            assert!(is_removed(name) && !is_billing(name), "{name}");
+        }
+        for name in ["anthropic_model", "Path", "codex_home", "gemini_model"] {
+            assert!(!is_removed(name), "{name}");
+        }
+        // Whatever the case, the variable is gone and reported under the name it had.
+        let base = vars(&[("Path", "C:\\Windows"), ("anthropic_api_key", "sk-a"), ("OpenAI_Api_Key", "sk-b")]);
+        let (env, removed) = build_agent_env(base, &vars(&[("Elevenlabs_Api_Key", "sk_c")]));
+        assert_eq!(env, vars(&[("Path", "C:\\Windows")]));
+        assert_eq!(removed, ["Elevenlabs_Api_Key", "OpenAI_Api_Key", "anthropic_api_key"]);
+    }
+
+    /// The names no pattern matches (another endpoint, a credential file, a Cloud project).
+    #[test]
+    fn other_endpoints_and_credentials_are_removed() {
+        for name in OTHER_VARS {
+            assert!(is_billing(name), "{name}");
+            assert!(is_removed(&name.to_ascii_lowercase()), "{name} in lowercase");
+        }
+        for name in [
+            "CLAUDE_CODE_API_BASE_URL",
+            "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+            "ANTHROPIC_UNIX_SOCKET",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "ANTHROPIC_IDENTITY_TOKEN_FILE",
+            "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+            "OPENAI_IDENTITY_TOKEN_FILE",
+            "ANTIGRAVITY_PROJECT_ID",
+        ] {
+            assert!(OTHER_VARS.contains(&name), "{name}");
+        }
+        for name in ["CLAUDE_CODE_MAX_OUTPUT_TOKENS", "CLAUDE_CODE_ENTRYPOINT", "ANTIGRAVITY_HOME", "CODEX_SANDBOX"] {
             assert!(!is_removed(name), "{name}");
         }
     }

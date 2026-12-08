@@ -10,6 +10,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub mod ipc;
+pub mod isolation;
 pub mod phases;
 pub mod process;
 pub mod proposal;

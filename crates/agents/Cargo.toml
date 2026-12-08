@@ -16,11 +16,11 @@ craftcrew-proto = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
+toml = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }
 
 [dev-dependencies]
-toml = { workspace = true }
 craftcrew-testkit = { workspace = true }
 tempfile = { workspace = true }

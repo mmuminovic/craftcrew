@@ -253,7 +253,10 @@ fn the_installed_codex_accepts_every_combination() {
             opts.model = Some("gpt-5.5-codex".into());
             opts.output_schema = Some(schema.clone());
             opts.resume_session_id = resume.then(|| "00000000-0000-7000-8000-000000000000".into());
+            // What the runner adds to keep the user's own skills and MCP servers out.
+            (opts.codex_user_skills, opts.codex_user_mcp_servers) = users_own();
             let args = CodexAdapter.build_command(&opts).args;
+            assert!(args.iter().any(|a| a == "features.plugins=false"), "{args:?}");
             let extra_env = path_with_bin_dir(&codex).into_iter().collect();
             let mut p =
                 spawn_agent_process(&codex, &args, SpawnOptions { cwd: Some(lab.task_dir()), stdin: AgentStdin::Bytes(Vec::new()), extra_env })
@@ -265,4 +268,87 @@ fn the_installed_codex_accepts_every_combination() {
             assert!(out.contains("No prompt provided via stdin."), "{mode} resume={resume}: {args:?}\n{out}");
         }
     }
+}
+
+/// What the user of this machine has that Codex would load: their skill files and MCP servers.
+fn users_own() -> (Vec<PathBuf>, Vec<String>) {
+    let Some(home) = std::env::home_dir() else { return (Vec::new(), Vec::new()) };
+    let codex_home = craftcrew_agents::codex::codex_home(&home, std::env::var_os("CODEX_HOME").as_deref());
+    let extras = craftcrew_agents::codex::user_extras(&home, &codex_home);
+    (extras.skills, extras.mcp_servers)
+}
+
+/// With the settings the adapter builds, the installed `codex` lists only its own system skills
+/// and the working folder's: none of the user's and none of a plugin's. `codex debug prompt-input`
+/// renders the prompt as it would be sent and sends nothing.
+#[test]
+fn the_installed_codex_lists_only_its_own_and_the_folders_skills() {
+    let Some(codex) = on_path("codex") else {
+        eprintln!("codex is not on PATH: test skipped");
+        return;
+    };
+    let Some(home) = std::env::home_dir() else { return };
+    let lab = Lab::new();
+    let folder = lab.task_dir().canonicalize().unwrap();
+    let probe = folder.join(".agents/skills/craftcrew-probe");
+    std::fs::create_dir_all(&probe).unwrap();
+    std::fs::write(probe.join("SKILL.md"), "---\nname: craftcrew-probe\ndescription: A skill CraftCrew put in the task folder.\n---\nProbe.\n")
+        .unwrap();
+    let mut opts = lab.opts(&[]);
+    (opts.codex_user_skills, opts.codex_user_mcp_servers) = users_own();
+    let (user_skills, user_servers) = (opts.codex_user_skills.len(), opts.codex_user_mcp_servers.clone());
+    // The isolation settings exactly as a task gets them (the hub's own are left out: nothing is
+    // to be started here).
+    let built = CodexAdapter.build_command(&opts).args;
+    let mut args: Vec<String> = Vec::new();
+    for pair in built.windows(2) {
+        let [flag, setting] = pair else { continue };
+        let isolating = setting.starts_with("features.") || setting.starts_with("skills.") || setting.starts_with("mcp_servers");
+        if flag == "-c" && isolating && !setting.starts_with("mcp_servers.craftcrew.") {
+            args.extend([flag.clone(), setting.clone()]);
+        }
+    }
+    assert!(args.contains(&"features.plugins=false".to_owned()), "{built:?}");
+    args.extend(["debug".to_owned(), "prompt-input".to_owned()]);
+    let extra_env = path_with_bin_dir(&codex).into_iter().collect();
+    let mut p =
+        spawn_agent_process(&codex, &args, SpawnOptions { cwd: Some(folder.clone()), stdin: AgentStdin::Bytes(Vec::new()), extra_env }).unwrap();
+    let (mut out, mut err) = (String::new(), String::new());
+    p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    p.child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    let status = p.child.wait().unwrap();
+    assert!(status.success(), "{status}: {err}");
+
+    // The skills block: `- \`r0\` = \`<folder>\`` names a root, `(file: r0/<name>/SKILL.md)` a skill.
+    let text = out.replace("\\n", "\n");
+    let roots: Vec<(String, PathBuf)> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("- `"))
+        .filter_map(|l| l.split_once("` = `"))
+        .map(|(alias, path)| (alias.to_owned(), PathBuf::from(path.trim_end_matches('`'))))
+        .collect();
+    let files: Vec<PathBuf> = text
+        .lines()
+        .filter_map(|l| l.rsplit_once("(file: "))
+        .map(|(_, f)| f.trim_end_matches(')').to_owned())
+        .map(|f| match f.split_once('/').and_then(|(alias, rest)| roots.iter().find(|(a, _)| a == alias).map(|(_, root)| root.join(rest))) {
+            Some(path) => path,
+            None => PathBuf::from(f),
+        })
+        .collect();
+    assert!(!files.is_empty(), "no skills block in the output ({} bytes): {err}", out.len());
+    let codex_home = craftcrew_agents::codex::codex_home(&home, std::env::var_os("CODEX_HOME").as_deref());
+    let system = codex_home.join("skills").join(craftcrew_agents::codex::SYSTEM_SKILLS_DIR);
+    let (own, others): (Vec<&PathBuf>, Vec<&PathBuf>) = files.iter().partition(|f| f.starts_with(&system) || f.starts_with(&folder));
+    eprintln!(
+        "codex debug prompt-input with the isolation settings ({user_skills} user skill files and the servers {user_servers:?} turned off): {} bytes, {} skills listed, {} of them the CLI's own or the folder's",
+        out.len(),
+        files.len(),
+        own.len()
+    );
+    for f in &files {
+        eprintln!("  {}", f.display());
+    }
+    assert!(others.is_empty(), "skills that are neither Codex's own nor the folder's: {others:?}");
+    assert!(files.contains(&probe.join("SKILL.md")), "the folder's own skill stays: {files:?}");
 }

@@ -1,5 +1,6 @@
 //! Gemini (`agy`, the Antigravity CLI) end to end: the daemon runs `fake-agent` as `agy` (on the
-//! sandbox's `PATH`), signed in when the sandbox home has `~/.gemini/antigravity-cli/`.
+//! sandbox's `PATH`), signed in when the sandbox home has `~/.gemini/antigravity-cli/` and the fake
+//! answers `agy usage --json` (it does unless its state is `gemini=none`).
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -52,6 +53,19 @@ fn runs(s: &Sandbox) -> Vec<Value> {
     std::fs::read_to_string(s.tmp.path().join("args.jsonl")).unwrap_or_default().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
 }
 
+/// The deny rules for CraftCrew's tokens and settings: each path as the daemon has it, and where
+/// it really is when that differs (`/var/…` is `/private/var/…` on macOS).
+fn secret_rules(s: &Sandbox) -> Vec<String> {
+    let mut rules = Vec::new();
+    for path in [s.home().join("tokens"), s.home().join("config.toml")] {
+        let real = path.canonicalize().ok().filter(|real| *real != path);
+        for p in std::iter::once(path.clone()).chain(real) {
+            rules.extend([format!("read_file({})", p.display()), format!("write_file({})", p.display())]);
+        }
+    }
+    rules
+}
+
 fn argv(run: &Value) -> Vec<String> {
     run["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect()
 }
@@ -100,7 +114,8 @@ fn a_task_runs_with_the_hub_its_settings_instructions_and_skills() {
     assert_eq!(mcp["mcpServers"].as_object().unwrap().len(), 1);
     assert!(Path::new(server["command"].as_str().unwrap()).is_absolute(), "{server}");
     assert_eq!(server["args"], json!(["mcp", "--task", task.id]));
-    assert_eq!(read_json(&dir.join(".agents/settings.json")), json!({"permissions": {"allow": ["mcp(craftcrew/*)"]}}));
+    // The hub is allowed; CraftCrew's tokens and settings are neither read nor written.
+    assert_eq!(read_json(&dir.join(".agents/settings.json")), json!({"permissions": {"allow": ["mcp(craftcrew/*)"], "deny": secret_rules(&s)}}));
     assert!(std::fs::read_to_string(dir.join(".agents/.craftcrew-managed")).unwrap().contains("mcp_config.json"));
 
     // The prompt only on stdin: CraftCrew's instructions first, with the skills in `.agents/skills`.
@@ -134,7 +149,27 @@ fn material_is_added_and_never_writable() {
     assert!(args.windows(2).any(|w| w[0] == "--add-dir" && Path::new(&w[1]) == real), "{args:?}");
     let task = tasks(&s).pop().unwrap();
     let settings = read_json(&s.workspace().join("tasks").join(&task.id).join(".agents/settings.json"));
-    assert_eq!(settings["permissions"]["deny"], json!([format!("write_file({})", real.display())]));
+    // The material may not be written, CraftCrew's tokens and settings neither read nor written.
+    assert_eq!(settings["permissions"]["deny"], json!([vec![format!("write_file({})", real.display())], secret_rules(&s)].concat()));
+    // "Dangerously skip permissions" is complete: the folder is added, and nothing is denied.
+    let out = s.craftcrew(&[
+        "run",
+        "Anything goes",
+        "--agent",
+        "gemini",
+        "--apps",
+        "vectorcraft",
+        "--folder",
+        material.to_str().unwrap(),
+        "--dangerously-skip-permissions",
+    ]);
+    assert!(out.status.success(), "{}", text(&out));
+    let args = argv(&runs(&s)[1]);
+    assert!(args.windows(2).any(|w| w[0] == "--add-dir" && Path::new(&w[1]) == real), "{args:?}");
+    assert_eq!(args.last().map(String::as_str), Some("--dangerously-skip-permissions"));
+    let task = tasks(&s).pop().unwrap();
+    let settings = read_json(&s.workspace().join("tasks").join(&task.id).join(".agents/settings.json"));
+    assert_eq!(settings["permissions"], json!({"allow": ["mcp(craftcrew/*)"]}), "no deny rule");
 }
 
 #[test]
@@ -196,7 +231,9 @@ fn without_a_sign_in_the_task_fails_with_what_to_do() {
     assert!(task.error.as_deref().unwrap().contains("sign in by running `agy` once"), "{:?}", task.error);
     assert!(runs(&s).is_empty(), "agy was not started");
 
-    // Signed in once, but `agy` says "authentication required": failed, with the same advice.
+    // `agy` ran here once (its folder is there) but is signed out: `agy usage --json` says so, the
+    // task fails with the same advice and no run starts (a real one would wait a minute for a
+    // sign-in in a browser).
     let s = lab(true, &[]);
     s.set_fake_auth("gemini=none");
     let out = s.craftcrew(&["run", "Draw a logo", "--agent", "gemini", "--apps", "vectorcraft"]);
@@ -204,6 +241,7 @@ fn without_a_sign_in_the_task_fails_with_what_to_do() {
     let task = tasks(&s).pop().unwrap();
     assert_eq!(task.state, TaskState::Failed);
     assert!(task.error.as_deref().unwrap().contains("sign in by running `agy` once"), "{:?}", task.error);
+    assert!(runs(&s).is_empty(), "agy was not started");
 }
 
 #[test]

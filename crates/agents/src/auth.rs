@@ -8,17 +8,24 @@
 //!   says "Logged in using an API key - sk-…"; signed out, "Not logged in" (exit 1). Codex always
 //!   gets `forced_login_method="chatgpt"` ([`crate::spawn`]), and with it an API key login reads
 //!   as "Not logged in" too.
-//! - Gemini (`agy`, Antigravity CLI): it has no documented sign-in status command, and it keeps the
-//!   Google account's tokens in the system keyring (Keychain, Secret Service, Credential Manager),
-//!   which CraftCrew never reads. So the check looks at what `agy` leaves on disk:
-//!   `~/.gemini/antigravity-cli/settings.json` with `"modelProvider": "gemini"` (or an `auth.type`
-//!   of `gemini-api-key` / `agent-platform`) is an API key; the folder `~/.gemini/antigravity-cli/`
-//!   means `agy` has run and signed in (it cannot run without); no folder: not signed in. A run
-//!   without a sign-in ends with "authentication required" ([`is_gemini_auth_error`]), which the
-//!   parser and the runner turn into [`GEMINI_NOT_LOGGED_IN`].
+//! - Gemini (`agy`, Antigravity CLI): `agy usage --json` (agy 1.5: "Show account quota usage") is the
+//!   question, because it answers in seconds and never opens a sign-in. Signed in it prints
+//!   `{"status": "SUCCESS", "response": "Gemini Models\tWeekly Limit Remaining\t100%\t…", "command":
+//!   {"name": "usage", "data": {"groups": […]}}, …}` and exits with 0; signed out it exits with 1
+//!   and "Error: Please sign in to view account usage. Launch the CLI without arguments to sign
+//!   in." on stderr (both recorded on agy 1.5.25, the second in an empty home). The Google account's tokens are in the system keyring (Keychain,
+//!   Secret Service, Credential Manager), which CraftCrew never reads, and the folder
+//!   `~/.gemini/antigravity-cli/` says nothing: a signed-out `agy` makes it too. Before the
+//!   question, `~/.gemini/antigravity-cli/settings.json` with `"modelProvider": "gemini"` (or an
+//!   `auth.type` of `gemini-api-key` / `agent-platform`) is an API key, and no folder at all is "not
+//!   signed in" (`agy` never ran). An `agy` whose `--help` names no `usage` subcommand is not
+//!   asked (an older one could take the word for a prompt): [`GEMINI_CANNOT_BE_ASKED`]. A run that
+//!   starts signed out all the same waits a minute in a sign-in of its own and ends with
+//!   "authentication failed or timed out" ([`is_gemini_auth_error`]), which the parser and the
+//!   runner turn into [`GEMINI_NOT_LOGGED_IN`].
 //!
-//! Claude and Codex are asked through [`spawn_agent_process`], with the same cleaned environment an agent
-//! gets, so the answer is the one that holds when the agent runs. Neither question spends the
+//! All three are asked through [`spawn_agent_process`], with the same cleaned environment an agent
+//! gets, so the answer is the one that holds when the agent runs. No question spends the
 //! subscription. [`assert_subscription`] is the check before an agent starts: a passed check is
 //! trusted for [`ASSERT_TTL`].
 
@@ -38,6 +45,10 @@ pub const CODEX_API_KEY: &str = "Codex uses an API key. Run `codex logout`, then
 pub const CODEX_NOT_LOGGED_IN: &str = "Codex is not signed in with a ChatGPT account (signing in with an API key does not count). Run `codex logout`, then `codex login`, and choose ChatGPT.";
 pub const GEMINI_NOT_LOGGED_IN: &str = "Gemini (Antigravity CLI) is not signed in with a Google account: sign in by running `agy` once in a terminal and choosing your Google AI Pro/Ultra account (a Gemini API key does not count).";
 pub const GEMINI_API_KEY: &str = "Gemini (Antigravity CLI) is set to use a Gemini API key (`modelProvider` or `auth.type` in ~/.gemini/antigravity-cli/settings.json). Remove that setting and sign in with your Google account by running `agy` in a terminal.";
+
+/// An `agy` without `agy usage`: nothing safe to ask it.
+pub const GEMINI_CANNOT_BE_ASKED: &str =
+    "This Gemini (Antigravity CLI) cannot say whether it is signed in (it has no `agy usage`). Update it with `agy update`, then try again.";
 
 /// `agy` is optional: what to do to have it.
 pub const GEMINI_NOT_INSTALLED: &str = "Gemini (Antigravity CLI) (`agy`) was not found on PATH or in the usual folders. To use it: `curl -fsSL https://antigravity.google/cli/install.sh | bash`, then run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account.";
@@ -72,9 +83,18 @@ fn display_name(agent: AgentKind) -> &'static str {
     }
 }
 
-/// Whether `text` is `agy`'s error for a run without a sign-in ("authentication required").
+/// How `agy` says it has no sign-in, in lowercase: a headless run's result ("authentication failed
+/// or timed out") and its stderr ("Authentication required. Please visit the URL to log in:"), a
+/// subcommand ("Error: authentication required. Run 'agy' to log in."), `agy usage` ("Please sign
+/// in to view account usage.") and its log ("You are not logged into Antigravity."). All but the
+/// last recorded on agy 1.5.25; the texts are in its binary.
+const GEMINI_AUTH_ERRORS: &[&str] =
+    &["authentication required", "authentication failed or timed out", "please sign in", "not logged into antigravity"];
+
+/// Whether `text` is `agy` saying it is not signed in ([`GEMINI_AUTH_ERRORS`]). A proxy asking for
+/// its own password ("proxy authentication required") is not that.
 pub fn is_gemini_auth_error(text: &str) -> bool {
-    text.to_lowercase().contains("authentication required")
+    text.lines().map(str::to_lowercase).any(|line| !line.contains("proxy authentication") && GEMINI_AUTH_ERRORS.iter().any(|e| line.contains(e)))
 }
 
 /// Where Node version managers put the commands of their packages (`npm install -g
@@ -262,7 +282,7 @@ pub fn check_codex_auth() -> AgentStatus {
     check_at(AgentKind::Codex, locate(AgentKind::Codex).as_deref(), &[])
 }
 
-/// The `agy` sign-in (from its folder, see the module) and `--version`, with the `agy` found by
+/// The `agy` sign-in (`agy usage --json`, see the module) and `--version`, with the `agy` found by
 /// [`locate`].
 pub fn check_gemini_auth() -> AgentStatus {
     check_at(AgentKind::Gemini, locate(AgentKind::Gemini).as_deref(), &[])
@@ -276,29 +296,69 @@ pub fn check(agent: AgentKind) -> AgentStatus {
     }
 }
 
-/// What `agy` left in `cli_dir` (`~/.gemini/antigravity-cli`), judged: `settings` is its
-/// `settings.json` (`None`: not there). Nothing secret is read: the tokens are in the keyring.
-pub fn gemini_login(cli_dir_exists: bool, settings: Option<&str>) -> (AgentLogin, Option<String>) {
-    let json = settings.and_then(|s| serde_json::from_str::<Value>(s).ok());
+/// The API key `agy`'s `settings.json` chooses, if it does (`settings`: the file's text, `None`:
+/// not there): `modelProvider: "gemini"` or an `auth.type` of `gemini-api-key` / `agent-platform`.
+/// Nothing secret is read: the tokens are in the keyring.
+pub fn gemini_api_key(settings: Option<&str>) -> Option<String> {
+    let json = settings.and_then(|s| serde_json::from_str::<Value>(s).ok())?;
     let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_owned);
-    let provider = text(json.as_ref().and_then(|j| j.get("modelProvider")));
-    let auth_type = text(json.as_ref().and_then(|j| j.get("auth")).and_then(|a| a.get("type")));
-    if provider.as_deref() == Some("gemini") || matches!(auth_type.as_deref(), Some("gemini-api-key" | "agent-platform")) {
-        return (AgentLogin::ApiKey, Some(auth_type.unwrap_or_else(|| "gemini-api-key".to_owned())));
+    let provider = text(json.get("modelProvider"));
+    let auth_type = text(json.get("auth").and_then(|a| a.get("type")));
+    let by_key = provider.as_deref() == Some("gemini") || matches!(auth_type.as_deref(), Some("gemini-api-key" | "agent-platform"));
+    by_key.then(|| auth_type.unwrap_or_else(|| "gemini-api-key".to_owned()))
+}
+
+/// What `agy usage --json` answered, judged: its "please sign in" (any [`is_gemini_auth_error`])
+/// is not signed in; exit 0 with `status: "SUCCESS"` (or with no `status` to read, should the
+/// answer's shape change) is the Google account; a failure that says something else (no network,
+/// a flag it does not know) is unknown — never the subscription.
+pub fn gemini_usage_login(success: bool, stdout: &str, stderr: &str) -> AgentLogin {
+    if is_gemini_auth_error(stdout) || is_gemini_auth_error(stderr) {
+        return AgentLogin::NotLoggedIn;
     }
-    if cli_dir_exists {
-        (AgentLogin::Subscription, Some(auth_type.unwrap_or_else(|| "Google account".to_owned())))
-    } else {
-        (AgentLogin::NotLoggedIn, None)
+    let status = serde_json::from_str::<Value>(stdout).ok().and_then(|v| v.get("status").and_then(Value::as_str).map(str::to_owned));
+    if success && status.as_deref().is_none_or(|s| s == "SUCCESS") { AgentLogin::Subscription } else { AgentLogin::Unknown }
+}
+
+/// Whether `agy --help` (`help`: its stdout and stderr) names the `usage` subcommand.
+pub fn agy_has_usage(help: &str) -> bool {
+    help.lines().any(|line| line.split_whitespace().next() == Some("usage"))
+}
+
+/// The `agy` sign-in for the home folder `home`, asking the CLI at `bin` (see the module): the
+/// login, the CLI's name for it and what is wrong.
+fn gemini_check(bin: &Path, home: Option<&Path>, extra_env: &[(String, String)]) -> (AgentLogin, Option<String>, Option<String>) {
+    let Some(dir) = home.map(|h| h.join(GEMINI_CLI_DIR)) else { return (AgentLogin::Unknown, None, Some(GEMINI_NOT_LOGGED_IN.to_owned())) };
+    if let Some(method) = gemini_api_key(std::fs::read_to_string(dir.join("settings.json")).ok().as_deref()) {
+        return (AgentLogin::ApiKey, Some(method), Some(GEMINI_API_KEY.to_owned()));
+    }
+    // `agy` never ran here, so nobody signed in with it; asking would only make the folder.
+    if !dir.is_dir() {
+        return (AgentLogin::NotLoggedIn, None, Some(GEMINI_NOT_LOGGED_IN.to_owned()));
+    }
+    // Only an `agy` that knows `usage` is asked: an older one might take the word for a prompt.
+    let knows_usage = ask(bin, &["--help"], extra_env).is_ok_and(|a| agy_has_usage(&format!("{}\n{}", a.stdout, a.stderr)));
+    if !knows_usage {
+        return (AgentLogin::Unknown, None, Some(GEMINI_CANNOT_BE_ASKED.to_owned()));
+    }
+    let answer = match ask(bin, GEMINI_USAGE_QUESTION, extra_env) {
+        Ok(answer) => answer,
+        Err(e) => return (AgentLogin::Unknown, None, Some(format!("{}: the sign-in check failed: {e}", display_name(AgentKind::Gemini)))),
+    };
+    match gemini_usage_login(answer.success, &answer.stdout, &answer.stderr) {
+        AgentLogin::Subscription => (AgentLogin::Subscription, Some("Google account".to_owned()), None),
+        AgentLogin::Unknown => {
+            let said = format!("{} {}", answer.stdout.trim(), answer.stderr.trim());
+            let said: String = said.trim().chars().take(300).collect();
+            let problem = format!("Unexpected answer to `agy {}`: \"{said}\". {GEMINI_NOT_LOGGED_IN}", GEMINI_USAGE_QUESTION.join(" "));
+            (AgentLogin::Unknown, None, Some(problem))
+        }
+        login => (login, None, Some(GEMINI_NOT_LOGGED_IN.to_owned())),
     }
 }
 
-/// [`gemini_login`] for the home folder `home`.
-fn gemini_login_at(home: Option<&Path>) -> (AgentLogin, Option<String>) {
-    let Some(dir) = home.map(|h| h.join(GEMINI_CLI_DIR)) else { return (AgentLogin::Unknown, None) };
-    let settings = std::fs::read_to_string(dir.join("settings.json")).ok();
-    gemini_login(dir.is_dir(), settings.as_deref())
-}
+/// What `agy` is asked to learn whether it is signed in.
+pub const GEMINI_USAGE_QUESTION: &[&str] = &["usage", "--json"];
 
 /// The check with the CLI at `bin` (`None`: not found); `extra_env` is laid over the cleaned
 /// environment as for an agent (tests pass `FAKE_AUTH` this way).
@@ -322,16 +382,12 @@ pub fn check_at(agent: AgentKind, bin: Option<&Path>, extra_env: &[(String, Stri
         AgentKind::Claude => &["auth", "status", "--json"],
         AgentKind::Codex => &["login", "status"],
         AgentKind::Gemini => {
-            // No question to ask: the home folder the agent gets (`HOME` laid over, as in tests).
+            // The home folder the agent gets (`HOME` laid over, as in tests).
             let home = extra_env.iter().rev().find(|(k, _)| k == "HOME").map(|(_, v)| PathBuf::from(v)).or_else(std::env::home_dir);
-            let (login, method) = gemini_login_at(home.as_deref());
+            let (login, method, problem) = gemini_check(bin, home.as_deref(), extra_env);
             status.login = login;
             status.auth_method = method;
-            status.problem = match login {
-                AgentLogin::Subscription => None,
-                AgentLogin::ApiKey => Some(GEMINI_API_KEY.to_owned()),
-                AgentLogin::NotLoggedIn | AgentLogin::Unknown => Some(GEMINI_NOT_LOGGED_IN.to_owned()),
-            };
+            status.problem = problem;
             return status;
         }
     };
@@ -409,9 +465,23 @@ impl AuthCache {
             Err(status.problem.unwrap_or_else(|| format!("{} is not signed in through a subscription", display_name(agent))))
         }
     }
+
+    /// Drops `agent`'s pass, so the next [`AuthCache::assert_with`] asks again.
+    pub fn forget(&self, agent: AgentKind) {
+        let slot = AgentKind::ALL.iter().position(|a| *a == agent).unwrap_or_default();
+        if let Some(entry) = self.passed.lock().unwrap_or_else(PoisonError::into_inner).get_mut(slot) {
+            *entry = None;
+        }
+    }
 }
 
 static CACHE: AuthCache = AuthCache::new();
+
+/// A run of `agent` ended for want of a sign-in: the pass [`assert_subscription`] remembers no
+/// longer holds, and the next task is checked again rather than started.
+pub fn forget_pass(agent: AgentKind) {
+    CACHE.forget(agent);
+}
 
 /// Before an agent starts: `Ok` only when it is signed in through the subscription (checked at
 /// most every [`ASSERT_TTL`] while it stays so); otherwise what the user must do.
@@ -487,17 +557,45 @@ mod tests {
 
     #[test]
     fn gemini_answers() {
-        assert_eq!(gemini_login(false, None), (AgentLogin::NotLoggedIn, None));
-        assert_eq!(gemini_login(true, None), (AgentLogin::Subscription, Some("Google account".into())));
-        assert_eq!(gemini_login(true, Some(r#"{"agentMode": "plan"}"#)).0, AgentLogin::Subscription);
-        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "oauth-personal"}}"#)), (AgentLogin::Subscription, Some("oauth-personal".into())));
-        // An API key is never the subscription.
-        assert_eq!(gemini_login(true, Some(r#"{"modelProvider": "gemini"}"#)).0, AgentLogin::ApiKey);
-        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "gemini-api-key"}}"#)).0, AgentLogin::ApiKey);
-        assert_eq!(gemini_login(true, Some(r#"{"auth": {"type": "agent-platform"}}"#)).0, AgentLogin::ApiKey);
-        assert_eq!(gemini_login(true, Some("not json")).0, AgentLogin::Subscription, "settings that do not parse name no key");
-        assert!(is_gemini_auth_error("Error: Authentication required. Run `agy` to sign in."));
-        assert!(!is_gemini_auth_error("quota exhausted"));
+        // An API key in the settings is never the subscription.
+        assert_eq!(gemini_api_key(None), None);
+        assert_eq!(gemini_api_key(Some(r#"{"agentMode": "plan"}"#)), None);
+        assert_eq!(gemini_api_key(Some(r#"{"auth": {"type": "oauth-personal"}}"#)), None);
+        assert_eq!(gemini_api_key(Some(r#"{"trustedWorkspaces": ["/Users/ana/work"]}"#)), None);
+        assert_eq!(gemini_api_key(Some(r#"{"modelProvider": "gemini"}"#)).as_deref(), Some("gemini-api-key"));
+        assert_eq!(gemini_api_key(Some(r#"{"auth": {"type": "gemini-api-key"}}"#)).as_deref(), Some("gemini-api-key"));
+        assert_eq!(gemini_api_key(Some(r#"{"auth": {"type": "agent-platform"}}"#)).as_deref(), Some("agent-platform"));
+        assert_eq!(gemini_api_key(Some("not json")), None, "settings that do not parse name no key");
+        // `agy usage --json`: what agy 1.5.25 says signed out, an answer, and neither.
+        let signed_out = "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n";
+        assert_eq!(gemini_usage_login(false, "", signed_out), AgentLogin::NotLoggedIn);
+        let signed_in = r#"{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-15T00:24:18Z\n","command":{"name":"usage","data":{"groups":[]}}}"#;
+        assert_eq!(gemini_usage_login(true, signed_in, ""), AgentLogin::Subscription);
+        assert_eq!(gemini_usage_login(true, r#"{"status":"ERROR","error":"could not load the quota"}"#, ""), AgentLogin::Unknown);
+        assert_eq!(gemini_usage_login(true, "Gemini Models  Weekly Limit Remaining  100%", ""), AgentLogin::Subscription, "another shape, exit 0");
+        assert_eq!(gemini_usage_login(false, "", ""), AgentLogin::Unknown, "a failure is not a sign-in");
+        assert_eq!(gemini_usage_login(false, "", "flags provided but not defined: -json"), AgentLogin::Unknown);
+        assert_eq!(gemini_usage_login(true, r#"{"error": "authentication required"}"#, ""), AgentLogin::NotLoggedIn);
+        assert!(agy_has_usage("Available subcommands:\n  models          List available models\n  usage           Show account quota usage\n"));
+        assert!(!agy_has_usage("Usage of agy:\n  --model   Model for the current CLI session\n  models    List available models\n"));
+    }
+
+    /// Every way `agy` says it has no sign-in, and what is not that.
+    #[test]
+    fn gemini_auth_errors() {
+        for said in [
+            "Error: Authentication required. Run `agy` to sign in.",
+            "Error: authentication required. Run 'agy' to log in, then retry.",
+            "authentication failed or timed out",
+            "Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?access_type=offline",
+            "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.",
+            "error getting token source: You are not logged into Antigravity.",
+        ] {
+            assert!(is_gemini_auth_error(said), "{said}");
+        }
+        for said in ["quota exhausted", "407 Proxy Authentication Required", "OAuth setup failed for the MCP server figma", ""] {
+            assert!(!is_gemini_auth_error(said), "{said}");
+        }
     }
 
     #[test]
@@ -569,5 +667,10 @@ mod tests {
         assert!(cache.assert_with(AgentKind::Codex, t0, ttl, || checked(AgentLogin::ApiKey)).is_err(), "each agent on its own");
         assert!(cache.assert_with(AgentKind::Claude, t0 + ttl, ttl, || checked(AgentLogin::ApiKey)).is_err());
         assert_eq!(calls.get(), 4, "after 5 minutes it is asked again");
+        // A run that ended signed out drops the pass at once.
+        assert!(cache.assert_with(AgentKind::Gemini, t0, ttl, || checked(AgentLogin::Subscription)).is_ok());
+        cache.forget(AgentKind::Gemini);
+        assert!(cache.assert_with(AgentKind::Gemini, t0, ttl, || checked(AgentLogin::NotLoggedIn)).is_err());
+        assert_eq!(calls.get(), 6, "a forgotten pass is asked again");
     }
 }

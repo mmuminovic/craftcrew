@@ -255,16 +255,30 @@ fn the_installed_claude_accepts_every_flag() {
     opts.append_system_prompt_file = Some(system);
     opts.max_turns = Some(3);
     opts.model = Some("sonnet".into());
-    let args = ClaudeAdapter.build_command(&opts).args;
-    assert!(args.iter().any(|a| a == "--max-turns") && args.iter().any(|a| a == "--append-system-prompt-file"));
-    let extra_env = path_with_bin_dir(&claude).into_iter().collect();
-    let mut p =
-        spawn_agent_process(&claude, &args, SpawnOptions { cwd: Some(lab.work.path().into()), stdin: AgentStdin::Bytes(Vec::new()), extra_env })
-            .unwrap();
-    let mut out = String::new();
-    p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
-    p.child.stderr.take().unwrap().read_to_string(&mut out).unwrap();
-    p.child.wait().unwrap();
-    assert!(!out.contains("unknown option"), "{out}");
-    assert!(out.contains("Input must be provided"), "{out}");
+    // The material and CraftCrew's secrets: deny rules in every mode but dangerous.
+    let material = lab.work.path().join("Pictures/Concert");
+    std::fs::create_dir_all(&material).unwrap();
+    opts.read_dirs = vec![material];
+    opts.secret_dirs = vec![lab.work.path().join(".craftcrew/tokens")];
+    opts.secret_files = vec![lab.work.path().join(".craftcrew/config.toml")];
+    for mode in PermissionMode::ALL {
+        opts.permission = *mode;
+        let args = ClaudeAdapter.build_command(&opts).args;
+        assert!(args.iter().any(|a| a == "--max-turns") && args.iter().any(|a| a == "--append-system-prompt-file"));
+        assert_eq!(
+            args.iter().any(|a| a.starts_with("Read(//") && a.ends_with("/.craftcrew/tokens/**)")),
+            *mode != PermissionMode::Dangerous,
+            "{mode}"
+        );
+        let extra_env = path_with_bin_dir(&claude).into_iter().collect();
+        let mut p =
+            spawn_agent_process(&claude, &args, SpawnOptions { cwd: Some(lab.work.path().into()), stdin: AgentStdin::Bytes(Vec::new()), extra_env })
+                .unwrap();
+        let mut out = String::new();
+        p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        p.child.stderr.take().unwrap().read_to_string(&mut out).unwrap();
+        p.child.wait().unwrap();
+        assert!(!out.contains("unknown option"), "{mode}: {out}");
+        assert!(out.contains("Input must be provided"), "{mode}: {out}");
+    }
 }
