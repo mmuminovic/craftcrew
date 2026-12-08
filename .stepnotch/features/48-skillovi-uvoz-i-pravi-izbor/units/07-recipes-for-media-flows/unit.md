@@ -4,7 +4,7 @@ id: 53fcf0ac-5f2e-4b36-9493-7414c61300f5
 slug: recipes-for-media-flows
 title: Recepti za medijske tokove
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
