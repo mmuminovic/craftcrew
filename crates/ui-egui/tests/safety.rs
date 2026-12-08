@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
 use craftcrew_proto::ipc::{ApprovalRequest, PROTOCOL_VERSION, Push, TaskSummary};
@@ -20,6 +20,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 1000.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -28,19 +31,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn task(id: &str, state: &str, permission: &str) -> Value {

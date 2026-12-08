@@ -20,6 +20,9 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use egui_kittest::{Harness, Node};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 2000.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -28,19 +31,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", h.state().state.settings.results);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 /// The one of several nodes nearest the top (the screen's, above the prompt bar's).

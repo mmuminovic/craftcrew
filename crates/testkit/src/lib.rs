@@ -28,19 +28,23 @@ pub mod fake_media;
 pub mod fake_tts;
 pub mod media;
 pub mod png;
+mod ports;
 mod releases;
 mod spawn;
+mod waits;
 
 use std::path::PathBuf;
 
 pub use bundle::{
-    fake_afconvert, fake_afplay, fake_cargo, fake_codesign, fake_curl, fake_ffmpeg, fake_ffprobe, fake_launchctl, fake_osascript,
-    make_fake_app_bundle, make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands, sign_fake_app,
+    FAKE_CURL_REFUSED, fake_afconvert, fake_afplay, fake_cargo, fake_codesign, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle,
+    make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands, sign_fake_app,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
-// The probe stand-ins of `media.info` keep their module path: `bundle` has stand-ins of the same names.
-pub use fake_media::{probe_sound, probe_video_with_sound, set_fake_probe};
+// One stand-in for FFmpeg (`fake_media::FakeFfmpeg`). `fake_media::fake_ffmpeg` is the one for
+// `media.poster` (its output is a text with the moment asked for) and keeps its module path.
+pub use fake_media::{FakeFfmpeg, probe_sound, probe_video_with_sound, set_fake_probe};
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
+pub use media::{fake_ffmpeg, fake_ffprobe};
 /// macOS on Apple silicon: tests that build `.app` bundles look for them as on a Mac, also when
 /// they run on Linux.
 pub const MAC_PLATFORM: craftcrew_proto::ipc::Platform =
@@ -91,45 +95,8 @@ pub fn sigint_ignored() -> bool {
         .is_ok_and(|out| out.stdout.starts_with(b"ignored"))
 }
 
-/// Ports for tests come from one counter, so no two calls in a test process get the same one.
-static NEXT_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-
-/// The `n`-th port of this process's range: 20000–39999, outside the range the OS hands out for
-/// port 0 (49152+ on macOS), so listeners other tests open meanwhile cannot take it.
-fn port_at(n: u16) -> u16 {
-    let base = (std::process::id() % 200) as u16 * 100;
-    20_000 + (base + n % 20_000) % 20_000
-}
-
-fn is_free(port: u16) -> bool {
-    std::net::TcpListener::bind(("127.0.0.1", port)).is_ok()
-}
-
-/// A port for a test to configure: unique within this test process and free right now.
-pub fn unused_port() -> u16 {
-    loop {
-        let port = port_at(NEXT_PORT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-        if is_free(port) {
-            return port;
-        }
-    }
-}
-
-/// `n` free ports for one test's apps, from a block of consecutive ports that no other call gets,
-/// with room to spare after them. An app whose port is taken moves up to the next free one
-/// (`manage::assign_port`); in a block it stays among the test's own ports instead of landing on
-/// a port another test, running at the same time, has configured.
-pub fn unused_ports(n: usize) -> Vec<u16> {
-    const SPARE: u16 = 10;
-    let len = u16::try_from(n).unwrap_or(u16::MAX).saturating_add(SPARE);
-    loop {
-        let first = NEXT_PORT.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
-        let free: Vec<u16> = (first..first.wrapping_add(len)).map(port_at).filter(|p| is_free(*p)).take(n).collect();
-        if free.len() == n {
-            return free;
-        }
-    }
-}
+pub use ports::{unused_port, unused_ports};
+pub use waits::{real_cli, scaled, timeout_scale, wait_until};
 
 #[derive(Debug, thiserror::Error)]
 pub enum TestkitError {

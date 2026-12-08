@@ -9,6 +9,21 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_craftcrew");
 /// How long the sandbox's daemon waits for an app it asked to quit (`CRAFTCREW_STOP_TIMEOUT_MS`).
 pub const STOP_TIMEOUT_MS: &str = "1500";
 
+/// The variables of the test's own environment that a `craftcrew` of the sandbox still sees; every
+/// other one is dropped ([`Sandbox::command`]): the temp folder, who and where the user is for the
+/// system's own programs, and what a coverage run or a backtrace needs. Not `PATH`, `HOME` or
+/// `NVM_DIR` (the installed agent CLIs are found through them), no proxy, no key, no `CRAFTCREW_*`
+/// or `FAKE_*` of the person running the tests.
+pub const PASSED_ON: &[&str] =
+    &["TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "SystemRoot", "LLVM_PROFILE_FILE", "RUST_BACKTRACE"];
+
+/// Set empty by [`Sandbox::env`], for a caller that lays it over its own environment instead of
+/// starting from an empty one (`StdioClient::start`, a shell): through `NVM_DIR` the installed
+/// `codex` was found, and with a proxy variable a request to a stand-in service on this machine
+/// goes to the user's proxy. Keys need no line: an agent's environment never has them
+/// (`craftcrew_agents::env`).
+pub const EMPTIED: &[&str] = &["NVM_DIR", "http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];
+
 /// `craftcrew` with `HOME`, `CRAFTCREW_HOME` and `CRAFTCREW_WORKSPACE` in a temporary folder: never
 /// the user's real `~/.craftcrew` or `~/CraftCrew`. `claude` and `codex` on `PATH` are
 /// `fake-agent`, signed in as [`Sandbox::set_fake_auth`] says (the subscription by default),
@@ -71,12 +86,12 @@ impl Sandbox {
 
     /// Every run of the stand-in `ffmpeg`, its arguments.
     pub fn ffmpeg_calls(&self) -> Vec<Vec<String>> {
-        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffmpeg.log"))
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffmpeg.calls"))
     }
 
     /// Every run of the stand-in `ffprobe`, its arguments.
     pub fn ffprobe_calls(&self) -> Vec<Vec<String>> {
-        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffprobe.log"))
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffprobe.calls"))
     }
 
     /// One line per `curl` run.
@@ -107,7 +122,7 @@ impl Sandbox {
     /// The environment every `craftcrew` of the sandbox runs with (and the daemon it starts).
     pub fn env(&self) -> Vec<(String, String)> {
         let path = |p: &std::path::Path| p.display().to_string();
-        vec![
+        let mut env: Vec<(String, String)> = vec![
             ("HOME".into(), path(self.tmp.path())),
             ("CRAFTCREW_HOME".into(), path(&self.home())),
             ("CRAFTCREW_WORKSPACE".into(), path(&self.workspace())),
@@ -130,7 +145,9 @@ impl Sandbox {
             // An app that keeps asking about unsaved changes is waited for this long, not the
             // 30 s of a real one; a test about the wait gives the daemon its own value.
             ("CRAFTCREW_STOP_TIMEOUT_MS".into(), STOP_TIMEOUT_MS.into()),
-        ]
+        ];
+        env.extend(EMPTIED.iter().map(|name| ((*name).to_owned(), String::new())));
+        env
     }
 
     /// Every request the fake apps started by the daemon received.
@@ -139,9 +156,14 @@ impl Sandbox {
         log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
     }
 
+    /// `craftcrew args` with the sandbox's environment and nothing else of the test's own but
+    /// [`PASSED_ON`]: what the person running the tests has exported (a proxy, a key, `NVM_DIR`,
+    /// a `CRAFTCREW_*` variable) never reaches the program, the daemon it starts or their agents.
     pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(BIN);
-        cmd.args(args).envs(self.env()).env_remove("FAKE_AUTH");
+        cmd.args(args).env_clear();
+        cmd.envs(PASSED_ON.iter().filter_map(|name| std::env::var_os(name).map(|value| (*name, value))));
+        cmd.envs(self.env());
         cmd
     }
 

@@ -1,6 +1,8 @@
 //! Stand-ins for the media programs, as shell scripts: an `ffmpeg` that answers `-version`,
-//! `-filters` and `-encoders` like a full or a plain build, a `python3` that answers `--version`,
-//! and any other program by its script. No test needs FFmpeg or Python installed.
+//! `-filters` and `-encoders` like a full or a plain build (the kit's one stand-in for FFmpeg,
+//! `fake_media::FakeFfmpeg`, with a version and a build), a `python3` that answers `--version`,
+//! the one installer (`fake_brew`), and any other program by its script. No test needs FFmpeg,
+//! Python or Homebrew installed.
 
 use std::path::{Path, PathBuf};
 
@@ -73,16 +75,14 @@ pub fn filters_listing(build: FfmpegBuild) -> String {
 /// What `ffmpeg -encoders` prints.
 pub const ENCODERS_LISTING: &str = "Encoders:\n V..... = Video\n A..... = Audio\n S..... = Subtitle\n .F.... = Frame-level multithreading\n ..S... = Slice-level multithreading\n ...X.. = Codec is experimental\n ....B. = Supports draw_horiz_band\n .....D = Supports direct rendering method 1\n ------\n V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)\n V....D libx265              libx265 H.265 / HEVC (codec hevc)\n A....D aac                  AAC (Advanced Audio Coding)\n";
 
-/// `dir/ffmpeg` and `dir/ffprobe` that answer as FFmpeg `version` of `build`; the path of `ffmpeg`.
+/// `dir/ffmpeg` and `dir/ffprobe` that answer as FFmpeg `version` of `build`; the path of
+/// `ffmpeg`. They are the kit's one stand-in ([`crate::fake_media::FakeFfmpeg`]) with that version
+/// and build: `-version`, `-filters` and `-encoders` answer as before, and a run with an output
+/// writes a fixture there.
 pub fn fake_ffmpeg(dir: &Path, version: &str, build: FfmpegBuild) -> Result<PathBuf, TestkitError> {
-    let script = |program: &str| {
-        format!(
-            "for a in \"$@\"; do\n  case \"$a\" in\n    -version) echo '{program} version {version} Copyright (c) 2000-2026 the FFmpeg developers'; echo 'built with a shell script'; exit 0;;\n    -filters) cat <<'LISTING'\n{}LISTING\n    exit 0;;\n    -encoders) cat <<'LISTING'\n{ENCODERS_LISTING}LISTING\n    exit 0;;\n  esac\ndone\necho '{program}: nothing to do' >&2\nexit 1",
-            filters_listing(build)
-        )
-    };
-    fake_program(dir, "ffprobe", &script("ffprobe"))?;
-    fake_program(dir, "ffmpeg", &script("ffmpeg"))
+    let stand_in = crate::fake_media::FakeFfmpeg { version: version.to_owned(), build, ..crate::fake_media::FakeFfmpeg::default() };
+    stand_in.ffprobe(dir)?;
+    stand_in.ffmpeg(dir)
 }
 
 /// `dir/name` that answers `--version` as Python `version`.

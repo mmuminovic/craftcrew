@@ -17,6 +17,16 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
   `cargo-zigbuild`, glibc 2.31) into `target/<os>/CraftCrew/` (`--dist`:
   `dist/CraftCrew-windows-x64.zip`, `dist/CraftCrew-linux-x64.tar.gz`);
   `scripts/build-windows-linux.sh` checks the tools and does both.
+- `cargo xtask smoke [--generate codex|gemini]` — by hand only, never part of `ci`: both forms
+  use the real CLIs on the subscription and append their result to `docs/SMOKE.md`. Without an
+  option: the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex in a temporary
+  folder (both apps must not be running). `--generate codex|gemini`: one prompt to the real
+  `codex` or `agy` asking its own image tool for one picture; it spends a little of the plan's
+  image allowance.
+- `cargo test` variables: `CRAFTCREW_TEST_REAL_CLI=1` also runs the checks that start the
+  installed `claude`, `codex` and `agy` (their `--help` and option parsers, no prompt; without it
+  no test starts them); `CRAFTCREW_TEST_TIMEOUT_SCALE=<n>` makes the waits of the UI tests and of
+  `craftcrew_testkit::wait_until` n times longer.
 - `cargo run -p craftcrew -- <arguments>` — CLI.
 - `cargo run -p craftcrew-app -- --demo --control <port>` — desktop app with the control channel,
   on sample data and without a daemon. Without `--demo` the app stops the daemon of its

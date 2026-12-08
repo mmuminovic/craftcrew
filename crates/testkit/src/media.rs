@@ -79,11 +79,28 @@ impl MediaKind {
     }
 }
 
-/// The calls a stand-in recorded in `log` (`dir/ffmpeg.log`, `dir/ffprobe.log`): one list of
-/// arguments for each run, in order. Empty when it never ran. (An argument with a tab or a line
-/// break in it would be read as two: the log is one line for each run.)
+/// The stand-in `ffmpeg` in `dir` (`dir/ffmpeg`), so a test of media work needs no FFmpeg:
+/// [`crate::fake_media::FakeFfmpeg`] as it is. Its output is a fixture of the kind the output's
+/// name says, always the whole fixture.
+pub fn fake_ffmpeg(dir: &Path) -> Result<PathBuf, crate::TestkitError> {
+    crate::fake_media::FakeFfmpeg::default().ffmpeg(dir)
+}
+
+/// The stand-in `ffprobe` in `dir` (`dir/ffprobe`): [`crate::fake_media::FakeFfmpeg`] as it is.
+/// It answers with the data of the fixture of the file's kind, or with what the test said about
+/// the file ([`crate::set_fake_probe`]).
+pub fn fake_ffprobe(dir: &Path) -> Result<PathBuf, crate::TestkitError> {
+    crate::fake_media::FakeFfmpeg::default().ffprobe(dir)
+}
+
+/// The calls a stand-in recorded: one list of arguments for each run, in order; empty when it
+/// never ran. `log` is the stand-in's `ffmpeg.calls` / `ffprobe.calls`, or its `ffmpeg.log` /
+/// `ffprobe.log`, for which the `.calls` beside it is read: the `.log` has spaces between the
+/// arguments, so a path with a space could not be told from two. (An argument with a tab or a
+/// line break in it would still be read as two: the record is one line for each run.)
 pub fn media_calls(log: &Path) -> Vec<Vec<String>> {
-    let text = std::fs::read_to_string(log).unwrap_or_default();
+    let calls = if log.extension().is_some_and(|e| e == "log") { log.with_extension("calls") } else { log.to_owned() };
+    let text = std::fs::read_to_string(calls).unwrap_or_default();
     // A tab ends every argument, so an empty argument stays one and a run without any is empty.
     let arguments = |line: &str| -> Vec<String> { line.strip_suffix('\t').map(|l| l.split('\t').map(str::to_owned).collect()).unwrap_or_default() };
     text.lines().map(arguments).collect()
