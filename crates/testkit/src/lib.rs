@@ -36,7 +36,8 @@ pub use bundle::{
     make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
-pub use fake_media::{fake_ffmpeg, fake_ffprobe, probe_sound, probe_video_with_sound, set_fake_probe};
+// The probe stand-ins of `media.info` keep their module path: `bundle` has stand-ins of the same names.
+pub use fake_media::{probe_sound, probe_video_with_sound, set_fake_probe};
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
 /// macOS on Apple silicon: tests that build `.app` bundles look for them as on a Mac, also when
 /// they run on Linux.

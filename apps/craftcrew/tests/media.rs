@@ -16,7 +16,8 @@ use craftcrew_core::repo::{NewTask, insert_task, set_task_folders};
 use craftcrew_ipc::Client;
 use craftcrew_proto::media::{MediaInfo, MediaKind, MediaPoster};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskKind};
-use craftcrew_testkit::{fake_ffmpeg, fake_ffprobe, probe_sound, probe_video_with_sound, set_fake_probe};
+use craftcrew_testkit::fake_media::{fake_ffmpeg, fake_ffprobe};
+use craftcrew_testkit::{probe_sound, probe_video_with_sound, set_fake_probe};
 use serde_json::{Value, json};
 
 /// A sandbox whose daemon runs with the testkit's `ffprobe` and `ffmpeg` when asked, and

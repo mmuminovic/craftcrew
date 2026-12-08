@@ -559,8 +559,8 @@ mod tests {
             fn new() -> Self {
                 let tmp = tempfile::tempdir().unwrap();
                 let tools = Tools {
-                    ffprobe: Some(craftcrew_testkit::fake_ffprobe(tmp.path()).unwrap()),
-                    ffmpeg: Some(craftcrew_testkit::fake_ffmpeg(tmp.path()).unwrap()),
+                    ffprobe: Some(craftcrew_testkit::fake_media::fake_ffprobe(tmp.path()).unwrap()),
+                    ffmpeg: Some(craftcrew_testkit::fake_media::fake_ffmpeg(tmp.path()).unwrap()),
                 };
                 Self { tmp, tools }
             }
