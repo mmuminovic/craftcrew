@@ -61,6 +61,22 @@ pub fn limit_fixtures_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/limits"))
 }
 
+/// Whether this process was started with SIGINT ignored, as every `cmd &` of a non-interactive
+/// shell and everything under `nohup` is. Its children inherit that, so an agent stopped with
+/// SIGINT goes on until SIGTERM; a test about stopping asks here which of the two it must see.
+/// Found by a probe: an `sh` that sends itself SIGINT lives on only when the signal is ignored.
+pub fn sigint_ignored() -> bool {
+    if cfg!(not(unix)) {
+        return false;
+    }
+    std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -INT $$; echo ignored"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.stdout.starts_with(b"ignored"))
+}
+
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.
 static NEXT_PORT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
 

@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_craftcrew");
 
+/// How long the sandbox's daemon waits for an app it asked to quit (`CRAFTCREW_STOP_TIMEOUT_MS`).
+pub const STOP_TIMEOUT_MS: &str = "1500";
+
 /// `craftcrew` with `HOME`, `CRAFTCREW_HOME` and `CRAFTCREW_WORKSPACE` in a temporary folder: never
 /// the user's real `~/.craftcrew` or `~/CraftCrew`. `claude` and `codex` on `PATH` are
 /// `fake-agent`, signed in as [`Sandbox::set_fake_auth`] says (the subscription by default),
@@ -94,6 +97,9 @@ impl Sandbox {
             ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
             ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),
             ("FAKE_CRAFT_LOG".into(), path(&self.tmp.path().join("requests.jsonl"))),
+            // An app that keeps asking about unsaved changes is waited for this long, not the
+            // 30 s of a real one; a test about the wait gives the daemon its own value.
+            ("CRAFTCREW_STOP_TIMEOUT_MS".into(), STOP_TIMEOUT_MS.into()),
         ]
     }
 

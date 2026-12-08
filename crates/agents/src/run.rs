@@ -184,9 +184,16 @@ fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
 /// `timings`, until the group is gone.
 fn stop_group(pid: u32, timings: CancelTimings) {
     let escalate = move || {
+        let mut before: Option<(GroupSignal, Duration)> = None;
         for (signal, wait) in
             [(GroupSignal::Interrupt, timings.term_after), (GroupSignal::Terminate, timings.kill_after), (GroupSignal::Kill, Duration::ZERO)]
         {
+            // A daemon started with SIGINT ignored (`cmd &` in a script, `nohup`) hands that to its
+            // agents: the first signal then does nothing, and the stop takes `term_after` longer.
+            if let Some((sent, waited)) = before {
+                log::info!("group {pid}: still running {} ms after {sent:?} (ignored or slow); sending {signal:?}", waited.as_millis());
+            }
+            before = Some((signal, wait));
             if signal_process_group(pid, signal).is_err() {
                 return; // the group is gone
             }
@@ -207,6 +214,12 @@ fn stop_group(pid: u32, timings: CancelTimings) {
 
 /// Start `adapter` with `opts`.
 pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result<AgentRun, RunError> {
+    run_adapter_with(adapter, opts, CancelTimings::default())
+}
+
+/// [`run_adapter`], with how a run that stops itself (it went over its turn limit) is escalated:
+/// `stop` instead of the default timings.
+pub fn run_adapter_with(adapter: &dyn AgentAdapter, opts: &AgentRunOptions, stop: CancelTimings) -> Result<AgentRun, RunError> {
     let agent = adapter.kind();
     let spec = adapter.build_command(opts);
     let bin = resolve_bin(agent, &spec.bin)?;
@@ -223,7 +236,7 @@ pub fn run_adapter(adapter: &dyn AgentAdapter, opts: &AgentRunOptions) -> Result
         let stdout = process.child.stdout.take();
         let parser = adapter.new_parser(opts);
         let tx = tx.clone();
-        spawn("agent-stdout", Box::new(move || read_stdout(agent, pid, stdout, parser, &tx)))
+        spawn("agent-stdout", Box::new(move || read_stdout(agent, pid, stop, stdout, parser, &tx)))
     };
     let stderr_thread = {
         let stderr = process.child.stderr.take();
@@ -304,7 +317,14 @@ impl Summary {
     }
 }
 
-fn read_stdout(agent: AgentKind, pid: u32, stdout: Option<impl Read>, mut parser: Box<dyn LineParser>, tx: &Sender<AgentEvent>) -> Summary {
+fn read_stdout(
+    agent: AgentKind,
+    pid: u32,
+    stop: CancelTimings,
+    stdout: Option<impl Read>,
+    mut parser: Box<dyn LineParser>,
+    tx: &Sender<AgentEvent>,
+) -> Summary {
     let mut summary = Summary::default();
     let mut stopping = false;
     let Some(stdout) = stdout else { return summary };
@@ -342,7 +362,7 @@ fn read_stdout(agent: AgentKind, pid: u32, stdout: Option<impl Read>, mut parser
         if !stopping && let Some(why) = parser.stop_reason() {
             stopping = true;
             log::info!("{agent}: stopping (group {pid}): {why}");
-            stop_group(pid, CancelTimings::default());
+            stop_group(pid, stop);
         }
     }
     summary
