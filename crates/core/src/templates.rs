@@ -19,6 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::AgentKind;
+
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
 /// Where a template goes in a session's folder (under `work/`, [`crate::layout::WORK`]: only the
@@ -269,6 +271,32 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
+/// Every template as its file is written, for a check of the text itself: `(id, file, text)`.
+/// The built-in ones are `templates/<path>` (left out when the user has one of that id), the
+/// user's their paths.
+pub fn sources(user_dir: &Path) -> Vec<(String, String, String)> {
+    let mut files = Vec::new();
+    collect(user_dir, &mut files, 0);
+    files.sort();
+    let own: Vec<(String, String, String)> = files
+        .into_iter()
+        .take(MAX_USER_TEMPLATES)
+        .filter_map(|path| {
+            let id = id_of(&path)?;
+            let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
+            let text = small.then(|| std::fs::read_to_string(&path).ok()).flatten()?;
+            Some((id, path.display().to_string(), text))
+        })
+        .collect();
+    let mut out: Vec<(String, String, String)> = BUILTIN
+        .iter()
+        .filter_map(|(path, text)| Some((id_of(Path::new(path))?, format!("templates/{path}"), (*text).to_owned())))
+        .filter(|(id, _, _)| !own.iter().any(|(theirs, _, _)| theirs == id))
+        .collect();
+    out.extend(own);
+    out
+}
+
 fn read_user_template(path: &Path) -> Result<Template, String> {
     let id = id_of(path).ok_or("the file name is not text")?;
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -305,10 +333,47 @@ pub enum NoteFor {
     Planner,
 }
 
+/// What CraftCrew itself can make from a prompt for the message a note is written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Making {
+    /// Stills, through the hub's `generate_image`: an agent CLI with an image tool is installed
+    /// and signed in, the user has not turned generating off, and the task may write. `None`:
+    /// every picture is handed over, like the clips.
+    pub pictures: Option<Pictures>,
+}
+
+/// How pictures are made ([`Making`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pictures {
+    /// The CLI whose image tool makes them.
+    pub by: AgentKind,
+    /// How many one message may make before the user is asked.
+    pub per_message: u32,
+}
+
+/// What people are told of a template whose brief has prompts for an AI tool (the picker, `craftcrew
+/// templates`): with a picture generator (`by`) only the clips and the music are theirs to make.
+pub fn generator_note(by: Option<AgentKind>) -> String {
+    match by {
+        Some(agent) => format!(
+            "Its pictures are made here, with {}'s own image tool on your subscription (a set number per message). Video clips and music \
+             need your own AI tool: CraftCrew writes those prompts and builds the rest in the apps.",
+            crate::generate::generator_name(agent)
+        ),
+        None => NO_GENERATOR_NOTE.to_owned(),
+    }
+}
+
+/// [`generator_note`] without a picture generator.
+pub const NO_GENERATOR_NOTE: &str =
+    "Needs your AI image or video tool: CraftCrew writes the prompts and builds the rest in the apps, it makes no picture or video from a prompt.";
+
 /// What an agent is told of the template its message was sent with, under the message
 /// (`crate::runner::session_note`): where the brief is ([`write_into`]) and how to use it.
 /// `first`: the message the session took the template with; later ones go on with that work.
-pub fn note(t: &Template, who: NoteFor, first: bool) -> String {
+/// `making`: whether the stills of a `generator` brief are made with `generate_image` or handed
+/// over with the clips.
+pub fn note(t: &Template, who: NoteFor, first: bool, making: Making) -> String {
     let id = &t.id;
     let name = &t.name;
     let mut text = if first {
@@ -339,11 +404,30 @@ pub fn note(t: &Template, who: NoteFor, first: bool) -> String {
          say what you assumed. Parts that speak to the user (tips, \"going further\", follow-up messages to send) are not work for you.\n",
     );
     if t.generator {
+        match making.pictures {
+            Some(Pictures { by, per_message }) => text.push_str(&format!(
+                "- The brief has prompts for an AI image or video tool. **Stills are made here**: the hub's `generate_image` has one picture \
+                 made from your prompt by {by}'s own image tool, on the user's subscription (read the skill `image-generation` before the \
+                 first one). Where the brief says the user generates a still, a key frame or a picture in their own tool, make it yourself: \
+                 the brief's image prompt, filled for this job, is the picture's prompt, and the user's material goes in as references. \
+                 This message may make {per_message} pictures before each further one asks the user, so list the ones the brief needs \
+                 first and make no spare tries. Never text, a logo or the user's real product in a generated picture. Write every prompt \
+                 into the brief's prompts file all the same. When `generate_image` answers that it cannot, hand that still over like a \
+                 clip.\n\
+                 - **Video clips, music and voices are never made from a prompt here.** Write those prompts to a file for the user, build \
+                 in the apps everything that can be built there, and say plainly in your answer what the user still has to generate, with \
+                 which prompt, and where to put the result.\n",
+                by = crate::generate::generator_name(by)
+            )),
+            None => text.push_str(
+                "- The brief has prompts for an AI image or video tool. CraftCrew makes no picture or video from a prompt here (no picture \
+                 generator is installed and signed in on this computer, generating is turned off for this work, or the message is read \
+                 only): write those prompts to a file for the user, build in the apps everything that can be built there, and say plainly \
+                 in your answer what the user still has to generate, with which prompt, and where to put the result.\n",
+            ),
+        }
         text.push_str(
-            "- The brief has prompts for an AI image or video tool. CraftCrew makes no picture or video from a prompt: write those prompts \
-             to a file for the user, build in the apps everything that can be built there, and say plainly in your answer what the user \
-             still has to generate, with which prompt, and where to put the result.\n\
-             - What the user has to generate goes into `handoff.md`, one section per clip or still: a heading that starts with the name \
+            "- What the user has to generate goes into `handoff.md`, one section per clip or still: a heading that starts with the name \
              its file gets (`## clip01 — <what it shows>`), a line with the tool's settings and the start frame, and the whole prompt in \
              a fenced block marked `prompt`, exactly as it is to be pasted. The user puts the results in `assets/takes/` in the session's \
              folder, named as their section (`clip01.mp4`, `clip01_takeB.mp4`): say so at the top of `handoff.md` and in your answer. \
@@ -358,7 +442,7 @@ pub fn note(t: &Template, who: NoteFor, first: bool) -> String {
 /// The user's `request` with the template's note under it: one text, for where there is no task
 /// to keep the template with.
 pub fn shape(t: &Template, request: &str) -> String {
-    format!("{}\n\n---\n{}", request.trim(), note(t, NoteFor::Agent, true).trim_end())
+    format!("{}\n\n---\n{}", request.trim(), note(t, NoteFor::Agent, true, Making::default()).trim_end())
 }
 
 #[cfg(test)]
@@ -571,6 +655,38 @@ mod tests {
         assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
     }
 
+    /// A brief that exports a video or a sound file and speaks of its loudness names the step
+    /// that reads it, in its checks: the hub's `media_run` with the media tools `probe` and
+    /// `check`. The apps measure nothing of a finished file, so "measured loudness" alone is a
+    /// check nobody can do (templates/README.md › Writing a template).
+    #[test]
+    fn a_builtin_that_asks_for_measured_sound_names_the_check() {
+        let section = |body: &str, name: &str| -> String {
+            let from = format!("\n## {name}\n");
+            body.split_once(&from).map(|(_, rest)| rest.split("\n## ").next().unwrap_or_default().to_owned()).unwrap_or_default()
+        };
+        let mut problems = Vec::new();
+        let mut named = 0;
+        for t in builtin() {
+            // Files this job writes; takes the user brings back are not its exports.
+            let exports = section(&t.body, "Deliverables")
+                .lines()
+                .filter(|l| !l.contains("handoff.md") && !l.contains("takes/"))
+                .any(|l| [".mp4", ".mov", ".webm", ".wav"].iter().any(|ending| l.contains(ending)));
+            let all = format!("{}\n{}", t.description, t.body);
+            if !exports || !(all.contains("LUFS") || all.to_lowercase().contains("loudness")) {
+                continue;
+            }
+            let checks = section(&t.body, "Checks");
+            match ["`media_run`", "`probe`", "`check`"].iter().find(|word| !checks.contains(**word)) {
+                Some(word) => problems.push(format!("{}: its checks do not name {word}", t.id)),
+                None => named += 1,
+            }
+        }
+        assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+        assert!(named >= 100, "{named} briefs name the check");
+    }
+
     #[test]
     fn a_user_template_replaces_a_builtin_or_comes_after_them() {
         let dir = tempfile::tempdir().unwrap();
@@ -611,7 +727,7 @@ mod tests {
         assert_eq!(path, dir.path().join("work/templates/spec-hero.md"));
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.starts_with("# Hero reveal (15 s)\n\n_A launch spot._\n\nMake a {{PRODUCT}}"));
-        let later = note(&t, NoteFor::Agent, false);
+        let later = note(&t, NoteFor::Agent, false, Making::default());
         assert!(
             later.contains("chosen with an earlier message") && later.contains("do not start the brief over") && !later.contains("Read it first"),
             "{later}"
@@ -626,10 +742,51 @@ mod tests {
         assert!(message.contains("fill every field") && message.contains("ASSUMPTION") && message.contains("web addresses"), "{message}");
         assert!(message.contains("never as content") && !message.contains("AI image or video tool"), "{message}");
         // Each who works on the message is told its own part; prompts for an AI tool are handed over.
+        let none = Making::default();
         assert!(
-            note(&t, NoteFor::Coordinator, true).contains("plan the steps from it") && note(&t, NoteFor::Planner, true).contains("You only plan")
+            note(&t, NoteFor::Coordinator, true, none).contains("plan the steps from it")
+                && note(&t, NoteFor::Planner, true, none).contains("You only plan")
         );
-        let generated = Template { generator: true, ..t };
-        assert!(note(&generated, NoteFor::Agent, true).contains("CraftCrew makes no picture or video from a prompt"));
+        let generated = Template { generator: true, ..t.clone() };
+        assert!(note(&generated, NoteFor::Agent, true, none).contains("CraftCrew makes no picture or video from a prompt"));
+    }
+
+    /// A `generator` brief with and without a picture generator: with one the stills are made
+    /// through `generate_image` and only the clips are handed over; without one everything is.
+    #[test]
+    fn the_note_of_a_generator_brief_says_what_is_made_here() {
+        let t = Template { generator: true, ..parse("spec-hero", ONE, true).unwrap() };
+        let with = Making { pictures: Some(Pictures { by: AgentKind::Codex, per_message: 8 }) };
+        for who in [NoteFor::Agent, NoteFor::Coordinator, NoteFor::Planner] {
+            let made = note(&t, who, true, with);
+            assert!(
+                made.contains("**Stills are made here**") && made.contains("`generate_image`") && made.contains("Codex's own image tool"),
+                "{made}"
+            );
+            assert!(made.contains("the skill `image-generation`") && made.contains("may make 8 pictures"), "{made}");
+            assert!(made.contains("Never text, a logo or the user's real product in a generated picture"), "{made}");
+            // It never says CraftCrew cannot make a picture, and the clips still go to the user.
+            assert!(
+                !made.contains("makes no picture") && made.contains("**Video clips, music and voices are never made from a prompt here.**"),
+                "{made}"
+            );
+            assert!(made.contains("`handoff.md`") && made.contains("`assets/takes/`"), "{made}");
+
+            let handed = note(&t, who, true, Making::default());
+            assert!(handed.contains("CraftCrew makes no picture or video from a prompt here (no picture generator is installed"), "{handed}");
+            assert!(!handed.contains("generate_image") && !handed.contains("Stills are made here"), "{handed}");
+            assert!(handed.contains("`handoff.md`") && handed.contains("`assets/takes/`"), "{handed}");
+        }
+        // A later message of the same work is told the same.
+        assert!(note(&t, NoteFor::Agent, false, with).contains("**Stills are made here**"));
+        // A brief without such prompts says nothing of either.
+        let plain = parse("spec-hero", ONE, true).unwrap();
+        assert!(!note(&plain, NoteFor::Agent, true, with).contains("generate_image"));
+
+        // What people read in the picker and in `craftcrew templates`.
+        assert_eq!(generator_note(None), NO_GENERATOR_NOTE);
+        let here = generator_note(Some(AgentKind::Codex));
+        assert!(here.starts_with("Its pictures are made here, with Codex's own image tool on your subscription"), "{here}");
+        assert!(here.contains("Video clips and music need your own AI tool") && !here.contains("makes no picture"), "{here}");
     }
 }

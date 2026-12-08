@@ -54,7 +54,7 @@ Plan and make the `{{OCCASION}}` campaign for `{{BRAND}}` in two waves — the s
 9. The greeting: `{{SLUG}}_greeting_<6|15>s_<w>x<h>_<audio>.mp4` in 9:16 and 1:1 and a static greeting at 1080×1350.
 10. `review-<file>.md` per final and `review.md` with the results of **Checks** and the sensitivity check.
 11. The pack: `deliverables/<wave>/<channel>/`, `source/`, `contact-sheet.pdf`, `README.md` as the publishing schedule with every audio option named.
-12. `handoff.md` — what only the user does: confirm every date with `{{DATE_SOURCE}}` before publishing; generate the shots in their own AI tool from `prompts.md` and put the takes in `takes/<shot>/` (the cut that uses them is a later job); fill the daily stories; choose the audio option per audience; publish; set up tracking; publish the real donation result afterwards, if there is one.
+12. `handoff.md` — what only the user does: confirm every date with `{{DATE_SOURCE}}` before publishing; generate the shots in their own AI tool from `prompts.md` and put the takes in `assets/takes/<shot>/` (the cut that uses them is a later job); fill the daily stories; choose the audio option per audience; publish; set up tracking; publish the real donation result afterwards, if there is one.
 
 ## Phases
 
@@ -114,3 +114,4 @@ Narration at most 2.5 words a second of speaking time and none over the end card
 - Text legible at phone size: each story and static rendered at 360 px wide and read; safe zones from social-formats overlaid.
 - The app's missing-fonts check on every project, and every script the campaign sets rendered without boxes.
 - Every link has a row in the UTM table; every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

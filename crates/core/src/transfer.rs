@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use craftcrew_craft::adapters::{Call, Plan, adapter, check};
+use craftcrew_craft::adapters::{Call, Docs, Plan, adapter, check};
 use craftcrew_proto::ipc::{OpenDocument, TransferOptions, TransferRequest};
 use craftcrew_proto::{AgentEvent, CommandKind, CraftApp, TransferAs};
 use serde_json::{Value, json};
@@ -25,7 +25,9 @@ use serde_json::{Value, json};
 use crate::hub::{Hub, HubBackend, reserve_numbered, short};
 use crate::policy::Classification;
 
-/// How long an export may take to show up on disk (VectorCraft writes in the background).
+/// How long an export may take to show up on disk once the app answered (VectorCraft writes in
+/// the background). A long export or render of the video and audio apps is over by then: it is
+/// followed as a job before the answer comes ([`HubBackend::call`]), however long it takes.
 pub const EXPORT_WAIT: Duration = Duration::from_secs(120);
 
 /// Why a transfer did not happen.
@@ -255,13 +257,7 @@ pub fn options(app: CraftApp, commands: Option<&BTreeSet<String>>) -> TransferOp
 /// The engine command ids of `plan` (as if the version had them all).
 fn command_ids(plan: &Plan) -> BTreeSet<String> {
     match plan {
-        Plan::Calls(calls) => calls
-            .iter()
-            .filter_map(|c| match c {
-                Call::Command { id, .. } => Some((*id).to_owned()),
-                Call::Method { .. } => None,
-            })
-            .collect(),
+        Plan::Calls(calls) => calls.iter().filter_map(|c| c.command_id().map(str::to_owned)).collect(),
         Plan::Unsupported(_) => BTreeSet::new(),
     }
 }
@@ -456,18 +452,34 @@ fn read() -> Classification {
     Classification { kind: CommandKind::Read, risk: None, note: None }
 }
 
-/// Every request of `plan` on `app`, in order.
+/// Every request of `plan` on `app`, in order. A plan that works with two documents reads their
+/// indexes on the way ([`Call::Documents`]) and names them in the requests after.
 fn run_plan(hub: &Hub, backend: &mut dyn HubBackend, app: CraftApp, plan: &Plan) -> Result<(), TransferError> {
     let calls = match plan {
         Plan::Calls(calls) => calls,
         Plan::Unsupported(why) => return Err(TransferError::Unsupported(why.clone())),
     };
+    let mut docs = Docs::default();
     for call in calls {
         let class = match call {
-            Call::Command { id, .. } => hub.classification(backend, app, id),
+            Call::Command { id, .. } | Call::Optional { id, .. } => hub.classification(backend, app, id),
+            // The plan's own document, opened from a file and unchanged: closing it loses nothing.
+            Call::Own { .. } => Some(Classification { kind: CommandKind::Modify, risk: None, note: None }),
+            Call::Documents { .. } => Some(read()),
             Call::Method { .. } => None,
         };
-        request(hub, backend, app, call.clone(), class.as_ref())?;
+        let (_, params) = call.request_with(&docs).map_err(TransferError::Failed)?;
+        let filled = match call {
+            Call::Method { name, .. } => Call::Method { name, params },
+            Call::Documents { .. } => call.clone(),
+            Call::Command { id, .. } | Call::Own { id, .. } | Call::Optional { id, .. } => {
+                Call::Command { id, params: params.get("params").cloned().unwrap_or_else(|| json!({})) }
+            }
+        };
+        let reply = request(hub, backend, app, filled, class.as_ref())?;
+        if let Call::Documents { keep, file } = call {
+            docs.keep(app, *keep, file.as_deref(), &reply).map_err(TransferError::Failed)?;
+        }
     }
     Ok(())
 }
@@ -476,8 +488,11 @@ fn run_plan(hub: &Hub, backend: &mut dyn HubBackend, app: CraftApp, plan: &Plan)
 fn request(hub: &Hub, backend: &mut dyn HubBackend, app: CraftApp, call: Call, class: Option<&Classification>) -> Result<Value, TransferError> {
     let (method, params) = call.request();
     let (tool, input) = match &call {
-        Call::Command { id, params } => ("app_execute", json!({"app": app, "command": id, "params": params})),
+        Call::Command { id, params } | Call::Own { id, params } | Call::Optional { id, params } => {
+            ("app_execute", json!({"app": app, "command": id, "params": params}))
+        }
         Call::Method { name, params } => ("app_call", json!({"app": app, "method": name, "params": params})),
+        Call::Documents { .. } => ("app_inspect", json!({"app": app})),
     };
     backend.event(AgentEvent::ToolCall { name: tool.to_owned(), input });
     let result = hub.allowed(backend, app, method, &params, class).and_then(|read_only| backend.call(app, method, params, read_only));
@@ -575,8 +590,10 @@ mod tests {
         let t = from_file(&logo, CraftApp::PhotoCraft, TransferAs::Open);
         assert_eq!((validate(&t), apps(&t), source_text(&t)), (Ok(()), vec![CraftApp::PhotoCraft], "file logo.svg".to_owned()));
         assert_eq!(supported(&t, &ids(&[]), &ids(&[])), Ok(()));
+        // Placed into PhotoCraft by opening, copying over and closing, where its version can.
         let place = from_file(&logo, CraftApp::PhotoCraft, TransferAs::Place);
-        assert!(supported(&place, &ids(&[]), &ids(&[])).is_err(), "PhotoCraft cannot place");
+        assert_eq!(supported(&place, &ids(&[]), &ids(&["layer.copyToDocument", "file.close"])), Ok(()));
+        assert!(supported(&place, &ids(&[]), &ids(&["file.close"])).unwrap_err().contains("no command `layer.copyToDocument`"));
         assert!(
             validate(&from_file(&tmp.path().join("missing.png"), CraftApp::VectorCraft, TransferAs::Open)).unwrap_err().contains("not an existing")
         );
@@ -611,10 +628,14 @@ mod tests {
         assert!(documents(&vc)[0].active);
         assert!(documents(&json!({})).is_empty());
 
-        // PhotoCraft: no placing; every export by a method, so no version list is needed.
+        // PhotoCraft: every export by a method, so no version list is needed; placing needs two
+        // commands of its version.
         let o = options(CraftApp::PhotoCraft, None);
-        assert!(o.place_unsupported.is_some() && o.open_unsupported.is_none() && !o.checked);
+        assert!(o.place_unsupported.is_none() && o.open_unsupported.is_none() && !o.checked);
         assert!(o.formats.contains(&"png".to_owned()) && o.formats.contains(&"psd".to_owned()));
+        let old = options(CraftApp::PhotoCraft, Some(&ids(&["file.close"])));
+        assert!(old.checked && old.place_unsupported.unwrap().contains("layer.copyToDocument") && old.open_unsupported.is_none());
+        assert!(options(CraftApp::PhotoCraft, Some(&ids(&["file.close", "layer.copyToDocument"]))).place_unsupported.is_none());
         // VectorCraft, a version without `file.place` and `document.export`.
         let old = options(CraftApp::VectorCraft, Some(&ids(&["document.open"])));
         assert!(old.checked && old.place_unsupported.unwrap().contains("file.place"));
@@ -665,9 +686,12 @@ mod tests {
         let pc = ids(&[]);
         assert_eq!(supported(&request(CraftApp::PhotoCraft, CraftApp::VectorCraft, "png", TransferAs::Place), &pc, &vc), Ok(()));
         assert_eq!(supported(&request(CraftApp::PhotoCraft, CraftApp::VectorCraft, "png", TransferAs::Open), &pc, &vc), Ok(()));
-        // PhotoCraft's automation cannot place.
+        // PhotoCraft's automation refuses the Place commands: a version without the command that
+        // copies layers between documents cannot place, one with it can.
         let why = supported(&request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "png", TransferAs::Place), &vc, &pc).unwrap_err();
-        assert!(why.contains("file.placeEmbedded"), "{why}");
+        assert_eq!(why, "PhotoCraft has no command `layer.copyToDocument` in this version");
+        let newer = ids(&["layer.copyToDocument", "file.close", "document.activate"]);
+        assert_eq!(supported(&request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "png", TransferAs::Place), &vc, &newer), Ok(()));
         // But it opens.
         assert_eq!(supported(&request(CraftApp::VectorCraft, CraftApp::PhotoCraft, "png", TransferAs::Open), &vc, &pc), Ok(()));
         // A version without the command.

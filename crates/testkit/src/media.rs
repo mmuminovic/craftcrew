@@ -94,12 +94,14 @@ pub fn fake_ffprobe(dir: &Path) -> Result<PathBuf, crate::TestkitError> {
 }
 
 /// The calls a stand-in recorded: one list of arguments for each run, in order; empty when it
-/// never ran. `log` is the stand-in's `ffmpeg.calls` / `ffprobe.calls`, or its `ffmpeg.log` /
-/// `ffprobe.log`, for which the `.calls` beside it is read: the `.log` has spaces between the
-/// arguments, so a path with a space could not be told from two. (An argument with a tab or a
-/// line break in it would still be read as two: the record is one line for each run.)
+/// never ran. `log` is the stand-in's `ffmpeg.calls` / `ffprobe.calls` (or `whisper.log`, which is
+/// written the same way), or its `ffmpeg.log` / `ffprobe.log`, for which the `.calls` beside it is
+/// read: that `.log` has spaces between the arguments, so a path with a space could not be told
+/// from two. (An argument with a tab or a line break in it would still be read as two: the
+/// record is one line for each run.)
 pub fn media_calls(log: &Path) -> Vec<Vec<String>> {
-    let calls = if log.extension().is_some_and(|e| e == "log") { log.with_extension("calls") } else { log.to_owned() };
+    let beside = log.with_extension("calls");
+    let calls = if log.extension().is_some_and(|e| e == "log") && beside.is_file() { beside } else { log.to_owned() };
     let text = std::fs::read_to_string(calls).unwrap_or_default();
     // A tab ends every argument, so an empty argument stays one and a run without any is empty.
     let arguments = |line: &str| -> Vec<String> { line.strip_suffix('\t').map(|l| l.split('\t').map(str::to_owned).collect()).unwrap_or_default() };

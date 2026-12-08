@@ -43,7 +43,7 @@ Make a 20 s AI commercial for `{{PRODUCT}}` by `{{BRAND}}` in `{{LOCATION}}`: th
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with a render or photo chosen for every R and P shot, `storyboard.md`, and `vo-script.md` when there is a voice-over; without the official renders the phase stops there and lists them; review: the concept, the board, the G/R/P table and every fact on screen.
-2. **Still prompts** — one key-frame prompt per G shot, each a close-up with no architecture, windows, floors or views, its palette taken from the renders, and `handoff.md` with the takes and their names (`takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
+2. **Still prompts** — one key-frame prompt per G shot, each a close-up with no architecture, windows, floors or views, its palette taken from the renders, and `handoff.md` with the takes and their names (`assets/takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
 3. **Stills and renders** — the best take per G shot judged zoomed in, the renders cut into layers for parallax in PhotoCraft, the stills and contact sheet with the renders beside them, the motion prompts and the clips in `handoff.md`; review: the contact sheet, then the user generates the clips.
 4. **Edit preview** — the chosen clips with the rejected takes and why, the camera moves on the renders and photos in EffectCraft with `{{RENDER_LABEL}}` on every render, the lines recorded with `narrate` when asked, the 20 s assembled and graded in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_20s_preview_540x960.mp4`; review: the preview and a frame per shot.
 5. **Finals** — the score in SoundCraft, both formats composed and exported, captions when there is a voice, posters, projects, `review.md`, `handoff.md` with the AI-content labels and sources; review: the posters, the end card at phone size and `review.md`.
@@ -115,4 +115,5 @@ Close-up: two adult hands set a ceramic cup on a wooden table, warm late-afterno
 - Every figure on screen found in `facts.md`.
 - Facts and contact legible in a frame rendered 360 px wide.
 - Exported length measured: 20.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, G/R/P per shot, the real sources, AI-content labels.

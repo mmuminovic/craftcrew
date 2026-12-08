@@ -2,16 +2,20 @@
 schema_version: 1
 id: ad3167e4-85ab-4c28-b074-e1fd7c16fec4
 slug: approvals-for-tools-without-an-app
-title: "Odobrenja i politika za alate bez aplikacije"
+title: Odobrenja i politika za alate bez aplikacije
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "`media_run` s `overwrite: true` na postojećem fajlu čeka korisnika u Standard, odbijen je u Auto i radi u Dangerous (testovi)"
-  - "Odobrenja aplikacija se ponašaju kao prije; stari redovi se čitaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    `media_run` s `overwrite: true` na postojećem fajlu čeka korisnika u
+    Standard, odbijen je u Auto i radi u Dangerous (testovi)
+  - Odobrenja aplikacija se ponašaju kao prije; stari redovi se čitaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: normal
 tags:
   - ffmpeg-deps
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 FFM-07: dozvole, odobrenja i napredak instalacije traže `CraftApp`. Alati bez aplikacije (`narrate`, `fetch_file`) preskaču politiku
 ručnom provjerom, pa ne mogu pitati. U Standard režimu rizičan medijski poziv treba pitati, a ne pasti.

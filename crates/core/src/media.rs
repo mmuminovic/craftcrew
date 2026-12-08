@@ -24,14 +24,20 @@ use craftcrew_mcp::ToolResult;
 use craftcrew_proto::Risk;
 use serde_json::{Value, json};
 
-use crate::policy::{MediaEffect, normalize, resolve};
+use crate::policy::{ToolEffect, lexical, resolve};
 
 /// The hub tool that lists the media tools.
 pub const TOOLS_TOOL: &str = "media_tools";
 /// The hub tool that runs one.
 pub const RUN_TOOL: &str = "media_run";
+/// The hub tool that reads a media tool running in the background.
+pub const JOB_TOOL: &str = "media_job";
 /// The tool that makes pictures of a video for the agent to see.
 pub const LOOK: &str = "look";
+/// How long `media_job` waits for a job when the call does not say.
+pub const JOB_WAIT: Duration = Duration::from_secs(30);
+/// The longest one `media_job` call waits: as long as one media call may take.
+pub const JOB_WAIT_MAX: Duration = Duration::from_secs(600);
 
 /// Arguments that name a file or folder the tool writes.
 pub const OUTPUT_KEYS: &[&str] =
@@ -98,12 +104,98 @@ pub fn definitions() -> Vec<Value> {
         json!({"name": TOOLS_TOOL, "description": "The media tools: work on media files themselves, without an app (inspect a file, look at its frames, cut, join, fit to a length or aspect, captions, sound and loudness, graphics, delivery exports, a whole edit from one project file). Without `tool`: every tool in one line, with whether it only reads. With `tool`: its arguments and examples. Call it before media_run.",
                "inputSchema": object(json!({"tool": {"type": "string", "description": "One tool's name, for its arguments and examples."}}), &[]),
                "annotations": {"readOnlyHint": true}}),
-        json!({"name": RUN_TOOL, "description": "Run one media tool: {tool, arguments}, with the arguments media_tools {tool} lists. Give absolute paths (a relative one is taken from the task folder). A tool that only reads (probe, check) works in every mode. look saves PNGs of frames in the screenshots folder and returns them as images: use it to see a video. A tool that writes makes a new file: pass `output` in the task's folders (see workspace_info: results, assets); it never writes over a file, and never changes its input. Run probe on a file before planning work on it.",
+        json!({"name": RUN_TOOL, "description": "Run one media tool: {tool, arguments}, with the arguments media_tools {tool} lists. Give absolute paths (a relative one is taken from the task folder). A tool that only reads (probe, check) works in every mode. look saves PNGs of frames in the screenshots folder and returns them as images: use it to see a video. A tool that writes makes a new file: pass `output` in the task's folders (see workspace_info: results, assets); it never writes over a file, and never changes its input. Run probe on a file before planning work on it. A call ends after ten minutes: for longer work (a long render or export) pass `background: true`, which starts it and answers at once with a job id for media_job.",
                "inputSchema": object(json!({
                    "tool": {"type": "string", "description": "The tool's name, from media_tools."},
-                   "arguments": {"type": "object", "description": "The tool's arguments by name, as media_tools {tool} lists them."}}), &["tool"]),
+                   "arguments": {"type": "object", "description": "The tool's arguments by name, as media_tools {tool} lists them."},
+                   "background": {"type": "boolean", "description": "Start a tool that writes a file and answer at once with a job id; media_job {id} then waits for it and gives its result. The job is stopped when this task ends, so read its result before you finish. A tool that only reads or looks answers at once either way."}}), &["tool"]),
                "annotations": {"readOnlyHint": false}}),
+        json!({"name": JOB_TOOL, "description": "A media tool started with media_run {background: true}: how far it is, or its result once it ended. Waits up to `wait_seconds` for the end (default 30, at most 600); while the answer says `running`, call it again. Do not start the same work a second time, and do not finish the task while a job you need still runs: it is stopped with the task.",
+               "inputSchema": object(json!({
+                   "id": {"type": "string", "description": "The job's id, as media_run gave it."},
+                   "wait_seconds": {"type": "number", "minimum": 0, "description": "Wait at most this many seconds for the job to end (default 30, at most 600); 0 answers at once."}}), &["id"]),
+               "annotations": {"readOnlyHint": true}}),
     ]
+}
+
+/// One media tool to run in the background, as the hub hands it over once the call is checked
+/// and allowed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Job {
+    pub tool: String,
+    /// The arguments as they are sent ([`Checked::arguments`]).
+    pub arguments: Value,
+    /// What the arguments name as outputs and as inputs, for [`written`] when it ends.
+    pub outputs: Vec<PathBuf>,
+    pub inputs: Vec<PathBuf>,
+    /// What the run's audit record says besides its outcome (the mode, the fence, the role).
+    pub audit: Value,
+}
+
+/// Where a background job is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobState {
+    Running,
+    /// The tool answered (its answer may be that it failed), and these files were written.
+    Ended {
+        result: ToolResult,
+        files: Vec<PathBuf>,
+    },
+    /// It got to no answer: stopped with its task, out of time, the server was lost.
+    Failed(String),
+}
+
+/// What `media_job` is told about a job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobReport {
+    pub id: String,
+    pub tool: String,
+    pub state: JobState,
+    /// How long it has run, or ran.
+    pub elapsed: Duration,
+    /// The last the server said about how far it is, as a line.
+    pub progress: Option<String>,
+}
+
+/// The answer to `media_run {background: true}`.
+pub fn job_started(id: &str, job: &Job) -> ToolResult {
+    let next = format!(
+        "It runs in the background. Read it with media_job {{\"id\": \"{id}\", \"wait_seconds\": 60}}, again while it says running. It is stopped when this task ends: wait for its result before you finish, and do not start the same work again."
+    );
+    ToolResult::text(json!({"job": id, "tool": job.tool, "state": "running", "outputs": job.outputs, "next": next}).to_string())
+}
+
+/// The answer to `media_job`: a line about the job, then (once it ended) what the tool said.
+pub fn job_answer(report: JobReport) -> Result<ToolResult, String> {
+    let JobReport { id, tool, state, elapsed, progress } = report;
+    let mut about = json!({"job": id, "tool": tool, "elapsed_s": elapsed.as_secs()});
+    match state {
+        JobState::Running => {
+            about["state"] = json!("running");
+            if let Some(progress) = progress {
+                about["progress"] = json!(progress);
+            }
+            about["next"] = json!("Still running: call media_job again to wait for it. Do not start the same work again.");
+            Ok(ToolResult::text(about.to_string()))
+        }
+        JobState::Ended { result, files } => {
+            about["state"] = json!(if result.is_error { "failed" } else { "done" });
+            about["files"] = json!(files);
+            let mut content = vec![json!({"type": "text", "text": about.to_string()})];
+            content.extend(result.content);
+            Ok(ToolResult { content, is_error: result.is_error })
+        }
+        JobState::Failed(why) => Err(format!("media job {id} ({tool}): {why}")),
+    }
+}
+
+/// `wait_seconds` of `media_job`: [`JOB_WAIT`] when not given, never above [`JOB_WAIT_MAX`].
+pub fn job_wait(given: Option<&Value>) -> Result<Duration, String> {
+    let Some(given) = given.filter(|v| !v.is_null()) else { return Ok(JOB_WAIT) };
+    match given.as_f64().filter(|s| s.is_finite() && *s >= 0.0) {
+        Some(seconds) => Ok(Duration::from_secs_f64(seconds.min(JOB_WAIT_MAX.as_secs_f64()))),
+        None => Err("`wait_seconds` must be a number of seconds, 0 or more".into()),
+    }
 }
 
 /// What a media tool does to files.
@@ -210,23 +302,55 @@ impl Folders {
     }
 }
 
+/// The folders the server may touch for one call: what the task may read, and the folder of each
+/// output outside that (a call with one reaches the server only in the Dangerous mode, which has
+/// no fence, or after the user allowed it).
+pub fn roots_for(folders: &Folders, checked: &Checked) -> Vec<PathBuf> {
+    let mut roots = folders.readable.clone();
+    for output in &checked.outputs {
+        if !inside(output, &roots)
+            && let Some(parent) = output.parent()
+        {
+            roots.push(parent.to_path_buf());
+        }
+    }
+    roots
+}
+
 /// One call, checked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checked {
     /// The arguments as they are sent: listed paths absolute, a look's `output` filled in.
     pub arguments: Value,
     /// What the call would do, for the policy.
-    pub effect: MediaEffect,
+    pub effect: ToolEffect,
     /// The files and folders the arguments name as outputs.
     pub outputs: Vec<PathBuf>,
     /// The files and folders the arguments name to read.
     pub inputs: Vec<PathBuf>,
+    /// The outputs in the task's folders that are files already: the call would write over them.
+    pub replaces: Vec<PathBuf>,
+}
+
+impl Checked {
+    /// The user was asked about this call and allowed it. When what they allowed is writing over
+    /// a file that is there, the tool is told so (`overwrite`, where it takes one): it refuses
+    /// to replace a file by itself, and the user is not asked a second time for the same thing.
+    pub fn approved(&mut self, tool: &Value) {
+        let over = matches!(&self.effect, ToolEffect::Risky { risk: Risk::Overwrite, .. }) && !self.replaces.is_empty();
+        if over
+            && tool.pointer("/inputSchema/properties/overwrite").is_some()
+            && let Some(sent) = self.arguments.as_object_mut()
+        {
+            sent.insert("overwrite".to_owned(), Value::Bool(true));
+        }
+    }
 }
 
 /// Whether `path` is in one of `roots`, with `..` and symlinks resolved.
 fn inside(path: &Path, roots: &[PathBuf]) -> bool {
-    let real = resolve(&normalize(path));
-    roots.iter().any(|root| real.starts_with(resolve(&normalize(root))))
+    let real = resolve(&lexical(path));
+    roots.iter().any(|root| real.starts_with(resolve(&lexical(root))))
 }
 
 fn is_output_key(key: &str) -> bool {
@@ -234,13 +358,13 @@ fn is_output_key(key: &str) -> bool {
 }
 
 /// How strict an effect is: the strictest one of a call's arguments is the call's.
-fn rank(effect: &MediaEffect) -> u8 {
+fn rank(effect: &ToolEffect) -> u8 {
     match effect {
-        MediaEffect::Read => 0,
-        MediaEffect::Look => 1,
-        MediaEffect::Write => 2,
-        MediaEffect::Risky { .. } => 3,
-        MediaEffect::Fenced { .. } => 4,
+        ToolEffect::Read => 0,
+        ToolEffect::Look => 1,
+        ToolEffect::Write => 2,
+        ToolEffect::Risky { .. } => 3,
+        ToolEffect::Fenced { .. } => 4,
     }
 }
 
@@ -274,14 +398,14 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
     }
     let absolute = |text: &str| {
         let path = Path::new(text);
-        normalize(&if path.is_absolute() { path.to_path_buf() } else { folders.home.join(path) })
+        lexical(&if path.is_absolute() { path.to_path_buf() } else { folders.home.join(path) })
     };
     let mut effect = match role {
-        Role::Reads => MediaEffect::Read,
-        Role::Looks => MediaEffect::Look,
-        Role::Writes => MediaEffect::Write,
+        Role::Reads => ToolEffect::Read,
+        Role::Looks => ToolEffect::Look,
+        Role::Writes => ToolEffect::Write,
     };
-    let mut stricter = |found: MediaEffect| {
+    let mut stricter = |found: ToolEffect| {
         if rank(&found) > rank(&effect) {
             effect = found;
         }
@@ -289,6 +413,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
     let mut sent = given.clone();
     let mut outputs: Vec<PathBuf> = Vec::new();
     let mut inputs: Vec<PathBuf> = Vec::new();
+    let mut replaces: Vec<PathBuf> = Vec::new();
     for (key, value) in given {
         let texts: Vec<&str> = match value {
             Value::String(s) => vec![s.as_str()],
@@ -309,19 +434,20 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
             if output {
                 let place = if role == Role::Looks { std::slice::from_ref(&folders.screenshots) } else { folders.writable.as_slice() };
                 if !inside(&path, &folders.writable) {
-                    stricter(MediaEffect::Risky { why: format!("`{key}` ({}) is outside this task's folders", path.display()), risk: Risk::Files });
+                    stricter(ToolEffect::Risky { why: format!("`{key}` ({}) is outside this task's folders", path.display()), risk: Risk::Files });
                 } else if path.is_file() {
-                    stricter(MediaEffect::Risky { why: format!("it would write over the existing file {}", path.display()), risk: Risk::Overwrite });
+                    stricter(ToolEffect::Risky { why: format!("it would write over the existing file {}", path.display()), risk: Risk::Overwrite });
+                    replaces.push(path.clone());
                 } else if !inside(&path, place) {
                     // A look outside the screenshots folder is a file like any other.
-                    stricter(MediaEffect::Write);
+                    stricter(ToolEffect::Write);
                 } else if role == Role::Reads {
-                    stricter(MediaEffect::Write);
+                    stricter(ToolEffect::Write);
                 }
                 outputs.push(path);
             } else {
                 if !inside(&path, &folders.readable) {
-                    stricter(MediaEffect::Fenced {
+                    stricter(ToolEffect::Fenced {
                         why: format!(
                             "`{key}` ({}) is outside the folders this task may read (its own, the material and the workspace)",
                             path.display()
@@ -338,7 +464,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
         }
     }
     if given.get("overwrite").and_then(Value::as_bool) == Some(true) {
-        stricter(MediaEffect::Risky { why: "`overwrite` lets it replace existing files".into(), risk: Risk::Overwrite });
+        stricter(ToolEffect::Risky { why: "`overwrite` lets it replace existing files".into(), risk: Risk::Overwrite });
     }
     let has_output = given.get("output").is_some_and(|v| !v.is_null());
     if role == Role::Looks && !has_output {
@@ -355,7 +481,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
             folders.results.display()
         ));
     }
-    Ok(Checked { arguments: Value::Object(sent), effect, outputs, inputs })
+    Ok(Checked { arguments: Value::Object(sent), effect, outputs, inputs, replaces })
 }
 
 /// Every text in `v`, also inside lists and objects.
@@ -462,7 +588,7 @@ mod tests {
         Lab { _tmp: tmp, root, folders }
     }
 
-    fn effect(lab: &Lab, tool: &Value, arguments: Value) -> MediaEffect {
+    fn effect(lab: &Lab, tool: &Value, arguments: Value) -> ToolEffect {
         check(tool, &arguments, &lab.folders, true).unwrap().effect
     }
 
@@ -483,18 +609,18 @@ mod tests {
     fn reading_is_reading_inside_what_the_task_may_read() {
         let lab = lab();
         let probe = tool("probe", true);
-        assert_eq!(effect(&lab, &probe, json!({"inputs": [lab.root.join("material/clip.mp4")]})), MediaEffect::Read);
+        assert_eq!(effect(&lab, &probe, json!({"inputs": [lab.root.join("material/clip.mp4")]})), ToolEffect::Read);
         // A relative path is the task folder's, and is sent absolute.
         let checked = check(&probe, &json!({"inputs": ["clip.mp4"], "field": "duration"}), &lab.folders, true).unwrap();
-        assert_eq!(checked.effect, MediaEffect::Read);
+        assert_eq!(checked.effect, ToolEffect::Read);
         assert_eq!(checked.arguments, json!({"inputs": [lab.folders.home.join("clip.mp4")], "field": "duration"}));
         // Outside: fenced, however the path is spelled.
         for path in [lab.root.join("elsewhere/secret.mp4"), lab.folders.home.join("../../../elsewhere/secret.mp4")] {
-            assert!(matches!(effect(&lab, &probe, json!({"inputs": [path]})), MediaEffect::Fenced { .. }));
+            assert!(matches!(effect(&lab, &probe, json!({"inputs": [path]})), ToolEffect::Fenced { .. }));
         }
         // An absolute path in an argument that is not listed counts; text for people does not.
-        assert!(matches!(effect(&lab, &probe, json!({"profile": lab.root.join("elsewhere/p.json")})), MediaEffect::Fenced { .. }));
-        assert_eq!(effect(&lab, &probe, json!({"title": "/r/videos", "profile": "sns-short"})), MediaEffect::Read);
+        assert!(matches!(effect(&lab, &probe, json!({"profile": lab.root.join("elsewhere/p.json")})), ToolEffect::Fenced { .. }));
+        assert_eq!(effect(&lab, &probe, json!({"title": "/r/videos", "profile": "sns-short"})), ToolEffect::Read);
     }
 
     #[cfg(unix)]
@@ -503,9 +629,9 @@ mod tests {
         let lab = lab();
         std::os::unix::fs::symlink(lab.root.join("elsewhere"), lab.folders.home.join("link")).unwrap();
         let probe = tool("probe", true);
-        assert!(matches!(effect(&lab, &probe, json!({"inputs": ["link/secret.mp4"]})), MediaEffect::Fenced { .. }));
+        assert!(matches!(effect(&lab, &probe, json!({"inputs": ["link/secret.mp4"]})), ToolEffect::Fenced { .. }));
         let cut = tool("cut", false);
-        assert!(matches!(effect(&lab, &cut, json!({"input": "clip.mp4", "output": "link/out.mp4"})), MediaEffect::Risky { risk: Risk::Files, .. }));
+        assert!(matches!(effect(&lab, &cut, json!({"input": "clip.mp4", "output": "link/out.mp4"})), ToolEffect::Risky { risk: Risk::Files, .. }));
     }
 
     #[test]
@@ -514,20 +640,20 @@ mod tests {
         let cut = tool("cut", false);
         let input = lab.root.join("material/clip.mp4");
         let checked = check(&cut, &json!({"input": input, "output": "cut.mp4"}), &lab.folders, true).unwrap();
-        assert_eq!((checked.effect, checked.outputs.as_slice()), (MediaEffect::Write, [lab.folders.home.join("cut.mp4")].as_slice()));
+        assert_eq!((checked.effect, checked.outputs.as_slice()), (ToolEffect::Write, [lab.folders.home.join("cut.mp4")].as_slice()));
         // Over a file that is there.
         let over = effect(&lab, &cut, json!({"input": input, "output": "done.mp4"}));
-        assert!(matches!(&over, MediaEffect::Risky { risk: Risk::Overwrite, why } if why.contains("done.mp4")), "{over:?}");
-        assert!(matches!(effect(&lab, &cut, json!({"input": input, "output": "new.mp4", "overwrite": true})), MediaEffect::Risky { .. }));
+        assert!(matches!(&over, ToolEffect::Risky { risk: Risk::Overwrite, why } if why.contains("done.mp4")), "{over:?}");
+        assert!(matches!(effect(&lab, &cut, json!({"input": input, "output": "new.mp4", "overwrite": true})), ToolEffect::Risky { .. }));
         // In another session's folder, in the material, outside the workspace.
         for place in ["workspace/sessions/s2/out.mp4", "material/out.mp4", "elsewhere/out.mp4"] {
             let got = effect(&lab, &cut, json!({"input": input, "output": lab.root.join(place)}));
-            assert!(matches!(&got, MediaEffect::Risky { risk: Risk::Files, .. }), "{place}: {got:?}");
+            assert!(matches!(&got, ToolEffect::Risky { risk: Risk::Files, .. }), "{place}: {got:?}");
         }
         // Every argument that names something written counts, not only `output`.
-        assert!(matches!(effect(&lab, &cut, json!({"input": "clip.mp4", "write_srt": lab.root.join("elsewhere/a.srt")})), MediaEffect::Risky { .. }));
+        assert!(matches!(effect(&lab, &cut, json!({"input": "clip.mp4", "write_srt": lab.root.join("elsewhere/a.srt")})), ToolEffect::Risky { .. }));
         // A read-only tool told to write is a writing call.
-        assert_eq!(effect(&lab, &tool("probe", true), json!({"inputs": ["clip.mp4"], "plan": "plan.json"})), MediaEffect::Write);
+        assert_eq!(effect(&lab, &tool("probe", true), json!({"inputs": ["clip.mp4"], "plan": "plan.json"})), ToolEffect::Write);
     }
 
     #[test]
@@ -537,8 +663,8 @@ mod tests {
         let refused = check(&cut, &json!({"input": lab.root.join("material/clip.mp4"), "start": "1"}), &lab.folders, true).unwrap_err();
         assert!(refused.contains("Pass `output`") && refused.contains(&lab.folders.results.display().to_string()), "{refused}");
         // Next to an input of its own, or with nothing written, it is fine.
-        assert_eq!(effect(&lab, &cut, json!({"input": "clip.mp4", "start": "1"})), MediaEffect::Write);
-        assert_eq!(effect(&lab, &cut, json!({"input": lab.root.join("material/clip.mp4"), "dry_run": true})), MediaEffect::Write);
+        assert_eq!(effect(&lab, &cut, json!({"input": "clip.mp4", "start": "1"})), ToolEffect::Write);
+        assert_eq!(effect(&lab, &cut, json!({"input": lab.root.join("material/clip.mp4"), "dry_run": true})), ToolEffect::Write);
         // A raw command line cannot be checked.
         assert!(check(&cut, &json!({"argv": ["in.mp4", "-o", "/etc/x"]}), &lab.folders, true).unwrap_err().contains("by name"));
         assert!(check(&cut, &json!("in.mp4"), &lab.folders, true).unwrap_err().contains("must be an object"));
@@ -550,14 +676,14 @@ mod tests {
         let look = tool(LOOK, false);
         std::fs::write(lab.folders.screenshots.join("03-photocraft.png"), b"x").unwrap();
         let checked = check(&look, &json!({"input": lab.root.join("material/clip.mp4"), "tiles": "4x3"}), &lab.folders, true).unwrap();
-        assert_eq!(checked.effect, MediaEffect::Look);
+        assert_eq!(checked.effect, ToolEffect::Look);
         let out = lab.folders.screenshots.join("04-look.png");
         assert_eq!((checked.arguments["output"].as_str(), checked.outputs.as_slice()), (out.to_str(), [out.clone()].as_slice()));
         assert!(!out.exists(), "the name is only chosen: the tool refuses to write over a file");
         // Given a place: the screenshots stay a look, another folder of the task is a file.
-        assert_eq!(effect(&lab, &look, json!({"input": "clip.mp4", "output": "screenshots/sheet.png"})), MediaEffect::Look);
-        assert_eq!(effect(&lab, &look, json!({"input": "clip.mp4", "output": "sheet.png"})), MediaEffect::Write);
-        assert!(matches!(effect(&lab, &look, json!({"input": "clip.mp4", "output": lab.root.join("elsewhere/s.png")})), MediaEffect::Risky { .. }));
+        assert_eq!(effect(&lab, &look, json!({"input": "clip.mp4", "output": "screenshots/sheet.png"})), ToolEffect::Look);
+        assert_eq!(effect(&lab, &look, json!({"input": "clip.mp4", "output": "sheet.png"})), ToolEffect::Write);
+        assert!(matches!(effect(&lab, &look, json!({"input": "clip.mp4", "output": lab.root.join("elsewhere/s.png")})), ToolEffect::Risky { .. }));
     }
 
     #[test]

@@ -4,7 +4,7 @@ id: 5644cc1c-5bdd-41c8-be09-9969ba51a7c7
 slug: video-audio-previews
 title: Pregled videa i zvuka
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

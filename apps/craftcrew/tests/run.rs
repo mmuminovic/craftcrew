@@ -90,6 +90,8 @@ fn dangerously_skip_permissions() {
     assert!(shown.contains("⚠ Dangerously skip permissions: an agent works in the apps without asking anything (1 task)"), "{shown}");
     assert!(runs(&s)[0]["argv"].as_array().unwrap().contains(&json!("--dangerously-skip-permissions")));
     assert_eq!(tasks(&s)[0].permission, PermissionMode::Dangerous);
+    // The agent was told whose it is; what it starts inherits that.
+    assert_eq!(runs(&s)[0]["task"], json!(tasks(&s)[0].id));
     // The hub let the risky command through without asking.
     assert!(executed(&s).contains(&"file.close".to_owned()), "{:?}", executed(&s));
     assert!(s.ok(&["approvals", "--all"]).contains("No approval requests."));

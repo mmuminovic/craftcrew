@@ -2,17 +2,21 @@
 schema_version: 1
 id: ab1e0b30-e73a-4465-b6a9-3e1b5954e1cb
 slug: images-batch
-title: "Serijska obrada bez AI-ja: `images_batch` i dva recepta"
+title: 'Serijska obrada bez AI-ja: `images_batch` i dva recepta'
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "S lažnim CLI-jem 3 ulaza daju 3 izlaza u folderu taska i tabelu (test)"
-  - "Postojeće ime dobija `-2`; ulaz koji padne ne zaustavlja ostale; putanja van workspacea je odbijena"
-  - "Ništa se ne pokreće kad CLI nedostaje"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - S lažnim CLI-jem 3 ulaza daju 3 izlaza u folderu taska i tabelu (test)
+  - >-
+    Postojeće ime dobija `-2`; ulaz koji padne ne zaustavlja ostale; putanja van
+    workspacea je odbijena
+  - Ništa se ne pokreće kad CLI nedostaje
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: high
 tags:
   - image
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-03: "promijeni veličinu ovih 200 fotografija" treba trajati sekunde i ne trošiti korake pretplate. Zvanični CLI-jevi to već
 mogu: `photocraft-cli convert|batch|run|info`, `lightcraft-cli render`.

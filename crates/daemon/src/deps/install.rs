@@ -26,8 +26,9 @@ use serde_json::json;
 use super::{Search, is_program};
 use crate::Daemon;
 
-/// The longest one step may take (a cold `brew install ffmpeg-full` pours a hundred formulae).
-pub const STEP_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// The longest one step may take ([`craftcrew_proto::deps::STEP_MINUTES`]; the clients wait by
+/// the same number).
+pub const STEP_TIMEOUT: Duration = craftcrew_proto::deps::STEP_LIMIT;
 /// A program started with the command as its one argument instead of the system's terminal
 /// (another terminal app; the tests).
 pub const TERMINAL_ENV: &str = "CRAFTCREW_TERMINAL";

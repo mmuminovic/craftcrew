@@ -3,11 +3,12 @@
 //! FigCraft design (`craftcrew-ui.figcraft`) it is one rounded card: the message, the chips (the
 //! template chosen, the files and folders), and one row — "+" (its menu: "Add files…", "Add
 //! folders…"), the apps (a button whose popover lists them with a check box each,
-//! [`app_picker`]), the mode **Talk / Plan first / Work** (Talk: the agent only answers, nothing is
-//! made; Work: it tells talk from work itself; Plan first: work in phases), one chip with the
-//! agent, its model and effort ("Claude · Default · Effort default", one popover for the three),
-//! **⋯ Options** (the prompt template, Fresh start, Auto-accept, Auto-next, the permission mode of
-//! this message) and "Send" (⌘ Enter) → `sessions.send` on the right. A session is one agent who
+//! [`app_picker`]), the mode **Talk / Plan first / Work** (Talk: the agent only answers, nothing
+//! is made; Work: it tells talk from work itself; Plan first: work in phases), **Template** (one
+//! click to the list of prompt templates), one chip with the agent, its model and effort
+//! ("Claude · Default · Effort default", one popover for the three), **⋯ Options** (Fresh start,
+//! Auto-accept, Auto-next, the permission mode of this message) and "Send" (⌘ Enter) →
+//! `sessions.send` on the right. A session is one agent who
 //! uses the apps it needs, so there is no "Both" here (`craftcrew run` and the recipes have it).
 //!
 //! Above the card, quiet lines: that the next message starts a fresh conversation, why an
@@ -64,8 +65,12 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     // about what waits; deciding is on the cards).
     let project_hint = state.open_project().and_then(crate::phases_view::composer_hint);
     let in_project = project_hint.is_some();
+    let intent = state.sessions.intent.filter(|_| state.sessions.open.is_none());
     let hint = if let Some(hint) = project_hint {
         hint
+    } else if let Some(intent) = intent {
+        // What the start screen's card set up asks for, with or without a template.
+        intent.ask().to_owned()
     } else if let Some(t) = state.prompt_template() {
         format!(
             "Describe what you want, in your own words: the agent shapes it into \"{}\". E.g. the product, the brand, the audience, what to stress.",
@@ -74,7 +79,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     } else if state.sessions.open.is_some() {
         "Message this session: ask, discuss, or say what to make.".to_owned()
     } else {
-        "Start a new session: ask something, think an idea through, or say what to make. Or pick a template in Options.".to_owned()
+        "Start a new session: ask something, think an idea through, or say what to make. Or start from a template.".to_owned()
     };
     ui.spacing_mut().item_spacing.y = 8.0;
     // The quiet lines above the card.
@@ -148,9 +153,12 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                 app_picker(ui, state);
                 if !in_project {
                     mode_switch(ui, state);
+                    // One click to the list of templates. After the mode: this one wraps onto the
+                    // next row by itself on a narrow column, the mode switch does not.
+                    crate::template_picker::button(ui, state);
                 }
                 model_chip(ui, state, actions);
-                options(ui, state, in_project, actions).rect
+                options(ui, state, actions).rect
             })
             .inner;
         if right - end.right() >= send_width + 8.0 {
@@ -366,15 +374,14 @@ fn effort_options(state: &mut UiState) -> Option<Vec<String>> {
     }
 }
 
-/// "⋯ Options": the prompt template, Fresh start, Auto-accept and Auto-next (of the next plan, or
+/// "⋯ Options": Fresh start, Auto-accept and Auto-next (of the next plan, or
 /// of the work in phases that goes on), and the permission mode of this message.
-fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &mut Vec<Action>) -> egui::Response {
+fn options(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) -> egui::Response {
     use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT};
     let t = TOKENS;
     let id = egui::Id::new(OPTIONS_POPUP);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
-    let chosen = state.prompt_template().map(|x| x.name.clone());
-    let changed = chosen.is_some() || state.prompt.fresh || state.prompt.permission.is_some();
+    let changed = state.prompt.fresh || state.prompt.permission.is_some();
     let galley = ui.painter().layout_no_wrap("Options".to_owned(), font::small_strong(), Color32::PLACEHOLDER);
     let (rect, response) = ui.allocate_exact_size(vec2(12.0 + 16.0 + 6.0 + galley.size().x + 12.0, 32.0), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Options"));
@@ -388,8 +395,7 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
     if changed {
         painter.circle_filled(pos2(rect.right() - 6.0, rect.top() + 6.0), 3.0, t.accent_text);
     }
-    let response = response.on_hover_text("The template, Fresh start, Auto-accept and Auto-next, and the permission mode of this message.");
-    let mut open_templates = false;
+    let response = response.on_hover_text("Fresh start, Auto-accept and Auto-next, and the permission mode of this message.");
     egui::Popup::menu(&response)
         .id(id)
         .align(egui::RectAlign::TOP_END)
@@ -398,24 +404,6 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
         .show(|ui| {
             ui.set_width(340.0);
             ui.spacing_mut().item_spacing.y = 4.0;
-            // The template.
-            if !in_project && state.sessions.templates.as_ref().is_some_and(|x| !x.is_empty()) {
-                let (row, item) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-                let name = chosen.as_deref().map_or_else(|| "Template".to_owned(), |n| format!("Template: {n}"));
-                item.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-                if item.hovered() {
-                    ui.painter().rect_filled(row, CornerRadius::same(RADIUS), t.hover);
-                }
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(row.left() + 16.0, row.center().y), Vec2::splat(16.0)), Icon::Layers, t.muted, 1.6);
-                ui.painter().text(pos2(row.left() + 34.0, row.center().y), egui::Align2::LEFT_CENTER, "Template", font::body_strong(), t.text);
-                let value = chosen.as_deref().map_or("None".to_owned(), |n| kit::middle_truncate(n, 26));
-                ui.painter().text(pos2(row.right() - 28.0, row.center().y), egui::Align2::RIGHT_CENTER, value, font::small(), t.faint);
-                icons::paint(ui.painter(), Rect::from_center_size(pos2(row.right() - 14.0, row.center().y), Vec2::splat(14.0)), Icon::ChevronRight, t.muted, 1.6);
-                if item.on_hover_text(crate::template_picker::HINT).clicked() {
-                    open_templates = true;
-                }
-                ui.add_space(4.0);
-            }
             // The switches, each with a line on what it does.
             let switch = |ui: &mut egui::Ui, on: &mut bool, label: &str, help: &str, enabled: bool, hint: &str| -> bool {
                 let mut changed = false;
@@ -468,6 +456,8 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
                     }
                 }
             }
+            // Pictures from a prompt: allowed or not, and how many before it asks.
+            crate::generation_view::options(ui, state);
             // The permission mode of this message.
             ui.add_space(4.0);
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
@@ -497,10 +487,6 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
                 }
             }
         });
-    if open_templates {
-        egui::Popup::open_id(ui.ctx(), egui::Id::new(crate::template_picker::OPTIONS_POPUP));
-    }
-    crate::template_picker::popover_at(state, &response);
     response
 }
 

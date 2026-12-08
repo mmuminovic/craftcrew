@@ -88,4 +88,5 @@ The beats add up to 30 (5 + 6 + 7 + 6 + 6) and the frames to 600.
 - Every figure compared with `facts.txt`; no superlative anywhere.
 - Text legible at phone size (a frame rendered 360 px wide).
 - Measured loudness and true peak of the mix; every downloaded sound with its source and license.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, measured peak, whoosh offset, loudness.

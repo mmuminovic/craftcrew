@@ -84,4 +84,5 @@ The beats add up to 40 (6 + 6 + 8 + 12 + 8) and the frames to 720.
 - No text inside 5 % of the edge on the stage version; text legible at phone size in the social versions (a frame rendered 360 px wide).
 - The riser and the silence end on f575; the impact on f576.
 - Measured loudness and true peak of the mix; the stems sum to the mix.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, size, length, file, loudness.

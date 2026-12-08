@@ -375,3 +375,37 @@ fn an_app_built_from_source() {
     }
     assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), log);
 }
+
+/// The Updates table marks a CLI that is not from the installed app's release and offers the
+/// matching one in its row.
+#[test]
+fn a_cli_from_another_release_is_marked_in_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6);
+    h.state_mut().state.screen = Screen::Updates;
+    until(&mut h, "updates", |a| a.state.updates.len() == 6);
+    // PhotoCraft's CLI is its release's: nothing to say.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install matching").count(), 0);
+
+    // DesignCraft was updated outside CraftCrew: its CLI stayed behind.
+    let mut designcraft = status("designcraft", Some("0.22.0"), false, Some("0.20.1"));
+    designcraft["cli_matches"] = json!(false);
+    handle.push(&Push::App(serde_json::from_value(designcraft).unwrap()));
+    until(&mut h, "stale", |a| a.state.app(CraftApp::DesignCraft).cli_matches == Some(false));
+    h.get_by_label("designcraft-cli 0.20.1");
+    h.get_by_label("CLI 0.20.1, app 0.22.0");
+    h.get_by_role_and_label(Role::Button, "Install matching").click();
+    until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
+    assert_eq!(daemon.last("updates.prepare").unwrap(), json!({"app": "designcraft", "action": "install_cli"}));
+    assert_eq!(daemon.count("updates.apply"), 0, "nothing before the answer");
+    handle.stop();
+}

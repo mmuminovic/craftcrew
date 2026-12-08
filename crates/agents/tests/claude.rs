@@ -168,6 +168,8 @@ fn max_turns() {
     assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(craftcrew_agents::adapter::turns_exceeded(Some(2))) }));
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Error { .. } | AgentEvent::LimitReached { .. })), "{events:?}");
     assert!(!result.ok);
+    // Not a failure of the work: the caller may let the conversation go on.
+    assert!(result.out_of_turns && result.session_id.is_some(), "{result:?}");
     assert_eq!(result.limit, None);
 }
 

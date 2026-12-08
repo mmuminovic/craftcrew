@@ -33,7 +33,7 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     )
 }
 
-/// Opens the composer's Options (the template, the switches, the permission mode). The composer
+/// Opens the composer's Options (the switches, the permission mode). The composer
 /// settles first: a chip row (a template's) makes it taller over a few frames.
 fn options(h: &mut Harness<'static, CraftCrewApp>) {
     h.run_steps(6);
@@ -132,6 +132,18 @@ impl Handler for FakeDaemon {
                 {"id": "campaign-app-launch", "name": "Mobile app launch", "category": "Full campaigns",
                     "description": "A whole launch campaign, phase by phase.", "plan_first": true}
             ])),
+            // What a message is given with no choice of the session: the ones that fit it.
+            "skills.preview" => Ok(json!({"skills": [
+                {"name": "craftcrew-basics", "description": "How to work through CraftCrew.", "why": "core"},
+                {"name": "brand-kit", "description": "The brand in brand.json.", "why": "fits"}
+            ], "chars": 54, "budget": 6000, "of": 3})),
+            "skills.discover" => Ok(json!({"sources": [{"id": "claude", "path": "~/.claude/skills", "found": true, "skills": 2}], "skills": [
+                {"id": "claude:poster-rules", "name": "poster-rules", "description": "Our poster rules.", "source": "claude",
+                    "path": "~/.claude/skills/poster-rules", "files": 1, "kind": "text", "installed_as": "poster-rules"},
+                {"id": "claude:render-kit", "name": "render-kit", "description": "Renders things.", "source": "claude",
+                    "path": "~/.claude/skills/render-kit", "files": 3, "kind": "needs_programs",
+                    "reason": "it has files that are not text: scripts/render.py", "installed_as": "render-kit"}
+            ]})),
             "sessions.set_skills" => {
                 let mut s = summary("s1", "Fox poster", 1, "done");
                 s["skills"] = params["skills"].clone();
@@ -157,6 +169,10 @@ fn a_session_is_a_conversation() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 2) && a.state.prompt.seeded);
     h.get_by_role_and_label(Role::Button, "New session");
+    // What a session is stays folded until asked for.
+    assert!(h.query_by_label("Each session is independent of the others.").is_none());
+    h.get_by_role_and_label(Role::Button, "How sessions work").click();
+    h.run_steps(3);
     h.get_by_label("Each session is independent of the others.");
     // A new session has an agent per app unless "One agent" is chosen (`sessions.default_mode`);
     // there is no "Both".
@@ -198,7 +214,10 @@ fn a_session_is_a_conversation() {
     until(&mut h, "the new message", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.messages.len() == 2));
     assert_eq!(h.state().state.screen, Screen::Sessions);
     assert!(h.state().state.prompt.text.is_empty());
-    h.get_by_label("Working…");
+    // The working message says what it does now, the steps so far and how long it has run.
+    assert!(h.query_by_label("Working…").is_none(), "the line names the last step instead");
+    assert!(h.query_all_by_label("Drawing the fox.").count() >= 1);
+    assert_eq!(h.query_all_by_label_contains("2 steps · ").count(), 1);
     // While it works, the next one waits.
     h.state_mut().state.prompt.text = "And bigger".into();
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();
@@ -320,11 +339,11 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     h.get_by_label("Fox poster").click();
     until(&mut h, "opened", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
 
-    // The session's files are hidden until the More menu shows them, on the right of the chat.
+    // The session's files are hidden until "Files · N" in its header shows them, on the right of
+    // the chat. (This daemon keeps no manifests: the folder was read, by the link.)
+    until(&mut h, "the folder is read", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.files.count() == 1));
     assert!(h.query_by_label("logo.svg").is_none());
-    h.get_by_role_and_label(Role::Button, "More").click();
-    h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Show files · 1").click();
+    h.get_by_role_and_label(Role::Button, "Files · 1").click();
     h.run_steps(3);
     let file = h.get_by_label("logo.svg").rect();
     let prompt = h.get_by_label("Draw a fox logo").rect();
@@ -457,7 +476,7 @@ fn a_fresh_start_is_shown_and_can_be_asked_for() {
     assert_eq!((request["id"].clone(), request["fresh"].clone()), (json!("s1"), json!(true)));
     let info = h.state().state.sessions.view.as_ref().unwrap().info.clone();
     let task = info.messages[0].task.summary.clone();
-    h.state_mut().state.apply(LinkEvent::SessionSent(Ok(SessionSent { session: info.summary, task, warnings: vec![] })));
+    h.state_mut().state.apply(LinkEvent::SessionSent(Ok(SessionSent { session: info.summary, task, warnings: vec![], missing_deps: vec![] })));
     assert!(!h.state().state.prompt.fresh);
     h.state_mut().state.prompt.text = "And then?".into();
     assert!(h.state().state.session_request().unwrap().get("fresh").is_none());
@@ -487,16 +506,27 @@ fn each_session_chooses_its_skills() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list and the skills", |a| a.state.sessions.list.is_some() && a.state.sessions.skills.is_some() && a.state.prompt.seeded);
 
-    // A new session: the default skills (the ones on in Settings), or a choice sent with the first message.
-    h.get_by_role_and_label(Role::Button, "Skills · 2").click();
+    // A new session: auto (the skills that fit each message, not "all that are on"), or a
+    // choice sent with the first message.
+    h.get_by_role_and_label(Role::Button, "Skills · auto").click();
+    until(&mut h, "what a message would be given", |a| a.state.skills_view.preview.is_some() && a.state.skills_view.library.is_some());
+    h.get_by_label(craftcrew_ui_egui::skills_view::AUTO_NOTE);
+    h.get_by_label("With no message yet: 2 of 3 skills.");
+    assert_eq!(daemon.calls("skills.preview")[0]["default"], json!(true));
+    // The ones the message would get, each with why; every one after "Show all": also the text
+    // skills of the user's own library, never one that needs programs.
+    h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics");
+    h.get_by_label("always");
+    h.get_by_label("fits the message");
+    assert!(h.query_by_label("promo-video").is_none() && h.query_by_label("claude:poster-rules").is_none());
+    h.get_by_role_and_label(Role::Button, "Show all 4").click();
     h.run_steps(2);
-    h.get_by_label("The default skills (Settings › Skills).");
-    // Only the skills in use at first; every one after "Show all".
-    assert!(h.query_by_label("promo-video").is_none());
-    h.get_by_role_and_label(Role::Button, "Show all 3").click();
-    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "claude:poster-rules");
+    assert!(h.query_by_label("claude:render-kit").is_none());
+    h.get_by_label("1 of your skills need programs and cannot be chosen (Settings › Skills says why).");
     h.get_by_role_and_label(Role::CheckBox, "promo-video").click();
     h.run_steps(2);
+    h.get_by_label(craftcrew_ui_egui::skills_view::CHOSEN_NOTE);
     assert_eq!(
         h.state().state.sessions.new_skills.as_deref(),
         Some(&["craftcrew-basics".to_owned(), "brand-kit".to_owned(), "promo-video".to_owned()][..])
@@ -513,7 +543,8 @@ fn each_session_chooses_its_skills() {
     // An open session: a change goes to the daemon at once, for its next message.
     h.state_mut().state.sessions.open = Some("s1".into());
     until(&mut h, "s1", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
-    h.get_by_label("The default skills (Settings › Skills).");
+    until(&mut h, "the preview for s1", |a| a.state.skills_view.preview.as_ref().is_some_and(|(key, _)| key.contains("\"s1\"")));
+    h.get_by_label(craftcrew_ui_egui::skills_view::AUTO_NOTE);
     h.get_by_role_and_label(Role::CheckBox, "brand-kit").click();
     until(&mut h, "set", |_| !daemon.calls("sessions.set_skills").is_empty());
     assert_eq!(daemon.calls("sessions.set_skills")[0], json!({"id": "s1", "skills": ["craftcrew-basics"]}));
@@ -634,6 +665,25 @@ fn an_agent_per_app_its_lanes_and_a_crews_message() {
     assert!(h.query_by_label("The steps of your plan have ended.").is_none(), "the answer's own prompt is not shown");
     h.get_by_label("Draw a fox logo");
     h.get_by_label("Warmer colors");
+
+    // A step goes on after the answer (Continue on it): the message works again, says how far it
+    // is, and the answer under the line is the one so far.
+    assert!(h.query_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER).is_none());
+    let step = |state: &str| {
+        let mut again = part("c2", "Make a square badge of logo.svg.", &["vectorcraft"], Some(("step", Some("badge"))), state, None);
+        again["task"]["started_at"] = json!(0);
+        craftcrew_proto::ipc::Push::Task(serde_json::from_value(again["task"].clone()).unwrap())
+    };
+    handle.push(&step("running"));
+    until(&mut h, "the step works again", |a| a.state.sessions.view.as_ref().is_some_and(craftcrew_ui_egui::sessions_screen::SessionView::working));
+    h.get_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER);
+    h.get_by_label("The badge could not be made, so there is no poster yet.");
+    assert_eq!(h.query_all_by_label_contains("0 of 2 steps done").count(), 1);
+    // It ends as it was: the session is read again, the line goes.
+    handle.push(&step("failed"));
+    until(&mut h, "ended", |a| a.state.sessions.view.as_ref().is_some_and(|v| !v.working()));
+    h.run_steps(4);
+    assert!(h.query_by_label(craftcrew_ui_egui::sessions_screen::EARLIER_ANSWER).is_none());
 
     // The lanes are in the session's settings: each app's agent with its messages, context and
     // state.
@@ -840,9 +890,8 @@ fn a_template_shapes_the_message() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list and the templates", |a| a.state.sessions.list.is_some() && a.state.sessions.templates.is_some() && a.state.prompt.seeded);
 
-    // Options' Template row opens the list by category; a chip narrows it; a click chooses one and
-    // closes it. (The popover takes its place in its first frames.)
-    options(&mut h);
+    // The composer's Template button opens the list by category in one click; a chip narrows it; a
+    // click chooses one and closes it. (The popover takes its place in its first frames.)
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Honest review (30 s)");
@@ -856,12 +905,9 @@ fn a_template_shapes_the_message() {
     h.run_steps(2);
     assert_eq!(h.state().state.prompt.template.as_deref(), Some("spec-hero-reveal"));
     assert!(!h.state().state.prompt.plan_first);
-    // A chip above the controls says it, and Options' row.
+    // A chip above the controls says it, and the button.
     h.get_by_role_and_label(Role::Label, "Template: Hero product reveal (15 s)");
-    options(&mut h);
     h.get_by_role_and_label(Role::Button, "Template: Hero product reveal (15 s)");
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
 
     // Sent with the user's words and the template's id; the session's next messages go with it
     // too, until the chip's × takes it off.
@@ -881,11 +927,190 @@ fn a_template_shapes_the_message() {
     assert_eq!(h.state().state.session_request().unwrap()["template"], json!(""), "taken off for the session's next messages");
 
     // A template made for phases turns Plan first on.
-    options(&mut h);
+    // (The composer settles first: without the chip row it gets shorter over a few frames.)
+    h.run_steps(6);
     h.get_by_role_and_label(Role::Button, "Template").click();
     h.run_steps(4);
     h.get_by_label("Mobile app launch").click();
     h.run_steps(2);
     assert!(h.state().state.prompt.plan_first);
+    handle.stop();
+}
+
+/// A daemon whose session `s1` (in `folder`) has one finished message, and manifests saying what
+/// it made (`sessions.results`).
+#[derive(Clone)]
+struct ResultsDaemon {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    folder: String,
+    /// The paths of the message's files, from the session's folder.
+    made: Vec<(&'static str, &'static str)>,
+}
+
+impl Handler for ResultsDaemon {
+    fn handle(&self, _: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.lock().unwrap().push((method.to_owned(), params.clone()));
+        let summary = json!({"id": "s1", "title": "Fox poster", "workdir": self.folder, "created_at": 0, "updated_at": 1_000,
+            "message_count": 1, "state": "done", "agent": "claude"});
+        match method {
+            "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
+            "tasks.list" | "approvals.list" | "tasks.events" => Ok(json!([])),
+            "apps.list" => Ok(apps()),
+            "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "sessions.list" => Ok(json!([summary])),
+            "sessions.get" => {
+                let mut done = message("t1", "Make the fox poster", "done", Some("The poster is ready."));
+                done["task"]["workdir"] = json!(self.folder);
+                let mut info = summary;
+                info["messages"] = json!([done]);
+                Ok(info)
+            }
+            "sessions.results" => {
+                let files: Vec<Value> =
+                    self.made.iter().map(|(path, role)| json!({"path": path, "kind": "image", "bytes": 1_200, "role": role, "task": "t1"})).collect();
+                Ok(json!({"session": "s1", "manifests": [{"schema": 1, "session": "s1", "message": 1, "tasks": ["t1"], "files": files}]}))
+            }
+            _ => Err(format!("unknown method {method}")),
+        }
+    }
+}
+
+fn png(path: &std::path::Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let image = egui::ColorImage::new([40, 20], vec![egui::Color32::from_rgb(10, 200, 30); 800]);
+    std::fs::write(path, craftcrew_ui_egui::control::encode_png(&image).unwrap()).unwrap();
+}
+
+/// The window on session `s1` of a [`ResultsDaemon`] in a folder of its own, opened.
+fn with_results(
+    size: egui::Vec2,
+    made: Vec<(&'static str, &'static str)>,
+) -> (Harness<'static, CraftCrewApp>, ResultsDaemon, std::path::PathBuf, tempfile::TempDir, craftcrew_ipc::ServerHandle) {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("s1");
+    for (path, _) in &made {
+        if path.ends_with(".png") {
+            png(&folder.join(path));
+        } else {
+            std::fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+            std::fs::write(folder.join(path), "x").unwrap();
+        }
+    }
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = ResultsDaemon { calls: Arc::default(), folder: folder.display().to_string(), made };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let state = UiState { screen: Screen::Sessions, ..UiState::default() };
+    let mut h = Harness::builder().with_size(size).build_ui_state(
+        |ui, app: &mut CraftCrewApp| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        },
+        CraftCrewApp::new(state).with_link(link),
+    );
+    until(&mut h, "the list", |a| a.state.sessions.list.as_ref().is_some_and(|l| l.len() == 1) && a.state.prompt.seeded);
+    h.get_by_label("Fox poster").click();
+    until(&mut h, "opened, its files read", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1" && v.files.made_by("t1").is_some()));
+    (h, daemon, folder, dir, handle)
+}
+
+#[test]
+fn a_message_s_picture_is_shown_in_its_answer_by_name() {
+    use craftcrew_ui_egui::sessions_screen::RESULT_PIXELS;
+    // A result in a folder below the session's, a vector the window cannot draw, and a draft.
+    let made = vec![("work/draft.png", "work"), ("vectorcraft/v1/logo.svg", "result"), ("photocraft/v1/poster.png", "result")];
+    let (mut h, daemon, folder, _dir, handle) = with_results(egui::vec2(1280.0, 860.0), made);
+    let asked: Vec<Value> = daemon.calls.lock().unwrap().iter().filter(|(m, _)| m == "sessions.results").map(|(_, p)| p.clone()).collect();
+    assert_eq!(asked.first(), Some(&json!({"id": "s1"})), "the files come from the daemon's manifests");
+
+    // The poster is in the answer as a picture, under its name; the picture itself was read.
+    let poster = folder.join("photocraft/v1/poster.png").display().to_string();
+    until(&mut h, "the poster's thumbnail", |a| a.thumbs.loaded_sized(&poster, RESULT_PIXELS));
+    let picture = h.get_by_role_and_label(Role::Button, "poster.png").rect();
+    assert!(picture.width() > 150.0 && picture.height() > 100.0, "a picture, not a chip: {picture:?}");
+    // The results first, then the rest: the draft is right of the poster; the vector is a chip
+    // under them (it cannot be drawn here).
+    let draft = h.get_by_role_and_label(Role::Button, "draft.png").rect();
+    let logo = h.get_by_role_and_label(Role::Button, "logo.svg").rect();
+    assert!(draft.left() > picture.right() && logo.top() >= picture.bottom() && logo.height() < 40.0, "{picture:?} {draft:?} {logo:?}");
+    let answer = h.get_by_label("The poster is ready.").rect();
+    assert!(picture.top() > answer.bottom(), "under the answer's words: {picture:?} {answer:?}");
+
+    // A click enlarges it.
+    h.get_by_role_and_label(Role::Button, "poster.png").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
+    h.state_mut().state.viewer = None;
+    h.run_steps(2);
+
+    // "Files · 3" in the session's header shows the folder's files on the right, each with the
+    // folder it is in; a picture is a thumbnail there too.
+    h.get_by_role_and_label(Role::Button, "Files · 3").click();
+    h.run_steps(3);
+    assert!(h.state().state.sessions.files_open);
+    h.get_by_label("Files");
+    for sub in ["photocraft/v1 · ", "vectorcraft/v1 · 1 B", "work · "] {
+        assert_eq!(h.query_all_by_label_contains(sub).count(), 1, "{sub}");
+    }
+    h.get_by_role_and_label(Role::Button, "Enlarge poster.png").click();
+    h.run_steps(3);
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
+    handle.stop();
+}
+
+#[test]
+fn ten_results_show_six_and_the_rest_behind_more() {
+    let made: Vec<(&'static str, &'static str)> = [
+        "photocraft/v1/shot-01.png",
+        "photocraft/v1/shot-02.png",
+        "photocraft/v1/shot-03.png",
+        "photocraft/v1/shot-04.png",
+        "photocraft/v1/shot-05.png",
+        "photocraft/v1/shot-06.png",
+        "photocraft/v1/shot-07.png",
+        "photocraft/v1/shot-08.png",
+        "photocraft/v1/shot-09.png",
+        "photocraft/v1/shot-10.png",
+    ]
+    .into_iter()
+    .map(|path| (path, "result"))
+    .collect();
+    let (mut h, _daemon, _folder, _dir, handle) = with_results(egui::vec2(1280.0, 860.0), made);
+    h.run_steps(3);
+    let shown: Vec<String> =
+        h.query_all_by_role(Role::Button).filter_map(|b| b.accesskit_node().label()).filter(|l| l.starts_with("shot-")).collect();
+    assert_eq!(shown, ["shot-01.png", "shot-02.png", "shot-03.png", "shot-04.png", "shot-05.png", "shot-06.png"]);
+    // The rest is a click away: the session's files open.
+    assert!(!h.state().state.sessions.files_open);
+    h.get_by_role_and_label(Role::Button, "+4 more").click();
+    h.run_steps(3);
+    assert!(h.state().state.sessions.files_open);
+    h.get_by_role_and_label(Role::Button, "Files · 10");
+    h.get_by_role_and_label(Role::Button, "Enlarge shot-10.png");
+    handle.stop();
+}
+
+#[test]
+fn on_a_small_window_the_files_open_over_the_chat() {
+    let made = vec![("photocraft/v1/poster.png", "result"), ("work/notes.md", "work")];
+    let (mut h, _daemon, _folder, _dir, handle) = with_results(egui::vec2(900.0, 640.0), made);
+    h.run_steps(3);
+    // No room for them beside the chat: the button still opens them.
+    h.get_by_role_and_label(Role::Button, "Files · 2").click();
+    h.run_steps(4);
+    assert!(h.state().state.sessions.files_sheet && !h.state().state.sessions.files_open);
+    let sheet = h.get_by_label("Files").rect();
+    let row = h.get_by_role_and_label(Role::Button, "Enlarge poster.png").rect();
+    assert!(row.top() > sheet.bottom() && row.right() < 900.0 && row.bottom() < 640.0, "{sheet:?} {row:?}");
+    // The file is a chip in the answer and a row of the files.
+    assert_eq!(h.query_all_by_label("notes.md").count(), 2);
+    h.get_by_role_and_label(Role::Button, "Hide files").click();
+    h.run_steps(3);
+    assert!(!h.state().state.sessions.files_sheet);
+    assert_eq!(h.query_all_by_label("notes.md").count(), 1);
     handle.stop();
 }

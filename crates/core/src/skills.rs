@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use craftcrew_proto::CraftApp;
+use craftcrew_proto::deps::DepId;
 
 /// Where the skills go in a working folder.
 pub const SKILLS_DIR: &str = ".claude/skills";
@@ -35,8 +36,8 @@ pub const MAX_NAME: usize = 64;
 pub const MAX_DESCRIPTION: usize = 1024;
 
 /// Limits for the user's own skills: files per skill and bytes per file.
-const MAX_FILES: usize = 64;
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILES: usize = 64;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The built-in skills: name and files (path in the skill's folder → text).
 pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
@@ -49,7 +50,11 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
     ),
     (
         "brand-kit",
-        &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],
+        &[
+            ("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/brand-kit/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
     ),
     (
         "marketing-strategy",
@@ -77,6 +82,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/social-formats/SKILL.md")),
             ("reference.md", include_str!("../../../skills/social-formats/reference.md")),
+            ("publishing.md", include_str!("../../../skills/social-formats/publishing.md")),
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
@@ -126,6 +132,9 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("SKILL.md", include_str!("../../../skills/ad-creative/SKILL.md")),
             ("templates.md", include_str!("../../../skills/ad-creative/templates.md")),
             ("copy.md", include_str!("../../../skills/ad-creative/copy.md")),
+            ("formats.md", include_str!("../../../skills/ad-creative/formats.md")),
+            ("message-ads.md", include_str!("../../../skills/ad-creative/message-ads.md")),
+            ("creative-plan.md", include_str!("../../../skills/ad-creative/creative-plan.md")),
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
@@ -191,12 +200,18 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("ecommerce.md", include_str!("../../../skills/ui-screens/ecommerce.md")),
             ("productivity.md", include_str!("../../../skills/ui-screens/productivity.md")),
             ("conversion.md", include_str!("../../../skills/ui-screens/conversion.md")),
+            ("polish.md", include_str!("../../../skills/ui-screens/polish.md")),
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (
         "ux-review",
-        &[("SKILL.md", include_str!("../../../skills/ux-review/SKILL.md")), ("reference.md", include_str!("../../../skills/ux-review/reference.md"))],
+        &[
+            ("SKILL.md", include_str!("../../../skills/ux-review/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/ux-review/reference.md")),
+            ("signs.md", include_str!("../../../skills/ux-review/signs.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
     ),
     (
         "typography",
@@ -278,6 +293,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
+    ("image-generation", &[("SKILL.md", include_str!("../../../skills/image-generation/SKILL.md"))]),
     (
         "ai-commercial",
         &[
@@ -325,6 +341,18 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[("SKILL.md", include_str!("../../../skills/shorts-cutdowns/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
     ("youtube-package", &[("SKILL.md", include_str!("../../../skills/youtube-package/SKILL.md"))]),
+    (
+        "product-demo-video",
+        &[("SKILL.md", include_str!("../../../skills/product-demo-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    (
+        "explainer-video",
+        &[("SKILL.md", include_str!("../../../skills/explainer-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    ("lower-thirds", &[("SKILL.md", include_str!("../../../skills/lower-thirds/SKILL.md"))]),
+    ("logo-sting", &[("SKILL.md", include_str!("../../../skills/logo-sting/SKILL.md"))]),
+    ("data-video", &[("SKILL.md", include_str!("../../../skills/data-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
+    ("photo-slideshow", &[("SKILL.md", include_str!("../../../skills/photo-slideshow/SKILL.md"))]),
 ];
 
 /// Skills that go with another one besides those its text names ([`companions`]): kept for a
@@ -336,7 +364,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("ad-creative", &["typography", "copywriting"]),
     ("app-store-assets", &["typography", "copywriting"]),
     ("product-photo", &["typography"]),
-    ("promo-video", &["typography", "motion-direction"]),
+    ("promo-video", &["typography", "motion-direction", "copywriting"]),
     ("delivery-handoff", &["typography", "copywriting"]),
     ("brand-kit", &["typography"]),
     ("graphic-design", &["typography", "copywriting"]),
@@ -350,21 +378,74 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("data-report", &["typography"]),
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
-    ("spec-ad", &["typography", "motion-direction"]),
-    ("storyboard", &["typography"]),
-    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction"]),
-    ("ugc-video", &["typography", "motion-direction"]),
-    ("product-scenes", &["typography"]),
+    ("spec-ad", &["typography", "motion-direction", "copywriting"]),
+    ("storyboard", &["typography", "copywriting", "image-generation"]),
+    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction", "copywriting"]),
+    ("ugc-video", &["typography", "motion-direction", "copywriting"]),
+    ("product-scenes", &["typography", "image-generation"]),
     ("broll-cutaways", &["typography", "motion-direction"]),
     ("talking-head-edit", &["typography", "motion-direction", "captions"]),
     ("captions", &["typography"]),
     ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
     ("youtube-package", &["typography"]),
+    ("product-demo-video", &["typography", "motion-direction", "voice-over", "captions"]),
+    ("explainer-video", &["typography", "motion-direction", "voice-over", "captions"]),
+    ("lower-thirds", &["typography", "motion-direction"]),
+    ("logo-sting", &["typography", "motion-direction"]),
+    ("data-video", &["typography", "motion-direction", "data-report"]),
+    ("photo-slideshow", &["typography", "motion-direction"]),
     ("video-editing", &["typography", "social-formats", "motion-direction", "captions"]),
 ];
 
+/// The media tools' own three rows of the dependency registry: nothing of `media_run` works
+/// without each of them.
+pub const MEDIA_TOOLS: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill];
+
+/// What the hub's `transcribe` runs with: FFmpeg for the sound, whisper.cpp and its model.
+pub const SPEECH: &[DepId] = &[DepId::Ffmpeg, DepId::Whisper, DepId::WhisperModel];
+
+const MEDIA_TOOLS_AND_SPEECH: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel];
+
+/// What a skill's work needs on the computer besides the apps: rows of the dependency registry
+/// (`craftcrew_core::deps`). A message whose skills (the session's choice and its template's)
+/// need a row that is missing says so before any agent starts (`sessions.send`), with the way to
+/// install it.
+///
+/// - [`MEDIA_TOOLS`]: a skill whose work is done with the media tools (its `SKILL.md` sends the
+///   agent to `media_tools`); one that works in an app and only measures its export does not.
+/// - [`SPEECH`]: a skill one of whose steps is the tool `transcribe` (the words of a recording
+///   are what it works from); one that names the tool for a case only does not.
+pub const REQUIRES: &[(&str, &[DepId])] = &[
+    ("video-editing", MEDIA_TOOLS_AND_SPEECH),
+    ("talking-head-edit", SPEECH),
+    ("captions", SPEECH),
+    ("shorts-cutdowns", SPEECH),
+    ("youtube-package", SPEECH),
+    ("broll-cutaways", SPEECH),
+];
+
+/// The registry rows the skills `names` need ([`REQUIRES`]), each once in the registry's order,
+/// with the skills that need it.
+pub fn requires(names: &[String]) -> Vec<(DepId, Vec<&'static str>)> {
+    DepId::ALL
+        .into_iter()
+        .filter_map(|id| {
+            let by: Vec<&str> =
+                REQUIRES.iter().filter(|(skill, rows)| rows.contains(&id) && names.iter().any(|n| n == skill)).map(|(skill, _)| *skill).collect();
+            (!by.is_empty()).then_some((id, by))
+        })
+        .collect()
+}
+
 /// The skills every task gets, whatever its apps, when its session chose none.
 pub const CORE: &[&str] = &["craftcrew-basics"];
+
+/// The everyday work of the apps with the most skills. With no choice of its session a task
+/// gets at most [`DEFAULT_FITTING`] skills for its apps; when the message's words decide nothing
+/// (it is short, or not in English) these come before the narrower ones, so an EffectCraft task
+/// is not given the logo sting and the data video and left without the ad.
+pub const STAPLES: &[&str] =
+    &["graphic-design", "brand-kit", "photo-edit", "ui-screens", "promo-video", "spec-ad", "video-editing", "motion-direction", "captions"];
 
 /// The apps a built-in skill's work is done in. With no choice of its session, a task gets the
 /// skills that share an app with it ([`choose`]). One with no apps is for any app: it comes when
@@ -385,16 +466,23 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("craftcrew-basics", &[]),
     ("creative-review", &[]),
     ("data-report", &[CraftApp::GridCraft, CraftApp::DeckCraft, CraftApp::WordCraft]),
+    ("data-video", &[CraftApp::EffectCraft]),
     ("delivery-handoff", &[]),
+    ("explainer-video", &[CraftApp::EffectCraft]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
+    ("image-generation", &[]),
+    ("logo-sting", &[CraftApp::EffectCraft]),
+    ("lower-thirds", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("marketing-strategy", &[]),
     ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("music-for-video", &[CraftApp::SoundCraft]),
     ("pdf-delivery", &[CraftApp::PdfCraft]),
-    ("photo-batch", &[CraftApp::LightCraft]),
+    ("photo-batch", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
+    ("photo-slideshow", &[CraftApp::FilmCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),
     ("product-3d", &[CraftApp::SolidCraft, CraftApp::TextureCraft, CraftApp::MaterialCraft]),
+    ("product-demo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("product-photo", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("product-scenes", &[CraftApp::PhotoCraft]),
     ("promo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
@@ -436,7 +524,10 @@ pub const DEFAULT_MOST: usize = 11;
 const DEFAULT_FITTING: usize = 7;
 
 /// How many skills come along with the ones a session or a template names: the most named.
-const NAMED_COMPANIONS: usize = 4;
+/// Five, because that is what the fullest line of [`COMPANIONS`] needs (`ai-commercial`: the
+/// fonts, the storyboard, the prompts, the motion and the words of the film), and a line whose
+/// skills do not all come is a promise the table does not keep.
+const NAMED_COMPANIONS: usize = 5;
 
 /// What a task is, for choosing its skills ([`choose`]).
 #[derive(Debug, Clone, Copy, Default)]
@@ -521,10 +612,12 @@ pub fn choose(all: &[Skill], request: &Request<'_>) -> Chosen {
             }
         }
         if request.template.is_empty() {
-            // The fit of a built-in skill: the prompt's words in its name and description, the
-            // task's apps it is for, and how few apps it is for (the narrower, the closer). One
-            // for any app needs two words to come at all (one is chance: "plan" in "a floor
-            // plan"), and counts one less than a skill of the task's apps.
+            // The fit of a built-in skill: the prompt's words in its name and description, then
+            // the everyday skills ([`STAPLES`]), the task's apps it is for, and how few apps it
+            // is for (the narrower, the closer). One for any app needs two words to come at all
+            // (one is chance: "plan" in "a floor plan"), and counts one less than a skill of the
+            // task's apps.
+            let staple = |skill: &Skill| STAPLES.contains(&skill.name.as_str());
             let mut fitting: Vec<(&Skill, usize, usize, usize)> = all
                 .iter()
                 .filter(|s| is_builtin_name(&s.name) && enabled(&s.name) && !out.iter().any(|o| o.name == s.name))
@@ -536,7 +629,13 @@ pub fn choose(all: &[Skill], request: &Request<'_>) -> Chosen {
                     (shared > 0 || (apps.is_empty() && hits > 1)).then_some((s, score, shared, apps.len()))
                 })
                 .collect();
-            fitting.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.3.cmp(&b.3)).then_with(|| a.0.name.cmp(&b.0.name)));
+            fitting.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| staple(b.0).cmp(&staple(a.0)))
+                    .then_with(|| b.2.cmp(&a.2))
+                    .then_with(|| a.3.cmp(&b.3))
+                    .then_with(|| a.0.name.cmp(&b.0.name))
+            });
             let mut taken = 0;
             for (skill, ..) in fitting {
                 if taken < DEFAULT_FITTING && listing(&out) + length(skill) < LISTING_BUDGET {
@@ -774,7 +873,7 @@ pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
 /// belong to the key above them: the text of a folded (`>`) or block (`|`) scalar, the rest of a
 /// plain or quoted value, or a nested map (`metadata:`), whose keys are therefore never taken for
 /// the skill's own. The pieces are joined with single spaces.
-fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     // Whether the last key is still open for indented lines.
     let mut open = false;
@@ -897,13 +996,18 @@ fn read_user_skill(dir: &Path) -> Result<Skill, String> {
     if name != folder {
         return Err(format!("its name is \"{name}\", but the folder is \"{folder}\""));
     }
+    Ok(Skill { name, description, builtin: false, files: read_folder(dir)? })
+}
+
+/// The text files of the skill in `dir`, by their path in it, within the limits.
+pub(crate) fn read_folder(dir: &Path) -> Result<Vec<(String, String)>, String> {
     // Where the skill really is: its folder may itself be a link to a skill kept elsewhere, and a
     // link inside it may point only to something inside it.
     let real = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files = Vec::new();
     collect_files(&Roots { shown: dir, real: &real }, dir, false, &mut files)?;
     files.sort();
-    Ok(Skill { name, description, builtin: false, files })
+    Ok(files)
 }
 
 /// A skill's folder as the user names it and as it really is (links resolved).
@@ -970,7 +1074,7 @@ pub fn enabled(skills: Vec<Skill>, disabled: &[String]) -> Vec<Skill> {
 }
 
 /// A path inside a skill's folder that stays inside it.
-fn safe_relative(path: &str) -> Option<&Path> {
+pub(crate) fn safe_relative(path: &str) -> Option<&Path> {
     let p = Path::new(path);
     (!path.is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)))).then_some(p)
 }
@@ -1892,9 +1996,10 @@ mod tests {
         };
 
         let given = chosen(&all, &["promo-video"], &[]);
-        // The four it names most, the most named first; one for apps the task may not use stays
-        // out (`voice-over`: FilmCraft, EffectCraft; `music-for-video`: SoundCraft).
-        assert_eq!(names(&given.skills), ["promo-video", "typography", "ad-creative", "graphic-design", "social-formats"]);
+        // The two of its list that this task's apps can use, then the ones it names most, the
+        // most named first; one for apps the task may not use stays out (`motion-direction` and
+        // `voice-over`: FilmCraft, EffectCraft; `music-for-video`: SoundCraft).
+        assert_eq!(names(&given.skills), ["promo-video", "typography", "copywriting", "ad-creative", "graphic-design", "social-formats"]);
         assert_eq!(given.added[0], ("typography".to_owned(), "promo-video".to_owned()));
         // Every skill of the old hand list still brings it.
         for (visual, _) in COMPANIONS {
@@ -1963,6 +2068,109 @@ mod tests {
         let logo = names(&default(&[CraftApp::CADCraft], "Nacrtaj tlocrt radnje").skills).join(" ");
         // (`revision-notes` is named by the basics, for a message that is feedback on a file.)
         assert_eq!(logo, "craftcrew-basics technical-drawing typography revision-notes");
+        // An app with more skills than a task gets: its everyday ones first ([`STAPLES`]), then
+        // the narrower. A message that is not in English still gets the ad and the edit, not
+        // only the logo sting and the slideshow.
+        let fitting = |apps: &[CraftApp]| {
+            let given = default(apps, "Napravi reklamu od 15 sekundi");
+            names(&given.skills).into_iter().skip(1).take(DEFAULT_FITTING).map(str::to_owned).collect::<Vec<_>>()
+        };
+        assert_eq!(fitting(&[CraftApp::EffectCraft])[..3], ["motion-direction", "promo-video", "spec-ad"]);
+        assert_eq!(fitting(&[CraftApp::FilmCraft])[..4], ["captions", "video-editing", "motion-direction", "promo-video"]);
+        let both = fitting(&[CraftApp::EffectCraft, CraftApp::FilmCraft]);
+        assert_eq!(both[..5], ["motion-direction", "promo-video", "captions", "video-editing", "spec-ad"], "{both:?}");
+        // Words still come first: the sting for a message that asks for one.
+        let sting = default(&[CraftApp::EffectCraft], "An animated logo sting for the intro");
+        assert_eq!(names(&sting.skills)[1], "logo-sting");
+        for staple in STAPLES {
+            assert!(!apps_of(staple).is_empty(), "{staple}: a staple is a skill of some app");
+        }
+    }
+
+    /// A picture is made from a prompt with the hub's `generate_image`: the skill for it names
+    /// only tools the hub has, the skills that plan generated pictures point to it, and no skill
+    /// says any more that CraftCrew cannot make one.
+    #[test]
+    fn the_skills_know_that_a_picture_can_be_generated() {
+        const SKILL: &str = "image-generation";
+        let all = builtin();
+        let tools: Vec<String> = crate::hub::tool_definitions(CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        let own = all.iter().find(|s| s.name == SKILL).expect("the skill is built in");
+        let text = &own.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+        // Every tool it tells the agent to call is one the hub offers.
+        for tool in ["generate_image", "render_html", "fetch_file", "image_info"] {
+            assert!(text.contains(&format!("`{tool}`")), "the skill does not name `{tool}`");
+            assert!(tools.iter().any(|t| t == tool), "`{tool}` is not a hub tool: {tools:?}");
+        }
+        // The call as the tool takes it.
+        let tool = crate::hub::tool_definitions(CraftApp::ALL).into_iter().find(|t| t["name"] == "generate_image").unwrap();
+        for argument in ["prompt", "references", "size", "name"] {
+            assert!(tool["inputSchema"]["properties"].get(argument).is_some(), "generate_image has no `{argument}`");
+            assert!(text.contains(&format!("**`{argument}`**")), "the skill does not explain `{argument}`");
+        }
+        assert!(text.contains(&format!("`{}`", crate::generate::LOG)) && text.contains("`assets/generated/<name>.png`"));
+        assert!(text.contains(&format!("{} unless the user chose otherwise", crate::generate::MAX_PER_MESSAGE)), "the limit per message");
+        // What it must say: never a key, no text or logo in the picture, and what to do without a
+        // generator (build it, stock, hand the prompt over).
+        for part in [
+            "\n## Never a key\n",
+            "Never ask the user for an API key",
+            "\n## No text and no logo in the picture\n",
+            "\n## Without a generator\n",
+            "`handoff.md`",
+            "`assets/takes/`",
+            "**the user's real product**",
+            "Only stills.",
+        ] {
+            assert!(text.contains(part), "the skill has no {part:?}");
+        }
+
+        // The skills that plan generated pictures point to it…
+        for name in ["video-prompts", "ai-commercial", "product-scenes", "storyboard", "graphic-design", "ad-creative", "ugc-video"] {
+            let skill = all.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("{name} is not built in"));
+            assert!(companions(skill, &all).iter().any(|(n, _)| n == SKILL), "{name} does not name `{SKILL}`");
+            let body = &skill.files.iter().find(|(path, _)| path == SKILL_FILE).unwrap().1;
+            assert!(body.contains("`generate_image`"), "{name} does not name the tool");
+        }
+        // …and the two whose whole work is generated stills bring it, whatever else they name.
+        let apps = [CraftApp::PhotoCraft, CraftApp::FilmCraft];
+        for name in ["product-scenes", "storyboard"] {
+            let session = strings(&[name]);
+            let given = choose(&all, &Request { session: Some(&session), apps: &apps, ..Default::default() });
+            assert!(names(&given.skills).contains(&SKILL), "{name}: {:?}", names(&given.skills));
+        }
+        // By default it comes with the words of the message, for any app.
+        let asked =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture for our poster", ..Default::default() });
+        assert!(names(&asked.skills).contains(&SKILL), "{:?}", names(&asked.skills));
+        // A template names it like any other skill; turned off, it is not added on its own.
+        let off = strings(&[SKILL]);
+        let given =
+            choose(&all, &Request { apps: &[CraftApp::PhotoCraft], prompt: "Generate a background picture", disabled: &off, ..Default::default() });
+        assert!(!names(&given.skills).contains(&SKILL));
+
+        // No skill says that CraftCrew cannot make a picture. (A clip is another matter.)
+        for skill in &all {
+            for (path, body) in &skill.files {
+                let plain = body.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+                for denial in [
+                    "craftcrew does not generate pictures",
+                    "craftcrew does not generate them",
+                    "craftcrew does not make them",
+                    "craftcrew does not make pictures",
+                    "craftcrew makes no picture",
+                    "craftcrew cannot make a picture",
+                    "craftcrew cannot generate",
+                    "generated outside craftcrew",
+                    "which craftcrew does not drive",
+                ] {
+                    assert!(!plain.contains(denial), "{}/{path} still says \"{denial}\"", skill.name);
+                }
+            }
+        }
     }
 
     /// What the user turned off is not given by default, not even the basics; their own skills
@@ -2151,13 +2359,15 @@ mod tests {
         }
     }
 
-    /// The skills that write the words of their piece: each brings `copywriting` and `typography`,
-    /// before any skill it only names.
+    /// The skills that write the words of their piece (the copy of a layout, the script and the
+    /// on-screen text of a video): each brings `copywriting` and `typography`, before any skill it
+    /// only names.
     #[test]
     fn a_skill_that_writes_copy_brings_copywriting() {
         const WRITE_COPY: &[&str] = &[
             "ad-creative",
             "ad-variants",
+            "ai-commercial",
             "app-store-assets",
             "business-documents",
             "carousel",
@@ -2165,6 +2375,10 @@ mod tests {
             "delivery-handoff",
             "graphic-design",
             "pitch-deck",
+            "promo-video",
+            "spec-ad",
+            "storyboard",
+            "ugc-video",
             "ui-screens",
         ];
         let all = builtin();
@@ -2191,6 +2405,17 @@ mod tests {
         for (skill, companions) in COMPANIONS {
             assert_eq!(companions.contains(&"copywriting"), WRITE_COPY.contains(skill), "{skill}");
         }
+        // The fullest line is as long as what comes with a skill a session chose, so all of
+        // it comes: the film's fonts, storyboard, prompts, motion and words.
+        assert_eq!(listed("ai-commercial").len(), NAMED_COMPANIONS);
+        let film = chosen(&["ai-commercial"], &[]);
+        let mut with_it: Vec<&str> = film.added.iter().map(|(name, _)| name.as_str()).collect();
+        with_it.sort_unstable();
+        assert_eq!(with_it, ["copywriting", "motion-direction", "storyboard", "typography", "video-prompts"]);
+        // A video skill's three come before any it only names.
+        let given = chosen(&["promo-video"], &[]);
+        assert_eq!(first_added(&given, 3), ["copywriting", "motion-direction", "typography"]);
+        assert_eq!(given.added.len(), NAMED_COMPANIONS);
         // The two of its list come first, then the ones it names most in its text.
         let given = chosen(&["carousel"], &[]);
         assert_eq!(names(&given.skills).first(), Some(&"carousel"));
@@ -2230,15 +2455,20 @@ mod tests {
         assert!(index_text(Path::new("/w"), &given.skills).contains("copywriting"));
     }
 
-    /// The reference files of the copy, web and conversion skills are linked from their `SKILL.md`:
-    /// an agent reads a file only when the skill points to it.
+    /// The reference files of the copy, web, conversion, polish and publishing work are linked from
+    /// their `SKILL.md`: an agent reads a file only when the skill points to it.
     #[test]
     fn a_reference_file_is_linked_from_its_skill() {
         const LINKED: &[(&str, &[&str])] = &[
+            ("ad-creative", &["templates.md", "copy.md", "formats.md", "message-ads.md", "creative-plan.md"]),
             ("copywriting", &["tells.md", "pages.md"]),
             ("web-images", &["reference.md"]),
-            ("ui-screens", &["conversion.md"]),
+            ("ui-screens", &["conversion.md", "polish.md"]),
             ("app-store-assets", &["listing.md"]),
+            ("ux-review", &["signs.md"]),
+            ("social-formats", &["publishing.md"]),
+            ("brand-kit", &["reference.md"]),
+            ("creative-review", &["reference.md"]),
         ];
         for (skill, files) in LINKED {
             let (_, all) = BUILTIN.iter().find(|(n, _)| n == skill).unwrap_or_else(|| panic!("no skill {skill}"));
@@ -2251,6 +2481,107 @@ mod tests {
             if all.iter().any(|(_, t)| t.contains("NOTICE.md next to this file")) {
                 assert!(all.iter().any(|(p, _)| *p == "NOTICE.md"), "{skill}: no NOTICE.md");
             }
+        }
+    }
+
+    /// The `skills` folder and [`BUILTIN`] hold the same skills and the same files: a folder that
+    /// is not listed, or a reference file that is not, never reaches an agent, and a count of
+    /// skills written down anywhere is the length of this list.
+    #[test]
+    fn every_file_of_the_skills_folder_is_built_in() {
+        fn files_of(dir: &Path, base: &Path, out: &mut BTreeSet<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+                // What the system leaves in a folder (a name with a dot first) is no file of a skill.
+                if hidden(&entry) {
+                    continue;
+                }
+                if entry.is_dir() {
+                    files_of(&entry, base, out);
+                } else {
+                    out.insert(entry.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+        let mut folders = BTreeSet::new();
+        for entry in std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            let mut on_disk = BTreeSet::new();
+            files_of(&entry, &entry, &mut on_disk);
+            let (_, files) = BUILTIN.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("skills/{name} is not in BUILTIN"));
+            let listed: BTreeSet<String> = files.iter().map(|(p, _)| (*p).to_owned()).filter(|p| p != NOTICE_FILE).collect();
+            assert_eq!(on_disk, listed, "skills/{name}: its files and its line in BUILTIN differ");
+            folders.insert(name);
+        }
+        assert_eq!(folders.len(), BUILTIN.len(), "a skill in BUILTIN has no folder");
+        // The refreshed ad skill: its three new references, and the version they were taken from.
+        let (_, ad) = BUILTIN.iter().find(|(n, _)| *n == "ad-creative").unwrap();
+        let text = |path: &str| ad.iter().find(|(p, _)| *p == path).map(|(_, t)| *t).unwrap_or_else(|| panic!("ad-creative: no {path}"));
+        assert!(text("formats.md").contains("opens new audiences") && text("formats.md").contains("| Tier | Format |"));
+        assert!(text("message-ads.md").contains("never a copy of a platform's interface"));
+        assert!(text("creative-plan.md").contains("`roadmap.md`") && text("creative-plan.md").contains("## 6. The monthly look back"));
+        assert!(text(SKILL_FILE).contains("marketingskills by Corey Haines, version 2.12.1"));
+        assert!(text(NOTICE_FILE).contains("marketingskills** 2.12.1"));
+    }
+
+    /// The polish pass, the brand's voice and the check before publishing say what they promise,
+    /// and the check names only tools of the hub.
+    #[test]
+    fn the_polish_pass_the_voice_and_the_publishing_check_are_in_their_skills() {
+        let file = |skill: &str, path: &str| -> &'static str {
+            let (_, files) = BUILTIN.iter().find(|(n, _)| *n == skill).unwrap_or_else(|| panic!("no skill {skill}"));
+            files.iter().find(|(p, _)| *p == path).map(|(_, t)| *t).unwrap_or_else(|| panic!("{skill}: no {path}"))
+        };
+        // How much to change is decided before anything is changed, in both skills.
+        let signs = file("ux-review", "signs.md");
+        let polish = file("ui-screens", "polish.md");
+        for text in [signs, polish] {
+            for level in ["**Heavy**", "**Light**", "**None"] {
+                assert!(text.contains(level), "{level}");
+            }
+            assert!(text.to_lowercase().contains("never change a good screen to make it different"));
+            assert!(text.contains("unslop by Damir Sokolovsky") && text.contains("CC BY 4.0") && text.contains("NOTICE.md next to this file"));
+        }
+        for group in ["Surfaces and color", "Type", "Icons", "Spacing", "Copy", "Components", "Landing pages and heroes", "Pictures", "Motion"] {
+            assert!(signs.contains(&format!("\n## {group}")), "signs.md: no group {group}");
+        }
+        // Nine passes, in this order.
+        let passes = ["Spacing", "Color", "Icons", "Copy", "Type", "Layout", "Details", "Pictures", "Motion"];
+        let mut from = 0;
+        for (i, pass) in passes.iter().enumerate() {
+            let at = polish[from..].find(&format!("\n{}. **{pass}", i + 1)).unwrap_or_else(|| panic!("polish.md: pass {} is not {pass}", i + 1));
+            from += at;
+        }
+        assert!(file("graphic-design", "SKILL.md").contains("**One bright element, quiet chrome.**"));
+        // The tone is read from texts, and what was read is kept with it.
+        let brand = file("brand-kit", "reference.md");
+        for key in ["\"voice\"", "\"means\"", "\"rules\"", "\"use\"", "\"avoid\"", "\"cta\"", "\"samples\"", "\"channels\"", "\"source\""] {
+            assert!(brand.contains(key), "brand.json: no {key} in tone");
+        }
+        assert!(file("brand-kit", "SKILL.md").contains("read from the brand's real texts, never made up"));
+        let review = file("creative-review", "reference.md");
+        assert!(review.contains("\n## Brand voice check\n") && review.contains("| Where | Before | After | Why |"));
+        for severity in ["| **High** |", "| **Medium** |", "| **Low** |"] {
+            assert!(review.contains(severity), "{severity}");
+        }
+        // The check before publishing: it measures, it never publishes, and its tools are the hub's.
+        let publishing = file("social-formats", "publishing.md");
+        assert!(publishing.contains("**CraftCrew never publishes.**") && publishing.contains("`publish.md`"));
+        let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        let mut named = BTreeSet::new();
+        for word in publishing.split('`').skip(1).step_by(2) {
+            let name = word.split(' ').next().unwrap_or_default();
+            if (name.starts_with("media_") || name.starts_with("image_")) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                assert!(tools.iter().any(|t| t == name), "publishing.md: `{name}` is not a tool of the hub");
+                named.insert(name);
+            }
+        }
+        assert_eq!(named.into_iter().collect::<Vec<_>>(), ["image_info", "media_run", "media_tools"]);
+        for step in ["tool: \"probe\"", "tool: \"check\""] {
+            assert!(publishing.contains(step), "publishing.md: no {step}");
         }
     }
 
@@ -2351,6 +2682,52 @@ mod tests {
         }
     }
 
+    /// A demo is built only from real screens and shows a storyboard and a draft before the finals; an
+    /// explainer takes every scene's length from the narration's files.
+    #[test]
+    fn the_demo_and_the_explainer_keep_their_rules() {
+        let all = builtin();
+        let text = |name: &str| all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+        let part = |text: &str, heading: &str| {
+            text.split(&format!("\n## {heading}\n")).nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default().to_owned()
+        };
+        let demo = text("product-demo-video");
+        assert!(part(&demo, "Checklist").contains("**Only real screens**"), "the checklist");
+        assert!(demo.contains("Never draw an interface that does not exist"));
+        let phases: Vec<String> =
+            part(&demo, "Phases").lines().filter_map(|l| l.strip_prefix("| `")).filter_map(|l| l.split('`').next()).map(str::to_owned).collect();
+        assert_eq!(phases, ["plan", "storyboard", "draft", "finals"]);
+        let explainer = text("explainer-video");
+        assert!(part(&explainer, "Checklist").contains("**Every scene's length comes from its narration clip's files**"), "the checklist");
+        for file in ["`.srt`", "`.words.json`", "`timing.md`"] {
+            assert!(part(&explainer, "Narration first: the voice is the clock").contains(file), "{file}");
+        }
+        for skill in ["product-demo-video", "explainer-video"] {
+            assert!(listed(skill).contains(&"motion-direction") && listed(skill).contains(&"voice-over"), "{skill}");
+        }
+    }
+
+    /// The overlays and the data film keep what makes them usable: a name strap is tested with the
+    /// longest name and is empty on its first and last frame; every number of a data film is in its
+    /// source; a slideshow never moves two neighbours alike.
+    #[test]
+    fn the_overlay_and_data_skills_keep_their_rules() {
+        let all = builtin();
+        let checklist = |name: &str| {
+            let text = all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+            text.split("\n## Checklist\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default().to_owned()
+        };
+        for rule in ["**The longest name was tested**", "**The first frame and the last frame are empty**"] {
+            assert!(checklist("lower-thirds").contains(rule), "{rule}");
+        }
+        assert!(checklist("data-video").contains("**Every number on screen is in the source data**"));
+        assert!(checklist("photo-slideshow").contains("**no two neighbours move the same way**"));
+        assert!(checklist("logo-sting").contains("The landing frame is the frame of the sound's hit"));
+        for skill in ["lower-thirds", "logo-sting", "data-video", "photo-slideshow"] {
+            assert!(listed(skill).contains(&"motion-direction"), "{skill}");
+        }
+    }
+
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
         "spec-ad",
@@ -2381,6 +2758,12 @@ mod tests {
         "captions",
         "shorts-cutdowns",
         "youtube-package",
+        "product-demo-video",
+        "explainer-video",
+        "lower-thirds",
+        "logo-sting",
+        "data-video",
+        "photo-slideshow",
     ];
 
     /// A `## Phases` section, when the skill has one, holds a table with the header
@@ -2440,8 +2823,109 @@ mod tests {
         assert!(check_phases(&empty_cell).is_err());
     }
 
+    /// A skill that gives a loudness target has a checklist, and the checklist names the step
+    /// that reads the loudness of a finished file: the hub's `media_run` with the media tools
+    /// `probe` and `check`. No app measures an exported file.
+    #[test]
+    fn a_skill_with_a_loudness_target_names_the_media_check() {
+        let mut named = 0;
+        for (name, files) in BUILTIN {
+            let Some((_, body)) = files.iter().find(|(path, _)| *path == "SKILL.md") else { continue };
+            if !body.contains("LUFS") {
+                continue;
+            }
+            // The checklist: `## Checklist`, `## Check before you deliver`, `## 5. Check`.
+            let checklist = body
+                .split("\n## ")
+                .find(|section| {
+                    let title = section.lines().next().unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+                    title == "Checklist" || title == "Check" || title == "Check before you deliver"
+                })
+                .unwrap_or_else(|| panic!("{name} gives a loudness target and has no checklist"));
+            for word in ["`media_run`", "`probe`", "`check`"] {
+                assert!(checklist.contains(word), "{name}: the checklist does not name {word}");
+            }
+            named += 1;
+        }
+        assert!(named >= 8, "{named} skills name the check");
+    }
+
+    /// No built-in skill asks a command to wait: the hub follows an export or a render as a job,
+    /// and a request that waits answers `timeout` at the channel's deadline while the work goes on.
+    #[test]
+    fn no_built_in_skill_sends_wait_true() {
+        for (name, files) in BUILTIN {
+            for (path, body) in *files {
+                // It may be named to forbid it ("Never send `wait: true`"), never to use it.
+                let squeezed: String = body.to_lowercase().chars().filter(|c| !c.is_whitespace() && !matches!(c, '"' | '`' | '*')).collect();
+                for (at, _) in squeezed.match_indices("wait:true") {
+                    let before = squeezed.get(..at).unwrap_or_default();
+                    let forbidden = ["neversend", "neverpass", "neverwith"].iter().any(|no| before.ends_with(no));
+                    assert!(forbidden, "{name}/{path} sends `wait: true`");
+                }
+            }
+        }
+    }
+
     /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, only
     /// CraftCrew tools that exist, and a valid `## Phases` table where it has one.
+    #[test]
+    fn what_a_skill_needs_on_the_computer() {
+        // A skill whose work is done with the media tools (its SKILL.md sends the agent to
+        // `media_tools` for them) needs them. One that works in an app and only measures its
+        // export with `probe`, or names them for a case in another file, does not: the hub says
+        // what is missing when that call comes.
+        //
+        // A skill one of whose steps is the tool `transcribe` needs speech to text. These two
+        // name the tool for a case only (a voice that was recorded, not narrated; a take that
+        // has speech), so their sessions are not warned: decide for a new skill that names it.
+        const TRANSCRIBE_FOR_A_CASE: &[&str] = &["voice-over", "ugc-video"];
+        let needs = |name: &str, rows: &[DepId]| REQUIRES.iter().any(|(skill, needed)| *skill == name && rows.iter().all(|r| needed.contains(r)));
+        for (name, text) in
+            BUILTIN.iter().filter_map(|(name, files)| files.iter().find(|(path, _)| *path == "SKILL.md").map(|(_, text)| (*name, *text)))
+        {
+            assert_eq!(
+                text.contains("media_tools"),
+                needs(name, MEDIA_TOOLS),
+                "{name}: a skill whose SKILL.md sends the agent to media_tools needs the media tools in skills::REQUIRES, and only such a skill"
+            );
+            assert_eq!(
+                text.contains("`transcribe`") && !TRANSCRIBE_FOR_A_CASE.contains(&name),
+                needs(name, SPEECH),
+                "{name}: a skill whose SKILL.md has the tool `transcribe` as a step needs speech to text in skills::REQUIRES (or is named above as one that uses it for a case only)"
+            );
+        }
+        for name in TRANSCRIBE_FOR_A_CASE {
+            let text = BUILTIN.iter().find(|(n, _)| n == name).and_then(|(_, files)| files.iter().find(|(path, _)| *path == "SKILL.md"));
+            assert!(text.is_some_and(|(_, text)| text.contains("`transcribe`")), "{name} no longer names transcribe: take it out of the list");
+        }
+        for (skill, rows) in REQUIRES {
+            assert!(BUILTIN.iter().any(|(n, _)| n == skill), "requires: {skill} is not a built-in skill");
+            assert!(!rows.is_empty() && REQUIRES.iter().filter(|(n, _)| n == skill).count() == 1, "requires: {skill}");
+        }
+        let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            requires(&names(&["typography", "video-editing"])),
+            [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel].map(|id| (id, vec!["video-editing"]))
+        );
+        // Each row once, in the registry's order, with every skill that needs it.
+        assert_eq!(
+            requires(&names(&["captions", "video-editing"])),
+            [
+                (DepId::Ffmpeg, vec!["video-editing", "captions"]),
+                (DepId::Python, vec!["video-editing"]),
+                (DepId::FfmpegSkill, vec!["video-editing"]),
+                (DepId::Whisper, vec!["video-editing", "captions"]),
+                (DepId::WhisperModel, vec!["video-editing", "captions"]),
+            ]
+        );
+        assert_eq!(
+            requires(&names(&["youtube-package"])),
+            [DepId::Ffmpeg, DepId::Whisper, DepId::WhisperModel].map(|id| (id, vec!["youtube-package"]))
+        );
+        assert!(requires(&names(&["typography", "social-formats", "voice-over"])).is_empty());
+    }
+
     #[test]
     fn every_built_in_skill_is_valid() {
         let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)

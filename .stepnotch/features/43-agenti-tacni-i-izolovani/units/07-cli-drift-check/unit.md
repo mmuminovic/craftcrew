@@ -2,16 +2,18 @@
 schema_version: 1
 id: 64596a9d-da90-47d8-9778-e8f9156203ab
 slug: cli-drift-check
-title: "Provjera odstupanja CLI-jeva u doctoru"
+title: Provjera odstupanja CLI-jeva u doctoru
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "Lažni CLI s verzijom van raspona daje upozorenje (test)"
-  - "Test probe za `agy` postoji i preskače se bez `agy`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Lažni CLI s verzijom van raspona daje upozorenje (test)
+  - Test probe za `agy` postoji i preskače se bez `agy`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-10, AGT-14: `agy` se sam ažurirao na 1.5.25 dok dokumentacija imenuje 1.4.3; ništa ne upozorava kad je CLI van provjerenog
 raspona, a parser pomoći griješi.

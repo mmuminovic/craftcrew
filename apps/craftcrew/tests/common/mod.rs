@@ -50,7 +50,8 @@ impl Sandbox {
         let curl = craftcrew_testkit::fake_curl(tmp.path()).unwrap();
         let afconvert = craftcrew_testkit::fake_afconvert(tmp.path()).unwrap();
         let afplay = craftcrew_testkit::fake_afplay(tmp.path()).unwrap();
-        // Stand-ins too: a test of media work never needs (or runs) an installed ffmpeg.
+        // Stand-ins too, for a test to give its daemon (`ffmpeg_env`): a test of media work never
+        // needs (or runs) an installed ffmpeg.
         let media = tmp.path().join("media-bin");
         fs::create_dir_all(&media).unwrap();
         let ffmpeg = craftcrew_testkit::fake_ffmpeg(&media).unwrap();
@@ -78,7 +79,16 @@ impl Sandbox {
         fs::read_to_string(self.tmp.path().join("osascript.log")).unwrap_or_default()
     }
 
-    /// The folder of the stand-in `ffmpeg` and `ffprobe` (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`),
+    /// `CRAFTCREW_FFMPEG` and `CRAFTCREW_FFPROBE` for a `craftcrew` (or the daemon) that should have
+    /// FFmpeg: the sandbox's stand-ins, which the dependency registry reads as a full build of
+    /// FFmpeg 9.1 (`craftcrew_testkit::FakeFfmpeg`). A sandbox has no FFmpeg unless a test gives
+    /// it one (`s.command(&["daemon"]).envs(s.ffmpeg_env())`): the narrator then converts with
+    /// `afconvert`, and the media tools say what is missing, as on a machine without it.
+    pub fn ffmpeg_env(&self) -> [(String, String); 2] {
+        [("CRAFTCREW_FFMPEG".into(), self.ffmpeg.display().to_string()), ("CRAFTCREW_FFPROBE".into(), self.ffprobe.display().to_string())]
+    }
+
+    /// The folder of the stand-in `ffmpeg` and `ffprobe` ([`Sandbox::ffmpeg_env`]),
     /// with their logs and what a test scripts for them (`craftcrew_testkit::media::fail_next`).
     pub fn media_bin(&self) -> PathBuf {
         self.tmp.path().join("media-bin")
@@ -131,8 +141,6 @@ impl Sandbox {
             ("CRAFTCREW_CURL".into(), path(&self.curl)),
             ("CRAFTCREW_AFCONVERT".into(), path(&self.afconvert)),
             ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
-            ("CRAFTCREW_FFMPEG".into(), path(&self.ffmpeg)),
-            ("CRAFTCREW_FFPROBE".into(), path(&self.ffprobe)),
             ("CRAFTCREW_CODESIGN".into(), path(&self.tmp.path().join("fake-codesign"))),
             // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
             ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),

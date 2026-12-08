@@ -4,7 +4,7 @@ id: a0c25ebe-b990-43ff-8633-e95b569d8712
 slug: video-editovanje-postojeceg-snimka
 title: 'Video i zvuk: editovanje postojećeg snimka, narator, transkripcija'
 order: 46
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

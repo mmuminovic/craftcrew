@@ -66,4 +66,5 @@ Lay cutaways over the finished testimonial `{{BASE_VIDEO}}` by `{{CUSTOMER}}` ab
 - Every cutaway traced to a file in `project/`; `consent.txt` covers the statement and the property pictures.
 - Every rating, claim and number on the face (frames at each); every cut between words.
 - The coverage sum inside 30–40 %, or the reason stated; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, shot, file, and the coverage in %.

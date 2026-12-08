@@ -1,6 +1,6 @@
 //! Media work with the test kit, end to end through the daemon: a fake agent "generates" a
 //! picture into its task's folder (`FAKE_WRITE_FILES`), and every sandbox has stand-ins for
-//! `ffmpeg` and `ffprobe` (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`), so no test needs the real ones.
+//! `ffmpeg` and `ffprobe` to give its daemon (`Sandbox::ffmpeg_env`), so no test needs the real ones.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -53,9 +53,8 @@ fn a_picture_the_agent_generated_arrives_in_the_task_folder() {
 #[test]
 fn every_sandbox_has_stand_ins_for_ffmpeg_and_ffprobe() {
     let s = Sandbox::new();
-    let env = s.env();
-    let program = |name: &str| PathBuf::from(&env.iter().find(|(k, _)| k == name).unwrap().1);
-    let (ffmpeg, ffprobe) = (program("CRAFTCREW_FFMPEG"), program("CRAFTCREW_FFPROBE"));
+    let [(_, ffmpeg), (_, ffprobe)] = s.ffmpeg_env();
+    let (ffmpeg, ffprobe) = (PathBuf::from(ffmpeg), PathBuf::from(ffprobe));
     assert!(ffmpeg.starts_with(s.media_bin()) && ffprobe.starts_with(s.media_bin()), "in the sandbox, not the system's");
 
     let still = s.tmp.path().join("still.jpg");
@@ -69,4 +68,29 @@ fn every_sandbox_has_stand_ins_for_ffmpeg_and_ffprobe() {
     let said: Value = serde_json::from_slice(&said.stdout).unwrap();
     assert_eq!(said["streams"][0]["codec_name"], "mjpeg");
     assert_eq!(s.ffprobe_calls().len(), 1);
+}
+
+/// A sandbox has no FFmpeg until a test gives it one; given the sandbox's stand-in, the
+/// dependency registry reads it as a full build with its `ffprobe`, and the registry's questions
+/// are not among the runs a test counts.
+#[test]
+fn the_registry_reads_the_sandbox_s_ffmpeg_as_a_full_build() {
+    use craftcrew_proto::deps::{DepState, DepStatus};
+    let s = Sandbox::new();
+    let ffmpeg_of = |s: &Sandbox| -> DepStatus {
+        // The command fails when the program is missing; the rows are printed either way.
+        let out = s.craftcrew(&["deps", "check", "ffmpeg", "--json"]);
+        let rows: Vec<DepStatus> = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"));
+        rows.into_iter().next().unwrap()
+    };
+    let none = ffmpeg_of(&s);
+    assert_eq!((none.state, none.path), (DepState::Missing, None), "nothing of this machine is looked for");
+
+    s.craftcrew(&["daemon", "--stop"]);
+    assert!(s.command(&["daemon"]).envs(s.ffmpeg_env()).output().unwrap().status.success());
+    let found = ffmpeg_of(&s);
+    assert_eq!((found.state, found.path.as_deref()), (DepState::Ok, s.media_bin().join("ffmpeg").to_str()), "{found:?}");
+    assert!(found.version.as_deref().is_some_and(|v| v.starts_with("9.1")), "{found:?}");
+    assert!(found.lacking.is_empty(), "{found:?}");
+    assert!(s.ffmpeg_calls().is_empty() && s.ffprobe_calls().is_empty());
 }

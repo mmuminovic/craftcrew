@@ -106,6 +106,10 @@ finishes the edit.
 - [ ] No microphone used: never arm a track, turn on input monitoring or record.
 - [ ] Every downloaded sound is in `SOURCES.md` with its source and licence, checked for where
       this video will run.
+- [ ] Every bounced file was measured, not assumed: `media_run` with the media tool `probe`
+      (length, sample rate, channels) and with `check` (`platform: "custom"`, `lufs`: the
+      target; `content: true` for silence and dropouts). The readings are in the summary; a
+      FAIL was fixed and the file checked again.
 
 ## At the end
 

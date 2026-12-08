@@ -21,6 +21,9 @@ const LOCK_FILE: &str = "craftcrew-ci.lock";
 pub const LOCK_ENV: &str = "CRAFTCREW_CI_LOCK";
 /// How many compiler or cargo errors of a step the end repeats.
 const ERRORS_KEPT: usize = 8;
+/// How many lines of what a failed test said the end repeats, and how long a line may be.
+const SAID_LINES: usize = 4;
+const SAID_WIDTH: usize = 300;
 
 /// What `cargo xtask ci` was asked to check.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -91,6 +94,9 @@ pub struct Failure {
     pub at: Option<String>,
     /// The arguments cargo names to run its test binary again (`-p craftcrew --test phases`).
     pub rerun: Option<String>,
+    /// What it said: the first lines of its panic's message (an assertion's values, the error of
+    /// a program that did not start), so a failure that does not come back can still be read.
+    pub said: Vec<String>,
 }
 
 /// What `cargo test` (or another cargo command) printed, as far as the end of the run repeats it.
@@ -103,24 +109,39 @@ pub struct Log {
     pub failures: Vec<Failure>,
     /// The first [`ERRORS_KEPT`] `error…` lines that are not about a failed test.
     pub errors: Vec<String>,
+    /// The target and the test whose panic message the next lines are.
+    telling: Option<(String, String)>,
 }
 
 impl Log {
     /// Take in one line of the output.
     pub fn line(&mut self, line: &str) {
+        if let Some((target, test)) = &self.telling {
+            if ends_message(line) {
+                self.telling = None;
+            } else {
+                if let Some(failure) = self.failures.iter_mut().rev().find(|f| &f.target == target && &f.test == test)
+                    && failure.said.len() < SAID_LINES
+                {
+                    failure.said.push(line.trim_end().chars().take(SAID_WIDTH).collect());
+                }
+                return;
+            }
+        }
         let trimmed = line.trim_start();
         if let Some(target) = trimmed.strip_prefix("Running ").or_else(|| trimmed.strip_prefix("Doc-tests ")) {
             target.trim().clone_into(&mut self.target);
         } else if let Some(test) = line.strip_prefix("test ").and_then(|l| l.strip_suffix(" ... FAILED")) {
-            self.failures.push(Failure { target: self.target.clone(), test: test.to_owned(), at: None, rerun: None });
+            self.failures.push(Failure { target: self.target.clone(), test: test.to_owned(), at: None, rerun: None, said: Vec::new() });
         } else if let Some((test, at)) = panic_place(line) {
             if let Some(failure) = self.failures.iter_mut().rev().find(|f| f.target == self.target && f.test == test && f.at.is_none()) {
                 failure.at = Some(at);
             } else {
                 // The panic is printed with the failures, after the lines `test … FAILED`; one
                 // seen before its test's line (`--nocapture`) is kept for it.
-                self.failures.push(Failure { target: self.target.clone(), test, at: Some(at), rerun: None });
+                self.failures.push(Failure { target: self.target.clone(), test: test.clone(), at: Some(at), rerun: None, said: Vec::new() });
             }
+            self.telling = Some((self.target.clone(), test));
         } else if let Some(counts) = line.strip_prefix("test result: ") {
             let count =
                 |what: &str| counts.split([';', '.']).find_map(|part| part.trim().strip_suffix(what)?.trim().parse::<u64>().ok()).unwrap_or(0);
@@ -146,9 +167,10 @@ impl Log {
         let (target, test) = (last.target.clone(), last.test.clone());
         let Some(early) = self.failures.iter().position(|f| f.target == target && f.test == test && f.at.is_some()) else { return };
         if early + 1 < self.failures.len() {
-            let at = self.failures.remove(early).at;
+            let early = self.failures.remove(early);
             if let Some(last) = self.failures.last_mut() {
-                last.at = at;
+                last.at = early.at;
+                last.said = early.said;
             }
         }
     }
@@ -159,6 +181,15 @@ impl Log {
 fn is_test_failure_note(line: &str) -> bool {
     line.starts_with("error: test failed")
         || (line.starts_with("error: ") && (line.ends_with(" target failed:") || line.ends_with(" targets failed:")))
+}
+
+/// Whether `line` is no longer part of a panic's message: the empty line or the note after it, a
+/// backtrace, the next test's line or the next panic.
+fn ends_message(line: &str) -> bool {
+    let test_line = line.starts_with("test ") && [" ... ok", " ... FAILED", " ... ignored"].iter().any(|end| line.ends_with(end));
+    line.trim().is_empty()
+        || test_line
+        || ["note: ", "stack backtrace:", "thread '", "---- ", "test result: ", "failures:"].iter().any(|start| line.starts_with(start))
 }
 
 /// `thread '<test>' (123) panicked at <file:line:column>:` → the test and the place.
@@ -314,6 +345,9 @@ fn summary(steps: &[Step], total: Duration) -> Vec<String> {
         lines.push(format!("ci: failed tests ({})", failures.len()));
         for f in failures {
             lines.push(format!("  {}{}", f.test, f.at.as_ref().map(|at| format!("   at {at}")).unwrap_or_default()));
+            for (i, said) in f.said.iter().enumerate() {
+                lines.push(format!("      {} {said}", if i == 0 { "said:" } else { "     " }));
+            }
             match &f.rerun {
                 Some(rerun) => lines.push(format!("      again: cargo test {rerun} -- {}", f.test.split(" - ").next().unwrap_or(&f.test))),
                 None => lines.push(format!("      in: {}", f.target)),
@@ -467,6 +501,7 @@ error: 1 target failed:
                 test: "each_agent_s_default_model_and_effort".into(),
                 at: Some("crates/ui-egui/tests/settings_screen.rs:41:9".into()),
                 rerun: Some("-p craftcrew-ui-egui --test settings_screen".into()),
+                said: vec!["luna: {\"agents.codex.effort\": (true, \"Saved: \")}".into()],
             }]
         );
         assert!(log.errors.is_empty(), "cargo's notes about the failed test are not repeated as errors: {:?}", log.errors);
@@ -480,6 +515,31 @@ error: 1 target failed:
         );
         let got: Vec<(&str, Option<&str>)> = log.failures.iter().map(|f| (f.test.as_str(), f.at.as_deref())).collect();
         assert_eq!(got, [("one", Some("tests/a.rs:3:5")), ("two", None)]);
+        let said: Vec<&[String]> = log.failures.iter().map(|f| f.said.as_slice()).collect();
+        assert_eq!(said, [&["no".to_owned()][..], &[]], "the words stay with their test");
+    }
+
+    #[test]
+    fn what_a_failed_test_said_is_kept_in_a_few_lines() {
+        // An assertion's values and an error with a line break in it; the note and the backtrace
+        // are not the test's words, and a long message is cut.
+        let mut output = String::from(
+            "     Running tests/a.rs (target/debug/deps/a-1)\ntest one ... FAILED\ntest two ... FAILED\n\nfailures:\n\n---- one stdout ----\n\n\
+             thread 'one' (7) panicked at tests/a.rs:3:5:\nassertion `left == right` failed: steps\n  left: 0\n right: 2\n\
+             note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n\n---- two stdout ----\n\n\
+             thread 'two' (8) panicked at tests/common/mod.rs:146:9:\ncalled `Result::unwrap()` on an `Err` value: Os { code: 35, kind: WouldBlock }\n",
+        );
+        for n in 0..10 {
+            output.push_str(&format!("line {n} {}\n", "x".repeat(400)));
+        }
+        output.push_str("stack backtrace:\n   0: rust_begin_unwind\n");
+        let log = read(&output);
+        assert_eq!(log.failures[0].said, ["assertion `left == right` failed: steps", "  left: 0", " right: 2"]);
+        let two = &log.failures[1];
+        assert_eq!(two.at.as_deref(), Some("tests/common/mod.rs:146:9"));
+        assert_eq!(two.said.len(), SAID_LINES);
+        assert_eq!(two.said[0], "called `Result::unwrap()` on an `Err` value: Os { code: 35, kind: WouldBlock }");
+        assert!(two.said.iter().all(|line| line.chars().count() <= SAID_WIDTH) && !two.said.iter().any(|l| l.contains("rust_begin_unwind")));
     }
 
     #[test]
@@ -514,6 +574,7 @@ error: 1 target failed:
                 "  total              352.4 s",
                 "ci: failed tests (1)",
                 "  each_agent_s_default_model_and_effort   at crates/ui-egui/tests/settings_screen.rs:41:9",
+                "      said: luna: {\"agents.codex.effort\": (true, \"Saved: \")}",
                 "      again: cargo test -p craftcrew-ui-egui --test settings_screen -- each_agent_s_default_model_and_effort",
                 "ci: FAILED: test",
             ]

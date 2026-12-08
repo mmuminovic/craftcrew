@@ -5,11 +5,13 @@ description: For an AI commercial, product ad, TV-style spot or brand film from 
 
 # AI commercial
 
-A commercial made from generated stills and clips, finished in FilmCraft. CraftCrew does not
-generate pictures or video: **you write the prompts into `prompts.md` and hand them over in
-`handoff.md`, the user runs them in their own AI tool (such as ArtCraft) and puts the takes in
-`assets/takes/` in the session's folder, and you judge the takes and do everything else in the
-apps.**
+A commercial made from generated stills and clips, finished in FilmCraft. **The stills you make
+yourself with `generate_image` when this computer has a generator (skill `image-generation`: the
+call, the limit per message, and what to do when there is none). The clips CraftCrew never makes:
+you write their prompts into `prompts.md` and hand them over in `handoff.md`, the user runs them
+in their own AI video tool (such as ArtCraft) and puts the takes in `assets/takes/` in the
+session's folder, and you judge the takes and do everything else in the apps.** Without a
+generator the stills go the same way as the clips.
 
 Generated footage gives itself away in four places: the product changes from shot to shot, the
 label comes out as warped letters, the person is a slightly different person in every shot, and
@@ -64,7 +66,8 @@ Everything goes into `commercial.md` before a single prompt is written.
 1. **Brief.** Product, audience, the one thing to remember, the CTA, lengths (6, 15, 30, 60 s),
    platforms and sizes (skill `social-formats`), a person on screen or not, a voice-over or not
    (only when the user asked for one). The idea in one sentence with one moment people would
-   retell; without one, get it from the skill `ad-creative`.
+   retell; without one, get it from the skill `ad-creative`. Every line of the spot (spoken,
+   a super, the end card) is written and edited with the skill `copywriting`.
 2. **Angle and register.** One lead angle and one register ([reference.md](reference.md) › Angles,
    Registers); they decide the setting, the light, the pace and whether anyone is on screen.
 3. **The look bible**, a short block in `commercial.md` that every still prompt carries word for
@@ -105,7 +108,8 @@ Everything goes into `commercial.md` before a single prompt is written.
 
 Check every command and its parameters with `app_commands` for the installed version first.
 
-**The hand-off.** Each time the user has something to generate (the stills, then the clips), write
+**The hand-off.** Each time the user has something to generate (the clips; the stills too when
+`generate_image` has no generator), write
 `handoff.md` in the session's `work/` folder anew, in the shape the skill `video-prompts` › The
 hand-off gives: a section per still or clip whose heading starts with the file's name
 (`## still01 — …` for the stills, later `## clip01 — …` for the clips, numbered as the shots), a
@@ -117,7 +121,10 @@ what comes back and offers them to continue; stop there and wait for the takes.
 1. **Stills first.** In `prompts.md`, one still prompt per shot: the look bible, the product lock,
    the presenter reference (by file name), the framing, the action frozen at its start, the
    format's aspect ratio. The real product photo goes in as the reference image of every prompt;
-   no text, logo or tagline in any prompt. The user generates 2–4 takes per shot. Judge each one
+   no text, logo or tagline in any prompt. With `generate_image`: the photo and the presenter
+   reference as `references`, 2 takes of a shot that carries the film and 1 of the others, inside
+   the limit per message (skill `image-generation` › How many); by hand-off, the user generates
+   2–4 takes per shot. Judge each one
    zoomed in (`app_screenshot` of it open in PhotoCraft): the product's shape, proportions, colors
    and anchors against the photo; the presenter against the reference; hands, eyes, teeth; the
    light and palette against the bible. Keep the best take, note why, ask for a new one for a shot
@@ -161,8 +168,8 @@ what comes back and offers them to continue; stop there and wait for the takes.
    exact length, the peak on the packshot; sound effects tied to their action (a cap on stone, a
    pour); the music ducked under the voice (`essentialSound.generateDucking`).
 8. **Export**: `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true` when there
-   are captions, `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project
-   saved with `file.saveAs`.
+   are captions, `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the
+   file is complete); frames with `file.exportFrame`; the project saved with `file.saveAs`.
 
 ## Phases
 
@@ -195,6 +202,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] Music ends on the end card; the voice clearly above it; the commercial still works muted.
 - [ ] Each format framed for itself, nothing stretched; exact length; MP4 H.264, AAC audio.
 - [ ] The AI-content labels the platforms need are listed for the upload.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

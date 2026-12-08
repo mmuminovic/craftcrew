@@ -47,13 +47,20 @@ are examples; they change between versions), and run them with `app_execute`.
    (`file.newSequence`) with the recording on V1 and A1 at 0 (`timeline.place` with
    `matchSequence: true`). `sequence.inspect`: the length, the frame rate and the size go into
    `cuts.md`. Lock its tracks (`timeline.setTrack` with `locked: true`): `raw` is never edited.
-2. **Transcribe the whole recording.** One of:
-   - FilmCraft: `transcript.generate` with `items` and `language` (`diarize` with two speakers),
-     then `transcript.inspect` for every word with its `start` and `end` in ticks
-     (254 016 000 000 a second). No speech model: `transcript.models` lists them, and
-     `transcript.downloadModel` may need the user's approval.
-   - the hub's `transcribe` tool with the file's `path` and `language`, when your tool list has
-     it: the same word times without opening the app.
+2. **Transcribe the whole recording.** The tool `transcribe` with the recording's `path` (and
+   `language` when you know it) writes an `.srt`, a `.words.json` (every word with `start_ms`
+   and `end_ms`) and a `.txt` into the assets folder, with the speech model on this computer
+   and without an app; read the `.txt` first. Give FilmCraft the same words: `transcript.set`
+   with `item` (the clip's id in `project.inspect`) and `transcript` (the path of the
+   `.words.json`; the hub sends the words in FilmCraft's ticks), then `transcript.inspect`
+   shows every word with its `start` and `end` in ticks (254 016 000 000 a second) and the
+   transcript commands of step 5 work on them. Otherwise:
+   - `transcribe` says the speech model is missing: tell the user what it says (they install
+     it in Settings › Media tools). FilmCraft's own `transcript.generate` with `items` and
+     `language` does the same when `transcript.models` shows a speech model there;
+     `transcript.downloadModel` is a download the user decides on too.
+   - two speakers who have to be told apart: `transcript.generate` with `diarize`, since the
+     words file of `transcribe` names no speakers.
    - an `.srt` the user gives (`captions.import`, then `captions.list`): lines, not words, so
      every cut falls on a line boundary.
 
@@ -77,11 +84,12 @@ are examples; they change between versions), and run them with `app_execute`.
    pauses to remove: place it whole in `cut`, then `transcript.removePauses` (`minSeconds`
    about 0.8, `keepSeconds` 0.2) and `transcript.removeFillers` there; the list of what they
    will remove is still shown first.
-6. **Audit the rough cut.** Transcribe the `cut` sequence (`sequence.transcribe`) and read it
-   against the script: a phrase said twice, a word missing at a join, a sentence that starts
-   mid-breath. Fix the row in `cuts.md` and the piece on the timeline. Export a half-resolution
-   preview (`file.exportMedia` with `scale: 0.5`; the hub follows the export itself) and a
-   frame on each side of every join.
+6. **Audit the rough cut.** Export a half-resolution preview (`file.exportMedia` with
+   `scale: 0.5`; the hub follows the export itself) and a frame on each side of every join.
+   Then read the cut's own words, from `transcribe` with the preview's `path` (or from
+   `sequence.transcribe`, when FilmCraft has its speech model), against the script: a phrase
+   said twice, a word missing at a join, a sentence that starts mid-breath. Fix the row in
+   `cuts.md` and the piece on the timeline, and export the preview again.
 7. **Hide the joins** (› Jump cuts): a change of shot size, a cutaway or a graphic over the
    join, a short dissolve where the frames almost match. Not a zoom on every cut.
 8. **Decide what the picture shows**, line by line (› Speaker, overlay, cover), in a second
@@ -153,7 +161,8 @@ For every line, one of three:
 | **Overlay** | the person, with one thing drawn over the shot: a keyword, a number counting up, an icon, a logo, a short list building | a line with one concrete thing worth seeing while the speaker is still worth watching |
 | **Cover** | a full-frame graphic or cutaway while the voice carries on | numbers and comparisons, a process, how something works, a screen, anything with three or more parts |
 
-- **Open on the speaker and close on the speaker.**
+- **Open on the speaker and close on the speaker.** The strap with their name and role is the
+  skill `lower-thirds`.
 - No stretch of speaker alone longer than about 8 s; a cover runs 3–8 s, and the speaker
   returns for at least 2 s between covers, or the film becomes a slideshow with a voice.
 - A line that does not need a picture gets none: speaker is a choice, not a gap. Covers and
@@ -196,6 +205,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The picture runs to the end of the sound; the last 0.4 s is not black.
 - [ ] Captions match the words (skill `captions`); the planned fonts, no fallback
       (`graphics.fonts.used`).
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

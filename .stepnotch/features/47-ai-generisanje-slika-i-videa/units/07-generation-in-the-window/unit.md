@@ -2,17 +2,19 @@
 schema_version: 1
 id: 02c42888-03d9-4ad5-b6b0-7da8ec11ef1b
 slug: generation-in-the-window
-title: "Generisanje u prozoru: kartica, opcija Images, mogućnosti"
+title: 'Generisanje u prozoru: kartica, opcija Images, mogućnosti'
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
+git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 acceptance:
-  - "kittest: kartica generisane slike, opcija Images, stanje \"no generator\""
-  - "kittest: tri reda mogućnosti u Settings"
-  - "Screenshot kartice i redova je u izvještaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - 'kittest: kartica generisane slike, opcija Images, stanje "no generator"'
+  - 'kittest: tri reda mogućnosti u Settings'
+  - Screenshot kartice i redova je u izvještaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: normal
 tags:
   - ai-generation
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Korisnik mora vidjeti šta je generisano, ko je to napravio i koliko je potrošeno; i mora znati šta koji agent može.
 

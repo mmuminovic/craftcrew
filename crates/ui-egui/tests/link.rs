@@ -78,6 +78,7 @@ fn task() -> TaskSummary {
         intent: None,
         phase: None,
         template: None,
+        end_reason: None,
     }
 }
 

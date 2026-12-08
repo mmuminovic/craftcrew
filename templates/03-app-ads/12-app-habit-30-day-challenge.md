@@ -70,3 +70,4 @@ The parts add up to 15 s (3 + 5 + 4 + 3) and 450 frames; every cut falls on a be
 - The calendar fits its 656 px inside the safe band; every text inside the safe band and legible at phone size (a frame rendered 360 px wide).
 - No number presented as a real user's result; every fact found in `proof.txt`.
 - No fallback font; `variants.csv` has a hypothesis per variant.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

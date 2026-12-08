@@ -2,16 +2,18 @@
 schema_version: 1
 id: b7e8e6d3-3c75-4294-a14f-21bbd4b30b27
 slug: anicraft-headless
-title: "AniCraft kao headless aplikacija"
+title: AniCraft kao headless aplikacija
 order: 9
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 0317c695ac01488cec46df6c504d5f3aad2108a7
+git_base: 0317c695ac01488cec46df6c504d5f3aad2108a7
 acceptance:
-  - "`craftcrew apps` navodi AniCraft"
-  - "Headless task s lažnim CLI-jem izvrši komandu i izrenderuje frame (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - '`craftcrew apps` navodi AniCraft'
+  - Headless task s lažnim CLI-jem izvrši komandu i izrenderuje frame (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: low
 tags:
   - apps-core
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-21 i GEN-12 (audit AI generisanja): AniCraft je instaliran, ima `anicraft-cli` (render, render-seq, gif, serve, mcp) i
 CraftCrew ga ne poznaje. To je animacija iz komandi, bez shella, zvaničnim alatom: dio odgovora na "kreiranje video sadržaja".

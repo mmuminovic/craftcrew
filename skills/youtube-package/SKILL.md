@@ -97,9 +97,12 @@ In `youtube.md` every title has its character count and what remains at 40 chara
 
 ## Chapters
 
-1. Get the words with their times: FilmCraft `transcript.generate` and `transcript.inspect`
-   (with `paragraphGapSeconds`, which splits at the pauses), or the hub's `transcribe` tool
-   when your tool list has it.
+1. Get the words with their times: the tool `transcribe` with the video's `path` (and
+   `language` when you know it) writes an `.srt`, a `.words.json` (every word with `start_ms`
+   and `end_ms`) and a `.txt` into the assets folder, without an app; a pause is the gap
+   between one word's `end_ms` and the next one's `start_ms`. In FilmCraft, when
+   `transcript.models` shows a speech model there: `transcript.generate`, then
+   `transcript.inspect` with `paragraphGapSeconds`, which splits at the pauses.
 2. Put a boundary where the subject changes **and** the speaker paused. A chapter every one to
    four minutes is a good density: 5–10 for a video of 10–20 minutes.
 3. Name each in three to five words as the promise of that part, in the creator's voice ("Why
@@ -146,7 +149,7 @@ above the title.
 - **One ask** at the end: the next video, by its promise. Not three asks.
 - **The sting**, if the channel has one, is 2–4 seconds and comes **after the hook**, never
   before it: a channel intro in the first seconds is where viewers leave. Built in EffectCraft
-  (skill `motion-direction`): the mark lands on the sound's hit, to the frame, then rests.
+  (skill `logo-sting`): the mark lands on the sound's hit, to the frame, then rests.
   Without a sting the video loses nothing.
 
 ## Before the shoot: the script

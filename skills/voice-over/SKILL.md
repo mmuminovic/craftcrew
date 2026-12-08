@@ -83,6 +83,11 @@ names below are examples), and run them with `app_execute`.
   - word-by-word captions (one word lit as it is heard) take their times from the clip's
     `.words.json` (`words`: `text`, `start_ms`, `end_ms`, from the clip's start; add the clip's
     start in the cut);
+  - a voice that was recorded and not spoken with `narrate` (the user's own voice-over, an
+    interview): the tool `transcribe` with its `path` writes the same `.srt` and `.words.json`
+    beside a `.txt`, so everything above holds for it too. `transcript.set` with `item` (the
+    clip's id in `project.inspect`) and `transcript` (the path of a `.words.json`) gives
+    FilmCraft the words of either, for captions made there with `transcript.createCaptions`;
   - caption style: the `captions` font from `brand.json` (`fonts.captions.apps.filmcraft`), else
     the one chosen with the skill `typography`, set right after the import with
     `captions.setStyle` exactly as the skill `promo-video` does (Build › FilmCraft), the same for
@@ -120,6 +125,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       looked at zoomed in, skill `typography`).
 - [ ] Names, numbers and the product's name pronounced right.
 - [ ] The video still works muted (the captions carry it).
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

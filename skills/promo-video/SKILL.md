@@ -76,6 +76,8 @@ the summary what material would make the next cut better. Never fake the product
    the picture comes from (footage, screen recording, still with a camera move, a generated clip).
    One clear action per shot. A **re-hook every 3–5 s**: a new question, a "but", a number, a
    surprising shot, a change of angle or pace. The shots' lengths add up to the cut: check the sum.
+   Every line said or shown is written and edited with the skill `copywriting`: in the
+   customer's words, one idea, short enough to be read in its shot.
    If a shot can go and the story still works, it goes. A 15 s cut, as beats:
 
    | Time | Beat | What it does |
@@ -173,8 +175,9 @@ Check every command and its parameters with `app_commands` for the installed ver
     `color`, `background` and `backgroundColor` (a band) or `outline` and `outlineColor`,
     `anchor: "bottom"` and `margin` (a fraction of the frame height) that clears the bottom safe
     area. The same style on the caption track of every sequence, the size scaled to the format;
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
-    `burnCaptions: true` (otherwise the captions and their font are not in the video).
+  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `burnCaptions: true`
+    (otherwise the captions and their font are not in the video). CraftCrew follows the export:
+    the answer comes when the file is complete.
 - **Hook variants:** build the body once, then a composition or sequence per hook that starts with
   that hook and continues into the same body.
 - **Each format is framed for itself:** a composition or sequence per format, with the shots
@@ -255,6 +258,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       running past it); the voice stays clearly above it.
 - [ ] End card: logo, CTA verb, for at least 2 s.
 - [ ] Exact length and size per cut; MP4 H.264, 30 fps (or the footage's rate), AAC audio.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

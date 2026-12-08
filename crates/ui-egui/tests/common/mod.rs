@@ -34,12 +34,18 @@ pub fn scaled(timeout: Duration) -> Duration {
 /// what the last answer changed is on the screen. After [`WAIT`] the test fails with `what` and
 /// the whole state of the window.
 pub fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
+    until_settled(h, what, 2, done);
+}
+
+/// [`until`] with `frames` more frames after `done`, for a screen that needs another number to
+/// settle.
+pub fn until_settled(h: &mut Harness<'static, CraftCrewApp>, what: &str, frames: usize, done: impl Fn(&CraftCrewApp) -> bool) {
     let limit = scaled(WAIT);
     let started = Instant::now();
     loop {
         h.step();
         if done(h.state()) {
-            h.run_steps(2);
+            h.run_steps(frames);
             return;
         }
         assert!(started.elapsed() < limit, "{what}: not after {:.0} s\n{:#?}", limit.as_secs_f64(), h.state().state);

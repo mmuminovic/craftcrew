@@ -2,17 +2,23 @@
 schema_version: 1
 id: b85c4f02-e998-4bf9-adda-032208e4f76c
 slug: skills-check-and-new-skills-aligned
-title: "`craftcrew skills check` i usklađivanje novih skillova"
+title: '`craftcrew skills check` i usklađivanje novih skillova'
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "Na fake-craftu skill koji imenuje nepoznatu komandu je prijavljen s fajlom i linijom (test)"
-  - "Izlaz provjere nad cijelim repoom je u izvještaju; nađene greške su ispravljene ili navedene"
-  - "Zbir opisa po tasku je i dalje ispod granice iz taska 04"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - >-
+    Na fake-craftu skill koji imenuje nepoznatu komandu je prijavljen s fajlom i
+    linijom (test)
+  - >-
+    Izlaz provjere nad cijelim repoom je u izvještaju; nađene greške su
+    ispravljene ili navedene
+  - Zbir opisa po tasku je i dalje ispod granice iz taska 04
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: normal
 tags:
   - skills-engine
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-17: ništa ne provjerava da komande koje skill, template ili recept imenuje postoje u instaliranim verzijama aplikacija; tako
 je `file.placeEmbedded` godinu dana stajao u skillovima. U talasu 1 je dodano dvadesetak skillova i tri kategorije templatea.

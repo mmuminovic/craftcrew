@@ -355,11 +355,15 @@ pub fn show_event_as(p: &str, event: &AgentEvent, interactive: bool) {
             out(RED, &format!("{p} ✗ {}: {summary}", name.as_deref().unwrap_or("tool")));
         }
         AgentEvent::Screenshot { path, .. } => out(DIM, &format!("{p} screenshot: {path}")),
-        AgentEvent::ApprovalNeeded { request_id, app, action } if !interactive => out(
+        AgentEvent::Generated { path, generator, n, max, .. } => {
+            out(DIM, &format!("{p} picture {n} of {max} made by {}: {path}", craftcrew_core::generate::generator_name(*generator)));
+        }
+        AgentEvent::Progress { text, .. } => out(DIM, &format!("{p} {}", craftcrew_proto::text::progress_line(text))),
+        AgentEvent::ApprovalNeeded { request_id, subject, action } if !interactive => out(
             YELLOW,
             &format!(
                 "{p} {} wants to: {action}. Waiting for approval #{request_id} (`craftcrew approve {request_id}`, `--deny` or `--always`)",
-                app.display_name()
+                subject.label()
             ),
         ),
         AgentEvent::LimitReached { resets_at_ms, .. } => {

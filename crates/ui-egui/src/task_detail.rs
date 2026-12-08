@@ -7,16 +7,8 @@ use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, TaskInfo};
 use craftcrew_proto::{AgentEvent, CraftApp};
 use serde_json::Value;
 
+pub use crate::files::FileEntry;
 use crate::state::{StreamLine, stream_lines};
-
-/// A file or folder in the task folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileEntry {
-    pub name: String,
-    pub path: String,
-    pub size: u64,
-    pub dir: bool,
-}
 
 /// A run of the stream in one app (or before any: `None`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,10 +24,17 @@ pub struct TaskDetail {
     pub events: Vec<AgentEvent>,
     /// The ones still waiting.
     pub approvals: Vec<ApprovalInfo>,
-    /// In the task folder, by name (screenshots apart).
+    /// What the task made (its message's manifest), or what is in its folder (screenshots
+    /// apart); read by the link ([`crate::link::DaemonLink::scan_task`]), never here.
     pub files: Vec<FileEntry>,
+    /// How many more files the folder has than are listed.
+    pub files_more: usize,
     /// The pictures in `screenshots/` (every format a thumbnail can be made of), in order.
     pub shots: Vec<String>,
+    /// The folder changed since it was read: it is to be read again.
+    pub stale: bool,
+    /// A reading of the folder is on its way.
+    pub scanning: bool,
     /// The prompt of "Continue".
     pub continue_text: String,
     /// How the last thing asked for this task ended: `(ok, text)`.
@@ -43,32 +42,43 @@ pub struct TaskDetail {
 }
 
 impl TaskDetail {
+    /// The task as the daemon gave it; its folder is still to be read ([`Self::stale`]).
     pub fn new(info: TaskInfo, events: Vec<AgentEvent>, approvals: Vec<ApprovalInfo>) -> Self {
-        let mut detail = Self { info, events, approvals, files: Vec::new(), shots: Vec::new(), continue_text: String::new(), message: None };
-        detail.rescan();
-        detail
+        // An hour of a followed job is hundreds of progress reports: one line of each run.
+        let mut events = events;
+        crate::progress::collapse(&mut events);
+        Self {
+            info,
+            events,
+            approvals,
+            files: Vec::new(),
+            files_more: 0,
+            shots: Vec::new(),
+            stale: true,
+            scanning: false,
+            continue_text: String::new(),
+            message: None,
+        }
     }
 
     pub fn id(&self) -> &str {
         &self.info.summary.id
     }
 
-    /// Read the task folder again.
-    pub fn rescan(&mut self) {
-        let dir = Path::new(&self.info.workdir);
-        if !dir.is_dir() {
-            return;
-        }
-        self.files = list_files(dir);
-        self.shots = list_shots(&dir.join("screenshots"));
+    /// The folder as the link read it.
+    pub fn scanned(&mut self, found: crate::files::Scan) {
+        self.files = found.files;
+        self.files_more = found.more;
+        self.shots = found.shots;
+        self.scanning = false;
     }
 
-    /// A pushed event: kept, and the folder read again when it changed.
+    /// A pushed event: kept, and the folder is read again when it changed.
     pub fn push_event(&mut self, event: AgentEvent) {
         let changed = matches!(event, AgentEvent::Screenshot { .. } | AgentEvent::FileWritten { .. } | AgentEvent::Done { .. });
-        self.events.push(event);
+        crate::progress::push(&mut self.events, event);
         if changed {
-            self.rescan();
+            self.stale = true;
         }
     }
 
@@ -80,7 +90,7 @@ impl TaskDetail {
         self.approvals.push(ApprovalInfo {
             id: a.id,
             task_id: a.task_id,
-            app: a.app,
+            subject: a.subject,
             action: a.action,
             params: a.params,
             reason: a.reason,
@@ -99,7 +109,9 @@ impl TaskDetail {
 /// Which app an event is about, when it says.
 pub fn event_app(event: &AgentEvent) -> Option<CraftApp> {
     match event {
-        AgentEvent::Screenshot { app, .. } | AgentEvent::ApprovalNeeded { app, .. } => Some(*app),
+        AgentEvent::Screenshot { app, .. } => Some(*app),
+        // An approval of a hub tool without an app is about no app.
+        AgentEvent::ApprovalNeeded { subject, .. } => subject.app(),
         AgentEvent::ToolCall { name, input } => input
             .get("app")
             .and_then(Value::as_str)
@@ -122,6 +134,10 @@ pub fn group_events(events: &[AgentEvent], task_apps: &[CraftApp]) -> Vec<Group>
             current = Some(app);
         }
         let mut lines = stream_lines(event);
+        // A followed job (an export, a render): its last report, as one step.
+        if let AgentEvent::Progress { text, .. } = event {
+            lines.push(StreamLine::Tool(craftcrew_proto::text::progress_line(text)));
+        }
         if let AgentEvent::Screenshot { path, .. } = event {
             lines
                 .push(StreamLine::Tool(format!("screenshot: {}", Path::new(path).file_name().map_or(path.as_str(), |n| n.to_str().unwrap_or(path)))));
@@ -135,31 +151,6 @@ pub fn group_events(events: &[AgentEvent], task_apps: &[CraftApp]) -> Vec<Group>
         }
     }
     groups
-}
-
-pub(crate) fn list_files(dir: &Path) -> Vec<FileEntry> {
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<FileEntry> = read
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let name = e.file_name().to_str()?.to_owned();
-            if name.starts_with('.') || name == "screenshots" {
-                return None;
-            }
-            let meta = e.metadata().ok()?;
-            Some(FileEntry { path: e.path().display().to_string(), name, size: meta.len(), dir: meta.is_dir() })
-        })
-        .collect();
-    files.sort_by(|a, b| a.name.cmp(&b.name));
-    files
-}
-
-fn list_shots(dir: &Path) -> Vec<String> {
-    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut shots: Vec<String> =
-        read.filter_map(Result::ok).map(|e| e.path()).map(|p| p.display().to_string()).filter(|p| crate::thumbs::is_image(p)).collect();
-    shots.sort();
-    shots
 }
 
 /// "2.4 MB".
@@ -227,23 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_and_texts() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("screenshots")).unwrap();
-        std::fs::write(dir.path().join("screenshots/02-vectorcraft.png"), "x").unwrap();
-        std::fs::write(dir.path().join("screenshots/01-vectorcraft.png"), "x").unwrap();
-        std::fs::write(dir.path().join("screenshots/03-photocraft.JPG"), "x").unwrap();
-        std::fs::write(dir.path().join("screenshots/04-photocraft.webp"), "x").unwrap();
-        std::fs::write(dir.path().join("screenshots/notes.txt"), "x").unwrap();
-        std::fs::write(dir.path().join("logo.svg"), "<svg/>").unwrap();
-        std::fs::write(dir.path().join(".DS_Store"), "").unwrap();
-        assert_eq!(list_files(dir.path()).iter().map(|f| (f.name.as_str(), f.size)).collect::<Vec<_>>(), [("logo.svg", 6)]);
-        let shots = list_shots(&dir.path().join("screenshots"));
-        assert!(shots[0].ends_with("01-vectorcraft.png") && shots[1].ends_with("02-vectorcraft.png"));
-        assert!(
-            shots[2].ends_with("03-photocraft.JPG") && shots[3].ends_with("04-photocraft.webp") && shots.len() == 4,
-            "every picture format: {shots:?}"
-        );
+    fn sizes_and_durations_in_words() {
         assert_eq!((size_text(512), size_text(2_400), size_text(2_400_000)), ("512 B".into(), "2 kB".into(), "2.4 MB".into()));
         assert_eq!(
             (duration_text(12_400), duration_text(125_000), duration_text(7_500_000)),

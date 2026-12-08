@@ -22,7 +22,7 @@ Make a 15 s UGC try-on of `{{PIECE_A}}` and, when there is one, `{{PIECE_B}}` by
 - Material in `{{MATERIAL_FOLDER}}`:
   - `product/` — per piece: front, side or profile, a macro of the clasp or setting, and a packshot (required; a side view keeps the model from inventing the back).
   - `facts.md` — material and certificate, dimensions, price, each with its source.
-  - `takes/` — the user's generated reference, stills and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated reference, stills and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -32,9 +32,9 @@ Always:
 2. `storyboard.md` and its sheets as PNG and PDF.
 3. `prompts.md` — the presenter reference, one still per generated shot, one motion prompt per clip, the product lock text per piece.
 4. With `voice-over`: `{{SLUG}}_vo.wav` recorded with the narrator, and its timing in `brief.md`.
-5. `handoff.md` — what to generate, in which order, with which prompt, how takes are named in `takes/`, the AI-content label each platform needs, and that this template is sent again for the edit.
+5. `handoff.md` — what to generate, in which order, with which prompt, how takes are named in `assets/takes/`, the AI-content label each platform needs, and that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-tryon_15s_1080x1920.mp4` and `_1080x1350.mp4`; a poster PNG of each; the FilmCraft project; `review.md` with the checks below.
 
@@ -43,7 +43,7 @@ When the takes are in `takes/`:
 1. Read the material in `{{MATERIAL_FOLDER}}`. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. If the product photos are missing, stop and list what is needed.
 2. Score at least 5 hooks for `{{PLATFORM}}`; write the beats (below) and about 15 words of speech in total, in `{{LANGUAGE}}`, heard as `{{SPEECH}}` sets; on-screen text carries the rest.
 3. Board it (storyboard), write `prompts.md` (below); with `voice-over`, record the lines with the narrator now.
-4. Write `handoff.md`. If `takes/` is empty, the job ends here.
+4. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 5. Otherwise check every take against the piece's photos (shape, count of links or stones, metal or material color, compared side by side); reject a changed design. Composite a hallmark or logo from the packshot in PhotoCraft (ai-commercial).
 6. Edit in FilmCraft as the skill ugc-video describes (The native edit), then the 4:5 reframe.
 7. Export frames at 0, 1, 2 and 3 s, review against **Checks**, fix, export, write `review.md`.
@@ -89,3 +89,4 @@ When the takes are in `takes/`:
 - With takes: each piece compared with its photo side by side (shape, count, color picked with the eyedropper); the same face in every shot.
 - With takes: each cut measured at 15.0 s; frame 0 a face with the hook text; text legible at 360 px wide; loudness normalized to −14 LUFS at export.
 - Every fact on screen found in `facts.md`; `review.md` ends with a table: cut, length, size, file, poster, labels for the upload.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

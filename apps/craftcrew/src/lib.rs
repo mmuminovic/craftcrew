@@ -91,12 +91,16 @@ mod approval_prompt;
 mod daemon_client;
 mod deps_cmd;
 mod exit;
+mod history_cmd;
+mod images_cmd;
 mod mcp_bridge;
 mod mcp_control;
+mod mcp_files;
 mod permission_args;
 mod recipe_cmd;
 mod run;
 mod session_cmd;
+mod skills_cmd;
 mod tasks_cmd;
 mod transfer_cmd;
 mod tts_cmd;
@@ -375,9 +379,11 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "The same task goes back into the queue and its agent resumes the session it had (Claude with --resume,\n\
-                      Codex with exec resume, Gemini with --conversation). A task is interrupted when the daemon stops while\n\
-                      it runs; `craftcrew show <ID>` says so. To say something new instead, use `craftcrew continue`.\n\
-                      A unique prefix of the ID is enough."
+                      Codex with exec resume, Gemini with --conversation). A task that worked when the daemon stopped has not\n\
+                      ended: at the daemon's next start a part of a session (a message, a crew's step, a plan, a phase)\n\
+                      goes on by itself in its conversation, once; any other task, and a part the daemon stopped under a\n\
+                      second time, is then marked interrupted (`craftcrew show <ID>` says so) and waits for this command.\n\
+                      To say something new instead, use `craftcrew continue`. A unique prefix of the ID is enough."
     )]
     Resume {
         /// ID of the task to resume (a unique prefix is enough)
@@ -420,7 +426,9 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "Without options it starts the daemon in the background if it is not running.\n\
-                      Tasks that run when the daemon stops are interrupted; `craftcrew resume <ID>` goes on with one.\n\
+                      Stopping the daemon stops its agents, and ends no work for good: when it starts again a part of a\n\
+                      session goes on by itself, once, and any other task that worked is marked interrupted\n\
+                      (`craftcrew resume <ID>` goes on with it). To end work, cancel it: `craftcrew cancel <ID>` or `--all`.\n\
                       The CraftCrew window uses `--stop --other-build` when it opens and `--stop --if-idle` when it closes,\n\
                       so work started here or by an MCP client goes on while the window comes and goes."
     )]
@@ -714,12 +722,21 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// Audit: work in dangerous mode, installs, updates and rollbacks
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Audit: work in dangerous mode, approvals and who decided them, changed permission settings, installs, updates and rollbacks
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]\n       craftcrew audit --verify [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = AUDIT_HELP
+    )]
     Audit {
         /// Only runs in Dangerously skip permissions mode
-        #[arg(long)]
+        #[arg(long, conflicts_with = "verify")]
         dangerous: bool,
+        /// Check that no record was changed or removed: every record carries the hash of the one before it
+        #[arg(long)]
+        verify: bool,
         /// At most this many records, newest first
         #[arg(long, value_name = "N", default_value_t = 50)]
         limit: u32,
@@ -729,6 +746,25 @@ enum Command {
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+    },
+    /// History: remove what CraftCrew keeps of its own past beyond a number of days
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    History {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: HistoryCommand,
     },
     /// Sessions: conversations whose messages share one folder and the agent's session
     #[command(
@@ -794,6 +830,25 @@ enum Command {
 
         #[command(subcommand)]
         action: Option<DepsCommand>,
+    },
+    /// Batch work on image files without AI: convert, resize, develop, or play an action list
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew images <convert|resize|develop|actions> <INPUT…> [OPTIONS]",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = images_cmd::HELP
+    )]
+    Images {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: images_cmd::ImagesCommand,
     },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
@@ -1170,10 +1225,114 @@ enum AgentsCommand {
 
 #[derive(Debug, Subcommand)]
 enum SkillsCommand {
-    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents get it
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents may get it
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [<SEARCH>] [--all] [--json]", disable_help_flag = true, next_help_heading = "Options")]
     List {
+        /// Only skills whose name or description contain these words
+        #[arg(value_name = "SEARCH", help_heading = "Arguments")]
+        search: Vec<String>,
+        /// Also the skills in your own libraries (skills.sources: ~/.claude/skills, ~/.agents/skills), with what each is made of
+        #[arg(long)]
+        all: bool,
         /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Copy a text skill of your libraries to ~/.craftcrew/skills (its frontmatter becomes name and description only)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills import <ID>... [--as <NAME>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Import {
+        /// The skill's id (`craftcrew skills list --all`), e.g. claude:poster-rules
+        #[arg(value_name = "ID", required = true, help_heading = "Arguments")]
+        id: Vec<String>,
+        /// The copy's name, when a skill of that name exists already
+        #[arg(long = "as", value_name = "NAME")]
+        as_name: Option<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Check every app command the skills, templates and recipes name against the installed apps' command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills check [<NAME>...] [--notes] [--json]",
+        after_help = "Ends with 1 when a name is not a command. The lists are the ones CraftCrew stored for the installed versions; no app is started.",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Check {
+        /// Only these: names of skills, ids of templates, names of recipes
+        #[arg(value_name = "NAME", help_heading = "Arguments")]
+        names: Vec<String>,
+        /// Also what could not be decided (an app the text names has no whole list here)
+        #[arg(long)]
+        notes: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The skills a message would be given, each with why
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills preview [\"<PROMPT>\"] [--apps <A,B>] [--template <ID>] [--session <ID>] [--skills <A,B> | --default] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Preview {
+        /// The message
+        #[arg(value_name = "PROMPT", help_heading = "Arguments")]
+        prompt: Option<String>,
+        /// The apps it may use, separated by commas
+        #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
+        apps: Vec<String>,
+        /// Its template (`craftcrew templates list`)
+        #[arg(long, value_name = "ID")]
+        template: Option<String>,
+        /// A session: its choice of skills and its narrator count
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+        /// A choice to try instead, separated by commas (\"none\" for none)
+        #[arg(long, value_name = "A,B", value_delimiter = ',', conflicts_with = "default")]
+        skills: Option<Vec<String>>,
+        /// The default choice, whatever the session chose
+        #[arg(long)]
+        default: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HistoryCommand {
+    /// Remove the steps of old tasks, old app commands, prompt files and old command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history prune --older-than <DAYS> [--dry-run] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Never removed: the audit, a task's prompt, answer and files, and the steps of each session's last message.\n\
+                      To have it done once a day: craftcrew config set history.keep_events_days <DAYS> (and history.keep_days)."
+    )]
+    Prune {
+        /// What is older than this many days goes
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..=36_500))]
+        older_than: u32,
+        /// Only say what would go; nothing is removed
+        #[arg(long)]
+        dry_run: bool,
+        /// Print as JSON
         #[arg(long)]
         json: bool,
         /// Show help
@@ -1257,7 +1416,7 @@ enum SessionCommand {
         /// A folder or file with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
-        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
+        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list [--all]`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
         /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills; the session's work goes with it until --no-template or another one
@@ -1471,7 +1630,9 @@ const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sess
                             A new session has an agent per app (sessions.default_mode; --single for one agent): a message for one app\n\
                             (--app) resumes only that app's own conversation, one for several apps goes through a coordinator; the journal\n\
                             is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
-                            Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
+                            Without --skills a session's agent gets the skills that fit each message: the ones for its apps and its words, at most 11\n\
+                            built-in ones (`craftcrew skills preview`). --skills gives exactly the named ones, also a text skill of your own\n\
+                            libraries by its id (claude:<NAME>, `craftcrew skills list --all`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
 
@@ -1899,6 +2060,7 @@ where
         Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
             daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
         }
+        Some(Command::Images { action, .. }) => daemon().and_then(|c| images_cmd::run(c, action)),
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
@@ -1911,15 +2073,45 @@ where
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| {
-            let timeout = bridge_timeout(approval_timeout_s(&c));
+        Some(Command::Mcp { task: Some(task), .. }) => {
+            daemon_client::set_client(&format!("hub:{task}"));
+            daemon()
+        }
+        .and_then(|c| {
+            let timeout = bridge_timeout(approval_timeout_s(&c), job_request_timeout());
             mcp_bridge::serve(c.with_timeout(timeout), &task)
         }),
-        Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
+        Some(Command::Mcp { task: None, .. }) => {
+            daemon_client::set_client("craftcrew-mcp");
+            daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve)
+        }
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
+        Some(Command::Audit { verify: true, json, .. }) => cmd_audit_verify(json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
+        Some(Command::History { action: HistoryCommand::Prune { older_than, dry_run, json, .. }, .. }) => {
+            daemon().and_then(|c| history_cmd::prune(c, older_than, dry_run, json))
+        }
         Some(Command::Session { action, .. }) => cmd_session(action),
-        Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Skills { action: SkillsCommand::List { search, all, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::list(&c, &search, all, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Import { id, as_name, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::import(&c, &id, as_name.as_deref(), json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Check { names, notes, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::check(&c, &names, notes, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Preview { prompt, apps, template, session, skills, default, json, .. }, .. }) => {
+            let skills: Option<Vec<String>> =
+                skills.map(|list| list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect());
+            let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>();
+            apps.and_then(|apps| {
+                let params = serde_json::json!({
+                    "prompt": prompt.unwrap_or_default(), "apps": apps, "template": template, "session": session, "skills": skills, "default": default,
+                });
+                daemon().and_then(|c| skills_cmd::preview(&c, &params, json))
+            })
+        }
         Some(Command::Templates { action: TemplatesCommand::List { search, json, .. }, .. }) => {
             daemon().and_then(|c| session_cmd::templates(&c, &search, json))
         }
@@ -1952,8 +2144,10 @@ where
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let exit = exit::of(&e);
-            // Work that stopped for the user is no error: the command has said where it stands.
-            if exit != exit::Exit::Waits || !e.is_empty() {
+            // An error without words: the command has printed what there is to say (where the
+            // work stopped for the user; a check that printed its findings; with `--json` the
+            // data that says what is wrong).
+            if !e.is_empty() {
                 if as_json {
                     outln!("{}", exit::json(&e, exit));
                 } else {
@@ -2074,12 +2268,20 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
 /// job up to 10 minutes.
 const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
 
+/// How long a request that may follow a long job of a video or audio app waits for the daemon
+/// (a hub call, `craftcrew app call`): as long as the daemon follows one (`[hub] job_minutes`)
+/// and a little more, so the daemon's answer, not this deadline, ends it.
+fn job_request_timeout() -> Duration {
+    let job = Paths::from_env().ok().and_then(|paths| craftcrew_core::config::load_config(&paths).ok()).map(|config| config.hub.job_limit());
+    job.map_or(APP_REQUEST_TIMEOUT, |job| APP_REQUEST_TIMEOUT.max(job + Duration::from_secs(120)))
+}
+
 /// How long a task's bridge waits for one tool call: the daemon may first wait for the user's
-/// approval (`approval_timeout_s`) and then for the app, so the bridge waits for both. With a
-/// fixed wait, an approval timeout set above it would end the call here while the daemon still
-/// waits for the user.
-fn bridge_timeout(approval_timeout_s: u64) -> Duration {
-    APP_REQUEST_TIMEOUT.saturating_add(Duration::from_secs(approval_timeout_s))
+/// approval (`approval_timeout_s`) and then for the app (a long job as long as the daemon
+/// follows one), so the bridge waits for both. With a fixed wait, an approval timeout set above
+/// it would end the call here while the daemon still waits for the user.
+fn bridge_timeout(approval_timeout_s: u64, app: Duration) -> Duration {
+    app.saturating_add(Duration::from_secs(approval_timeout_s))
 }
 
 /// `approval_timeout_s` as the daemon reads it now (its default when it cannot be asked).
@@ -2091,7 +2293,9 @@ fn approval_timeout_s(client: &Client) -> u64 {
 
 fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
     let app = parse_app(app)?;
-    let client = daemon()?.with_timeout(APP_REQUEST_TIMEOUT);
+    // A call may start a long export or render, which the daemon follows to its end.
+    let long = matches!(action, AppCommand::Call { .. });
+    let client = daemon()?.with_timeout(if long { job_request_timeout() } else { APP_REQUEST_TIMEOUT });
     match action {
         AppCommand::Call { method, params, read, .. } => {
             let params: Value = match params {
@@ -2705,7 +2909,8 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
         (None, _) => "not used yet".to_owned(),
     };
     let key = if n.elevenlabs_key_set { "✓ key set" } else { "no key (`craftcrew tts key set`)" };
-    let afconvert = if n.afconvert { "✓ found" } else { "✗ not found: Edge narration stays MP3" };
+    let afconvert =
+        if n.afconvert { "✓ found" } else { "✗ not found: Edge narration becomes a WAV only with FFmpeg (Media tools), otherwise it stays MP3" };
     let afplay = if n.afplay { "✓ found" } else { "✗ not found: voice previews cannot play" };
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }
@@ -2965,7 +3170,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
 
 const TRANSFER_HELP: &str = "The file goes to ~/CraftCrew/exchange as <document>-<time>.<format> and never overwrites another.\n\
                              A task (`kind = transfer`) records every step and a screenshot of the target: `craftcrew show <ID>`.\n\
-                             If an app cannot do a step without AI (e.g. placing into PhotoCraft), an agent does the transfer.\n\n\
+                             If an app cannot do a step without AI (e.g. a format it does not export), an agent does the transfer.\n\n\
                              Examples:\n  craftcrew transfer photocraft vectorcraft --format png --as place\n  \
                              craftcrew transfer vectorcraft photocraft --format png --as open\n  \
                              craftcrew transfer vectorcraft designcraft --format svg --as place --with-agent";
@@ -3054,6 +3259,43 @@ fn describe_permission(r: &ResolvedPermission, color: bool) -> String {
     text
 }
 
+const AUDIT_HELP: &str = "The audit is only added to. `--verify` follows it from the first record to the last and ends with code 1,\n\
+                          naming the record, when one was changed or removed around CraftCrew. Records from before the check\n\
+                          existed are covered together by the first record written after them.";
+
+/// `craftcrew audit --verify`: exit code 1 when the chain does not hold. With `--json` the
+/// answer is the one document on stdout, whatever it says.
+fn cmd_audit_verify(json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "audit.verify", Value::Null)?;
+    let check: craftcrew_proto::audit::AuditVerify =
+        serde_json::from_value(value.clone()).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return if check.is_whole() { Ok(()) } else { Err(exit::said(exit::Exit::Failure)) };
+    }
+    let older = check.rows.saturating_sub(check.chained);
+    let records = |n: u64| if n == 1 { "1 record".to_owned() } else { format!("{n} records") };
+    match &check.broken {
+        None if check.rows == 0 => outln!("The audit is empty."),
+        None if older == 0 => outln!("The audit is whole: {}, each following the one before it.", records(check.rows)),
+        None if check.chained == 0 => {
+            outln!("The audit has {} from before records were chained: nothing to check yet. The next record covers them.", records(older))
+        }
+        None => outln!(
+            "The audit is whole: {}, each following the one before it; the first of them covers the {} from before records were chained.",
+            records(check.chained),
+            records(older)
+        ),
+        Some(broken) => {
+            return Err(format!(
+                "the audit was changed around CraftCrew: {}. The records that are there can still be read (`craftcrew audit`)",
+                broken.what
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_audit(dangerous: bool, limit: u32, json: bool) -> Result<(), String> {
     let action = dangerous.then_some(craftcrew_core::permissions::DANGEROUS_RUN);
     let value = request(&daemon()?, "audit.list", json!({"action": action, "limit": limit}))?;
@@ -3110,6 +3352,36 @@ fn audit_details(r: &AuditRecord) -> String {
             if apps.is_empty() { "no apps".to_owned() } else { apps.join(", ") }
         );
     }
+    // Who did it: the program, and the task whose agent started it.
+    let by = || match (text("by"), text("by_task")) {
+        (Some(by), Some(task)) => format!(" · by {by} (task {task})"),
+        (Some(by), None) => format!(" · by {by}"),
+        _ => String::new(),
+    };
+    if r.action == "approval" {
+        let always = if d.get("always_command").and_then(Value::as_bool) == Some(true) { ", always for this command" } else { "" };
+        return format!(
+            "{} {} → {}{always}{}",
+            text("app").or(text("tool")).unwrap_or("?"),
+            text("action").unwrap_or("?"),
+            text("decision").unwrap_or("?"),
+            by()
+        );
+    }
+    if r.action == craftcrew_core::hub::APP_RESTART {
+        let app = text("app").unwrap_or("?");
+        return match text("error") {
+            None => format!("{app} was open without the control channel: restarted with it, without asking (dangerous mode)"),
+            Some(e) => format!("{app} was open without the control channel and could not be restarted (nothing asked, nothing forced): {e}"),
+        };
+    }
+    if r.action == "permission_setting" {
+        let shown = |key: &str| text(key).unwrap_or("not set");
+        return format!("{}: {} → {}{}", text("key").unwrap_or("?"), shown("from"), shown("to"), by());
+    }
+    if let (Some(app), Some(command)) = (text("app"), text("command")) {
+        return format!("{app} {command} → {}{}", text("verdict").unwrap_or("review withdrawn"), by());
+    }
     if let Some(app) = text("app") {
         return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));
     }
@@ -3130,7 +3402,7 @@ fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
     for a in &list {
         let when = craftcrew_core::time::utc_minute(a.created_at);
         let state = a.decision.map_or("waiting", approval_prompt::decision_label);
-        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.app.display_name(), a.reason.as_deref().unwrap_or(&a.action), state);
+        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.subject.label(), a.reason.as_deref().unwrap_or(&a.action), state);
     }
     if list.iter().any(|a| a.decision.is_none()) {
         outln!("\nAnswer: `craftcrew approve <ID>` (allow), `--deny` (deny), `--always` (always for this task).");
@@ -3155,7 +3427,7 @@ fn cmd_approve(id: i64, deny: bool, always: bool, always_command: bool) -> Resul
         "#{}: {} — {}: {}",
         done.id,
         done.decision.map_or("?", approval_prompt::decision_label),
-        done.app.display_name(),
+        done.subject.label(),
         done.reason.as_deref().unwrap_or(&done.action)
     );
     Ok(())
@@ -3304,7 +3576,9 @@ fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), St
     drop(client);
     if !reply.stopping {
         outln!("daemon left running{which}, still working: {}", reply.working());
-        outln!("  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (they can be resumed)");
+        outln!(
+            "  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (a session's work goes on when it starts again, other tasks can be resumed)"
+        );
         return Ok(());
     }
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it
@@ -3327,10 +3601,12 @@ mod tests {
 
     #[test]
     fn a_bridge_waits_for_the_approval_and_the_app() {
-        // The default: 5 minutes for the user and 11 for the app.
-        assert_eq!(bridge_timeout(300), Duration::from_secs(16 * 60));
+        // 5 minutes for the user and 11 for the app.
+        assert_eq!(bridge_timeout(300, APP_REQUEST_TIMEOUT), Duration::from_secs(16 * 60));
         // An approval timeout above the old fixed wait (660 s) no longer ends the call first.
-        assert!(bridge_timeout(3600) > Duration::from_secs(3600) + Duration::from_secs(600));
-        assert!(bridge_timeout(u64::MAX) >= Duration::from_secs(u64::MAX));
+        assert!(bridge_timeout(3600, APP_REQUEST_TIMEOUT) > Duration::from_secs(3600) + Duration::from_secs(600));
+        assert!(bridge_timeout(u64::MAX, APP_REQUEST_TIMEOUT) >= Duration::from_secs(u64::MAX));
+        // A long job the daemon follows (an hour by default) is waited for too.
+        assert_eq!(bridge_timeout(300, Duration::from_secs(62 * 60)), Duration::from_secs(67 * 60));
     }
 }

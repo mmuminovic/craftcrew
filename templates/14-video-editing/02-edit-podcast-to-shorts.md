@@ -53,4 +53,5 @@ Turn the episode `{{SOURCE_VIDEO}}` of `{{SHOW}}` into `{{CLIP_COUNT}}` short ve
 - Every cut between words; the speaker stays in the frame for the whole clip (a frame every 5 s).
 - Size 1080 × 1920, the source's rate, the length inside `{{CLIP_LENGTH}}`, loudness within 1 LU of −14 LUFS, true peak at most −1 dBTP, all measured.
 - Captions match the words; names spelled as in `{{SPEAKERS}}`.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: clip, from–to in the episode, length, loudness, true peak, cover frame.

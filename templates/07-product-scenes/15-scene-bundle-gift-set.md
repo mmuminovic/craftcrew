@@ -25,7 +25,7 @@ Make a set for the bundle `{{BUNDLE_NAME}}` by `{{BRAND}}`, which contains exact
   - `products/` — a real photo of every item, front and top-down, in similar light (required).
   - `sizes.txt` — each item's real height and width, and its single price if the savings are shown (required for the scale).
   - `box/` — photos of the real gift box, closed, and open from above (optional; without them no box appears).
-  - `takes/` — the takes the user generates from `prompts.md` (`B1_a.png`, `B2_a.png`, `B3_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`B1_a.png`, `B2_a.png`, `B3_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -44,7 +44,7 @@ Make a set for the bundle `{{BUNDLE_NAME}}` by `{{BRAND}}`, which contains exact
 2. Match the items' photos with product-photo if their light differs; read each item (product-scenes › Steps, step 2) and cut out every item and the box in PhotoCraft (step 3).
 3. Fix the scale: one px per cm for the whole of B1, taken from the largest item, and each item's height in px from `sizes.txt`.
 4. Write the set's look once, then the prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks); B3 only with a real photo of the open box from above. Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill); note the chosen ones in `prompts.md`.
 7. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): each item's real cut-out over its stand-in, scaled to its height in px (B1) or kept in true proportion to the others (B2, B3); the stand-ins' remains filled; the light matched with clipped adjustment layers, never an item's hue; contact and cast shadows from each real silhouette; the box from `box/`.
 8. Set the text in FigCraft (**Text**); lay out every size from its master; export; write `scale-check.md`.

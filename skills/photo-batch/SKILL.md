@@ -12,11 +12,49 @@ on all of them and count what came out.
 
 | The job | Way |
 |---|---|
-| Only files change: another size, format, quality, name, metadata removed | the `images_batch` tool when the tool list has it (its description says what it takes); otherwise LightCraft's export below |
-| The photos need developing: exposure, white balance, one look, a crop ratio, a watermark | LightCraft: develop one, sync the rest, export the folder |
+| Only files change: another size, another format, another quality | the `images_batch` tool (below): one call for the whole folder, no app window |
+| One ready look on every photo: a LightCraft preset or a settings file | `images_batch` with `op: "develop"` |
+| A name scheme, a byte limit, a watermark, metadata removed | LightCraft's export (step 3) |
+| The photos need developing by eye: exposure, white balance, a look made for this set, a crop ratio | LightCraft: develop one, sync the rest, export the folder |
 | Every photo needs pixel work (a background removed, an object retouched) | skill `photo-edit` step 7, photo by photo, in groups of ten with a check after each group |
 
 A camera's RAW and JPG of the same frame are one photo: develop the RAW, leave the JPG alone.
+
+## The `images_batch` tool
+
+One call does one operation on every file given. PhotoCraft's or LightCraft's command line program
+does it without a window, so no app has to be open and a task without apps can call it too.
+
+| `op` | What it does | Its arguments |
+|---|---|---|
+| `convert` | another format | `format` (needed: `jpg`, `png`, `webp`, `tif`, …), `quality` (1–100) |
+| `resize` | another pixel size | `long_edge`; or `width` and/or `height`, and with both `fit`: `"fit"` (whole inside the frame, the default) or `"fill"` (exactly that size, cut evenly from the middle); `enlarge` (default false); `format`, `quality` |
+| `develop` | a photo or a RAW file developed with one look, by LightCraft | `preset` (a preset's id, from `presets.list`) or `settings` (a `.lcpreset`, an XMP preset or a settings JSON file); `long_edge`; `format` (default `jpg`), `quality` |
+| `actions` | a recorded PhotoCraft action list played on each file | `actions` (an `actions.json`, a droplet or an `.atn` file), `action` (which one of a set); `format`, `quality` |
+
+Every call also takes `inputs` (files, or folders: every image of a folder, not of its subfolders;
+at most 2000 files) and may take `out`, the name of the results' folder under the results folder
+(default `converted`, `resized`, `developed`, `actions`).
+
+- The results are new files named `<name>_<width>x<height>.<ext>`. A name that is taken gets `-2`:
+  nothing is ever replaced, and the source folder is never written to.
+- A photo is never enlarged unless `enlarge` is true: with `long_edge: 1600` a 1200 px photo stays
+  1200 px, and its file name says so. List those in the manifest.
+- The answer has a row per file (`files`: input, output, width, height, bytes) and `failed_files`
+  with each reason; the reasons are also in `errors.txt` in the results' folder. A file that fails
+  does not stop the rest.
+- One operation a call. A size and a format together is `resize` with `format`; a look and a size
+  together is `develop` with `long_edge`.
+- It is refused in the Read only mode; `actions` asks the user first (an action list can run any
+  command). Without the program the answer says how to install it (`craftcrew install-cli
+  photocraft`): tell the user that line and use LightCraft's export meanwhile.
+
+The three samples, then the folder:
+
+```
+images_batch {op: "resize", inputs: ["<a>", "<b>", "<c>"], long_edge: 1600, format: "jpg", quality: 85, out: "sample"}
+images_batch {op: "resize", inputs: ["<the folder>"], long_edge: 1600, format: "jpg", quality: 85, out: "web"}
+```
 
 ## Rules
 
@@ -24,7 +62,8 @@ A camera's RAW and JPG of the same frame are one photo: develop the RAW, leave t
   a folder of their own in the session's folder, one subfolder per output kind (`web/`, `print/`).
 - **Three samples first.** No full pass before three photos went through the whole chain to the
   final file and passed the check (step 3).
-- **Never over a file.** `conflict: "unique"`; a second run goes to a new folder (`web-v2/`).
+- **Never over a file.** `conflict: "unique"` in LightCraft's export (`images_batch` never writes
+  over one); a second run goes to a new folder (`web-v2/`).
 - **One file's failure does not stop the rest.** It is listed in the manifest with the reason.
 - **Count in, count out.** The number of results is the number of photos, or the manifest says
   which are missing and why.
@@ -45,6 +84,8 @@ names below are examples; they change between versions).
 3. **Three samples.** Pick the three that differ most: the brightest, the darkest, the odd one
    (other orientation, other subject, other camera). Run the whole chain on them to the final
    files in `sample/`:
+   - with `images_batch`: the call on the three, `out: "sample"`; the rest of this step's bullets
+     are LightCraft's way;
    - a look, when the job has one: develop the first (skill `photo-edit` steps 3–5), then
      `library.select` with `ids` of the three and `active` the developed one, and `develop.sync`
      (by default not the crop, masks and spots: `groups` says which); `develop.matchExposure` when the same scene was shot
@@ -57,7 +98,8 @@ names below are examples; they change between versions).
    orientations, `icc` is sRGB, `bytes` are under the limit, the look holds on the brightest and
    the darkest, the name follows the scheme. Fix the chain and run the three again until all pass.
    Save the export as a preset for the full pass: `export.savePreset` with `name`.
-4. **The full pass.** The look to all: `library.select` with every id and `active` the reference,
+4. **The full pass.** With `images_batch`: the same call with the folder as `inputs` and the final
+   `out`; read `failed_files` in the answer. In LightCraft, the look to all: `library.select` with every id and `active` the reference,
    `develop.sync`. Then `app.export` with every id, the same parameters (`preset`) and the final
    `dir`. More than about 200 photos: in groups of 100, checking the count after each.
 5. **Check the result.** `image_info` on the output folder: as many files as photos; every
@@ -82,7 +124,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 ## Names
 
 The source's name with the new extension (`{name}`), unless the user gave a scheme; then
-`<slug>_<nnn>.<ext>` in the source's order. Output folders by kind: `web/`, `print/`, `sample/`;
+`<slug>_<nnn>.<ext>` in the source's order. `images_batch` names its results itself, the source's
+name with the size written (`<name>_<width>x<height>.<ext>`): keep those names. Output folders by kind: `web/`, `print/`, `sample/`;
 a second run `web-v2/`. File names in ASCII.
 
 ## Checklist

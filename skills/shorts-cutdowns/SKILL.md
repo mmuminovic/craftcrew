@@ -42,10 +42,18 @@ are examples; they change between versions), and run them with `app_execute`.
    the video on V1 and A1 (`file.newSequence`, `timeline.place` with `matchSequence: true`),
    its tracks locked (`timeline.setTrack` with `locked: true`). `sequence.inspect`: length,
    size and frame rate into `shorts.md`.
-2. **Transcribe all of it**: `transcript.generate` with `items` and `language` (`diarize` for
-   two or more speakers), then `transcript.inspect` for the words with their `start` and `end`
-   in ticks (254 016 000 000 a second); or the hub's `transcribe` tool with the file's `path`,
-   when your tool list has it. Read the whole transcript once before marking anything.
+2. **Transcribe all of it**: the tool `transcribe` with the video's `path` (and `language`
+   when you know it) writes an `.srt`, a `.words.json` (every word with `start_ms` and
+   `end_ms`) and a `.txt` into the assets folder, with the speech model on this computer and
+   without an app. Give FilmCraft the same words: `transcript.set` with `item` (the clip's id
+   in `project.inspect`) and `transcript` (the path of the `.words.json`; the hub sends the
+   words in FilmCraft's ticks), then `transcript.inspect` shows them with their `start` and
+   `end` in ticks (254 016 000 000 a second) and the transcript commands of step 8 work on
+   them. FilmCraft's own `transcript.generate` with `items` and `language` does the same when
+   `transcript.models` shows a speech model there, and with `diarize` it tells two or more
+   speakers apart (the words file of `transcribe` names none). When `transcribe` says the
+   speech model is missing, tell the user what it says (they install it in Settings › Media
+   tools). Read the whole `.txt` once before marking anything.
 3. **What kind of picture it is**, from a few frames (`file.exportFrame`): one person talking,
    a screen recording, two people, or slides with a speaker. It decides the reframing (›
    Reframing to 9:16).
@@ -183,6 +191,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       planned.
 - [ ] Sound even across the batch, about −14 LUFS; no music the user did not give or ask for.
 - [ ] Nothing was posted anywhere.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

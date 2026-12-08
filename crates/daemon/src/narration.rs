@@ -405,7 +405,8 @@ fn forget_elevenlabs_lists(d: &Daemon) {
 
 // ---- speaking -----------------------------------------------------------------------------
 
-/// Speak `req` and write `<out_dir>/<name>.wav` (or `.mp3` when `afconvert` fails) and
+/// Speak `req` and write `<out_dir>/<name>.wav` (or `.mp3` when neither FFmpeg nor `afconvert`
+/// could make the WAV) and
 /// `<name>.srt` when the provider told when the words are heard. An existing file is never
 /// replaced: the name gets `-2`, `-3`, ….
 pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: &str) -> Result<Said, SayError> {
@@ -464,7 +465,9 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
             (synthesis, voice, language)
         }
     };
-    let Files { audio, srt, words, duration_ms, note: file_note } = write_files(&synthesis, out_dir, name, language.as_deref())?;
+    // FFmpeg, where the dependency registry found it: only asked for when there is an MP3.
+    let ffmpeg = || crate::deps::find(d, craftcrew_proto::deps::DepId::Ffmpeg).map(|found| found.path);
+    let Files { audio, srt, words, duration_ms, note: file_note } = write_files(&synthesis, out_dir, name, language.as_deref(), &ffmpeg)?;
     let note = match (note, file_note) {
         (Some(a), Some(b)) => Some(format!("{a}; {b}")),
         (a, b) => a.or(b),
@@ -546,9 +549,10 @@ pub(crate) fn task_narrator(d: &Daemon, task: &craftcrew_core::repo::Task) -> Op
 /// narrator even when its session chose none.
 const VOICE_SKILLS: &[&str] = &["voice-over", "promo-video", "spec-ad", "ai-commercial", "ugc-video"];
 
-/// The `## Narrator` section of a session message's instructions: the session's narrator, or —
-/// when the message has a skill for voice-overs — the settings' one; otherwise none.
-pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
+/// Who speaks the voice-overs of a session's message, for its note: the session's narrator as it
+/// is now (the user may have changed it since the last message), or — when the message has a
+/// skill for voice-overs — the settings' one; otherwise none.
+pub(crate) fn note_line(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
     task.crew_session.as_ref()?;
     let chosen = task_narrator(d, task);
     let voice_skill = skills.iter().any(|s| VOICE_SKILLS.contains(&s.name.as_str()));
@@ -568,7 +572,7 @@ pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task
             }
         }
     };
-    Some(craftcrew_core::runner::narrator_section(narrator.provider, narrator.voice.as_deref(), narrator.language.as_deref(), &fallback))
+    Some(craftcrew_core::runner::narrator_note(narrator.provider, narrator.voice.as_deref(), narrator.language.as_deref(), &fallback))
 }
 
 /// A session's narrator as given (`sessions.set_narrator`, `sessions.send`): ElevenLabs needs its
@@ -609,9 +613,30 @@ struct Files {
     note: Option<String>,
 }
 
+/// `mp3` made into `wav`: through `ffmpeg` when there is one (every system), and through the
+/// system `afconvert` when there is none or it failed (macOS). The error is the last one.
+fn mp3_to_wav(ffmpeg: Option<&Path>, mp3: &Path, wav: &Path) -> Result<(), craftcrew_tts::TtsError> {
+    if let Some(ffmpeg) = ffmpeg {
+        match audio::to_wav_with_ffmpeg(ffmpeg, mp3, wav) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let _ = fs::remove_file(wav);
+                log::warn!("narrator: {e}; trying afconvert");
+            }
+        }
+    }
+    audio::to_wav(&audio_tools(), mp3, wav)
+}
+
 /// The audio file, the subtitles and the words' timings, the length and a note when the WAV
-/// could not be made.
-fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str, language: Option<&str>) -> Result<Files, String> {
+/// could not be made. `ffmpeg` says where FFmpeg is (asked only for an MP3).
+fn write_files(
+    synthesis: &Synthesis,
+    out_dir: &Path,
+    name: &str,
+    language: Option<&str>,
+    ffmpeg: &dyn Fn() -> Option<PathBuf>,
+) -> Result<Files, String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
     let stem = free_stem(out_dir, &clean_name(name))?;
     let path = |ext: &str| out_dir.join(format!("{stem}.{ext}"));
@@ -627,7 +652,8 @@ fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str, language: Opti
             let wav = path("wav");
             write_new(&mp3, &synthesis.audio)?;
             let estimate = audio::mp3_duration_ms(synthesis.audio.len());
-            match audio::to_wav(&audio_tools(), &mp3, &wav) {
+            let ffmpeg = ffmpeg();
+            match mp3_to_wav(ffmpeg.as_deref(), &mp3, &wav) {
                 Ok(()) => {
                     let _ = fs::remove_file(&mp3);
                     let duration = fs::read(&wav).ok().and_then(|b| audio::wav_duration_ms(&b)).unwrap_or(estimate);
@@ -636,7 +662,8 @@ fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str, language: Opti
                 Err(e) => {
                     let _ = fs::remove_file(&wav);
                     log::warn!("narrator: {e}");
-                    (mp3, estimate, Some(format!("no WAV: {e}; the narration is an MP3, which the apps import too")))
+                    let how = if ffmpeg.is_some() { "" } else { " (with FFmpeg installed, Settings › Media tools, it becomes a WAV)" };
+                    (mp3, estimate, Some(format!("no WAV: {e}; the narration is an MP3, which the apps import too{how}")))
                 }
             }
         }
@@ -779,7 +806,8 @@ fn download_sample(url: &str, dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// `afplay <file>` in its own process group, kept in the daemon's [`PreviewSlot`] until it ends.
-fn play(d: &Daemon, file: &Path) -> Result<(), String> {
+/// Also what `media.play` plays a sound file with.
+pub(crate) fn play(d: &Daemon, file: &Path) -> Result<(), String> {
     if cfg!(not(target_os = "macos")) && std::env::var_os("CRAFTCREW_AFPLAY").is_none() {
         return Err("voice previews play with macOS's afplay: not supported on this platform yet".into());
     }
@@ -836,6 +864,12 @@ fn stop_player(slot: &PreviewSlot, signal: impl FnOnce(u32) -> bool) -> bool {
     sent
 }
 
+/// `media.playing`: whether the slot's player (a preview, or a sound file of `media.play`) is
+/// still heard.
+pub(crate) fn preview_playing(d: &Daemon) -> bool {
+    lock(&d.narration.preview).as_mut().is_some_and(|player| matches!(player.try_wait(), Ok(None)))
+}
+
 /// `tts.preview_stop` (and before a new preview, and when the daemon stops): stop the preview
 /// playing now. `false` when none is: nothing is signalled after a preview has ended.
 pub(crate) fn stop_preview(d: &Daemon) -> bool {
@@ -868,6 +902,43 @@ mod tests {
         assert!(write_new(&tmp.path().join("intro.srt"), b"x").unwrap_err().contains("already exists"));
     }
 
+    /// An MP3 (Edge) becomes a WAV through the FFmpeg the caller found; `afconvert` is not asked.
+    #[cfg(unix)]
+    #[test]
+    fn an_mp3_becomes_a_wav_through_ffmpeg_when_there_is_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tools = tmp.path().join("tools");
+        fs::create_dir_all(&tools).unwrap();
+        let ffmpeg = craftcrew_testkit::fake_media::fake_ffmpeg(&tools).unwrap();
+        let out = tmp.path().join("out");
+        let spoken = Synthesis { audio: b"ID3 mp3 bytes".to_vec(), format: AudioFormat::Mp3, words: Vec::new() };
+        let asked = std::cell::Cell::new(0);
+        let found = || {
+            asked.set(asked.get() + 1);
+            Some(ffmpeg.clone())
+        };
+        let files = write_files(&spoken, &out, "intro", None, &found).unwrap();
+        // The stand-in writes half a second of sound; the length is read from the WAV, not guessed.
+        assert_eq!((files.audio.clone(), files.duration_ms, files.note), (out.join("intro.wav"), 500, None));
+        assert!(!out.join("intro.mp3").exists(), "the MP3 goes once it is a WAV");
+        let log = fs::read_to_string(tools.join("ffmpeg.log")).unwrap();
+        assert_eq!(
+            log.trim(),
+            format!(
+                "-nostdin -hide_banner -loglevel error -n -i {} -vn -c:a pcm_s16le -f wav {}",
+                out.join("intro.mp3").display(),
+                out.join("intro.wav").display()
+            )
+        );
+        assert_eq!(asked.get(), 1);
+
+        // Samples (ElevenLabs) need no program: FFmpeg is not even looked for.
+        let pcm = Synthesis { audio: vec![0; 48_000], format: AudioFormat::Pcm16 { sample_rate: 24_000 }, words: Vec::new() };
+        let files = write_files(&pcm, &out, "plain", None, &found).unwrap();
+        assert_eq!((files.audio, files.duration_ms), (out.join("plain.wav"), 1000));
+        assert_eq!(asked.get(), 1);
+    }
+
     #[test]
     fn a_narration_writes_its_words_beside_the_subtitles() {
         use craftcrew_proto::WordTiming;
@@ -881,7 +952,7 @@ mod tests {
                 WordTiming { text: "world.".into(), start_ms: 500, end_ms: 950 },
             ],
         };
-        let files = write_files(&spoken, tmp.path(), "intro", Some("en-US")).unwrap();
+        let files = write_files(&spoken, tmp.path(), "intro", Some("en-US"), &|| None).unwrap();
         assert_eq!(files.audio, tmp.path().join("intro.wav"));
         assert_eq!(files.srt.as_deref(), Some(tmp.path().join("intro.srt").as_path()));
         assert_eq!(files.words.as_deref(), Some(tmp.path().join("intro.words.json").as_path()));
@@ -892,13 +963,13 @@ mod tests {
         assert_eq!(fs::read_to_string(tmp.path().join("intro.srt")).unwrap(), "1\n00:00:00,100 --> 00:00:01,150\nHello world.\n\n");
 
         // The same name again: all three files get the next number, none is written over.
-        let again = write_files(&spoken, tmp.path(), "intro", None).unwrap();
+        let again = write_files(&spoken, tmp.path(), "intro", None, &|| None).unwrap();
         assert_eq!(again.words.as_deref(), Some(tmp.path().join("intro-2.words.json").as_path()));
         assert!(!fs::read_to_string(tmp.path().join("intro-2.words.json")).unwrap().contains("language"));
 
         // No timings from the provider: neither subtitles nor a words file.
         let silent = Synthesis { words: Vec::new(), ..spoken };
-        let files = write_files(&silent, tmp.path(), "plain", None).unwrap();
+        let files = write_files(&silent, tmp.path(), "plain", None, &|| None).unwrap();
         assert_eq!((files.srt, files.words), (None, None));
         assert!(!tmp.path().join("plain.words.json").exists());
     }

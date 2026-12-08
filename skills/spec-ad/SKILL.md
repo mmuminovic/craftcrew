@@ -64,7 +64,8 @@ Everything in this section goes into `spot.md` in the session's folder before an
    One idea and 3–7 words of copy each (a 15 s spot carries about 20 words). Each station names
    its near, mid and far content. A station without depth is a slide; go back and add it. A
    shape from the brand's own mark can carry the path from station to station
-   ([reference.md](reference.md) › The mark as the motif).
+   ([reference.md](reference.md) › The mark as the motif). The copy of every station, the end
+   card and the voice-over is written and edited with the skill `copywriting`.
 3. **The beat grid.** Pick a tempo that gives whole frames per beat (the table is in the skill
    `motion-direction` › Beat grid; 120 BPM is 15 frames at 30 fps). Give each station a length in
    beats; frames are **computed** (start frame = beats before it × frames per beat), never typed
@@ -181,6 +182,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] About −14 LUFS integrated, true peak at most −1 dBTP; the music ends on the last frame, no
       hard stop and no fade running past it.
 - [ ] Exact length and size per format; MP4 H.264, 30 fps, AAC audio.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Deliver
 

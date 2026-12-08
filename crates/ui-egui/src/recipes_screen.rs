@@ -218,10 +218,17 @@ fn run(state: &mut UiState, actions: &mut Vec<Action>) {
 /// The width of "Browse…" beside a path variable.
 const BROWSE_WIDTH: f32 = 112.0;
 
-/// What a recipe's variable asks for when it is a path, read from how the recipe names and
-/// describes it ("RAW photo (absolute path)", "output folder"): a file, a folder, or `None` for
-/// plain text.
+/// What a recipe's variable asks for when it is a path: a file, a folder, or `None` for plain
+/// text. What the recipe says of it comes first (`type = "file"`, `"folder"`, `"choice"`); for
+/// one it says nothing of, how it names and describes it ("RAW photo (absolute path)", "output
+/// folder").
 pub fn path_kind(var: &RecipeVarInfo) -> Option<Pick> {
+    match var.kind.as_str() {
+        "file" => return Some(Pick::Files),
+        "folder" => return Some(Pick::Folders),
+        "choice" => return None,
+        _ => {}
+    }
     let text = format!("{} {}", var.name, var.description.as_deref().unwrap_or_default()).to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| text.split(|c: char| !c.is_alphanumeric()).any(|part| part == *w));
     if has(&["folder", "directory", "dir"]) {
@@ -525,6 +532,19 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                             label.on_hover_text(d);
                         }
                         let value = state.recipes.vars.entry(v.name.clone()).or_default();
+                        // One of a few values is picked, not typed (an empty value is the
+                        // recipe's default, which is shown as the one picked).
+                        if !v.choices.is_empty() {
+                            let current = if value.trim().is_empty() { v.default.as_deref().unwrap_or_default() } else { value.trim() };
+                            let selected = v.choices.iter().position(|c| c == current).unwrap_or(usize::MAX);
+                            let labels: Vec<&str> = v.choices.iter().map(String::as_str).collect();
+                            let picked = ui.push_id(("recipe choice", &v.name), |ui| kit::segmented_sized(ui, &labels, selected, 30.0)).inner;
+                            if let Some(choice) = picked.and_then(|i| v.choices.get(i)) {
+                                *value = choice.clone();
+                            }
+                            ui.add_space(4.0);
+                            continue;
+                        }
                         let hint = v.default.clone().or_else(|| v.description.clone()).unwrap_or_default();
                         // A path is chosen, not typed: "Browse…" beside its field (a file or a
                         // folder dropped on the window fills it too).
@@ -730,6 +750,8 @@ fn kind_label(kind: &str) -> &'static str {
         "app" => "command",
         "transfer" => "transfer",
         "summary" => "summary",
+        "tool" => "tool",
+        "images" => "images",
         _ => "?",
     }
 }
@@ -763,7 +785,15 @@ fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
             let agent = i.agent.map(|a| format!(" · {}", crate::state::agent_name(a))).unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.label(kit::text(
-                    format!("{each}{}{agent}", if apps.is_empty() { "—".to_owned() } else { apps.join(", ") }),
+                    format!(
+                        "{each}{}{agent}",
+                        match (apps.is_empty(), s.kind.as_str()) {
+                            (false, _) => apps.join(", "),
+                            // A tool step works on files: no app is started and no agent runs.
+                            (true, "tool") => "no app, no AI".to_owned(),
+                            (true, _) => "—".to_owned(),
+                        }
+                    ),
                     font::small(),
                     t.text,
                 ));

@@ -197,6 +197,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
             status("filmcraft", "not_installed", None, 9876),
             status("figcraft", "not_installed", None, 7982),
             status("soundcraft", "not_installed", None, 7801),
+            status("anicraft", "not_installed", None, 7992),
             status("materialcraft", "not_installed", None, 7988),
             status("texturecraft", "not_installed", None, 7987),
             status("solidcraft", "not_installed", None, 7989),
@@ -316,5 +317,101 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     h.get_by_label("Skip permissions");
     assert!(!h.get_by_role_and_label(Role::Button, "Stop all").accesskit_node().is_disabled());
     assert_eq!(h.state().state.connection, Connection::Connected { version: "test".into(), pid: 1 });
+    handle.stop();
+}
+
+/// An app whose CLI is from another release (the app updated outside CraftCrew): the card says
+/// so and offers the install of the matching one; a matching CLI says nothing.
+#[test]
+fn a_cli_from_another_release_is_said_and_the_matching_one_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let with_cli = |app: &str, version: &str, cli: &str| {
+        let mut s = status(app, "not_running", Some(version), 7981);
+        s["cli_version"] = json!(cli);
+        s["cli_matches"] = json!(version == cli);
+        s
+    };
+    let daemon = FakeDaemon {
+        asked: Arc::default(),
+        apps: Arc::new(Mutex::new(json!([
+            with_cli("designcraft", "0.22.0", "0.20.1"),
+            with_cli("figcraft", "0.19.0", "0.19.0"),
+            status("vectorcraft", "not_running", Some("0.9.0"), 7979),
+        ]))),
+        workdir: dir.path().to_path_buf(),
+    };
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle: ServerHandle = server.handle();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 3);
+    assert_eq!(h.state().state.app(CraftApp::DesignCraft).cli_matches, Some(false));
+
+    // Only DesignCraft's card: FigCraft's CLI matches, VectorCraft has none.
+    assert_eq!(h.query_all_by_label("CLI 0.20.1, app 0.22.0").count(), 1);
+    assert_eq!(h.query_all_by_label_contains("CLI 0.19.0").count(), 0);
+    let install = "Install matching CLI";
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, install).count(), 1);
+    assert!(asked(&daemon, "updates.prepare").is_none());
+    // Laid out on the card: the words and the button side by side or one under the other, whole
+    // and not over each other, under the card's name.
+    let (badge, button) = (h.get_by_label("CLI 0.20.1, app 0.22.0").rect(), h.get_by_role_and_label(Role::Button, install).rect());
+    let name = h.get_by_role_and_label(Role::Label, "DesignCraft").rect();
+    assert!(!badge.intersects(button), "{badge:?} {button:?}");
+    assert!(badge.width() > 100.0 && button.width() > 120.0 && badge.height() >= 18.0 && button.height() >= 22.0, "{badge:?} {button:?}");
+    assert!(badge.top() > name.bottom() && button.top() > name.bottom(), "{name:?} {badge:?} {button:?}");
+    assert!(badge.left() >= 0.0 && button.right() <= 1440.0 && (button.left() - badge.left()).abs() < 520.0, "{badge:?} {button:?}");
+
+    // One click asks for the plan of the CLI of the installed version; it installs once confirmed.
+    h.get_by_role_and_label(Role::Button, install).click();
+    until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
+    assert_eq!(asked(&daemon, "updates.prepare").unwrap(), json!({"app": "designcraft", "action": "install_cli"}));
+    assert!(asked(&daemon, "updates.apply").is_none());
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(2);
+
+    // Installed: the daemon says the CLI matches now, and the card says nothing more.
+    handle.push(&Push::App(serde_json::from_value(with_cli("designcraft", "0.22.0", "0.22.0")).unwrap()));
+    until(&mut h, "matches", |a| a.state.app(CraftApp::DesignCraft).cli_matches == Some(true));
+    assert_eq!(h.query_all_by_label("CLI 0.20.1, app 0.22.0").count(), 0);
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, install).count(), 0);
+    handle.stop();
+}
+
+/// AniCraft is used only headless, with the CLI of its own bundle: its card says so and has no
+/// Start, and it stands with the video and audio apps.
+#[test]
+fn anicraft_s_card_is_a_headless_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut anicraft = status("anicraft", "not_running", Some("0.2.1"), 7992);
+    anicraft["cli_version"] = json!("0.2.1");
+    anicraft["cli_matches"] = json!(true);
+    let daemon = FakeDaemon {
+        asked: Arc::default(),
+        apps: Arc::new(Mutex::new(json!([anicraft, status("filmcraft", "not_running", Some("0.6.0"), 9876)]))),
+        workdir: dir.path().to_path_buf(),
+    };
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle: ServerHandle = server.handle();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 2);
+
+    h.get_by_role_and_label(Role::Label, "AniCraft");
+    h.get_by_label("Ready (headless)");
+    h.get_by_label("Works without a window");
+    assert_eq!(craftcrew_proto::CraftApp::AniCraft.group(), craftcrew_proto::AppGroup::VideoAudio);
+    h.get_by_role_and_label(Role::Label, craftcrew_proto::AppGroup::VideoAudio.label());
+    // One Start: FilmCraft's. AniCraft's window is never started from here.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Start").count(), 1);
+    assert_eq!(h.query_all_by_label_contains("CLI 0.2.1").count(), 0, "the CLI of the bundle is the app's own");
     handle.stop();
 }

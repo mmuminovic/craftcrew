@@ -320,7 +320,7 @@ fn sending_standard_then_dangerous_with_its_question() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 14);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 16);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     // No session open: the first message starts one.
@@ -418,7 +418,7 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 14);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 16);
     assert_eq!(count(&daemon, "agents.models"), 0, "nothing asked before a list is opened");
 
     // Codex: its models once the chip is opened (asked once).

@@ -44,7 +44,7 @@ Make a 30 s AI commercial for `{{PRODUCT}}` by `{{BRAND}}`, a course in `{{SUBJE
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with the in and out points of every recording, `storyboard.md` and `vo-script.md`; without the lesson recordings the phase stops there and lists them; review: the concept, the board and every line word for word.
-2. **Learner and still prompts** — the prompt for one learner reference and one key-frame prompt per generated shot naming it by file (phones generic, screens matte black), and `handoff.md` with the takes and their names (`takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the reference first and the takes.
+2. **Learner and still prompts** — the prompt for one learner reference and one key-frame prompt per generated shot naming it by file (phones generic, screens matte black), and `handoff.md` with the takes and their names (`assets/takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the reference first and the takes.
 3. **Stills** — the reference chosen, the best take per shot judged zoomed in, the stills and contact sheet, the motion prompts and the clips in `handoff.md`; review: the contact sheet beside the reference, then the user generates the clips.
 4. **Edit preview** — the chosen clips with the rejected takes and why, the UI composited onto the phone in EffectCraft, the lines recorded with `narrate` and measured, the 30 s assembled in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_30s_preview_540x960.mp4`; review: the preview and a frame per shot.
 5. **Finals** — the score in SoundCraft ducked under the voice, captions from the `.srt`, both formats composed and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: the posters, one frame per format and `review.md`.
@@ -121,4 +121,5 @@ Image 1 = approved learner reference: a fictional, non-identifiable person, not 
 - No legible generated text, zoomed in; the same learner as the reference in every G shot.
 - Every narration clip's measured length inside its window.
 - Exported length measured: 30.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, G/R per shot, AI-content labels.

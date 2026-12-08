@@ -16,7 +16,7 @@ use serde_json::json;
 /// The question for one request.
 pub fn question(a: &ApprovalInfo) -> String {
     let what = a.reason.clone().unwrap_or_else(|| format!("`{}`", a.action));
-    format!("{} wants to: {what}. Allow? [y/n/a]", a.app.display_name())
+    format!("{} wants to: {what}. Allow? [y/n/a]", a.subject.label())
 }
 
 /// `y`/`yes` allow, `n`/`no` refuse, `a`/`always` allow for the rest of the task.
@@ -43,7 +43,7 @@ fn from_request(r: ApprovalRequest) -> ApprovalInfo {
     ApprovalInfo {
         id: r.id,
         task_id: r.task_id,
-        app: r.app,
+        subject: r.subject,
         action: r.action,
         params: r.params,
         reason: r.reason,
@@ -129,7 +129,7 @@ mod tests {
         let a = ApprovalInfo {
             id: 3,
             task_id: "abc123".into(),
-            app: CraftApp::PhotoCraft,
+            subject: CraftApp::PhotoCraft.into(),
             action: "file.close".into(),
             params: json!({}),
             reason: Some("close the document without saving (`file.close`)".into()),

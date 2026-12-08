@@ -12,7 +12,7 @@
 //! | `check` | `{input}`: one compliance row |
 //! | `look` | `{input, output}`: a small PNG at `output` |
 //! | `cut` | `{input, output?}`: a file at `output` (default `<input>_cut.<ext>`, next to the input); refuses to write over a file without `overwrite`; with a progress token it reports twice |
-//! | `export` | like `cut`, default `<input>_export.<ext>` |
+//! | `export` | like `cut`, default `<input>_export.<ext>`; with `FAKE_MEDIA_SLOW_MS` it takes that long before it writes, reporting how far it is (of 100) ten times a second |
 //!
 //! With `FAKE_MEDIA_LOG` set it appends one JSON line per event: at its start `{"start": {pid,
 //! cwd, argv, roots, timeout, full, no_bytecode, path, api_vars}}` (the `FFMPEG_SKILL_*` it was
@@ -97,7 +97,21 @@ fn write_tool(tool: &str, args: &Value, token: Option<&Value>, stdout: &mut impl
     if output.exists() && args.get("overwrite").and_then(Value::as_bool) != Some(true) {
         return failed(tool, &format!("error: {} exists; pass --overwrite to replace it", output.display()));
     }
-    if let Some(token) = token {
+    // A long render: nothing is written before its end, as FFmpeg's result is moved into place.
+    let slow = std::env::var("FAKE_MEDIA_SLOW_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|_| tool == "export");
+    if let Some(ms) = slow {
+        let started = std::time::Instant::now();
+        let whole = std::time::Duration::from_millis(ms);
+        while started.elapsed() < whole {
+            std::thread::sleep(std::time::Duration::from_millis(100).min(whole.saturating_sub(started.elapsed())));
+            if let Some(token) = token {
+                let percent = (started.elapsed().as_millis() * 100 / whole.as_millis().max(1)).min(100);
+                let note = json!({"jsonrpc": "2.0", "method": "notifications/progress",
+                    "params": {"progressToken": token, "progress": percent, "total": 100, "message": "encoding"}});
+                let _ = writeln!(stdout, "{note}").and_then(|()| stdout.flush());
+            }
+        }
+    } else if let Some(token) = token {
         for step in 1..=2 {
             let note = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": token, "progress": step, "message": format!("{tool}: pass {step} of 2")}});
             let _ = writeln!(stdout, "{note}").and_then(|()| stdout.flush());

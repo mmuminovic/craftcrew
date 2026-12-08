@@ -2,17 +2,21 @@
 schema_version: 1
 id: 39abc96f-c6f2-4465-abc3-8bf60c890b24
 slug: start-screen-intents
-title: "Početni ekran s namjerama i template na jedan klik"
+title: Početni ekran s namjerama i template na jedan klik
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "kittest: klik na namjeru postavlja očekivane aplikacije i template, composer ima fokus"
-  - "Lista templatea se otvara jednim klikom"
-  - "Screenshot novog početnog ekrana je u izvještaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - >-
+    kittest: klik na namjeru postavlja očekivane aplikacije i template, composer
+    ima fokus
+  - Lista templatea se otvara jednim klikom
+  - Screenshot novog početnog ekrana je u izvještaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-13: početak sesije je pet linija objašnjenja; templatei su dva klika duboko; ništa ne nudi "edit a photo", "edit a video",
 "generate an image". Od talasa 1 postoje kategorije templatea `13-photo` i `14-video-editing` i skillovi `photo-edit`,

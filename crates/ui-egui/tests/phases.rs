@@ -393,8 +393,8 @@ fn a_phase_card_waits_for_its_decision_and_send_improves_it() {
     // The preview enlarges on a click.
     h.get_by_role_and_label(Role::Button, "frame.png").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.zoom.as_deref(), Some("/tmp/none/sessions/s1/work/previews/phase-01/frame.png"));
-    h.state_mut().state.zoom = None;
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some("/tmp/none/sessions/s1/work/previews/phase-01/frame.png"));
+    h.state_mut().state.viewer = None;
     h.run_steps(2);
     // Send is a plain message (talk about the phase), never a decision: Improve is on the card.
     assert!(h.query_by_role_and_label(Role::Button, "Improve phase 1").is_none());
