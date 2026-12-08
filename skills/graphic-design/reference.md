@@ -10,7 +10,7 @@ headlines over 100 px −1% to −2%, the rest 0.
 | 1080 × 1350 feed, 1080 × 1080 | 96–150 | 260–400 | 44–56 | 36–40 | 40–48 | 28 |
 | 1080 × 1920 story, reel cover | 110–160 | 300–420 | 48–60 | 40–44 | 44–52 | 32 |
 | 1200 × 627 link, LinkedIn | 64–96 | 180–260 | 32–40 | 28–32 | 30–36 | 22 |
-| 1280 × 720 YouTube thumbnail | 110–180 (3–5 words) | — | — | — | — | — |
+| 1280 × 720 YouTube thumbnail | 110–180 (at most 3 words; skill `youtube-package`) | — | — | — | — | — |
 | 1000 × 1500 Pinterest | 90–130 | 240–360 | 40–52 | 34–38 | 38–44 | 26 |
 
 A headline of 3–8 words at these sizes fills 2–4 lines. If it needs smaller than the low end to

@@ -291,6 +291,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         "shorts-cutdowns",
         &[("SKILL.md", include_str!("../../../skills/shorts-cutdowns/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
+    ("youtube-package", &[("SKILL.md", include_str!("../../../skills/youtube-package/SKILL.md"))]),
 ];
 
 /// Skills that go with another one: a visual skill points to `typography` for its fonts and a video
@@ -325,6 +326,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("talking-head-edit", &["typography", "motion-direction", "captions"]),
     ("captions", &["typography"]),
     ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
+    ("youtube-package", &["typography"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).
@@ -776,6 +778,13 @@ mod tests {
         let row = first_phase("shorts-cutdowns");
         assert!(row.starts_with("| `candidates` |") && row.contains("time range from the transcript") && row.contains("nothing cut"), "{row}");
         assert!(row.contains("the user has picked"), "{row}");
+        // YouTube: the checklist keeps the title cut-offs, the thumbnail's three words without a repeated
+        // word, and the three rules a chapter list must pass.
+        let youtube = text("youtube-package");
+        let checklist = youtube.split("\n## Checklist\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default();
+        for rule in ["**60**", "**40**", "**three words**", "**no word repeated**", "**00:00**", "**at least three**", "**at least 10 s**"] {
+            assert!(checklist.contains(rule), "{rule}: {checklist}");
+        }
         for command in ["transcript.createCaptions", "captions.setStyle", "captions.export"] {
             assert!(text("captions").contains(&format!("`{command}`")), "{command}");
         }
@@ -807,6 +816,7 @@ mod tests {
         "talking-head-edit",
         "captions",
         "shorts-cutdowns",
+        "youtube-package",
     ];
 
     /// A `## Phases` section, when the skill has one, holds a table with the header

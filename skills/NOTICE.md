@@ -368,4 +368,6 @@ Copyright (c) 2026 Daniel Agrici
 Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
 by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
 method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic
-to a word, were written from scratch; no text was copied from any source without a license.
+to a word, were written from scratch; no text was copied from any source without a license. The same holds
+for `youtube-package`, which states well-known platform rules (where titles are cut, the chapter
+rules, the end screen) in its own words.

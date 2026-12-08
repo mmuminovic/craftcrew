@@ -631,7 +631,11 @@ through CraftCrew's tools in the apps.
     format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`;
   - `shorts-cutdowns` — short vertical clips out of a long video: 8–12 candidates scored from the
     transcript with their time ranges, you pick, then each is cut on sentence ends, reframed to
-    9:16 and captioned; nothing is posted.
+    9:16 and captioned; nothing is posted;
+  - `youtube-package` — a YouTube video's packaging in `youtube.md`: ten titles checked against the
+    60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
+    repeats the title (looked at 320 px wide), chapters from the transcript, the description,
+    the end plate and a short sting.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
