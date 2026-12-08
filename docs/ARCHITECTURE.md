@@ -856,12 +856,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`) and the two others it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
-  `typography` with every skill that puts text on a piece, `copywriting` with the ten that write
+  `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`), `motion-direction` with the video skills (`promo-video`, `spec-ad`,
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
+  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
   one of them), `captions` with the editing skills. A line there holds at most four, as many as

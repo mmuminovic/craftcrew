@@ -73,7 +73,8 @@ reference exists. Never a stock face or a stock product standing in for the user
    middle of a phrase; joined in order, the pieces give the script exactly, nothing reworded. A
    line belongs to the panel that shows what it says. Spoken on camera, every panel keeps a moment
    with the mouth closed while the hands work. Over budget: the line is rewritten in `script.md`,
-   never sped up, and the shot is never stretched to fit it.
+   never sped up, and the shot is never stretched to fit it. A line you rewrite, and on-screen
+   text a panel needs that the script lacks, follow the skill `copywriting`.
 6. **Choose each panel's picture source**, the cheapest that answers the question the panel asks:
    - **a rough frame**: gray shapes for the subject, the product and the text area, an arrow for
      the camera move; enough to approve order, framing and pace;

@@ -76,6 +76,8 @@ the summary what material would make the next cut better. Never fake the product
    the picture comes from (footage, screen recording, still with a camera move, a generated clip).
    One clear action per shot. A **re-hook every 3–5 s**: a new question, a "but", a number, a
    surprising shot, a change of angle or pace. The shots' lengths add up to the cut: check the sum.
+   Every line said or shown is written and edited with the skill `copywriting`: in the
+   customer's words, one idea, short enough to be read in its shot.
    If a shot can go and the story still works, it goes. A 15 s cut, as beats:
 
    | Time | Beat | What it does |

@@ -1,6 +1,6 @@
 ---
 name: social-formats
-description: For social media posts, stories, reels, thumbnails or covers, or "all formats" of a visual - sizes, safe zones and export settings for Instagram, TikTok, YouTube, Facebook, LinkedIn, X and Pinterest, and how to make every format from one master design or video.
+description: For social media posts, stories, reels, thumbnails or covers, or "all formats" of a visual - sizes, safe zones and export settings for Instagram, TikTok, YouTube, Facebook, LinkedIn, X and Pinterest, every format from one master, and a check of each file before the user publishes.
 ---
 
 # Social formats
@@ -60,6 +60,12 @@ spec, theirs wins).
      `format`, `ppi`, `quality`) writes every layout in every version; `file.exportPresets` lists
      the ready ones and `preset` uses one; `dryRun: true` lists the files first.
    Then `image_info` on the folder: every file is there at its exact size.
+8. **Before the user publishes**, when the files go straight to the platforms (asked for "ready
+   to post", captions or an upload sheet, or the last step of a campaign):
+   [publishing.md](publishing.md). Every file is measured against its platform's limits (video
+   with the hub's media tools, images with `image_info`), each platform gets its own title and
+   text, and `publish.md` holds what the user copies and the choices that are theirs. CraftCrew
+   never uploads or posts.
 
 ## Checklist
 
@@ -73,6 +79,8 @@ spec, theirs wins).
 - [ ] Contrast: text readable on its background (the brand's text/background pair).
 - [ ] Logo and CTA visible in every format.
 - [ ] Files named as above, in the session's folder.
+- [ ] Going straight to the platforms: `publish.md` written, no file failing its platform's
+      limits (publishing.md › Checks).
 
 ## At the end
 
@@ -81,4 +89,5 @@ between formats (e.g. "headline on two lines in 1:1"). Then every font you repla
 and why.
 
 The safe band and the note on sounds are adapted from marketingskills by Corey Haines (MIT; the
-license is in NOTICE.md next to this file).
+license is in NOTICE.md next to this file); the sources of the ready-to-publish check are named at
+the end of publishing.md.

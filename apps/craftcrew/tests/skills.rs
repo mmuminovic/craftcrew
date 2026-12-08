@@ -188,7 +188,7 @@ fn a_visual_skill_brings_typography() {
     // What promo-video names most, of the ones the task's apps can use.
     let mut given: Vec<String> = std::fs::read_dir(&native).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     given.sort();
-    assert_eq!(given, ["NOTICE.md", "ad-creative", "graphic-design", "promo-video", "social-formats", "typography"]);
+    assert_eq!(given, ["NOTICE.md", "ad-creative", "copywriting", "graphic-design", "promo-video", "typography"]);
 
     // Turned off by the user: not added.
     s.ok(&["config", "set", "skills.disabled", "typography"]);

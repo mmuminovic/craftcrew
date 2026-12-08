@@ -421,6 +421,86 @@ rules, the end screen) in its own words, and for the additions to `social-format
 the loop seam, the motif, the narrated deck, model sizes, the cue map and the licence table):
 facts and methods restated, nothing copied.
 
+## Polish pass, brand voice and the check before publishing (CC BY 4.0, MIT, Apache 2.0)
+
+**unslop** by Damir Sokolovsky (@heydamir), https://github.com/heydamir/unslop,
+https://heydamir.design/unslop, licensed under the Creative Commons Attribution 4.0 International
+License (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Adapted in:
+
+- `ux-review`, in its signs.md: the signs of a generated look, each with its fix, and the three
+  levels of how much to change;
+- `ui-screens`, in its polish.md: the five lines of a direction, the nine passes in their order
+  (spacing, color, icons, copy, type, layout, details, pictures, motion), their starting values
+  and the closing checks;
+- `graphic-design`: the rule of one bright element and quiet chrome.
+
+Changes made: the material was summarized and rewritten for designs made in FigCraft and for
+static graphics, in CraftCrew's own wording; everything about code (the class names, the style
+rules, the snapshot and story-video steps and their scripts), the generation of pictures through
+outside services, the example pages and the reference pictures were left out; the list for
+right-to-left screens was shortened to what shows in a design; the levels became part of a scored
+review. No endorsement by the author is implied. The material is provided by its author without
+warranties, as the license states.
+
+**ECC** by Affaan Mustafa (https://github.com/affaan-m/ECC), MIT License (the text is above, under
+marketingskills):
+
+- `brand-kit` (step 5 and reference › Tone) adapts its `brand-voice` skill: the tone read from the
+  brand's own published texts, which texts count first, what to read them for, and a split voice
+  written as two instead of averaged. Rewritten as keys of `brand.json`; its account lookups and
+  its author's own defaults are left out.
+- `social-formats`, in its publishing.md, adapts its `short-video-distribution` skill: the file
+  checked against each platform before anything else, one native text per platform, and the
+  choices that stay with the user (who can see it, the disclosure labels). Rewritten as a check
+  and a sheet the user copies from; every publishing path (connected services, the platforms'
+  interfaces for programs, scheduling) is left out, because CraftCrew never publishes. The text
+  limits in that file follow the `social` skill of **marketingskills** by Corey Haines (MIT,
+  above).
+
+```text
+Copyright (c) 2026 Affaan Mustafa
+```
+
+**knowledge-work-plugins** by Anthropic, PBC (https://github.com/anthropics/knowledge-work-plugins),
+the `brand-review` skill of its marketing plugin, Apache License 2.0 (the text is above, under
+Anthropic skills and Impeccable):
+
+- `creative-review` (reference › Brand voice check): findings by severity, each with the line
+  before and after, and the claims that need backing listed apart;
+- `brand-kit` (reference › Tone): a voice word written with what it means and what it does not,
+  the pairs a voice sits between, and a voice that stays while the tone moves with the place.
+
+Changes: rewritten as review criteria and as keys of `brand.json`; its connectors, its style-guide
+tables and its questions to the user are left out.
+
+## The refresh of `ad-creative` (MIT)
+
+`ad-creative` was brought up to date once with the `ad-creative` skill of **marketingskills** 2.12.1
+by Corey Haines (https://github.com/coreyhaines31/marketingskills; the version is the `version`
+in that skill's `metadata`), under the MIT License (the text and the copyright line are above,
+under marketingskills). Earlier parts of the skill follow an older version of the same source.
+Taken from 2.12.1:
+
+- its formats.md, from the reference on Meta's creative formats: the question that ranks a format
+  (does it open new audiences or convert people who know the product), the tiers and when to use
+  or skip each. That reference credits the ranking to a public tier list by Dara Denney; the
+  patterns are followed, no description is copied;
+- its message-ads.md, from the reference on chat-reveal video ads: when the format fits, the six
+  angles, the order and timing of the bubbles, the script rules, the order of tests. That
+  reference credits the format to Shiv Sakhuja and the Gooseworks team
+  (https://github.com/gooseworks-ai/gooseworks-ads-skills);
+- its creative-plan.md, from the references on the creative roadmap and the creative review
+  page and from the skill's part on iterating from results: the three signals, concepts ranked by
+  evidence, the two states of an account, the plan sized to capacity with three costs, the
+  monthly look back, and what a slate shown for approval must say about what is real.
+
+Changes: rewritten for CraftCrew's apps and skills, and each format mapped to the template or the
+skill that builds it. Left out: the building of chat videos with programs and a browser, the
+imitation of a phone maker's interface and sounds (the skill asks for a neutral skin instead), the
+web page for approvals, the pulling of numbers from ad accounts, and three references that are
+not used at all (generative tools, which names outside services; motion video ads and short-form
+video specifications, whose subject belongs to the video skills).
+
 ## ffmpeg-skill (MIT)
 
 The hub's media tools (`media_tools`, `media_run`) run **ffmpeg-skill** by kajisho5
