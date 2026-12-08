@@ -165,6 +165,9 @@ pub struct Daemon {
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
+    /// Each app's status as it was last read, for the calls of the next moment
+    /// (`app_calls::status`): one hub call asks for it several times.
+    statuses: Mutex<HashMap<CraftApp, (std::time::Instant, craftcrew_proto::ipc::AppStatus)>>,
     /// Wakes calls waiting for an approval when one is decided.
     approvals: (Mutex<()>, std::sync::Condvar),
     /// The task queue.
@@ -290,6 +293,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
+        statuses: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
         headless: Mutex::new(HashMap::new()),

@@ -2,7 +2,7 @@
 //! channel answering on which port, which `<app>-cli`. Nothing is started or stopped.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use craftcrew_proto::CraftApp;
@@ -181,11 +181,18 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
             };
         }
     };
-    let running = find_running(processes, &executable_forms(&installed.bundle, &installed.executable));
+    let forms = executable_forms(&installed.bundle, &installed.executable);
+    let running = find_running(processes, &forms);
     // An app started with `--control <port>` by hand listens there, whatever CraftCrew would use.
     let port = running.and_then(|p| control_port_from_command(&p.command)).unwrap_or_else(|| config.port(app));
     let token = config.token_at(app, port).flatten();
-    let channel = probe(port, Auth::of(app, token.as_deref()), config.timeout());
+    let mut channel = probe(port, Auth::of(app, token.as_deref()), config.timeout());
+    // Something answers on the port: it must be this app. A second app started by hand on the
+    // same documented port, or one whose own bind failed for it, would take this app's commands.
+    let stranger = running.filter(|_| channel != ChannelState::NoAnswer).and_then(|p| stranger_on(port, p, processes, &forms));
+    if stranger.is_some() {
+        channel = ChannelState::NoAnswer;
+    }
     let state = match (running.is_some(), channel) {
         (false, _) => AppState::NotRunning,
         (true, ChannelState::NoAnswer) => AppState::RunningWithoutChannel,
@@ -194,6 +201,12 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
     let mut problems: Vec<String> = installed.problem.iter().cloned().chain(ps_problem.map(str::to_owned)).collect();
     if running.is_none() && channel != ChannelState::NoAnswer {
         problems.push(format!("port {port} answers, but the app is not running: something else uses it"));
+    }
+    if let Some(who) = stranger {
+        problems.push(format!(
+            "port {port} is answered by another program ({who}), not by {}: it has no control channel of its own there",
+            app.display_name()
+        ));
     }
     AppStatus {
         app,
@@ -211,6 +224,25 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
         source: installed.source,
         commit: installed.commit.as_deref().map(short_commit),
     }
+}
+
+/// Who listens on `port` when it is not the app running as `running`: "pid 4242, `figcraft`".
+/// `None`: the app itself (any process started from its executable `forms`), or it cannot be
+/// told (no tool to ask, a listener that started after the process list was read).
+fn stranger_on(port: u16, running: &Process, processes: &[Process], forms: &[String]) -> Option<String> {
+    let pids = process::listeners(port)?;
+    if pids.is_empty() || pids.contains(&running.pid) {
+        return None;
+    }
+    let listening: Vec<Process> = processes.iter().filter(|p| pids.contains(&p.pid)).cloned().collect();
+    if listening.is_empty() || find_running(&listening, forms).is_some() {
+        return None;
+    }
+    listening.first().map(|p| {
+        let program = p.command.split_whitespace().next().unwrap_or_default();
+        let name = Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or(program);
+        format!("pid {}, `{name}`", p.pid)
+    })
 }
 
 /// A commit for people: its first 7 characters.

@@ -31,6 +31,8 @@
 //! - `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs (default 8x6).
 //! - `FAKE_JOB_MS=<ms>` (default 0): how long an export (FilmCraft), a render (EffectCraft) or a
 //!   bounce (SoundCraft) takes; `FAKE_REPLY_DEADLINE_MS` and `FAKE_JOB_FAIL` with it (`long.rs`).
+//! - `FAKE_STARTING_MS=<ms>`: for that long after its start every request is refused with
+//!   "<App> is still starting; send the request again", as a slow app does while it loads.
 //! - `FAKE_MCP_TOOLS=<n>`: `fake-craft mcp` offers `n` tools, like LightCraft's large server
 //!   (`mcp.rs`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with

@@ -99,7 +99,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
-        Ok(craftcrew_craft::status_of(&crate::methods::manage_config(self.d)?.scan, app))
+        crate::app_calls::status(self.d, app)
     }
 
     fn start_app(&mut self, app: CraftApp) -> Result<(), String> {

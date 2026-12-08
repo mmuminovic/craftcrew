@@ -12,11 +12,40 @@ use craftcrew_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_e
 use craftcrew_core::time::utc_stamp;
 use craftcrew_craft::catalog::{entry, follow};
 use craftcrew_craft::control::{ControlClient, ControlError, JobProgress, base64_decode, png_size};
-use craftcrew_proto::ipc::{AppState, ChannelState, Push};
+use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState, Push};
 use craftcrew_proto::{AgentEvent, CraftApp, PermissionMode, TaskKind, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
+
+/// How long an app's status is good for. Reading it costs a process list (`ps`), the app's
+/// `Info.plist`, a connection with `ui.inspect` on the app's UI thread and a look at who listens
+/// on the port; one hub call asked for it up to four times.
+const STATUS_FRESH: Duration = Duration::from_millis(1500);
+
+/// `app`'s status, read now or within the last [`STATUS_FRESH`]. What CraftCrew does to an app
+/// itself (start, stop, restart, install) and a request that did not reach it drop the kept
+/// status ([`forget_status`]), so only an app the user quit by hand can look alive for that long,
+/// and the request to it then says so.
+pub(crate) fn status(d: &Daemon, app: CraftApp) -> Result<AppStatus, String> {
+    let kept = d.statuses.lock().unwrap_or_else(PoisonError::into_inner).get(&app).filter(|(at, _)| at.elapsed() < STATUS_FRESH).cloned();
+    if let Some((_, status)) = kept {
+        return Ok(status);
+    }
+    let cfg = crate::methods::manage_config(d)?;
+    let status = craftcrew_craft::status_of(&cfg.scan, app);
+    d.statuses.lock().unwrap_or_else(PoisonError::into_inner).insert(app, (std::time::Instant::now(), status.clone()));
+    Ok(status)
+}
+
+/// Drop the kept status of `app` (`None`: of every app): it changed, or may have.
+pub(crate) fn forget_status(d: &Daemon, app: Option<CraftApp>) {
+    let mut statuses = d.statuses.lock().unwrap_or_else(PoisonError::into_inner);
+    match app {
+        Some(app) => drop(statuses.remove(&app)),
+        None => statuses.clear(),
+    }
+}
 
 /// The client for `app`, made from its current status when there is none (or `fresh`). The
 /// status is read without holding the map, so calls to other apps never wait for the probe.
@@ -25,6 +54,7 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
         let mut clients = d.clients.lock().unwrap_or_else(PoisonError::into_inner);
         if fresh {
             clients.remove(&app);
+            forget_status(d, Some(app));
         } else if let Some(c) = clients.get(&app) {
             return Ok(Arc::clone(c));
         }
@@ -38,7 +68,7 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
 /// A client for `app` as its current status says it is reached (not connected yet).
 fn new_client(d: &Daemon, app: CraftApp) -> Result<ControlClient, String> {
     let cfg = crate::methods::manage_config(d)?;
-    let status = craftcrew_craft::status_of(&cfg.scan, app);
+    let status = status(d, app)?;
     let name = app.display_name();
     match status.state {
         AppState::NotInstalled => return Err(format!("{name} is not installed")),
@@ -169,6 +199,10 @@ fn run<T>(
         result
     };
     let first = once(client(d, app, false)?);
+    // The app is not where its status said: the next look is a new one.
+    if first.as_ref().is_err_and(ControlError::is_transport) {
+        forget_status(d, Some(app));
+    }
     if !matches!(first, Err(ControlError::NotSent { .. })) {
         return Ok(first);
     }

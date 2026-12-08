@@ -158,6 +158,11 @@ You → craftcrew (window) / craftcrew (terminal)
   the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
   descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
   permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **An app's status is read once per call.** Reading it costs a process list, the app's
+  `Info.plist`, a connection with `ui.inspect` and a look at who listens on its port, and one hub
+  call used to ask up to four times. The daemon keeps each app's status for 1.5 s
+  (`app_calls::status`) and drops it when CraftCrew starts, stops, restarts or installs the app,
+  when a setting changes and when a request does not reach the app.
 - **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
   for one reply. The control client starts it without waiting and follows it by asking
   (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a

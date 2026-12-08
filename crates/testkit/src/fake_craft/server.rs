@@ -274,6 +274,12 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
             (true, "engine.execute" | "engine.commands" | "app.quit" | "app.open" | "app.save" | "app.export") => format!("{method} "),
             _ => method,
         };
+        // `FAKE_STARTING_MS`: the channel listens before the app is ready, and every request is
+        // answered like this until it is (the apps' own words).
+        if starting_for().is_some() {
+            send(json!({"id": id, "ok": false, "error": format!("{} is still starting; send the request again", shared.app().display_name())}))?;
+            continue;
+        }
         let quit_command = matches!(method.as_str(), "engine.execute" | "ui.menu.invoke")
             && matches!(params.get("command").or_else(|| params.get("id")).and_then(Value::as_str), Some("app.quit" | "ui.quit"));
         if method == "app.quit" || quit_command {
@@ -293,6 +299,15 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         };
         send(reply)?;
     }
+}
+
+/// `FAKE_STARTING_MS=<ms>`: how much longer the app is "still starting", counted from when this
+/// process first looked (its start). `None`: it is ready.
+fn starting_for() -> Option<Duration> {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let began = *BEGAN.get_or_init(std::time::Instant::now);
+    let whole = Duration::from_millis(std::env::var("FAKE_STARTING_MS").ok()?.trim().parse().ok()?);
+    whole.checked_sub(began.elapsed()).filter(|left| !left.is_zero())
 }
 
 fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, String> {

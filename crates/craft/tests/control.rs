@@ -472,6 +472,31 @@ fn an_effectcraft_render_is_started_and_followed_through_its_queue() {
     assert!(matches!(&e, ControlError::AppError { message, .. } if message == "the render failed: out of memory"), "{e:?}");
 }
 
+/// An app whose channel listens before it is ready refuses every request with "still starting;
+/// send the request again". The client does that: the first call is answered, not failed.
+#[test]
+fn a_request_to_an_app_that_is_still_starting_is_sent_again() {
+    let fake = FakeCraftConfig::new(CraftApp::FilmCraft).env("FAKE_STARTING_MS", "3000").spawn().unwrap();
+    let began = Instant::now();
+    let mut client = ControlClient::new(CraftApp::FilmCraft, fake.port(), None);
+    let list = client.call_read("engine.commands", json!({})).unwrap();
+    assert!(began.elapsed() >= Duration::from_millis(2500), "it waited for the app: {:?}", began.elapsed());
+    assert!(list.as_array().is_some_and(|c| !c.is_empty()), "the command list was read: {list}");
+    // A change goes through the same way, and runs once.
+    let slow = FakeCraftConfig::new(CraftApp::FilmCraft).env("FAKE_STARTING_MS", "1200").spawn().unwrap();
+    let mut client = ControlClient::new(CraftApp::FilmCraft, slow.port(), None);
+    client.call("engine.execute", json!({"command": "sequence.addEdit", "params": {"time": 1}})).unwrap();
+    let state = client.call_read("ui.inspect", json!({})).unwrap();
+    assert_eq!(state["document"]["commands"].as_array().map(Vec::len), Some(1), "{state}");
+    // An app that never gets ready: the wait has an end, and the error is the app's own.
+    let never = FakeCraftConfig::new(CraftApp::VectorCraft).env("FAKE_STARTING_MS", "600000").spawn().unwrap();
+    let mut client = ControlClient::new(CraftApp::VectorCraft, never.port(), None).with_starting_wait(Duration::from_millis(600));
+    let began = Instant::now();
+    let err = client.call_read("ui.inspect", json!({})).unwrap_err();
+    assert!(matches!(&err, ControlError::AppError { message, .. } if message.contains("still starting")), "{err}");
+    assert!(began.elapsed() < Duration::from_secs(5));
+}
+
 #[test]
 fn a_soundcraft_bounce_outlives_the_reply_deadline() {
     // Shorter than the long reply deadline: the reply itself comes.

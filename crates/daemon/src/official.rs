@@ -107,7 +107,7 @@ pub struct OfficialServer {
 /// The CLI to use for `app`, or why there is none: `(cli, cli version, app version)`.
 pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String), Official> {
     let scan = crate::methods::manage_config(d).map_err(Official::Unavailable)?.scan;
-    let status = craftcrew_craft::status_of(&scan, app);
+    let status = crate::app_calls::status(d, app).map_err(Official::Unavailable)?;
     let Some(app_version) = status.version.filter(|_| status.installed) else {
         return Err(Official::Unavailable(format!("{} is not installed", app.display_name())));
     };
@@ -155,7 +155,7 @@ fn mcp_envs(app: CraftApp, scan: &craftcrew_craft::ScanConfig) -> Vec<(String, S
 /// The shared server for `app`, made (again) for the current CLI and port.
 fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialServer>>, String> {
     let scan = crate::methods::manage_config(d)?.scan;
-    let status = craftcrew_craft::status_of(&scan, app);
+    let status = crate::app_calls::status(d, app)?;
     if status.state != AppState::RunningWithChannel {
         return Err(format!("{} does not run with CraftCrew's control channel", app.display_name()));
     }
@@ -194,7 +194,7 @@ pub fn known_tools(d: &Daemon, app: CraftApp) -> Official {
     {
         return Official::Tools(tools.into_iter().map(strip).collect());
     }
-    let running = crate::methods::manage_config(d).map(|m| craftcrew_craft::status_of(&m.scan, app).state);
+    let running = crate::app_calls::status(d, app).map(|status| status.state);
     if running != Ok(AppState::RunningWithChannel) {
         return Official::Unavailable(format!("{} is not running yet; it starts when it is first used", app.display_name()));
     }
@@ -208,8 +208,7 @@ pub fn known_tools(d: &Daemon, app: CraftApp) -> Official {
 }
 
 fn ask_tools(d: &Daemon, app: CraftApp, cli: PathBuf, version: &str) -> Result<Vec<Value>, String> {
-    let scan = crate::methods::manage_config(d)?.scan;
-    match craftcrew_craft::status_of(&scan, app).state {
+    match crate::app_calls::status(d, app)?.state {
         AppState::NotRunning => crate::methods::start_app(d, app).map(drop)?,
         AppState::RunningWithoutChannel => return Err(format!("{} is open without CraftCrew's control channel", app.display_name())),
         AppState::NotInstalled => return Err(format!("{} is not installed", app.display_name())),
