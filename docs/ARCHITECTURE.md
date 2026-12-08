@@ -242,16 +242,26 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
-- **Hub tools without an app** (`narrate`, `fetch_file`, `media_run`; the tool subject,
+- **Hub tools without an app** (`narrate`, `fetch_file`, `media_run`, `transcribe`,
+  `images_batch`, `generate_image`, `render_html`, `captions_merge`; the tool subject,
   `craftcrew_proto::subject::Subject`): a permission decision and an approval are about an app
   or about such a tool. `Policy::tool(mode, what, effect)` decides by what the call would do
   (`ToolEffect`: `Read`, `Look`, `Write` a new file in the task's folders, `Risky {why, risk}`,
   `Fenced {why}`), in the strictest mode of the task's apps (a task without apps: its own):
   reading always; a new file everywhere but `read`; risky asked in `standard`, refused in `read`
-  and `auto`; `dangerous` allows everything. In the hub one call does it,
-  `Hub::tool_allowed(backend, tool, &effect, &params) -> Result<PermissionMode, String>` (or
-  `tool_allowed_as`, with the words for people and the action's name): `Ok` when the call may go
-  on (allowed, or approved by the user after waiting), `Err` with what the agent is told. An
+  and `auto`; `dangerous` allows everything. In the hub one function decides for every one of them,
+  `Hub::tool_allowed(backend, tool, &effect, &params) -> Result<PermissionMode, Refused>` (or
+  `tool_allowed_as`, with the words for people and the action's name; `tool_decided(&ToolAsk)`
+  when the tool asks its question in its own words, as `images_batch` and `generate_image` do):
+  `Ok` when the call may go on (allowed, or approved by the user after waiting), `Err(Refused)`
+  with why not: `Mode` (the task's mode does not allow it), `Denied` and `TimedOut` (the user's
+  answer, with the approval's id) or `NotAsked`. `?` makes of it what the agent is told
+  (`Refused::told`; `told_with("Nothing was done.")` adds a tool's own ending to a refusal by
+  the mode), and a tool with sentences of its own matches on it (`generate_image`, `render_html`).
+  The subject of the approval is always the tool, also in a task that has apps, so a task
+  without an app is asked like any other. A caller that waits for no answer says so
+  (`Hub::without_asking("a recipe's tool step")`): what the policy would ask about is then
+  refused and nobody is asked. An
   approval of a tool has `"tool": "<name>"` where an app's has `"app": "<app>"`, in
   `ApprovalRequest`, `ApprovalInfo`, the `ApprovalNeeded` event and the audit (`#[serde(flatten)]`;
   what was written before reads as it did), and `approvals.tool` where `approvals.app` is NULL
@@ -460,7 +470,7 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   out (`language = "{{vars.language}}"` with an empty variable), and one that fills to a number is sent as a
   number. A call that fails does not stop the others: the step fails with `<file>: <reason>` for each, and its
   folder and files are still passed on (`on_fail = "continue"`). A call that would need an approval is refused,
-  as there is no agent to wait for it.
+  as there is no agent to wait for it (`Hub::without_asking`: nobody is asked, and the step's error says so).
 - `when = "{{…}} == 'text'"` (or `!=`) on any step: two texts compared after the templates are filled, quotes
   optional. When it does not hold the step ends as skipped ("`when` does not hold (…)"), and the steps that need
   it are skipped with it, as after any skipped step. It may read `vars` and the steps in `needs`; not `{{item}}`.
@@ -1393,11 +1403,11 @@ language?, name?}` (rules in `craftcrew_core::transcript`, the work in
 computer: the speech model is whisper.cpp's, run by `whisper-cli`.
 
 - **Who has it:** every task, also one without apps (a session's coordinator, a talk-only
-  message), like the media tools, and it is decided as they are (`Policy::media`, the strictest
+  message), like the media tools, and it is decided as they are (`Hub::tool_allowed_as`, the strictest
   mode of the task's apps; without apps the task's own): it is a media tool that writes new files
-  into the task's own folders (`MediaEffect::Write`), so it is refused in `read` and runs without
+  into the task's own folders (`ToolEffect::Write`), so it is refused in `read` and runs without
   asking in `standard` and `auto`; a recording outside what the media tools may read (the task's
-  folders, its material, the workspace) is `MediaEffect::Fenced`, refused in every mode but
+  folders, its material, the workspace) is `ToolEffect::Fenced`, refused in every mode but
   Dangerous ("Not allowed in mode … media tool `transcribe`: … is outside this task's folders
   and its material").
 - **Which file:** `path` is absolute or relative to the task folder, then the assets folder; links
@@ -1567,8 +1577,8 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     time in the whole daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped
     at once when the task that asked ends.
   - **What is checked first** (`Hub::generate`, before anything starts): the mode, decided as a
-    media tool that writes a new file in the task's own folders (`Policy::media` with
-    `MediaEffect::Write`: refused in Read only, allowed otherwise), the switch (`images.generate`, or the session's `generate_images`), the prompt
+    media tool that writes a new file in the task's own folders (`Hub::tool_decided` with
+    `ToolEffect::Write`: refused in Read only, allowed otherwise), the switch (`images.generate`, or the session's `generate_images`), the prompt
     (1–4000 characters), `size` (`auto`, `square`, `landscape`, `portrait`, a ratio like `16:9` or
     pixels like `1536x1024`: only the shape goes on, as words in the prompt), `name` (a file name
     without extension; `image`), and up to 4 `references`: PNG, JPEG or WebP files of at most
@@ -1576,10 +1586,11 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   - **The limit per message**: `images.max_per_message` (8), or the session's
     `images_per_message`. The pictures of a message are the `generate_image` audit rows of its
     tasks (the task and those with its `batch_id`). Past the limit each further picture asks the
-    user: it is a risky media call (`Policy::media` with `MediaEffect::Risky`), so Standard asks
-    (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this task"
-    lifts the limit for the task; a task without an app cannot ask and is refused), Auto refuses
-    without asking, and "Dangerously skip permissions" never asks. A limit of 0 asks for every
+    user: it is a risky call of a hub tool (`Hub::tool_decided` with `ToolEffect::Risky`), so
+    Standard asks (`ApprovalAsk` about the tool, `Subject::tool("generate_image")`, with action
+    `generate_image`; "always for this task" lifts the limit for the task; a task without an app
+    is asked the same way), Auto refuses without asking, and "Dangerously skip permissions" never
+    asks. A limit of 0 asks for every
     picture.
   - **The result**: the file the run made must be a PNG, JPEG or WebP by its own bytes
     (`image_info`) and at most 50 MB; it is **copied** (the CLI's own copy stays) to
@@ -1732,10 +1743,11 @@ mistaken call does nothing instead of something else.
   copied) under numbered names into a folder of their own, since the program works on a folder and
   two inputs may share a name; each result goes back under its input's name, and the program's own
   error log gives the reasons.
-- **Permissions** (`Hub::images_batch`, decided like a media tool that writes, `Policy::media`):
+- **Permissions** (`Hub::images_batch`, decided as every hub tool without an app is, `Hub::tool_decided`):
   refused in `read`; `convert`, `resize` and `develop` write new files in the task's own folder and
   pass in `standard` and `auto`; `actions` can run any command of the app, so it asks in `standard`
-  (an approval for PhotoCraft, action `images_batch.actions`), is refused in `auto` and passes in
+  (an approval about the tool, `Subject::tool("images_batch")`, action `images_batch.actions`, with
+  the batch's own summary as the question), is refused in `auto` and passes in
   `dangerous`, which also reads outside the task's folders (the results stay in the task's folder in
   every mode). The user's own batch and a recipe step are tasks with a mode of their own and go
   the same way.
@@ -1818,7 +1830,10 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   Homebrew's installer by itself; `homebrew` is asked for by name. Each step pushes `Push::Dep(DepProgress
   {id, step, done, total})` (the installer's current line, the bytes downloaded), writes
   `~/.craftcrew/logs/deps/<id>-install.log` and one audit row `dep_install {id, kind, command, success,
-  opened_terminal, log}`, may take 60 minutes, and ends with the row detected again: a step that
+  opened_terminal, log}`, may take 60 minutes (`craftcrew_proto::deps::STEP_MINUTES`: the daemon
+  stops a step by it, and the terminal and the window wait for `deps.install` by the same number,
+  `install_wait(steps)`, a minute more for each step, so the daemon's own answer about a slow step
+  is what they show; both say the limit before the user agrees), and ends with the row detected again: a step that
   "worked" while the row is still not `ok` is an error. A failed step changes nothing and gives the
   installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
   once and prints the steps as they happen.
@@ -1831,24 +1846,33 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   `ok` and has something to run. Both first ask `deps.prepare` and show the answer in the group:
   the steps, "CraftCrew will run exactly this:" with each command as text that can be selected, the
   size, whether a terminal window or the administrator password comes into it, and the plan's
-  warnings; only **Install now** sends `deps.install` (on a connection of its own that waits up to
-  two hours, `DaemonLink::call_patiently`; the steps arrive as `Push::Dep` over the link's
+  warnings; only **Install now** sends `deps.install` (on a connection of its own that waits as
+  long as the daemon lets the plan's steps take, `DaemonLink::call_patiently`; the steps arrive as `Push::Dep` over the link's
   connection and are shown beside a spinner: "Installing FFmpeg (full build): … (step 2 of 3)").
   Each row then says how it went: "Installed.", that a terminal window is open, or the
   installer's error as text that can be selected with the log's path. **Check tools again** is
   `deps.check` (its own name: "Check again" on the same screen, in Subscriptions and Health, asks
   the agents' CLIs and the apps). A row's button is "Install" to the eye and "Install <row's
   title>" to a screen reader, so no two controls of the screen share a name and do different things. The requests are `Action::Deps(DepsCall)` and the answers `LinkEvent::Deps(DepsEvent)`.
+  Under the rows is the group's one setting, **Stop a background media job after** (`[media]
+  job_minutes`, 1 to 1440 minutes, saved through `config.set` when the field is left).
   The sample state (`--demo`) shows its own rows and their plan and installs nothing.
 - **A message that needs what is missing.** `skills::REQUIRES` (beside `COMPANIONS`) says which
-  built-in skills need which registry rows: `video-editing` needs `ffmpeg`, `python` and
-  `ffmpeg-skill` (a test holds the table to the skills whose `SKILL.md` sends the agent to
-  `media_tools`: a skill that works in an app and only measures its export with `probe` is not
-  in it, and the hub says what is missing when that call comes).
+  built-in skills need which registry rows. The media tools (`skills::MEDIA_TOOLS`: `ffmpeg`,
+  `python`, `ffmpeg-skill`) are needed by a skill whose `SKILL.md` sends the agent to
+  `media_tools` (`video-editing`); a skill that works in an app and only measures its export
+  with `probe` is not in it, and the hub says what is missing when that call comes. Speech to
+  text (`skills::SPEECH`: `ffmpeg`, `whisper`, `whisper-model`, what the hub's `transcribe` runs
+  with) is needed by a skill one of whose steps is `transcribe`: `video-editing`,
+  `talking-head-edit`, `captions`, `shorts-cutdowns`, `youtube-package`, `broll-cutaways`. A test
+  holds the table to the `SKILL.md` files; `voice-over` and `ugc-video` name `transcribe` for a
+  case only and are listed in that test as such.
   `sessions.send` looks at the message's skills (or the session's) and its template's: when a row
   they need is `missing` or `too_old` (`deps::lacking_for`), the answer says so in `warnings`
-  ("the skill video-editing needs the media tools, and on this computer … is missing: … Install
-  it in Settings › Media tools, or with `craftcrew deps install …`") and lists the rows in
+  ("the skill captions needs speech to text, and on this computer … is missing: the agent cannot
+  get the words of a recording with `transcribe` until that is installed. Install it in Settings ›
+  Media tools, or with `craftcrew deps install …`"; "the media tools", or both, when those rows
+  are the ones lacking) and lists the rows in
   `SessionSent.missing_deps`, before the task's agent starts. The message is still sent (the user
   may want the plan, and the agent is told the same by the hub); a `talk` message is not warned
   about. The CLI prints the warning on stderr; the desktop app shows it above the chat with an

@@ -314,18 +314,39 @@ fn a_message_whose_skill_needs_the_media_tools_says_what_is_missing_before_its_a
     let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": ["video-editing"]})).unwrap();
     // Said in the answer to the message itself, with its task still waiting for its turn.
     assert_eq!(sent.task.state, TaskState::Queued);
-    assert_eq!(sent.missing_deps, [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill]);
+    assert_eq!(sent.missing_deps, [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel]);
     assert_eq!(
         sent.warnings,
-        ["the skill video-editing needs the media tools, and on this computer FFmpeg (full build) is missing, Python is missing, \
-          Media tool pack (ffmpeg-skill) is missing: the agent cannot cut, caption or export a video until that is installed. \
-          Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg python ffmpeg-skill`."]
+        ["the skill video-editing needs the media tools and speech to text, and on this computer FFmpeg (full build) is missing, \
+          Python is missing, Media tool pack (ffmpeg-skill) is missing, Speech to text (whisper.cpp) is missing, Speech model is missing: \
+          the agent cannot cut, caption or export a video, or get the words of a recording, until that is installed. \
+          Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg python ffmpeg-skill whisper whisper-model`."]
     );
+    // A skill that works from the words of a recording needs speech to text (and FFmpeg for the sound).
+    let captions: SessionSent = c.call("sessions.send", &json!({"prompt": "Caption the interview", "skills": ["captions"]})).unwrap();
+    assert_eq!((captions.task.state, &captions.missing_deps[..]), (TaskState::Queued, &[DepId::Ffmpeg, DepId::Whisper, DepId::WhisperModel][..]));
+    assert!(
+        captions
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("the skill captions needs speech to text, and on this computer FFmpeg (full build) is missing")
+                && w.contains("the agent cannot get the words of a recording with `transcribe` until that is installed")
+                && w.ends_with("`craftcrew deps install ffmpeg whisper whisper-model`.")),
+        "{:?}",
+        captions.warnings
+    );
+    // One that names `transcribe` for a case only is not warned.
+    let voice: SessionSent = c.call("sessions.send", &json!({"prompt": "Write the narration", "skills": ["voice-over"]})).unwrap();
+    assert!(voice.missing_deps.is_empty(), "{:?}", voice.warnings);
     // A template that names the skill says the same; a message that needs none of it says nothing.
     let by_template: SessionSent =
         c.call("sessions.send", &json!({"prompt": "Check the export", "template": "edit-delivery-check-and-fix"})).unwrap();
     assert_eq!(by_template.missing_deps, sent.missing_deps);
-    assert!(by_template.warnings.iter().any(|w| w.starts_with("the skill video-editing needs the media tools")), "{:?}", by_template.warnings);
+    assert!(
+        by_template.warnings.iter().any(|w| w.starts_with("the skill video-editing needs the media tools and speech to text")),
+        "{:?}",
+        by_template.warnings
+    );
     let plain: SessionSent = c.call("sessions.send", &json!({"prompt": "Draw a logo", "skills": ["typography"]})).unwrap();
     assert!(plain.warnings.is_empty() && plain.missing_deps.is_empty(), "{:?}", plain.warnings);
     // Talk starts no work: nothing to warn of.
@@ -333,9 +354,9 @@ fn a_message_whose_skill_needs_the_media_tools_says_what_is_missing_before_its_a
     assert!(talk.missing_deps.is_empty(), "{:?}", talk.warnings);
     // The terminal says it too.
     let (ok, _, err) = run(&s, &["session", "send", "Trim the start", "--skills", "video-editing", "--agent", "claude", "--detach"], &[]);
-    assert!(ok && err.contains("craftcrew deps install ffmpeg python ffmpeg-skill"), "{err}");
+    assert!(ok && err.contains("craftcrew deps install ffmpeg python ffmpeg-skill whisper whisper-model"), "{err}");
 
-    // With the three in place there is nothing to say.
+    // With the media tools in place only speech to text is asked for, by every skill that needs it.
     let probe = Sandbox::new();
     let bin = probe.tmp.path().join("deps-bin");
     let ffmpeg = fake_ffmpeg(&bin, "9.1", FfmpegBuild::Full).unwrap();
@@ -346,7 +367,24 @@ fn a_message_whose_skill_needs_the_media_tools_says_what_is_missing_before_its_a
     std::fs::write(pack.join("package.json"), r#"{"name":"ffmpeg-skill","version":"4.40.11"}"#).unwrap();
     let env = [("CRAFTCREW_FFMPEG", ffmpeg.as_path()), ("CRAFTCREW_PYTHON", python.as_path()), ("CRAFTCREW_FFMPEG_SKILL", pack.as_path())];
     let (_s, c) = with_an_app(&env);
-    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": ["video-editing"]})).unwrap();
-    assert!(sent.warnings.is_empty() && sent.missing_deps.is_empty(), "{:?}", sent.warnings);
+    let sent: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": ["video-editing", "talking-head-edit"]})).unwrap();
+    assert_eq!(sent.missing_deps, [DepId::Whisper, DepId::WhisperModel]);
+    assert_eq!(
+        sent.warnings,
+        ["the skills video-editing, talking-head-edit need speech to text, and on this computer Speech to text (whisper.cpp) is missing, \
+          Speech model is missing: the agent cannot get the words of a recording with `transcribe` until that is installed. \
+          Install it in Settings › Media tools, or with `craftcrew deps install whisper whisper-model`."]
+    );
+    // With speech to text in place too there is nothing to say.
+    let whisper = craftcrew_testkit::fake_media::fake_whisper(&bin).unwrap();
+    let model = probe.tmp.path().join("ggml-base.bin");
+    std::fs::write(&model, "not really a model").unwrap();
+    let env = [env.as_slice(), &[("CRAFTCREW_WHISPER", whisper.as_path()), ("CRAFTCREW_WHISPER_MODEL", model.as_path())]].concat();
+    let (_s, c) = with_an_app(&env);
+    for skills in [json!(["video-editing"]), json!(["captions", "shorts-cutdowns", "youtube-package", "broll-cutaways", "talking-head-edit"])] {
+        let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": skills})).unwrap();
+        assert!(sent.warnings.is_empty() && sent.missing_deps.is_empty(), "{skills}: {:?}", sent.warnings);
+    }
     drop(probe);
 }

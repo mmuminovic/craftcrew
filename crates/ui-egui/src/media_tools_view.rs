@@ -17,7 +17,6 @@
 //! The screens only call [`show`] and [`session_note`]; the requests go through [`run`].
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use craftcrew_proto::deps::{DepId, DepInstallDone, DepPlan, DepProgress, DepRecipe, DepState, DepStatus, RecipeKind};
 use egui::{Align, CornerRadius, Layout, Margin, Rect, Sense, Vec2};
@@ -41,11 +40,15 @@ pub const CHECK: &str = "Check tools again";
 /// What the confirmation says above the commands.
 pub const EXACTLY: &str = "CraftCrew will run exactly this:";
 
+/// The setting under the rows: how long a media tool started in the background may work.
+pub const JOB_LIMIT: &str = "Stop a background media job after";
+const JOB_LIMIT_HELP: &str =
+    "A media tool an agent started in the background (a long export or render) is stopped when it works longer than this. What it wrote stays.";
+/// Its key in the settings (`config.set`).
+pub const JOB_LIMIT_KEY: &str = "media.job_minutes";
+
 /// For how many frames the group is brought into view after its confirmation was asked for.
 const REVEAL_FRAMES: u8 = 4;
-
-/// How long `deps.install` may take: Homebrew builds and downloads for a long while.
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// A request of the Media tools group.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -306,7 +309,9 @@ pub fn run(link: Option<&DaemonLink>, state: &mut UiState, call: DepsCall) {
             let plan = r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Some(LinkEvent::Deps(DepsEvent::Plan(plan)))
         }),
-        DepsCall::Install(ids) => link.call_patiently("deps.install", json!({"ids": ids}), INSTALL_TIMEOUT, |r| {
+        // As long as the daemon lets the steps take (`deps::STEP_MINUTES` each), so its own answer
+        // about a slow step is what the row shows.
+        DepsCall::Install(ids) => link.call_patiently("deps.install", json!({"ids": ids}), craftcrew_proto::deps::install_wait(ids.len()), |r| {
             let done = r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Some(LinkEvent::Deps(DepsEvent::Installed(done)))
         }),
@@ -404,6 +409,9 @@ fn confirmation(ui: &mut egui::Ui, s: &MediaToolsState, confirm: &Confirm, actio
         }
         if !plan.size.is_empty() {
             ui.label(kit::text(format!("Size: {}", plan.size), font::small(), t.muted));
+        }
+        if !plan.commands.is_empty() {
+            ui.add(egui::Label::new(kit::text(craftcrew_proto::deps::step_limit_note(), font::small(), t.muted)).wrap());
         }
         if plan.opens_terminal {
             ui.add(
@@ -638,6 +646,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 dep_row(ui, &s, row, i + 1 == rows.len(), actions);
             }
         });
+        // How long a media tool may work in the background (`[media] job_minutes`).
+        line(ui);
+        egui::Frame::NONE.inner_margin(Margin::symmetric(20, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            crate::settings_screen::setting(ui, JOB_LIMIT, Some(JOB_LIMIT_HELP), true, |ui| {
+                crate::settings_screen::number(ui, &mut state.settings, JOB_LIMIT_KEY, 1..=1440, " min", actions);
+            });
+        });
     });
     if state.media_tools.reveal > 0 {
         state.media_tools.reveal -= 1;
@@ -661,7 +677,8 @@ pub fn session_note(ui: &mut egui::Ui, state: &mut UiState, session: &str, actio
         return;
     }
     ui.add_space(4.0);
-    let message = format!("Not on this computer: {}. The agent cannot cut, caption or export video without it.", state.media_tools.titles(&wanted));
+    let them = if wanted.len() == 1 { "it" } else { "them" };
+    let message = format!("Not on this computer: {}. The skills of this message need {them}.", state.media_tools.titles(&wanted));
     if kit::hint_line(ui, Tone::Warning, Icon::Alert, message, Some("Install")) {
         actions.push(Action::Deps(DepsCall::Prepare(wanted)));
         state.screen = Screen::Settings;

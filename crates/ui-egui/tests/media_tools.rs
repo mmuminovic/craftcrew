@@ -14,7 +14,9 @@ use craftcrew_proto::deps::{DepId, DepInstallDone, DepInstalled, DepPlan, DepPro
 use craftcrew_proto::ipc::{PROTOCOL_VERSION, Push};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
-use craftcrew_ui_egui::media_tools_view::{self, CHECK, CONFIRM, Confirm, DepsEvent, EXACTLY, Installing, Outcome, SUBTITLE, TITLE};
+use craftcrew_ui_egui::media_tools_view::{
+    self, CHECK, CONFIRM, Confirm, DepsEvent, EXACTLY, Installing, JOB_LIMIT, JOB_LIMIT_KEY, Outcome, SUBTITLE, TITLE,
+};
 use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -147,6 +149,7 @@ fn the_rows_say_what_is_missing_and_what_installing_would_run() {
     press(&mut h, "Install all missing (4)");
     h.get_by_label("Install FFmpeg (full build), Media tool pack (ffmpeg-skill), Speech to text (whisper.cpp) and Speech model?");
     h.get_by_label(EXACTLY);
+    h.get_by_label("A step that takes longer than 60 minutes is stopped; what was installed before it stays.");
     h.get_by_label("brew install ffmpeg-full");
     h.get_by_label("https://registry.npmjs.org/ffmpeg-skill/-/ffmpeg-skill-4.40.11.tgz");
     h.get_by_label("brew install whisper-cpp");
@@ -254,7 +257,11 @@ impl Handler for FakeDaemon {
             "hello" => Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": 1})),
             "tasks.list" | "apps.list" | "agents.limits" | "skills.list" | "agents.models" => Ok(json!([])),
             "doctor" => Ok(json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
-            "config.all" => Ok(json!({"path": "/h/config.toml", "config": {"default_agent": "claude", "default_permission": "standard"}})),
+            "config.all" => Ok(json!({
+                "path": "/h/config.toml",
+                "config": {"default_agent": "claude", "default_permission": "standard", "media": {"skill_dir": "", "job_minutes": 120}}
+            })),
+            "config.set" => Ok(json!({"key": params["key"], "value": params["value"]})),
             "deps.list" | "deps.check" => Ok(json!(*self.rows.lock().unwrap())),
             "deps.prepare" => {
                 let ids = ids()?;
@@ -338,6 +345,47 @@ fn an_install_goes_through_the_daemon_only_after_the_user_agreed() {
     assert!(h.state().state.media_tools.outcomes.is_empty(), "what the last install said is cleared by a new check");
 }
 
+/// `[media] job_minutes` is a setting of the group: shown under the rows, saved through
+/// `config.set` when the drag ends.
+#[test]
+fn the_limit_of_a_background_media_job_is_set_in_the_group() {
+    let (_dir, daemon, _go_on, mut h) = with_a_daemon();
+    let saved =
+        |daemon: &FakeDaemon| daemon.asked.lock().unwrap().iter().filter(|(m, _)| m == "config.set").map(|(_, p)| p.clone()).collect::<Vec<_>>();
+    h.state_mut().state.screen = Screen::Settings;
+    until(&mut h, "the rows", |a| a.state.media_tools.rows.is_some() && a.state.settings.config.is_some());
+    shown(&mut h);
+    // Under the rows of the group, with what it means.
+    let label = h.get_by_label(JOB_LIMIT).rect();
+    let title = h.get_by_label(TITLE).rect();
+    let last_row = h.get_by_label("Homebrew").rect();
+    assert!(label.top() > last_row.bottom() && label.top() > title.bottom(), "{label:?} {last_row:?}");
+    h.get_by_label_contains("is stopped when it works longer than this");
+    let field = h.query_all_by_role(Role::SpinButton).find(|n| n.accesskit_node().numeric_value() == Some(120.0)).unwrap().rect();
+    assert!((field.center().y - label.center().y).abs() < 30.0, "the number is on the setting's row: {field:?} {label:?}");
+
+    // Dragged to the right: saved when the drag ends, not while dragging.
+    let at = field.center();
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.event(egui::Event::PointerMoved(at));
+    h.event(button(at, true));
+    h.run_steps(1);
+    for dx in [10.0, 20.0, 30.0, 40.0, 50.0] {
+        h.event(egui::Event::PointerMoved(at + egui::vec2(dx, 0.0)));
+        h.run_steps(1);
+    }
+    assert!(saved(&daemon).is_empty(), "not while dragging");
+    h.event(button(at + egui::vec2(50.0, 0.0), false));
+    until(&mut h, "the limit saved", |_| !saved(&daemon).is_empty());
+    let [sent] = saved(&daemon).try_into().unwrap();
+    assert_eq!(sent["key"], JOB_LIMIT_KEY);
+    let minutes: u64 = sent["value"].as_str().unwrap().parse().unwrap();
+    assert!((121..=1440).contains(&minutes), "{minutes}");
+    until(&mut h, "said beside the field", |a| a.state.settings.results.contains_key(JOB_LIMIT_KEY));
+    h.run_steps(2);
+    h.get_by_label(&format!("Saved: {minutes}"));
+}
+
 #[test]
 fn a_session_whose_message_needs_a_missing_tool_offers_to_install_it() {
     let mut h = harness(CraftCrewApp::demo());
@@ -353,7 +401,7 @@ fn a_session_whose_message_needs_a_missing_tool_offers_to_install_it() {
     h.state_mut().state.media_tools.wanted_in = Some(first);
     h.run_steps(3);
     // FFmpeg is there but incomplete, which the media tools can work with: only the pack is asked for.
-    h.get_by_label("Not on this computer: Media tool pack (ffmpeg-skill). The agent cannot cut, caption or export video without it.");
+    h.get_by_label("Not on this computer: Media tool pack (ffmpeg-skill). The skills of this message need it.");
     h.get_by_role_and_label(Role::Button, "Install").click();
     h.run_steps(4);
     // The question opens in Settings › Media tools; nothing runs before it is answered.

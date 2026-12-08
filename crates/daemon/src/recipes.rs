@@ -970,7 +970,9 @@ fn tool(w: &StepWork<'_>) -> StepEnd {
             let (done, of) = (u64::try_from(n).ok(), u64::try_from(total).ok());
             crate::app_calls::record_event(w.d, &task.id, AgentEvent::Progress { text, done, total: of });
         }
-        let result = crate::hub::for_task(w.d, &task.id).map(|(hub, mut backend)| hub.call(&mut backend, &name, &arguments));
+        // Nobody waits for an answer here: what would need the user's approval is refused.
+        let result = crate::hub::for_task(w.d, &task.id)
+            .map(|(hub, mut backend)| hub.without_asking("a recipe's tool step").call(&mut backend, &name, &arguments));
         let label = each.map(|e| format!("{e}: ")).unwrap_or_default();
         match result {
             Ok(r) => {

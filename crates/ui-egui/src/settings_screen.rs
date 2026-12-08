@@ -78,7 +78,7 @@ pub(crate) fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: 
 
 /// One setting: its label with its help under it on the left, `control` on the right; a thin line
 /// under it unless `last`.
-fn setting(ui: &mut egui::Ui, label: &str, help: Option<&str>, last: bool, control: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+pub(crate) fn setting(ui: &mut egui::Ui, label: &str, help: Option<&str>, last: bool, control: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     let t = TOKENS;
     let response = ui
         .horizontal(|ui| {
@@ -125,7 +125,14 @@ fn result(ui: &mut egui::Ui, s: &SettingsState, key: &str) {
 }
 
 /// A whole number saved when the field is left (or a drag ends).
-fn number(ui: &mut egui::Ui, s: &mut SettingsState, key: &str, range: std::ops::RangeInclusive<u64>, suffix: &str, actions: &mut Vec<Action>) {
+pub(crate) fn number(
+    ui: &mut egui::Ui,
+    s: &mut SettingsState,
+    key: &str,
+    range: std::ops::RangeInclusive<u64>,
+    suffix: &str,
+    actions: &mut Vec<Action>,
+) {
     let saved = s.number(key).unwrap_or(*range.start());
     let mut value: u64 = s.drafts.get(key).and_then(|d| d.parse().ok()).unwrap_or(saved);
     let before = value;

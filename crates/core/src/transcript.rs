@@ -1,6 +1,6 @@
 //! The rules of the hub's `transcribe` (speech of a recording as an `.srt`, a `.words.json` and a
 //! `.txt`; the daemon runs `ffmpeg` and `whisper-cli` for it; whether a call may run is decided
-//! like a media tool's, by `Policy::media`), and of handing such words to
+//! like a media tool's, by `Hub::tool_allowed_as`), and of handing such words to
 //! FilmCraft: `transcript.set` whose `transcript` names a `.words.json` is sent with the words
 //! themselves, in FilmCraft's ticks ([`craftcrew_proto::transcript::film_transcript`]).
 
@@ -106,7 +106,7 @@ fn name(given: Option<&str>, source: &Path) -> Result<String, String> {
 
 /// The call's arguments checked: `path` absolute, or relative to the first of `bases` that has
 /// it. Where the recording may be is not decided here: [`inside`] says whether it is in the
-/// folders the task may read, and the policy (`Policy::media`) what follows from it.
+/// folders the task may read, and the hub's gate (`Hub::tool_allowed_as`) what follows from it.
 pub fn args(path: &str, given_language: Option<&str>, given_name: Option<&str>, bases: &[&Path]) -> Result<TranscribeArgs, String> {
     let source = file(path, bases, None, "the video or sound file to transcribe")?;
     Ok(TranscribeArgs { language: language(given_language)?, name: name(given_name, &source)?, source })

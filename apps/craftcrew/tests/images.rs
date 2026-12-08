@@ -345,10 +345,12 @@ fn develop_and_an_action_list_run_their_programs() {
         .find(|t| t.prompt.contains("play ") && t.permission == PermissionMode::Standard)
         .unwrap();
     let approvals = db(&s).with(|c| list_approvals(c, &asked.id)).unwrap();
+    // The question is about the tool itself (the batch needs no window of the app), in the batch's own words.
     assert_eq!(
-        approvals.iter().map(|a| (a.subject.app(), a.action.as_str())).collect::<Vec<_>>(),
-        [(Some(CraftApp::PhotoCraft), "images_batch.actions")]
+        approvals.iter().map(|a| (a.subject.clone(), a.action.as_str())).collect::<Vec<_>>(),
+        [(craftcrew_proto::subject::Subject::tool("images_batch"), "images_batch.actions")]
     );
+    assert!(approvals[0].reason.as_deref().is_some_and(|r| r.ends_with("(`images_batch`)")), "{:?}", approvals[0].reason);
     // Allowed: it runs, and the file that fails is a row with the program's own reason.
     let out = s.craftcrew(&[&line[..], &["--dangerously-skip-permissions"]].concat());
     assert_eq!(out.status.code(), Some(5), "{out:?}");
