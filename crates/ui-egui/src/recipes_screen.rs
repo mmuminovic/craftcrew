@@ -67,6 +67,8 @@ pub struct Editor {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecipesState {
     pub list: Option<Vec<RecipeEntry>>,
+    /// Why the last `recipes.list` failed, in plain words; `None` once one worked.
+    pub load_error: Option<String>,
     /// The list is to be asked for (again).
     pub dirty: bool,
     pub selected: Option<String>,
@@ -95,6 +97,7 @@ impl Default for RecipesState {
     fn default() -> Self {
         Self {
             list: None,
+            load_error: None,
             dirty: true,
             selected: None,
             vars: BTreeMap::new(),
@@ -216,7 +219,17 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         }
     });
     let Some(list) = state.recipes.list.clone() else {
-        ui.label(kit::text("Loading recipes…", font::body(), t.muted));
+        match state.recipes.load_error.clone() {
+            Some(error) => {
+                if kit::load_error(ui, &error) {
+                    state.recipes.load_error = None;
+                    state.recipes.dirty = true;
+                }
+            }
+            None => {
+                ui.label(kit::text("Loading recipes…", font::body(), t.muted));
+            }
+        }
         return;
     };
     if state.recipes.run.is_some() {

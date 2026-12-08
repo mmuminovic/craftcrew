@@ -209,7 +209,17 @@ fn content(ui: &mut egui::Ui, state: &mut UiState) {
     }
     ui.add_space(12.0);
     let Some(page) = state.history.result.clone() else {
-        ui.label(kit::text("Loading tasks…", font::body(), t.muted));
+        match state.history.error.clone() {
+            Some(error) => {
+                if kit::load_error(ui, &error) {
+                    state.history.error = None;
+                    state.history.dirty = true;
+                }
+            }
+            None => {
+                ui.label(kit::text("Loading tasks…", font::body(), t.muted));
+            }
+        }
         return;
     };
     if page.tasks.is_empty() {

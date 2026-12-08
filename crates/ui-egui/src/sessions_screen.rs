@@ -45,6 +45,8 @@ const APPROVALS_MAX_HEIGHT: f32 = 320.0;
 pub struct SessionsState {
     /// `sessions.list`, the one used last first; `None` until loaded.
     pub list: Option<Vec<SessionSummary>>,
+    /// Why the last `sessions.list` failed, in plain words; `None` once one worked.
+    pub list_error: Option<String>,
     /// The open session; `None`: a new one, made by the next message.
     pub open: Option<String>,
     /// The open session, once loaded.
@@ -576,11 +578,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     // The composer under the chat (drawn while the open session is still in the state, which
     // "Send" checks).
     if state.connection.shows_content() {
-        egui::Panel::bottom("craftcrew-composer")
+        let composer = egui::Panel::bottom("craftcrew-composer")
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE.inner_margin(margin(10, 16)))
             .show(ui, |ui| crate::prompt_bar::composer(ui, state, actions));
+        // The notices stay above it: nothing may cover Send.
+        state.composer_top = Some(composer.response.rect.top());
     }
     let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
     egui::CentralPanel::default().frame(Frame::NONE.inner_margin(margin(22, 0))).show(ui, |ui| match view.as_mut() {
@@ -685,7 +689,18 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
     ui.add_space(12.0);
     let Some(sessions) = sessions else {
-        ui.label(kit::text("Loading…", font::small(), t.muted));
+        // Not loaded: it is on its way, or it failed and says so (with a way to ask again).
+        match state.sessions.list_error.clone() {
+            Some(error) => {
+                if kit::load_error(ui, &error) {
+                    state.sessions.list_error = None;
+                    state.sessions.dirty = true;
+                }
+            }
+            None => {
+                ui.label(kit::text("Loading…", font::small(), t.muted));
+            }
+        }
         return;
     };
     if sessions.is_empty() {

@@ -129,7 +129,7 @@ fn dangerous_runs_are_in_sight_and_stop_all_asks_first() {
     h.get_by_label("Stop all tasks (2)?");
     assert!(!daemon.asked.lock().unwrap().contains(&"tasks.cancel_all".to_owned()));
     h.get_by_role_and_label(Role::Button, "Stop all (2)").click();
-    until(&mut h, "stopped", |a| a.state.notice.as_deref() == Some("Tasks stopped: 2."));
+    until(&mut h, "stopped", |a| a.state.notices.last_text() == Some("Tasks stopped: 2."));
     handle.stop();
 }
 

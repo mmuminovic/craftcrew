@@ -841,6 +841,22 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, help: &str) {
     });
 }
 
+/// A list that could not be loaded, in the list's own place: what did not work (`error`, in plain
+/// words) and "Retry". Returns `true` when Retry was clicked.
+pub fn load_error(ui: &mut Ui, error: &str) -> bool {
+    let t = TOKENS;
+    let mut retry = false;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.horizontal_top(|ui| {
+            icons::show(ui, Icon::Alert, 16.0, t.danger);
+            ui.add(egui::Label::new(text(error, font::body(), t.danger_text)).wrap());
+        });
+        retry = ui.add(Button::secondary("Retry").icon(Icon::Refresh).small()).on_hover_text("Asks the daemon again.").clicked();
+    });
+    retry
+}
+
 // ---- tiles ------------------------------------------------------------------------------------
 
 /// The two letters of an app (`Vc`).

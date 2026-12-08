@@ -82,6 +82,19 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             ctx.request_repaint();
             ok(state(app, ctx))
         }
+        // A notice as the window itself would show one (`tone`: ok, info or error; `details`
+        // only with an error), to look at the notices without making something fail.
+        "ui.notify" => {
+            let Some(text) = s("text").filter(|t| !t.is_empty()) else { return err("`text` is missing") };
+            match s("tone").unwrap_or("info") {
+                "ok" => app.state.notices.ok(text),
+                "info" => app.state.notices.info(text),
+                "error" => app.state.notices.error(text, s("details").map(str::to_owned)),
+                other => return err(format!("unknown tone `{other}`")),
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx)["notices"].clone())
+        }
         "ui.prompt" => {
             if let Some(text) = s("text") {
                 app.state.prompt.text = text.to_owned();
@@ -222,6 +235,11 @@ mod tests {
         assert_eq!(r["result"]["screen"], "updates");
         assert_eq!(run(&mut app, "ui.set", json!({"screen": "x"}))["ok"], false);
         assert!(run(&mut app, "no.method", json!({}))["error"].as_str().unwrap().contains("unknown method"));
+        // A notice put there from outside, to look at it.
+        let r = run(&mut app, "ui.notify", json!({"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}));
+        assert_eq!(r["result"], json!([{"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}]));
+        assert_eq!(run(&mut app, "ui.notify", json!({"tone": "loud", "text": "x"}))["ok"], false);
+        assert_eq!(run(&mut app, "ui.notify", json!({}))["ok"], false);
     }
 
     #[test]

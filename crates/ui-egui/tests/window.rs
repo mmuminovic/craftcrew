@@ -106,7 +106,7 @@ fn connected_with_badges_and_running_tasks() {
     h.run();
     assert_eq!(h.state().state.dialog, Some(craftcrew_ui_egui::state::Dialog::StopAll));
     h.get_by_label("Stop all tasks (1)?");
-    assert_eq!(h.state().state.notice, None);
+    assert!(h.state().state.notices.is_empty());
     h.get_by_role_and_label(Role::Button, "Cancel").click();
     h.run();
     assert_eq!(h.state().state.dialog, None);
@@ -115,5 +115,6 @@ fn connected_with_badges_and_running_tasks() {
     h.run();
     h.get_by_role_and_label(Role::Button, "Stop all (1)").click();
     h.run();
-    assert_eq!(h.state().state.notice.as_deref(), Some("The daemon is not connected."));
+    assert_eq!(h.state().state.notices.last_text(), Some("The daemon is not connected."));
+    h.get_by_label("The daemon is not connected.");
 }

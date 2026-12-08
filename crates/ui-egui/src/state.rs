@@ -489,6 +489,8 @@ pub struct HistoryState {
     pub stats: Option<TaskStats>,
     /// The filters changed (or tasks did): to ask again.
     pub dirty: bool,
+    /// Why the last `tasks.history` failed, in plain words; `None` once one worked.
+    pub error: Option<String>,
 }
 
 impl Default for HistoryState {
@@ -507,6 +509,7 @@ impl Default for HistoryState {
             result: None,
             stats: None,
             dirty: true,
+            error: None,
         }
     }
 }
@@ -867,8 +870,12 @@ pub struct UiState {
     pub apps: Vec<AppStatus>,
     /// Newest first.
     pub tasks: Vec<TaskSummary>,
-    /// The last error of something the window asked for.
-    pub notice: Option<String>,
+    /// What the window has to say about what it asked for: errors (they stay) and short
+    /// confirmations (they leave by themselves).
+    pub notices: crate::notices::Notices,
+    /// Where the Sessions screen's composer began in the last frame (its top, in points): the
+    /// notices sit above it there.
+    pub composer_top: Option<f32>,
     /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
@@ -905,6 +912,8 @@ pub struct UiState {
     pub history: HistoryState,
     /// The audit log, once loaded.
     pub audit: Option<Vec<AuditRecord>>,
+    /// Why the audit log could not be loaded, in plain words (the screen shows it with "Retry").
+    pub audit_error: Option<String>,
     pub audit_filter: crate::audit_screen::AuditFilter,
     /// The Transfer screen.
     pub transfer: crate::transfer_screen::TransferState,
@@ -946,13 +955,41 @@ impl UiState {
         Self { connection: Connection::Unavailable(why.into()), ..Self::default() }
     }
 
+    /// A request failed. A list that has nothing to show yet says so in its own place, with
+    /// "Retry" (it would otherwise read "Loading…" for good); everything else is a notice.
+    fn failed(&mut self, method: &str, error: &str) {
+        let text = crate::notices::failure_text(method, error);
+        let in_place = match method {
+            "sessions.list" => {
+                self.sessions.list_error = Some(text);
+                self.sessions.list.is_none()
+            }
+            "recipes.list" => {
+                self.recipes.load_error = Some(text);
+                self.recipes.list.is_none()
+            }
+            "tasks.history" => {
+                self.history.error = Some(text);
+                self.history.result.is_none()
+            }
+            "audit.list" => {
+                self.audit_error = Some(text);
+                self.audit.as_ref().is_none_or(Vec::is_empty)
+            }
+            _ => false,
+        };
+        if !in_place {
+            self.notices.failed(method, error);
+        }
+    }
+
     pub fn apply(&mut self, event: LinkEvent) {
         match event {
             LinkEvent::Connecting => self.connection = Connection::Connecting,
             LinkEvent::Starting => self.connection = Connection::Starting,
             LinkEvent::Connected(hello) => {
                 self.connection = Connection::Connected { version: hello.version, pid: hello.pid };
-                self.notice = None;
+                self.notices.clear();
             }
             LinkEvent::Unavailable(why) => self.connection = Connection::Unavailable(why),
             LinkEvent::Doctor(report) => {
@@ -1064,9 +1101,9 @@ impl UiState {
             },
             LinkEvent::TaskError { task_id, error } => match self.detail.as_mut().filter(|d| d.id() == task_id) {
                 Some(d) => d.message = Some((false, error)),
-                None => self.notice = Some(error),
+                None => self.notices.error(error, None),
             },
-            LinkEvent::Failed { method, error } => self.notice = Some(format!("{method}: {error}")),
+            LinkEvent::Failed { method, error } => self.failed(&method, &error),
             LinkEvent::Shot { app, path } => {
                 self.shots.entry(app).or_insert(path);
             }
@@ -1108,9 +1145,15 @@ impl UiState {
                     self.catalogs.insert(agent, Catalog::Failed(e));
                 }
             },
-            LinkEvent::Notice(text) => self.notice = Some(text),
-            LinkEvent::Audit(records) => self.audit = Some(records),
-            LinkEvent::History(page) => self.history.result = Some(page),
+            LinkEvent::Notice(text) => self.notices.ok(text),
+            LinkEvent::Audit(records) => {
+                self.audit = Some(records);
+                self.audit_error = None;
+            }
+            LinkEvent::History(page) => {
+                self.history.result = Some(page);
+                self.history.error = None;
+            }
             LinkEvent::Stats(stats) => self.history.stats = Some(stats),
             LinkEvent::Settings { path, config, limits, skills } => {
                 self.settings.path = Some(path);
@@ -1189,6 +1232,7 @@ impl UiState {
             }
             LinkEvent::Recipes(list) => {
                 self.recipes.list = Some(list);
+                self.recipes.load_error = None;
             }
             LinkEvent::RecipePreview(result) => {
                 self.recipes.busy = false;
@@ -1225,7 +1269,10 @@ impl UiState {
             }
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
-            LinkEvent::Sessions(list) => self.sessions.list = Some(list),
+            LinkEvent::Sessions(list) => {
+                self.sessions.list = Some(list);
+                self.sessions.list_error = None;
+            }
             LinkEvent::SessionLoaded(result) => {
                 // A session just opened: the composer takes what its messages were sent with.
                 if let Ok(info) = &result
@@ -1692,7 +1739,8 @@ impl UiState {
             })).collect::<Vec<_>>(),
             "apps": self.apps.iter().map(|a| json!({"app": a.app, "state": a.state, "version": a.version})).collect::<Vec<_>>(),
             "tasks": {"total": self.tasks.len(), "active": self.active_tasks()},
-            "notice": self.notice,
+            "notice": self.notices.last_text(),
+            "notices": self.notices.iter().map(|n| json!({"tone": n.tone.id(), "text": n.text, "details": n.details})).collect::<Vec<_>>(),
             "prompt": {
                 "text": self.prompt.text,
                 "apps": self.prompt.apps,
@@ -1921,9 +1969,16 @@ mod tests {
         let mut s = UiState::unavailable("no craftcrew");
         assert_eq!(s.to_json()["daemon"]["state"], "unavailable");
         s.apply(LinkEvent::Failed { method: "tasks.cancel_all".into(), error: "x".into() });
-        assert_eq!(s.notice.as_deref(), Some("tasks.cancel_all: x"));
+        s.apply(LinkEvent::Failed { method: "sessions.rename".into(), error: "no such session".into() });
+        // Two failures are two notices, in plain words; what the daemon said is kept for "Details".
+        assert_eq!(s.notices.texts(), ["Could not stop the tasks: x.", "Could not rename the session: no such session."]);
+        assert_eq!(s.notices.iter().next().and_then(|n| n.details.as_deref()), Some("tasks.cancel_all: x"));
+        assert_eq!(s.to_json()["notice"], "Could not rename the session: no such session.");
+        assert_eq!(s.to_json()["notices"][0]["tone"], "error");
+        s.apply(LinkEvent::Notice("Tasks stopped: 2.".into()));
+        assert_eq!(s.notices.last().map(|n| n.tone), Some(crate::notices::NoticeTone::Ok));
         s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
-        assert!(s.connection.is_connected() && s.notice.is_none());
+        assert!(s.connection.is_connected() && s.notices.is_empty());
         assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
     }
 }

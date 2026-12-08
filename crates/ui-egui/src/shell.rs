@@ -166,7 +166,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     let margin = if edge_to_edge { Margin::ZERO } else { Margin { left: 24, right: 24, top: 20, bottom: 16 } };
     egui::CentralPanel::default().frame(Frame::NONE.fill(t.bg).inner_margin(margin)).show(ui, |ui| screen(ui, state, thumbs, markdown, &mut actions));
     search_results(ui.ctx(), state);
-    notice(ui.ctx(), state);
+    notices(ui.ctx(), state);
     crate::apps_screen::dialog(ui.ctx(), state, &mut actions);
     actions
 }
@@ -704,27 +704,76 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
     }
 }
 
-/// The last notice (a failed request, a hint) as a toast at the bottom right, until dismissed.
-fn notice(ctx: &egui::Context, state: &mut UiState) {
+/// How wide a notice's inside is.
+const NOTICE_WIDTH: f32 = 380.0;
+
+/// The notices at the bottom right, the newest lowest: what was done (green, leaves by itself),
+/// something to know (leaves by itself) and errors (red, until dismissed, with what the daemon
+/// said under "Details").
+fn notices(ctx: &egui::Context, state: &mut UiState) {
+    use crate::notices::NoticeTone;
     let t = TOKENS;
-    let Some(text) = state.notice.clone() else { return };
-    let mut close = false;
-    egui::Area::new(egui::Id::new("craftcrew-notice")).order(egui::Order::Foreground).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -20.0)).show(
+    // The ones whose time is over go; the window wakes when the next one is due.
+    if let Some(left) = state.notices.expire(std::time::Instant::now()) {
+        ctx.request_repaint_after(left);
+    }
+    if state.notices.is_empty() {
+        return;
+    }
+    let shown: Vec<crate::notices::Notice> = state.notices.iter().cloned().collect();
+    let (mut dismiss, mut toggle) = (None, None);
+    // At the bottom right; on the Sessions screen above the composer, so Send is never covered.
+    let composer = state.composer_top.filter(|_| state.screen == Screen::Sessions && state.connection.shows_content());
+    let up = composer.map_or(20.0, |top| (ctx.content_rect().bottom() - top).max(0.0) + 8.0);
+    egui::Area::new(egui::Id::new("craftcrew-notices")).order(egui::Order::Foreground).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -up)).show(
         ctx,
         |ui| {
-            kit::popup().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                ui.set_max_width(420.0);
-                ui.horizontal(|ui| {
-                    icons::show(ui, Icon::Info, 16.0, t.warn);
-                    ui.add(egui::Label::new(kit::text(&text, font::body(), t.text)).wrap());
-                    if ui.add(kit::IconButton::new(Icon::X, "Dismiss").size(24.0)).clicked() {
-                        close = true;
-                    }
-                });
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                for n in &shown {
+                    let (icon, color, name) = match n.tone {
+                        NoticeTone::Ok => (Icon::CheckCircle, t.ok, "Done"),
+                        NoticeTone::Info => (Icon::Info, t.info, "Note"),
+                        NoticeTone::Error => (Icon::Alert, t.danger, "Error"),
+                    };
+                    let frame = kit::popup().inner_margin(Margin::symmetric(14, 10));
+                    let frame = if n.tone == NoticeTone::Error { frame.stroke(Stroke::new(1.0, mix(t.danger, t.panel, 0.45))) } else { frame };
+                    frame.show(ui, |ui| {
+                        // Every notice is as wide as the next: the tone, the words, "Dismiss".
+                        ui.set_width(NOTICE_WIDTH);
+                        ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
+                        // Left to right whatever the stack's own alignment is.
+                        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                            icons::show(ui, icon, 16.0, color).on_hover_text(name);
+                            let text = if n.times > 1 { format!("{} (×{})", n.text, n.times) } else { n.text.clone() };
+                            ui.vertical(|ui| {
+                                ui.set_width(NOTICE_WIDTH - 16.0 - 24.0 - 20.0);
+                                ui.add(egui::Label::new(kit::text(&text, font::body(), t.text)).wrap());
+                                if let Some(details) = &n.details {
+                                    let word = if n.expanded { "Hide details" } else { "Details" };
+                                    ui.spacing_mut().button_padding = vec2(0.0, 2.0);
+                                    let link = egui::Button::new(kit::text(word, font::small(), t.muted).underline()).frame(false);
+                                    if ui.add(link).on_hover_text("What the daemon said, as it said it.").clicked() {
+                                        toggle = Some(n.id);
+                                    }
+                                    if n.expanded {
+                                        ui.add(egui::Label::new(kit::text(details, font::mono(), t.faint)).wrap().selectable(true));
+                                    }
+                                }
+                            });
+                            if ui.add(kit::IconButton::new(Icon::X, "Dismiss").size(24.0)).clicked() {
+                                dismiss = Some(n.id);
+                            }
+                        });
+                    });
+                }
             });
         },
     );
-    if close {
-        state.notice = None;
+    if let Some(n) = toggle.and_then(|id| state.notices.get_mut(id)) {
+        n.expanded = !n.expanded;
+    }
+    if let Some(id) = dismiss {
+        state.notices.dismiss(id);
     }
 }

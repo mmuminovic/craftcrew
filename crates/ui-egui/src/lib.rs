@@ -17,6 +17,7 @@ pub mod icons;
 pub mod kit;
 pub mod link;
 pub mod model_picker;
+pub mod notices;
 pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
@@ -224,7 +225,10 @@ impl CraftCrewApp {
                 };
                 match started {
                     Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                    Err(e) => self.state.notice = Some(format!("Open {app} yourself: {e}")),
+                    Err(e) => self
+                        .state
+                        .notices
+                        .error(format!("CraftCrew was updated but could not open itself again. Open {app} yourself."), Some(e.to_string())),
                 }
             }
             _ => {}
@@ -427,7 +431,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "apps.stop_started".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::StopAll => match &self.link {
                     Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
@@ -436,7 +440,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "tasks.cancel_all".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::Transfer(params) => match &self.link {
                     Some(link) => link.call("transfer", params, |r| {
@@ -1059,8 +1063,13 @@ const OPENER: &str = if cfg!(target_os = "macos") {
 
 fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
-        state.notice = Some(format!("{}: {e}", tool.display()));
+        could_not_open(state, tool, &e);
     }
+}
+
+/// The system's opener did not start: said in plain words, the program and its error in "Details".
+fn could_not_open(state: &mut UiState, tool: &std::path::Path, e: &std::io::Error) {
+    state.notices.error("Could not open it: the system's file manager did not start.", Some(format!("{}: {e}", tool.display())));
 }
 
 /// `path` selected in its folder: `open -R` on macOS, `explorer /select,` on Windows; elsewhere the
@@ -1073,7 +1082,7 @@ fn reveal(tool: &std::path::Path, path: &str, state: &mut UiState) {
         use std::os::windows::process::CommandExt as _;
         // Explorer reads `/select,"<path>"` itself; quoting the whole argument, as `arg` does, breaks it.
         if let Err(e) = std::process::Command::new(tool).raw_arg(format!("/select,\"{path}\"")).spawn() {
-            state.notice = Some(format!("{}: {e}", tool.display()));
+            could_not_open(state, tool, &e);
         }
     }
     #[cfg(not(any(target_os = "macos", windows)))]

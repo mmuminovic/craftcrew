@@ -277,6 +277,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     });
     ui.data_mut(|d| d.insert_temp(search_id, query.clone()));
     ui.add_space(14.0);
+    if let Some(error) = state.audit_error.clone().filter(|_| state.audit.as_ref().is_none_or(Vec::is_empty)) {
+        // Nothing to show and the last ask failed: say so; "Retry" asks again.
+        if kit::load_error(ui, &error) {
+            state.audit_error = None;
+            state.audit = None;
+        }
+        return;
+    }
     if state.audit.is_none() {
         ui.label(kit::text("Loading the audit log…", font::body(), t.muted));
         return;
