@@ -336,7 +336,31 @@ pub fn get(d: &Daemon, id: &str) -> Result<SessionInfo, String> {
     }
     let mut summary = summary_of(&s, &tasks);
     summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
-    Ok(SessionInfo { summary, messages })
+    Ok(SessionInfo { summary, messages, handoff: handoff_of(&s, &tasks) })
+}
+
+/// `sessions.handoff {id}`: the clips the session asked the user to make in a tool of their own
+/// and what is in its inbox (`assets/takes/`); `None`: it hands nothing over. Cheap enough to
+/// ask every few seconds while the user brings their clips.
+pub fn handoff(d: &Daemon, id: &str) -> Result<Option<craftcrew_proto::handoff::SessionHandoff>, String> {
+    let s = session(d, id)?;
+    let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+    Ok(handoff_of(&s, &tasks))
+}
+
+/// The session's hand-off ([`craftcrew_core::handoff`]): a take is new when it came after the
+/// last message started, and "Continue with these takes" is offered once that message is over.
+/// The inbox is made when clips are asked for, so "Reveal folder" has a folder to show.
+fn handoff_of(s: &Session, tasks: &[Task]) -> Option<craftcrew_proto::handoff::SessionHandoff> {
+    let last = tasks.last();
+    let handoff = craftcrew_core::handoff::read(&s.workdir, last.map(|t| t.created_at), last.is_none_or(|t| t.state.is_terminal()))?;
+    if handoff.expected > 0 {
+        let inbox = craftcrew_core::layout::takes_dir(&s.workdir);
+        if let Err(e) = std::fs::create_dir_all(&inbox) {
+            log::warn!("session {}: cannot make {}: {e}", s.id, inbox.display());
+        }
+    }
+    Some(handoff)
 }
 
 /// `sessions.answer {id, task?}`: the message `task` is a part of (none: the session's last one)

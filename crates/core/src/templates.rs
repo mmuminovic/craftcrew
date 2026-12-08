@@ -342,7 +342,13 @@ pub fn note(t: &Template, who: NoteFor, first: bool) -> String {
         text.push_str(
             "- The brief has prompts for an AI image or video tool. CraftCrew makes no picture or video from a prompt: write those prompts \
              to a file for the user, build in the apps everything that can be built there, and say plainly in your answer what the user \
-             still has to generate, with which prompt, and where to put the result.\n",
+             still has to generate, with which prompt, and where to put the result.\n\
+             - What the user has to generate goes into `handoff.md`, one section per clip or still: a heading that starts with the name \
+             its file gets (`## clip01 — <what it shows>`), a line with the tool's settings and the start frame, and the whole prompt in \
+             a fenced block marked `prompt`, exactly as it is to be pasted. The user puts the results in `assets/takes/` in the session's \
+             folder, named as their section (`clip01.mp4`, `clip01_takeB.mp4`): say so at the top of `handoff.md` and in your answer. \
+             Where the brief names `takes/`, it is that folder. CraftCrew counts the files there against the sections and offers the \
+             user to continue once they are in; never write into `assets/takes/` yourself.\n",
         );
     }
     text.push_str("- Write the copy in the language of the user's words unless they ask for another one.\n");

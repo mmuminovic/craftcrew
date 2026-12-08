@@ -125,6 +125,7 @@ fn hello_status_and_permissions() {
             "sessions.create",
             "sessions.delete",
             "sessions.get",
+            "sessions.handoff",
             "sessions.list",
             "sessions.rename",
             "sessions.send",

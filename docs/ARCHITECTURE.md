@@ -910,6 +910,32 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     (`render_html`), and the answer carries the path, the real size and the picture itself (up to
     3 MB). Refused in the Read only mode. No browser: "No Chromium browser was found on this
     computer…", and nothing else is tried.
+- **The video hand-off** (`craftcrew_core::handoff`, `craftcrew_proto::handoff`). No CLI makes a
+  video on a subscription, so the agent writes the prompts and the user brings the clips:
+  - `handoff.md`, written by the agent anywhere in the session's folder (the one changed last
+    counts; `_declined/`, `exchange/`, `screenshots/` and hidden folders are not looked in). Each
+    clip or still to bring is a section: a heading whose first word is the name its file gets
+    (`## clip01 — the pour`), and the prompt in a fenced block marked `prompt`. The section's
+    other lines are its notes (tool, settings, start frame). Sections without such a block are
+    for people only, and a hand-off with none of them is not a video hand-off.
+  - `assets/takes/` is the inbox the hand-off names (`layout::takes_dir`; the note with every
+    `generator` template, the session's folder instructions and the skills `video-prompts` and
+    `ai-commercial` say so). A file there is a clip's take when its name starts with the clip's
+    name and ends there (`clip01.mp4`, `clip01_takeB.mov`; with two clips that fit, the longer
+    name wins). Pictures, video and sound count; hidden files, empty files and unfinished
+    downloads (`.part`, `.crdownload`, …) do not.
+  - `sessions.handoff {id}` and `SessionInfo.handoff` → `SessionHandoff {file?, inbox, clips:
+    [{id, title, prompt, notes?, takes}], other_takes, expected, received, new_takes, state:
+    waiting|new_takes|complete, status, continue_message?}`; `null` when the session asks for no
+    clip and its inbox is empty. `status` is the line for people ("Waiting for your clips (0 of
+    6)"), `prompt` is what "Copy prompt" copies, `inbox` what "Reveal folder" shows (made when
+    clips are asked for).
+  - A take is **new** when it came into the inbox after the session's last message started (the
+    later of the file's last change and of when it was put there: the inode's change time on
+    Unix, the creation time on Windows). New takes give `state: new_takes` and, once that message
+    is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
+    (the files that came in, and the clips still to come). The message it sends has then seen
+    them. Nothing is watched: the state is read from the folder when asked.
 
 ## Folders
 

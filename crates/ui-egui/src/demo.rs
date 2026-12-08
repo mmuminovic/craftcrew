@@ -682,10 +682,10 @@ fn sessions(s: &mut UiState) {
         summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
     ]);
     // The crew's session is on the list (it opens from there); the one in phases is open.
-    let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] };
+    let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer], handoff: None };
     let _ = workdir;
     s.sessions.open = Some(phased.id.clone());
-    let phased_info = SessionInfo { summary: phased, messages: phased_messages };
+    let phased_info = SessionInfo { summary: phased, messages: phased_messages, handoff: None };
     if let Ok(mut kept) = SESSIONS.lock() {
         *kept = vec![phased_info.clone(), crew];
     }

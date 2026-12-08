@@ -695,6 +695,10 @@ pub fn builtin() -> Registry {
         let SessionParams { id, .. } = params("sessions.get", p)?;
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
+    r.add("sessions.handoff", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.handoff", p)?;
+        to_value(crate::sessions::handoff(d, &id.ok_or("sessions.handoff: missing `id`")?)?)
+    });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
     r.add("sessions.answer", |d, _, p| {
         let SessionAnswerParams { id, task } = params("sessions.answer", p)?;
