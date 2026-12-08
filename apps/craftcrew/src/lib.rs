@@ -3257,7 +3257,7 @@ fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
     for a in &list {
         let when = craftcrew_core::time::utc_minute(a.created_at);
         let state = a.decision.map_or("waiting", approval_prompt::decision_label);
-        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.app.display_name(), a.reason.as_deref().unwrap_or(&a.action), state);
+        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.subject.label(), a.reason.as_deref().unwrap_or(&a.action), state);
     }
     if list.iter().any(|a| a.decision.is_none()) {
         outln!("\nAnswer: `craftcrew approve <ID>` (allow), `--deny` (deny), `--always` (always for this task).");
@@ -3282,7 +3282,7 @@ fn cmd_approve(id: i64, deny: bool, always: bool, always_command: bool) -> Resul
         "#{}: {} — {}: {}",
         done.id,
         done.decision.map_or("?", approval_prompt::decision_label),
-        done.app.display_name(),
+        done.subject.label(),
         done.reason.as_deref().unwrap_or(&done.action)
     );
     Ok(())

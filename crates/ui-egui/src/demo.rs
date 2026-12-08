@@ -317,7 +317,7 @@ pub fn session_view(info: craftcrew_proto::ipc::SessionInfo) -> crate::sessions_
 
 pub fn state() -> UiState {
     use CraftApp::*;
-    let mut s = UiState { connection: Connection::Demo, ..UiState::default() };
+    let mut s = UiState { connection: Connection::Demo, media_tools: crate::media_tools_view::demo(), ..UiState::default() };
     s.apps = vec![
         app(VectorCraft, AppState::RunningWithChannel, Some("0.9.0"), 7979),
         app(PhotoCraft, AppState::RunningWithChannel, Some("0.7.0"), 7878),
@@ -1293,12 +1293,12 @@ pub fn detail(id: &str) -> Option<TaskDetail> {
                 tool("vectorcraft", "shape.rectangle"),
                 AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
                 say("The logo is ready, now tuning the typography."),
-                AgentEvent::ApprovalNeeded { request_id: "7".into(), app: CraftApp::VectorCraft, action: "file.close".into() },
+                AgentEvent::ApprovalNeeded { request_id: "7".into(), subject: CraftApp::VectorCraft.into(), action: "file.close".into() },
             ];
             let approval = ApprovalInfo {
                 id: 7,
                 task_id: id.into(),
-                app: CraftApp::VectorCraft,
+                subject: CraftApp::VectorCraft.into(),
                 action: "file.close".into(),
                 params: json!({"document": "old-draft.svg", "discard": true}),
                 reason: Some("Closes the document \"old-draft.svg\" without saving changes.".into()),

@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::Sandbox;
+use common::{Sandbox, sandbox_with_apps};
 use craftcrew_proto::deps::DepProgress;
 use craftcrew_proto::deps::{DepId, DepState, DepStatus};
 use craftcrew_proto::ipc::DoctorReport;
@@ -290,4 +290,63 @@ fn the_users_own_copy_of_the_tool_pack_is_named_in_the_settings() {
     let found = rows(&out);
     assert_eq!(row(&found, DepId::FfmpegSkill).state, DepState::Missing);
     assert!(row(&found, DepId::FfmpegSkill).problem.as_deref().unwrap().contains("has no mcp/server.py"));
+}
+
+/// A sandbox with VectorCraft installed and the daemon started with `env` (and none of the
+/// sandbox's stand-in media programs).
+fn with_an_app(env: &[(&str, &Path)]) -> (Sandbox, craftcrew_ipc::Client) {
+    let (s, dir, _) = sandbox_with_apps();
+    craftcrew_testkit::make_fake_app_bundle(&dir, craftcrew_proto::CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.craftcrew(&["daemon", "--stop"]);
+    let (ok, _, err) = run(&s, &["daemon"], env);
+    assert!(ok, "{err}");
+    let client = craftcrew_ipc::Client::connect(&s.socket()).unwrap().with_timeout(std::time::Duration::from_secs(60));
+    (s, client)
+}
+
+#[test]
+fn a_message_whose_skill_needs_the_media_tools_says_what_is_missing_before_its_agent_starts() {
+    use craftcrew_proto::TaskState;
+    use craftcrew_proto::ipc::SessionSent;
+    use serde_json::json;
+    // Nothing of the media tools is on this computer.
+    let (s, c) = with_an_app(&[]);
+    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": ["video-editing"]})).unwrap();
+    // Said in the answer to the message itself, with its task still waiting for its turn.
+    assert_eq!(sent.task.state, TaskState::Queued);
+    assert_eq!(sent.missing_deps, [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill]);
+    assert_eq!(
+        sent.warnings,
+        ["the skill video-editing needs the media tools, and on this computer FFmpeg (full build) is missing, Python is missing, \
+          Media tool pack (ffmpeg-skill) is missing: the agent cannot cut, caption or export a video until that is installed. \
+          Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg python ffmpeg-skill`."]
+    );
+    // A template that names the skill says the same; a message that needs none of it says nothing.
+    let by_template: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "Check the export", "template": "edit-delivery-check-and-fix"})).unwrap();
+    assert_eq!(by_template.missing_deps, sent.missing_deps);
+    assert!(by_template.warnings.iter().any(|w| w.starts_with("the skill video-editing needs the media tools")), "{:?}", by_template.warnings);
+    let plain: SessionSent = c.call("sessions.send", &json!({"prompt": "Draw a logo", "skills": ["typography"]})).unwrap();
+    assert!(plain.warnings.is_empty() && plain.missing_deps.is_empty(), "{:?}", plain.warnings);
+    // Talk starts no work: nothing to warn of.
+    let talk: SessionSent = c.call("sessions.send", &json!({"prompt": "How would you cut it?", "skills": ["video-editing"], "talk": true})).unwrap();
+    assert!(talk.missing_deps.is_empty(), "{:?}", talk.warnings);
+    // The terminal says it too.
+    let (ok, _, err) = run(&s, &["session", "send", "Trim the start", "--skills", "video-editing", "--agent", "claude", "--detach"], &[]);
+    assert!(ok && err.contains("craftcrew deps install ffmpeg python ffmpeg-skill"), "{err}");
+
+    // With the three in place there is nothing to say.
+    let probe = Sandbox::new();
+    let bin = probe.tmp.path().join("deps-bin");
+    let ffmpeg = fake_ffmpeg(&bin, "9.1", FfmpegBuild::Full).unwrap();
+    let python = fake_python(&bin, "python3", "3.12.4").unwrap();
+    let pack = probe.tmp.path().join("ffmpeg-skill");
+    std::fs::create_dir_all(pack.join("mcp")).unwrap();
+    std::fs::write(pack.join("mcp/server.py"), "").unwrap();
+    std::fs::write(pack.join("package.json"), r#"{"name":"ffmpeg-skill","version":"4.40.11"}"#).unwrap();
+    let env = [("CRAFTCREW_FFMPEG", ffmpeg.as_path()), ("CRAFTCREW_PYTHON", python.as_path()), ("CRAFTCREW_FFMPEG_SKILL", pack.as_path())];
+    let (_s, c) = with_an_app(&env);
+    let sent: SessionSent = c.call("sessions.send", &json!({"prompt": "Cut the pauses out of the interview", "skills": ["video-editing"]})).unwrap();
+    assert!(sent.warnings.is_empty() && sent.missing_deps.is_empty(), "{:?}", sent.warnings);
+    drop(probe);
 }

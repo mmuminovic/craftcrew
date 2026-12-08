@@ -190,12 +190,20 @@ pub struct Daemon {
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
     methods: Vec<String>,
+    /// The daemon itself, for work that outlives the request that started it (a background
+    /// media job); set once it is shared.
+    me: std::sync::OnceLock<std::sync::Weak<Daemon>>,
 }
 
 impl Daemon {
     /// The methods the daemon answers, sorted.
     pub fn methods(&self) -> &[String] {
         &self.methods
+    }
+
+    /// The daemon as something a thread can keep, once it serves.
+    pub(crate) fn shared(&self) -> Option<Arc<Daemon>> {
+        self.me.get().and_then(std::sync::Weak::upgrade)
     }
 
     /// The lock of session `id`: whoever adds a message to a session (`sessions.send`, a task
@@ -308,6 +316,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         transcribe: transcribe::State::default(),
         settings: settings::State::default(),
         methods: registry.names(),
+        me: std::sync::OnceLock::new(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
     methods::reapply_always_on(&daemon);
@@ -315,11 +324,13 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     runner::recover(&daemon);
     recipes::recover(&daemon);
     let daemon = Arc::new(daemon);
+    let _ = daemon.me.set(Arc::downgrade(&daemon));
     let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
     log::info!("daemon started: pid {}, version {VERSION}, socket {}", std::process::id(), socket.display());
     let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
     daemon.runner.wake();
     narration::stop_preview(&daemon);
+    media::stop_all(&daemon);
     if let Some(s) = scheduler {
         let _ = s.join();
     }

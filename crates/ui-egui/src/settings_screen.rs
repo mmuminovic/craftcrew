@@ -205,6 +205,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             notifications(ui, state, actions);
         }
         per_app(ui, state, actions);
+        crate::media_tools_view::show(ui, state, actions);
         skills(ui, state, actions);
         narrator(ui, state, actions);
         // Settings › Media tools (the dependency registry's rows and installs) goes here: it is

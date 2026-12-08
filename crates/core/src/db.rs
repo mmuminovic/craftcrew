@@ -40,6 +40,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (19, include_str!("migrations/019_task_lane.sql")),
     (20, include_str!("migrations/020_session_settings.sql")),
     (21, include_str!("migrations/021_end_reason.sql")),
+    (22, include_str!("migrations/022_approval_subject.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -184,8 +185,14 @@ mod tests {
 
     #[test]
     fn migrations_are_numbered_from_one_without_gaps() {
+        // Numbers given out to work that is merged one branch at a time: one of them may be
+        // missing until its branch is in. Every other number is there, in order.
+        const RESERVED: std::ops::RangeInclusive<u32> = 21..=25;
         let versions: Vec<u32> = MIGRATIONS.iter().map(|(v, _)| *v).collect();
-        assert_eq!(versions, (1..=versions.len() as u32).collect::<Vec<_>>());
+        assert!(versions.windows(2).all(|w| w[0] < w[1]), "in order, none twice: {versions:?}");
+        let last = versions.last().copied().unwrap_or(0);
+        let missing: Vec<u32> = (1..=last).filter(|v| !versions.contains(v)).collect();
+        assert!(missing.iter().all(|v| RESERVED.contains(v)), "missing: {missing:?}");
     }
 
     #[test]
@@ -270,6 +277,74 @@ mod tests {
     }
 
     #[test]
+    fn approvals_from_before_the_tool_subject_keep_their_app_and_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("craftcrew.db");
+        {
+            // A database as version 20 left it: two requests, the newer one deleted since.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)").unwrap();
+            for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 20) {
+                conn.execute_batch(sql).unwrap();
+                conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?1, 0)", params![version]).unwrap();
+            }
+            conn.execute("INSERT INTO tasks (id, kind, apps_json, permission, prompt, state, created_at) VALUES ('t1', 'agent', '[]', 'standard', 'p', 'done', 1)", [])
+                .unwrap();
+            for action in ["app.quit", "file.close"] {
+                conn.execute(
+                    "INSERT INTO approvals (task_id, app, action, params_json, reason, decision, created_at, decided_at) VALUES ('t1', 'photocraft', ?1, '{\"save\":false}', 'why', 'approved', 5, 6)",
+                    params![action],
+                )
+                .unwrap();
+            }
+            conn.execute("DELETE FROM approvals WHERE id = 2", []).unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), latest_version());
+        db.with(|c| {
+            let old = crate::repo::get_approval(c, 1)?.unwrap();
+            assert_eq!(old.subject, craftcrew_proto::subject::Subject::App(craftcrew_proto::CraftApp::PhotoCraft));
+            assert_eq!(
+                (old.action.as_str(), old.params.clone(), old.reason.as_deref()),
+                ("app.quit", serde_json::json!({"save": false}), Some("why"))
+            );
+            assert_eq!((old.decision, old.created_at, old.decided_at), (Some(craftcrew_proto::ApprovalDecision::Approved), 5, Some(6)));
+            // A hub tool's request: no app, and a number never given before.
+            let new = crate::repo::insert_approval(
+                c,
+                &crate::repo::NewApproval {
+                    task_id: "t1".into(),
+                    subject: craftcrew_proto::subject::Subject::tool("media_run"),
+                    action: "cut.overwrite".into(),
+                    params: serde_json::json!({}),
+                    reason: None,
+                },
+            )?;
+            assert_eq!((new.id, new.subject.tool_name()), (3, Some("media_run")));
+            // Exactly one of the two is stored.
+            for (app, tool) in [("NULL", "NULL"), ("'photocraft'", "'media_run'")] {
+                let both = c.execute(
+                    &format!(
+                        "INSERT INTO approvals (task_id, app, tool, action, params_json, created_at) VALUES ('t1', {app}, {tool}, 'a', '{{}}', 1)"
+                    ),
+                    [],
+                );
+                assert!(both.is_err(), "{app} {tool}");
+            }
+            let indexes: Vec<String> = c
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'approvals' AND name LIKE 'approvals_%' ORDER BY name")?
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
+            assert_eq!(indexes, ["approvals_by_task", "approvals_pending"]);
+            // Approvals still go with their task.
+            c.execute("DELETE FROM tasks WHERE id = 't1'", [])?;
+            assert_eq!(crate::repo::get_approval(c, 1)?, None);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn migrations_are_idempotent() {
         let (tmp, db) = temp_db();
         db.migrate().unwrap();
@@ -279,7 +354,7 @@ mod tests {
         db.migrate().unwrap();
         assert_eq!(db.schema_version().unwrap(), latest_version());
         let rows: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)).unwrap();
-        assert_eq!(rows, i64::from(latest_version()));
+        assert_eq!(rows, MIGRATIONS.len() as i64);
     }
 
     #[test]

@@ -90,7 +90,7 @@ impl TaskDetail {
         self.approvals.push(ApprovalInfo {
             id: a.id,
             task_id: a.task_id,
-            app: a.app,
+            subject: a.subject,
             action: a.action,
             params: a.params,
             reason: a.reason,
@@ -109,7 +109,9 @@ impl TaskDetail {
 /// Which app an event is about, when it says.
 pub fn event_app(event: &AgentEvent) -> Option<CraftApp> {
     match event {
-        AgentEvent::Screenshot { app, .. } | AgentEvent::ApprovalNeeded { app, .. } => Some(*app),
+        AgentEvent::Screenshot { app, .. } => Some(*app),
+        // An approval of a hub tool without an app is about no app.
+        AgentEvent::ApprovalNeeded { subject, .. } => subject.app(),
         AgentEvent::ToolCall { name, input } => input
             .get("app")
             .and_then(Value::as_str)

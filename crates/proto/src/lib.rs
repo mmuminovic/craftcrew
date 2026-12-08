@@ -21,6 +21,7 @@ pub mod questions;
 pub mod results;
 pub mod settings;
 pub mod skills;
+pub mod subject;
 pub mod text;
 
 /// A value that is not one of an enum's names.
@@ -695,9 +696,12 @@ pub enum AgentEvent {
         resets_at_ms: Option<i64>,
         raw: String,
     },
+    /// A risky action waits for the user. The subject is one key: `app`, or `tool` for a hub tool
+    /// that works without an app.
     ApprovalNeeded {
         request_id: String,
-        app: CraftApp,
+        #[serde(flatten)]
+        subject: subject::Subject,
         action: String,
     },
     Error {

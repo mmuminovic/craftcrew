@@ -506,7 +506,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::Alert, 16.0, t.warn);
                 // One more picture than the message's limit asks in its own words.
-                let title = crate::generation_view::approval_title(a).unwrap_or_else(|| format!("{} wants: {}", a.app.display_name(), a.action));
+                let title = crate::generation_view::approval_title(a).unwrap_or_else(|| format!("{} wants: {}", a.subject.label(), a.action));
                 ui.label(kit::text(title, font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
             });
             if let Some(reason) = &a.reason {
@@ -534,7 +534,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 let always = ui.add(Button::ghost("Always for this task").small()).on_hover_text(format!(
                     "Allows \"{}\" in {} until this task ends, without asking.",
                     a.action,
-                    a.app.display_name()
+                    a.subject.label()
                 ));
                 if always.clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Always));
@@ -543,7 +543,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 if a.about_unreviewed() {
                     let for_good = ui.add(Button::ghost("Allow always for this command").small()).on_hover_text(format!(
                         "Allows it now and marks {}'s new command an edit, in every task and version from now on.",
-                        a.app.display_name()
+                        a.subject.label()
                     ));
                     if for_good.clicked() {
                         actions.push(Action::DecideAlwaysCommand(a.id));

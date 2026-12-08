@@ -345,7 +345,10 @@ fn develop_and_an_action_list_run_their_programs() {
         .find(|t| t.prompt.contains("play ") && t.permission == PermissionMode::Standard)
         .unwrap();
     let approvals = db(&s).with(|c| list_approvals(c, &asked.id)).unwrap();
-    assert_eq!(approvals.iter().map(|a| (a.app, a.action.as_str())).collect::<Vec<_>>(), [(CraftApp::PhotoCraft, "images_batch.actions")]);
+    assert_eq!(
+        approvals.iter().map(|a| (a.subject.app(), a.action.as_str())).collect::<Vec<_>>(),
+        [(Some(CraftApp::PhotoCraft), "images_batch.actions")]
+    );
     // Allowed: it runs, and the file that fails is a row with the program's own reason.
     let out = s.craftcrew(&[&line[..], &["--dangerously-skip-permissions"]].concat());
     assert_eq!(out.status.code(), Some(5), "{out:?}");

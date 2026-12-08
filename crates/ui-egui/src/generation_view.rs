@@ -568,7 +568,7 @@ mod tests {
         let ask = |action: &str, params: Value| ApprovalInfo {
             id: 1,
             task_id: "t1".into(),
-            app: craftcrew_proto::CraftApp::VectorCraft,
+            subject: craftcrew_proto::CraftApp::VectorCraft.into(),
             action: action.into(),
             params,
             reason: None,
