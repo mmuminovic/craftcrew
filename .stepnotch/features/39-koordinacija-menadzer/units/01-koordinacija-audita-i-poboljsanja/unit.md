@@ -2,18 +2,20 @@
 schema_version: 1
 id: 78c9bb55-44c3-4f4f-9603-bd1cd19ca2ac
 slug: koordinacija-audita-i-poboljsanja
-title: "Menadžer: koordinacija audita i poboljšanja"
+title: 'Menadžer: koordinacija audita i poboljšanja'
 order: 1
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b5652079f4eca08b15c9a569a2c4b54622ac5a69
 git_base: b5652079f4eca08b15c9a569a2c4b54622ac5a69
 acceptance:
-  - "Svih 13 audit izvještaja je napisano i pročitano"
-  - "Taskovi za poboljšanja su u StepNotchu, svaki sa samostalnim briefom"
-  - "Svi taskovi za poboljšanja su `done` ili su navedeni kao neurađeni u završnom izvještaju"
-  - "`cargo xtask ci` prolazi na grani `media-studio`"
-  - "Završni izvještaj kaže šta je urađeno, šta nije i šta ostaje korisniku"
+  - Svih 13 audit izvještaja je napisano i pročitano
+  - 'Taskovi za poboljšanja su u StepNotchu, svaki sa samostalnim briefom'
+  - >-
+    Svi taskovi za poboljšanja su `done` ili su navedeni kao neurađeni u
+    završnom izvještaju
+  - '`cargo xtask ci` prolazi na grani `media-studio`'
+  - 'Završni izvještaj kaže šta je urađeno, šta nije i šta ostaje korisniku'
 priority: high
 tags:
   - manager
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Korisnik traži detaljan audit desktop aplikacije CraftCrew, pregled svih Claude skillova i pluginova na računaru, dodavanje
 `ffmpeg-skill`-a s instalacijom zavisnosti, i zatim poboljšanja koja od CraftCrew-a prave kompletnu aplikaciju za editovanje

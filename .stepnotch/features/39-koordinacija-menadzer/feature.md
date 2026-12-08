@@ -2,9 +2,9 @@
 schema_version: 1
 id: 322370bf-091b-4889-a729-f9a7f3facb54
 slug: koordinacija-menadzer
-title: "Koordinacija (menadžer)"
+title: Koordinacija (menadžer)
 order: 39
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 
