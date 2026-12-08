@@ -4,13 +4,14 @@
 //! - The built-in ones are in the binary ([`BUILTIN`], from `skills/` in the repo); the user's own
 //!   are read from `~/.craftcrew/skills/<name>/` ([`load`]), and one named like a built-in
 //!   replaces it.
-//! - Before an agent starts, the chosen ones are copied to `<working folder>/.claude/skills/<name>/`
-//!   ([`install`]), where Claude Code finds them by itself. Each copy carries [`MARKER`]: CraftCrew
-//!   refreshes and removes only its own copies, never a skill the user put there.
-//! - Codex gets the list in its instructions ([`index_text`]) and reads `SKILL.md` itself.
-//! - Gemini (`agy`) loads a workspace's skills from `.agents/skills/` ([`AGENTS_SKILLS_DIR`]): they
-//!   are copied there too, by the same rules ([`install_in`]), and listed in its instructions with
-//!   those paths ([`index_text_in`]).
+//! - Before an agent starts, the chosen ones are copied into the folder it works in, where it finds
+//!   them by itself ([`install_in`]): `.claude/skills/<name>/` for Claude Code ([`SKILLS_DIR`]),
+//!   `.agents/skills/<name>/` for Codex and Gemini (`agy`) ([`AGENTS_SKILLS_DIR`]). Each copy carries
+//!   [`MARKER`]: CraftCrew refreshes and removes only its own copies, never a skill the user put
+//!   there, and never takes a copy away from under an agent that is reading it.
+//! - Codex lists the folder's skills itself, so its instructions only say where they are
+//!   ([`pointer_text_in`]); Gemini is also told of each, with the path of its `SKILL.md`
+//!   ([`index_text_in`]).
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -18,7 +19,7 @@ use std::path::{Component, Path, PathBuf};
 /// Where the skills go in a working folder.
 pub const SKILLS_DIR: &str = ".claude/skills";
 
-/// Where `agy` looks for a workspace's skills (`https://antigravity.google/docs/skills/`).
+/// Where `agy` (`https://antigravity.google/docs/skills/`) and Codex look for a folder's skills.
 pub const AGENTS_SKILLS_DIR: &str = ".agents/skills";
 
 /// In every skill folder CraftCrew wrote: its own, so it may replace or remove it.
@@ -575,21 +576,46 @@ fn safe_relative(path: &str) -> Option<&Path> {
 
 /// Copy `skills` to `<dir>/.claude/skills/<name>/`, each with [`MARKER`]. CraftCrew's copies of
 /// skills no longer chosen are removed; a folder without the marker (the user's own skill) is
-/// left alone, also when it has the name of one of `skills`. Returns the skills copied.
+/// left alone, also when it has the name of one of `skills`. Returns the skills the folder now
+/// holds as CraftCrew's copies.
 pub fn install(dir: &Path, skills: &[Skill]) -> std::io::Result<Vec<String>> {
     install_in(dir, SKILLS_DIR, skills)
 }
 
 /// [`install`] into `<dir>/<skills_dir>/` (e.g. [`AGENTS_SKILLS_DIR`]).
+///
+/// Other agents of the same session may be reading the folder while this runs, and another task
+/// may be installing into it at the same moment, so nothing is ever taken away to be put back:
+/// - a skill that is not there yet is put together beside the folder ([`STAGING`]) and moved in
+///   with one rename, so it appears whole;
+/// - a copy that is as it should be (the hash in its marker, its files and their sizes) is not
+///   touched at all;
+/// - a copy that differs is changed in place, only the files that differ, each replaced by a
+///   rename, so a reader finds the old or the new text and never a missing file;
+/// - the marker is the first thing a copy gets: one that was not finished has no hash in it and is
+///   taken up again the next time, never taken for the user's.
+///
+/// Installs of this process go one after another ([`INSTALLING`]): two tasks that start together
+/// with different versions of a skill would otherwise undo each other's files. Readers never wait.
+///
+/// A skill that cannot be copied is logged and left out of the result; the others still go.
 pub fn install_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Result<Vec<String>> {
+    let _one_at_a_time = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let base = dir.join(skills_dir);
     std::fs::create_dir_all(&base)?;
+    let staging = Staging::beside(&base);
+    staging.sweep();
     let chosen: BTreeSet<&str> = skills.iter().map(|s| s.name.as_str()).collect();
     for entry in std::fs::read_dir(&base)?.filter_map(Result::ok) {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        if path.join(MARKER).is_file() && !chosen.contains(name.as_str()) {
-            std::fs::remove_dir_all(&path)?;
+        if is_ours(&path)
+            && !chosen.contains(name.as_str())
+            && let Err(e) = staging.discard(&path)
+            // Gone already: another task of the folder removed it at the same moment.
+            && path.exists()
+        {
+            log::warn!("{}: the copy of the skill {name} could not be removed: {e}", base.display());
         }
     }
     let mut copied = Vec::new();
@@ -597,31 +623,238 @@ pub fn install_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Re
         if check_name(&skill.name).is_err() {
             continue;
         }
-        let target = base.join(&skill.name);
-        if target.exists() {
-            if !target.join(MARKER).is_file() {
-                log::info!("{}: the user's own skill {} stays", base.display(), skill.name);
-                continue;
-            }
-            std::fs::remove_dir_all(&target)?;
+        match install_one(&base.join(&skill.name), skill, &staging) {
+            Ok(true) => copied.push(skill.name.clone()),
+            Ok(false) => log::info!("{}: the user's own skill {} stays", base.display(), skill.name),
+            Err(e) => log::warn!("{}: the skill {} could not be copied: {e}", base.display(), skill.name),
         }
-        std::fs::create_dir_all(&target)?;
-        for (path, text) in &skill.files {
-            let Some(rel) = safe_relative(path) else { continue };
-            let file = target.join(rel);
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&file, text)?;
-        }
-        std::fs::write(target.join(MARKER), "Copied by CraftCrew; it is replaced before every task. Put your own skills in ~/.craftcrew/skills.\n")?;
-        copied.push(skill.name.clone());
     }
     Ok(copied)
 }
 
-/// For Codex, which does not load skills by itself: the list, with the path of each `SKILL.md`
-/// in `dir`. Empty without skills.
+/// Held while skills are installed: the tasks of one daemon take turns (an install is a few
+/// file checks when nothing changed).
+static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Beside a skills folder (in `.claude/` or `.agents/`): where a copy is put together before it is
+/// moved into place, and where one that goes is moved before it is deleted. The same disk as the
+/// skills, so a rename is one step. It stays (empty) between tasks.
+pub const STAGING: &str = ".craftcrew-skills-staging";
+
+/// What CraftCrew writes into [`MARKER`] before the line with the hash.
+const MARKER_TEXT: &str = "Copied by CraftCrew: it is refreshed when the skill changes and removed when the skill is no longer chosen. Put your own skills in ~/.craftcrew/skills.\n";
+
+/// The line of [`MARKER`] that holds the hash of the skill's files; a copy without it was not finished.
+const HASH_LINE: &str = "hash: ";
+
+/// A copy of ours: a real folder (not a link the user made) with the marker.
+fn is_ours(path: &Path) -> bool {
+    !path.is_symlink() && path.join(MARKER).is_file()
+}
+
+/// [`STAGING`] of one skills folder.
+struct Staging {
+    dir: PathBuf,
+}
+
+impl Staging {
+    fn beside(base: &Path) -> Self {
+        Self { dir: base.parent().unwrap_or(base).join(STAGING) }
+    }
+
+    /// A path in the staging folder nobody else uses: this process, and a number of its own.
+    fn fresh(&self, what: &str) -> std::io::Result<PathBuf> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        std::fs::create_dir_all(&self.dir)?;
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(self.dir.join(format!("{what}.{}.{n}", std::process::id())))
+    }
+
+    /// `text` as the file `file`, in one step: written beside, then renamed over what is there.
+    fn write(&self, file: &Path, text: &str) -> std::io::Result<()> {
+        let tmp = self.fresh("file")?;
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, file).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+    }
+
+    /// Take the folder `path` away in one step, then delete it.
+    fn discard(&self, path: &Path) -> std::io::Result<()> {
+        let gone = self.fresh("gone")?;
+        std::fs::rename(path, &gone)?;
+        std::fs::remove_dir_all(&gone)
+    }
+
+    /// What a daemon that stopped in the middle left here an hour or more ago.
+    fn sweep(&self) {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
+        for entry in entries.filter_map(Result::ok) {
+            let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() >= 3600);
+            if old {
+                let path = entry.path();
+                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            }
+        }
+    }
+}
+
+/// The files of `skill` that go into its copy: path in the folder → text.
+fn copy_files(skill: &Skill) -> Vec<(&Path, &str)> {
+    skill
+        .files
+        .iter()
+        .filter_map(|(path, text)| safe_relative(path).map(|rel| (rel, text.as_str())))
+        .filter(|(rel, _)| *rel != Path::new(MARKER))
+        .collect()
+}
+
+/// A hash of a copy's files (FNV-1a, 64 bits: it only tells a changed skill from an unchanged one).
+fn content_hash(files: &[(&Path, &str)]) -> String {
+    let mut sorted: Vec<&(&Path, &str)> = files.iter().collect();
+    sorted.sort();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            hash = (hash ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for (path, text) in sorted {
+        feed(path.to_string_lossy().as_bytes());
+        feed(&[0]);
+        feed(&(text.len() as u64).to_le_bytes());
+        feed(text.as_bytes());
+    }
+    format!("{hash:016x}")
+}
+
+/// The hash a finished copy carries in its marker.
+fn marker_hash(target: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(target.join(MARKER)).ok()?;
+    text.lines().find_map(|l| l.strip_prefix(HASH_LINE)).map(|h| h.trim().to_owned())
+}
+
+/// Put `skill` at `target`. `false`: what is there is the user's own, and stays.
+fn install_one(target: &Path, skill: &Skill, staging: &Staging) -> std::io::Result<bool> {
+    let files = copy_files(skill);
+    let hash = content_hash(&files);
+    let marker = format!("{MARKER_TEXT}{HASH_LINE}{hash}\n");
+    if std::fs::symlink_metadata(target).is_err() {
+        // Not there: put together beside the folder, moved in whole.
+        let staged = staging.fresh(&skill.name)?;
+        let moved = write_new(&staged, &files, &marker).and_then(|()| std::fs::rename(&staged, target));
+        match moved {
+            Ok(()) => return Ok(true),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staged);
+                // Another task of the same folder put it there meanwhile: checked like any copy.
+                if std::fs::symlink_metadata(target).is_err() {
+                    return Err(e);
+                }
+            }
+        }
+    }
+    if !is_ours(target) {
+        return Ok(false);
+    }
+    if marker_hash(target).as_deref() == Some(hash.as_str()) && is_intact(target, &files) {
+        return Ok(true);
+    }
+    // Ours from here on, and not finished until the hash is back in the marker.
+    staging.write(&target.join(MARKER), MARKER_TEXT)?;
+    for (rel, text) in &files {
+        let file = target.join(rel);
+        if std::fs::read(&file).is_ok_and(|on_disk| on_disk == text.as_bytes()) {
+            continue;
+        }
+        make_room(target, rel)?;
+        staging.write(&file, text)?;
+    }
+    remove_others(target, Path::new(""), &files);
+    staging.write(&target.join(MARKER), &marker)?;
+    Ok(true)
+}
+
+/// A new copy in the folder `staged`: the marker first, then the files.
+fn write_new(staged: &Path, files: &[(&Path, &str)], marker: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(staged)?;
+    std::fs::write(staged.join(MARKER), marker)?;
+    for (rel, text) in files {
+        let file = staged.join(rel);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&file, text)?;
+    }
+    Ok(())
+}
+
+/// Whether the copy at `target` holds exactly `files`, each with its size (their text is vouched
+/// for by the hash in the marker).
+fn is_intact(target: &Path, files: &[(&Path, &str)]) -> bool {
+    fn count(dir: &Path) -> Option<usize> {
+        let mut n = 0;
+        for entry in std::fs::read_dir(dir).ok()?.filter_map(Result::ok) {
+            let kind = entry.file_type().ok()?;
+            if kind.is_dir() {
+                n += count(&entry.path())?;
+            } else if kind.is_file() {
+                n += 1;
+            } else {
+                return None;
+            }
+        }
+        Some(n)
+    }
+    let sizes =
+        files.iter().all(|(rel, text)| std::fs::symlink_metadata(target.join(rel)).is_ok_and(|m| m.is_file() && m.len() == text.len() as u64));
+    // The marker is the one file more.
+    sizes && count(target) == Some(files.len() + 1)
+}
+
+/// Make the way free for the file `rel` in `target`: its folders exist, and nothing else stands
+/// where it or one of them goes (a file where a folder is now, a folder where a file is now).
+fn make_room(target: &Path, rel: &Path) -> std::io::Result<()> {
+    let mut at = target.to_path_buf();
+    let parts: Vec<_> = rel.components().collect();
+    for (i, part) in parts.iter().enumerate() {
+        at.push(part);
+        let is_file = i + 1 == parts.len();
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if is_file && m.is_dir() => std::fs::remove_dir_all(&at)?,
+            Ok(m) if !is_file && !m.is_dir() => {
+                std::fs::remove_file(&at)?;
+                std::fs::create_dir_all(&at)?;
+            }
+            Ok(_) => {}
+            Err(_) if !is_file => std::fs::create_dir_all(&at)?,
+            Err(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Remove from the copy at `target` what is not one of `files` (the marker stays), and the
+/// folders left empty. `rel`: the folder being looked at, in the copy.
+fn remove_others(target: &Path, rel: &Path, files: &[(&Path, &str)]) {
+    let Ok(entries) = std::fs::read_dir(target.join(rel)) else { return };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        let inside = rel.join(entry.file_name());
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            remove_others(target, &inside, files);
+            if !files.iter().any(|(file, _)| file.starts_with(&inside)) {
+                let _ = std::fs::remove_dir(&path);
+            }
+        } else if inside != Path::new(MARKER) && !files.iter().any(|(file, _)| *file == inside) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// For an agent that is told of its skills rather than finding them: the list, with the path of
+/// each `SKILL.md` in `dir`. Empty without skills.
 pub fn index_text(dir: &Path, skills: &[Skill]) -> String {
     index_text_in(dir, SKILLS_DIR, skills)
 }
@@ -640,6 +873,20 @@ pub fn index_text_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> String {
         text.push_str(&format!("- `{}` — {} (`{}`)\n", s.name, s.description, base.join(&s.name).join(SKILL_FILE).display()));
     }
     text
+}
+
+/// For an agent that loads the skills of `<dir>/<skills_dir>/` by itself (Codex): where they are
+/// and how many, in one line; their names and descriptions come from the agent's own listing.
+/// Empty without skills.
+pub fn pointer_text_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> String {
+    if skills.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n## Skills\n\n{} how-tos for common jobs are in `{}`, one folder each, and are among the skills you list. Before a job one of them fits, read its `SKILL.md` and follow it.\n",
+        skills.len(),
+        dir.join(skills_dir).display()
+    )
 }
 
 #[cfg(test)]
@@ -724,6 +971,183 @@ mod tests {
         assert!(!base.join("one/stale.md").exists(), "refreshed");
         install(tmp.path(), &[]).unwrap();
         assert!(!base.join("one").exists() && base.join("mine").exists() && base.join("same").exists());
+    }
+
+    /// Two tasks of one session install into the folder at the same moment while a third agent
+    /// reads it: every `SKILL.md` is there at every moment, whole, in one of the versions being
+    /// installed; nothing is left in the staging folder.
+    #[test]
+    fn two_installs_at_once_never_leave_a_reader_without_a_file() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        /// Counts an installer as gone, also when it panicked: the reader must not wait for ever.
+        struct Gone<'a>(&'a AtomicUsize);
+        impl Drop for Gone<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let version = |name: &str, text: &str| {
+            let mut s = skill(name);
+            s.files[0].1 = format!("---\nname: {name}\ndescription: {name} things\n---\n{text}\n");
+            s
+        };
+        // The same skills in two versions of different length, the second without the reference file.
+        let names = ["one", "two", "three"];
+        let v1: Vec<Skill> = names.iter().map(|n| version(n, &"first ".repeat(2000))).collect();
+        let v2: Vec<Skill> = names
+            .iter()
+            .map(|n| {
+                let mut s = version(n, &"second version ".repeat(3000));
+                s.files.truncate(1);
+                s
+            })
+            .collect();
+        let texts = |list: &[Skill]| list.iter().map(|s| s.files[0].1.clone()).collect::<Vec<_>>();
+        let (first, second) = (texts(&v1), texts(&v2));
+        install(dir, &v1).unwrap();
+
+        let gone = AtomicUsize::new(0);
+        let reads = std::thread::scope(|scope| {
+            let installers: Vec<_> = (0..2)
+                .map(|t| {
+                    let (v1, v2, gone) = (&v1, &v2, &gone);
+                    scope.spawn(move || {
+                        let _gone = Gone(gone);
+                        for i in 0..80 {
+                            let list = if (i + t) % 3 == 0 { v2 } else { v1 };
+                            assert_eq!(install(dir, list).unwrap(), names, "every skill is in the folder after every install");
+                        }
+                    })
+                })
+                .collect();
+            let reader = scope.spawn(|| {
+                let mut reads = 0_u32;
+                while gone.load(Ordering::SeqCst) < 2 {
+                    for (i, name) in names.iter().enumerate() {
+                        let file = dir.join(SKILLS_DIR).join(name).join(SKILL_FILE);
+                        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+                        assert!(text == first[i] || text == second[i], "{name}: a text of {} bytes that is neither version", text.len());
+                        assert!(dir.join(SKILLS_DIR).join(name).join(MARKER).is_file(), "{name}: the marker");
+                        reads += 1;
+                    }
+                }
+                reads
+            });
+            for t in installers {
+                t.join().unwrap();
+            }
+            reader.join().unwrap()
+        });
+        assert!(reads > 0);
+        install(dir, &v1).unwrap();
+        for (i, name) in names.iter().enumerate() {
+            let folder = dir.join(SKILLS_DIR).join(name);
+            assert_eq!(std::fs::read_to_string(folder.join(SKILL_FILE)).unwrap(), first[i]);
+            assert!(folder.join("ref/notes.md").is_file());
+            assert!(marker_hash(&folder).is_some());
+        }
+        let left: Vec<_> = std::fs::read_dir(dir.join(".claude").join(STAGING)).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// A skill that did not change is not written again: its files keep their time. One that
+    /// changed gets only the files that differ; a file it no longer has goes.
+    #[test]
+    fn an_unchanged_skill_keeps_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join(SKILLS_DIR).join("one");
+        let mut one = skill("one");
+        install(tmp.path(), std::slice::from_ref(&one)).unwrap();
+        // An hour ago, so a rewrite would show.
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let files = [SKILL_FILE, "ref/notes.md", MARKER];
+        for file in files {
+            std::fs::File::options().write(true).open(folder.join(file)).unwrap().set_modified(then).unwrap();
+        }
+        let modified = |file: &str| std::fs::metadata(folder.join(file)).unwrap().modified().unwrap();
+
+        assert_eq!(install(tmp.path(), std::slice::from_ref(&one)).unwrap(), ["one"]);
+        assert_eq!(install_in(tmp.path(), SKILLS_DIR, &[one.clone(), skill("two")]).unwrap(), ["one", "two"]);
+        for file in files {
+            assert_eq!(modified(file), then, "{file} was written again");
+        }
+
+        // One file changed, one new, one gone: the unchanged SKILL.md is not touched.
+        let hash = marker_hash(&folder).unwrap();
+        one.files[1] = ("ref/notes.md".into(), "new notes".into());
+        one.files.push(("more.md".into(), "more".into()));
+        install(tmp.path(), std::slice::from_ref(&one)).unwrap();
+        assert_eq!(modified(SKILL_FILE), then);
+        assert_eq!(std::fs::read_to_string(folder.join("ref/notes.md")).unwrap(), "new notes");
+        assert!(folder.join("more.md").is_file() && modified("ref/notes.md") > then);
+        assert_ne!(marker_hash(&folder).unwrap(), hash);
+        one.files.truncate(1);
+        install(tmp.path(), std::slice::from_ref(&one)).unwrap();
+        assert!(!folder.join("ref").exists() && !folder.join("more.md").exists());
+        assert_eq!(modified(SKILL_FILE), then);
+
+        // A file where a folder is now, and a folder where a file is now.
+        one.files.push(("more.md/deep.md".into(), "deep".into()));
+        install(tmp.path(), std::slice::from_ref(&one)).unwrap();
+        one.files.pop();
+        one.files.push(("more.md".into(), "flat".into()));
+        install(tmp.path(), std::slice::from_ref(&one)).unwrap();
+        assert_eq!(std::fs::read_to_string(folder.join("more.md")).unwrap(), "flat");
+    }
+
+    /// The marker is the first thing a copy gets, so one that stopped midway is still ours: it is
+    /// finished the next time, or removed when the skill is no longer chosen. A file someone
+    /// changed or deleted in a copy comes back.
+    #[test]
+    fn a_copy_that_stopped_midway_is_finished_the_next_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join(SKILLS_DIR);
+        // As a copy that stopped after its first file leaves it: the marker without a hash.
+        std::fs::create_dir_all(base.join("one")).unwrap();
+        std::fs::write(base.join("one").join(MARKER), MARKER_TEXT).unwrap();
+        std::fs::write(base.join("one/SKILL.md"), "half").unwrap();
+        std::fs::create_dir_all(base.join("gone")).unwrap();
+        std::fs::write(base.join("gone").join(MARKER), MARKER_TEXT).unwrap();
+
+        assert_eq!(install(tmp.path(), &[skill("one")]).unwrap(), ["one"]);
+        let wanted = skill("one").files[0].1.clone();
+        assert_eq!(std::fs::read_to_string(base.join("one/SKILL.md")).unwrap(), wanted);
+        assert!(base.join("one/ref/notes.md").is_file() && marker_hash(&base.join("one")).is_some());
+        assert!(!base.join("gone").exists());
+
+        // Changed to the same length, and deleted: both come back.
+        std::fs::write(base.join("one/ref/notes.md"), "NOTES").unwrap();
+        install(tmp.path(), &[skill("one")]).unwrap();
+        assert_eq!(std::fs::read_to_string(base.join("one/ref/notes.md")).unwrap(), "NOTES", "the same size: vouched for by the hash");
+        std::fs::remove_file(base.join("one/SKILL.md")).unwrap();
+        install(tmp.path(), &[skill("one")]).unwrap();
+        assert_eq!(std::fs::read_to_string(base.join("one/SKILL.md")).unwrap(), wanted);
+        assert_eq!(std::fs::read_to_string(base.join("one/ref/notes.md")).unwrap(), "notes", "a copy that is not whole is checked file by file");
+    }
+
+    /// A link the user made where a skill would go is theirs, whatever it points to.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_skills_folder_is_the_users() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join(AGENTS_SKILLS_DIR);
+        std::fs::create_dir_all(&base).unwrap();
+        // To a folder that looks like a copy of ours, and to nothing.
+        let theirs = tmp.path().join("theirs");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join(MARKER), MARKER_TEXT).unwrap();
+        std::fs::write(theirs.join("SKILL.md"), "theirs").unwrap();
+        symlink(&theirs, base.join("one")).unwrap();
+        symlink(tmp.path().join("nowhere"), base.join("two")).unwrap();
+        symlink(&theirs, base.join("old")).unwrap();
+
+        assert_eq!(install_in(tmp.path(), AGENTS_SKILLS_DIR, &[skill("one"), skill("two"), skill("three")]).unwrap(), ["three"]);
+        assert_eq!(std::fs::read_to_string(theirs.join("SKILL.md")).unwrap(), "theirs");
+        assert!(base.join("one").is_symlink() && base.join("two").is_symlink() && base.join("old").is_symlink());
+        assert!(base.join("three/SKILL.md").is_file());
     }
 
     #[test]
@@ -855,11 +1279,20 @@ mod tests {
     }
 
     #[test]
-    fn the_index_for_codex() {
+    fn the_index_for_an_agent_that_is_told() {
         let text = index_text(Path::new("/w"), &[skill("one")]);
         assert!(text.starts_with("\n## Skills\n"), "{text}");
         assert!(text.contains("- `one` — one things (`/w/.claude/skills/one/SKILL.md`)"), "{text}");
         assert_eq!(index_text(Path::new("/w"), &[]), "");
+    }
+
+    /// Codex lists the folder's skills itself: one line says where they are, none names a skill.
+    #[test]
+    fn the_pointer_for_codex() {
+        let text = pointer_text_in(Path::new("/w"), AGENTS_SKILLS_DIR, &[skill("one"), skill("two")]);
+        assert!(text.starts_with("\n## Skills\n\n2 how-tos for common jobs are in `/w/.agents/skills`"), "{text}");
+        assert!(!text.contains("one things") && !text.contains("`one`") && text.trim().lines().count() == 3, "{text}");
+        assert_eq!(pointer_text_in(Path::new("/w"), AGENTS_SKILLS_DIR, &[]), "");
     }
 
     /// A visual skill brings `typography` along, once, unless it is turned off; the companion is

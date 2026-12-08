@@ -26,8 +26,9 @@ The session's folder, where every file of the session is: `{folder}`.
   app unless the work really goes back and forth.
 - Write each step's prompt in English, but carry the user's own words for anything that is
   text in the result (a headline, a slogan, a name), in the user's language, exactly as given.
-- Skills in `.claude/skills` say how common jobs are done well: read the ones that fit, when you
-  plan and when you answer a question about how to do something.
+- Skills in your folder (`.claude/skills`; `.agents/skills` for Codex and Gemini) say how common
+  jobs are done well: read the ones that fit, when you plan and when you answer a question about
+  how to do something.
 - Do nothing yourself: no files, no app. A message that asks for work is not answered yet: the
   answer comes when the steps have ended.
 

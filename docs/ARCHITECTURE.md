@@ -633,15 +633,23 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   itself may be a link); one that leaves it or leads nowhere, like a skill that does not parse,
   leaves the skill out, named with why by `skills.problems` and `craftcrew skills list`.
 - **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
-  `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
-  session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own
-  copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
-  marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
-  is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
-  description, path of each `SKILL.md`) and reads them itself. Gemini's copies also go to
-  `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
-  rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
-  that fails is logged.
+  `[skills] disabled`) into the working folder — the task's, or the session's for a session
+  message — where that agent finds a folder's skills by itself (`skills::install_in`):
+  `.claude/skills/<name>/` for Claude Code (`Skill` is among its allowed tools in every mode),
+  `.agents/skills/<name>/` for Codex and for Gemini (`agy`). Claude and Codex list them
+  themselves, so their instructions carry no list: Codex gets one line under `## Skills` saying
+  where they are (`skills::pointer_text_in`); Gemini's `## Skills` names each with its
+  description and the path of its `SKILL.md` (`skills::index_text_in`). A task works without
+  them: a copy that fails is logged.
+- **Copies in a shared folder:** every copy carries the marker `.craftcrew-managed`, written
+  first, with a hash of the skill's files in its last line once the copy is whole. Only
+  CraftCrew's own copies are refreshed or removed (a skill no longer chosen); a folder without the
+  marker, or a link, is the user's and stays, also under the name of a chosen skill. The tasks of
+  one session share the folder, so a copy is never taken away to be put back: a new one is put
+  together in `.craftcrew-skills-staging` beside the skills folder and moved in with one rename,
+  one whose hash and files are as they should be is not touched (its files keep their time), and
+  one that changed gets only the files that differ, each by a rename. Installs of one daemon go
+  one after another.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
@@ -654,7 +662,7 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
   `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
   brings `typography`, so a session that chose only `promo-video` still gets the font rules it
-  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
+  refers to. The companion is added to what the agent gets (its folder, Gemini's
   `## Skills`), not to the session's choice; it is the user's skill of that name when there is
   one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
   off). The runner logs "skill typography added for promo-video".

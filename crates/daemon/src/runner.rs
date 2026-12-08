@@ -542,9 +542,10 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         }
         _ => text.push_str(craftcrew_core::runner::questions_section(false, false)),
     }
-    // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
-    // (both are told where they are, as Codex is). A coordinator gets them too: it is who the
-    // user talks to.
+    // The skills, in the folder this agent looks in by itself: `.claude/skills` for Claude Code,
+    // `.agents/skills` for Codex and Gemini. Claude and Codex list them themselves (Codex is told
+    // where they are); Gemini is told of each. A coordinator gets them too: it is who the user
+    // talks to.
     let skills = selected_skills(d, task, &config);
     // Who speaks its voice-overs (a coordinator and a planner have no tools for it).
     if !coordinating
@@ -553,24 +554,21 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     {
         text.push_str(&narrator);
     }
-    match craftcrew_core::skills::install(&dir, &skills) {
-        Ok(copied) if agent == AgentKind::Codex => {
+    let skills_dir = match agent {
+        AgentKind::Claude => craftcrew_core::skills::SKILLS_DIR,
+        AgentKind::Codex | AgentKind::Gemini => craftcrew_core::skills::AGENTS_SKILLS_DIR,
+    };
+    match craftcrew_core::skills::install_in(&dir, skills_dir, &skills) {
+        Ok(copied) => {
             let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
-            text.push_str(&craftcrew_core::skills::index_text(&dir, &given));
-        }
-        Ok(_) => {}
-        // A task works without them.
-        Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.display()),
-    }
-    if agent == AgentKind::Gemini {
-        let agents_dir = craftcrew_core::skills::AGENTS_SKILLS_DIR;
-        match craftcrew_core::skills::install_in(&dir, agents_dir, &skills) {
-            Ok(copied) => {
-                let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
-                text.push_str(&craftcrew_core::skills::index_text_in(&dir, agents_dir, &given));
+            match agent {
+                AgentKind::Claude => {}
+                AgentKind::Codex => text.push_str(&craftcrew_core::skills::pointer_text_in(&dir, skills_dir, &given)),
+                AgentKind::Gemini => text.push_str(&craftcrew_core::skills::index_text_in(&dir, skills_dir, &given)),
             }
-            Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.join(agents_dir).display()),
         }
+        // A task works without them.
+        Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.join(skills_dir).display()),
     }
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {

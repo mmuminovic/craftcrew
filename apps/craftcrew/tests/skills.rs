@@ -1,7 +1,8 @@
-//! Skills end to end: before the agent starts they are copied to the session's folder
-//! (`.claude/skills/<name>/`, with CraftCrew's marker); Claude may use them (`Skill` among its
-//! allowed tools), Codex is told where they are; the user's own skills come too, a disabled one
-//! does not, and a skill the user put in the folder stays.
+//! Skills end to end: before the agent starts they are copied to the session's folder, with
+//! CraftCrew's marker (`.claude/skills/<name>/` for Claude, which may use them: `Skill` among its
+//! allowed tools; `.agents/skills/<name>/` for Codex, which lists them itself and is only told
+//! where they are); the user's own skills come too, a disabled one does not, and a skill the user
+//! put in the folder stays.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -84,17 +85,36 @@ fn skills_reach_the_session_folder_and_both_agents() {
     let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
     assert!(list.iter().any(|x| x.name == "craftcrew-basics" && !x.enabled));
 
-    // Codex, in the same session: told where the skills are.
+    // Codex, in the same session: the skills are in the folder it lists by itself (`.agents/skills`),
+    // and its instructions say where, in one line, without a list of them. What the user keeps
+    // there is theirs, also under the name of a skill of ours.
+    let native = folder.join(".agents/skills");
+    for (name, text) in [("by-hand", "---\nname: by-hand\ndescription: d\n---\n"), ("typography", "the user's own typography")] {
+        std::fs::create_dir_all(native.join(name)).unwrap();
+        std::fs::write(native.join(name).join("SKILL.md"), text).unwrap();
+    }
     let next: SessionSent =
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Now in Codex", "agent": "codex", "apps": ["vectorcraft"]})).unwrap();
     done(&c, &next.task.id);
-    assert!(!skills.join("craftcrew-basics").exists(), "disabled");
+    assert!(native.join("poster-rules/SKILL.md").is_file() && native.join("poster-rules/.craftcrew-managed").is_file());
+    assert!(native.join("graphic-design/.craftcrew-managed").is_file());
+    assert!(!native.join("craftcrew-basics").exists(), "disabled");
+    assert_eq!(std::fs::read_to_string(native.join("typography/SKILL.md")).unwrap(), "the user's own typography");
+    assert!(native.join("by-hand/SKILL.md").is_file() && !native.join("by-hand/.craftcrew-managed").exists());
+    assert!(!native.join("typography/.craftcrew-managed").exists() && !native.join("typography/reference.md").exists());
+    // Claude's folder is as its last task left it, with the user's own skill.
     assert!(skills.join("poster-rules/SKILL.md").is_file() && skills.join("by-hand/SKILL.md").is_file());
     let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Now in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
-    assert!(stdin.contains("## Skills"), "{stdin}");
-    assert!(stdin.contains("`poster-rules` — Our poster rules. Use it for posters."), "{stdin}");
-    assert!(stdin.contains("poster-rules/SKILL.md") && !stdin.contains("`craftcrew-basics` —"), "{stdin}");
+    let section = stdin.split("\n## Skills\n").nth(1).unwrap_or_else(|| panic!("{stdin}"));
+    let section = section.split("\n## ").next().unwrap().split("\n---\n").next().unwrap().trim();
+    assert_eq!(section.lines().count(), 1, "one line, no list: {section}");
+    assert!(section.contains(&format!("`{}`", native.display())), "{section}");
+    assert!(!stdin.contains("Our poster rules") && !stdin.contains("poster-rules/SKILL.md") && !stdin.contains("`graphic-design` —"), "{stdin}");
+    // Nothing is left where the copies were put together, and the task's file list leaves it all out.
+    assert_eq!(std::fs::read_dir(folder.join(".agents/.craftcrew-skills-staging")).map(|d| d.count()).unwrap_or(0), 0);
+    let shown = s.ok(&["show", &next.task.id]);
+    assert!(!shown.contains(".agents") && !shown.contains("SKILL.md"), "{shown}");
 }
 
 #[test]
@@ -156,13 +176,15 @@ fn a_visual_skill_brings_typography() {
     assert!(skills.join("promo-video/SKILL.md").is_file() && skills.join("typography/reference.md").is_file());
     assert_eq!(sent.session.skills.as_deref(), Some(&["promo-video".to_owned()][..]), "the session's choice stays as chosen");
 
-    // And for Codex in its list.
+    // And for Codex in its folder.
     let next: SessionSent =
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Shorter, in Codex", "agent": "codex", "apps": ["vectorcraft"]})).unwrap();
     done(&c, &next.task.id);
+    let native = s.workspace().join("sessions").join(&sent.session.id).join(".agents/skills");
+    assert!(native.join("promo-video/SKILL.md").is_file() && native.join("typography/reference.md").is_file());
     let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Shorter, in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
-    assert!(stdin.contains("`typography` — ") && stdin.contains("typography/SKILL.md"), "{stdin}");
+    assert!(stdin.contains("2 how-tos for common jobs are in") && !stdin.contains("`typography` — "), "{stdin}");
 
     // Turned off by the user: not added.
     s.ok(&["config", "set", "skills.disabled", "typography"]);

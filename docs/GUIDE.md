@@ -403,8 +403,8 @@ coordinator: talk it answers itself, with no plan and no app started.
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
-  (`.claude/skills/`, and `.agents/skills/` for Gemini; hidden from the file list): Claude and
-  Gemini pick the one that fits by themselves, Codex is told where they are. **Skills · N** in the session's header (or above a new session) chooses
+  (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
+  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
   them for this session; the choice counts from the next message, and **Default skills** goes back
   to the ones on in Settings › Skills. Add your own (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
@@ -521,9 +521,9 @@ through CraftCrew's tools in the apps.
   `## Phases` table (phase, deliverable, what you review, when it is done): when a session works
   in phases, the agent builds its plan from it.
 - Before every task CraftCrew copies the skills to the agent's working folder
-  (`<task or session folder>/.claude/skills/<name>/`, for Gemini also `.agents/skills/<name>/`).
-  Claude Code and Gemini pick one by its description; Codex and Gemini get the list in their
-  instructions.
+  (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
+  `.agents/skills/<name>/` for Codex and Gemini), where each agent finds them by itself and picks
+  one by its description. A copy that did not change is left as it is.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
@@ -646,8 +646,8 @@ through CraftCrew's tools in the apps.
 - **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
   session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
   (`none` for none). `craftcrew skills list` shows them all.
-- A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
-  replaces only its own copies.
+- A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
+  touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
 ### 6.9 Prompt templates
 
@@ -920,7 +920,7 @@ craftcrew config set max_turns 100
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
 | `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
-| `<task or session folder>/.claude/skills/` | the skills the agent got (CraftCrew's copies) |
+| `<task or session folder>/.claude/skills/`, `.agents/skills/` | the skills the agent got (CraftCrew's copies): Claude's, and Codex's and Gemini's |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
 | `~/.craftcrew/logs/` | daemon and app logs |

@@ -1,9 +1,9 @@
 # Skills
 
 How-tos that agents get in their working folder, as [Claude Code skills](https://code.claude.com/docs/en/skills):
-CraftCrew copies each one to `<task or session folder>/.claude/skills/<name>/` before the agent
-starts. Claude Code picks a skill by its `description`; Codex gets the list (name, description,
-path to `SKILL.md`) in its instructions and reads the file itself.
+CraftCrew copies each one into the task's or session's folder before the agent starts, where that
+agent looks for skills by itself: `.claude/skills/<name>/` for Claude Code, `.agents/skills/<name>/`
+for Codex and Gemini. Each agent picks a skill by its `description`.
 
 - One folder per skill, named like the skill: `skills/<name>/SKILL.md`, plus any reference files
   it points to with a relative path (`reference.md`).
