@@ -96,3 +96,13 @@ panic = "deny"
 todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
+
+# Lean debug builds: line tables only for the workspace, no debug info for dependencies and no
+# incremental state. A `target` after the test build is under half the size and builds faster,
+# which matters when several worktrees build side by side.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
