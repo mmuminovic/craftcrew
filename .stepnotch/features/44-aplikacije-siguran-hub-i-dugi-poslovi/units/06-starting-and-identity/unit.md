@@ -4,7 +4,7 @@ id: ba650edc-c6ee-4e89-b856-dd4f784d7590
 slug: starting-and-identity
 title: Pokretanje aplikacije i provjera identiteta
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: decccd962105769c705c9f1799824e6df4bb867a
 git_base: decccd962105769c705c9f1799824e6df4bb867a

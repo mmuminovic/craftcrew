@@ -224,6 +224,17 @@ impl HubBackend for DaemonHub<'_> {
         crate::media::call(self.d, &self.task.id, server, tool, arguments)
     }
 
+    fn images_batch(
+        &mut self,
+        batch: &craftcrew_proto::images::ImagesBatch,
+        base: &std::path::Path,
+        roots: Option<&[PathBuf]>,
+        results: &std::path::Path,
+    ) -> Result<craftcrew_proto::images::ImagesBatchDone, String> {
+        let plan = crate::images::plan(self.d, batch, base, roots)?;
+        crate::images::run(self.d, &plan, &self.task.id, results)
+    }
+
     fn audit(&mut self, action: &str, details: &Value) {
         if let Err(e) = self.d.db.with(|c| craftcrew_core::repo::insert_audit(c, action, Some(&self.task.id), details)) {
             log::warn!("task {}: the audit record of {action} was not written: {e}", self.task.id);

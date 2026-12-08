@@ -678,7 +678,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     }
     if let Some((listing, workdir, reading)) = &loaded
         && state.sessions.files_sheet
-        && state.zoom.is_none()
+        && state.viewer.is_none()
     {
         let screen = ui.ctx().content_rect().size();
         let sheet = egui::Modal::new(egui::Id::new("craftcrew-session-files-sheet")).frame(kit::popup().inner_margin(Margin::same(16))).show(
@@ -693,7 +693,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             state.sessions.files_sheet = false;
         }
     }
-    crate::tasks_screen::zoom(ui.ctx(), state, thumbs);
     confirm_delete(ui.ctx(), state, actions);
     confirm_retry(ui.ctx(), state, actions);
 }
@@ -1648,9 +1647,9 @@ pub(crate) fn paint_preview(ui: &egui::Ui, thumbs: &mut Thumbnails, path: &str, 
     }
 }
 
-/// Show the picture at `path` large. (The pictures' viewer, once the window has one, opens here.)
+/// Show the picture at `path` in the viewer, with the pictures beside it for its arrows.
 pub(crate) fn open_picture(state: &mut UiState, path: &str) {
-    state.zoom = Some(path.to_owned());
+    crate::viewer::open_path(state, path);
 }
 
 /// A file as a chip: its tile, its name, an icon saying what a click does.
@@ -1796,8 +1795,10 @@ fn shots(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, m: &Se
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(8.0);
-        for path in shots {
-            shot(ui, state, thumbs, path);
+        for (i, path) in shots.iter().enumerate() {
+            if shot(ui, thumbs, path) {
+                crate::viewer::open(state, &shots, i);
+            }
         }
     });
 }
@@ -2384,15 +2385,13 @@ fn run_stats(ui: &mut egui::Ui, task: &TaskInfo) {
     .on_hover_text("What the agent CLI reported for this step; nothing is billed per token.");
 }
 
-pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, path: &str) {
+pub(crate) fn shot(ui: &mut egui::Ui, thumbs: &mut Thumbnails, path: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(SHOT_SIZE, Sense::click());
     let name = Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
     let failed = paint_preview(ui, thumbs, path, crate::thumbs::MAX_WIDTH, rect, response.hovered(), true);
     let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
-    if response.on_hover_text(hint).clicked() {
-        open_picture(state, path);
-    }
+    response.on_hover_text(hint).clicked()
 }
 
 /// The files of the session's folder (on the right, or over the chat on a small window): the

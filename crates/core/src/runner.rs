@@ -222,6 +222,32 @@ pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn F
     picked
 }
 
+/// Why the waiting task `t` is not started now, by the rules of [`pick`], against the tasks that
+/// run (`active`) — the tasks that wait before it are not counted, so `None` means nothing holds
+/// it: it starts with the scheduler's next look, or right after the ones before it. `limited`:
+/// when an agent's usage limit resets, if it is over it.
+pub fn held_by(t: &Task, active: &[&Task], limits: Limits, limited: &dyn Fn(AgentKind) -> Option<i64>) -> Option<craftcrew_proto::progress::Waits> {
+    use craftcrew_proto::progress::Waits;
+    let agent = t.agent?;
+    if let Some(until) = limited(agent) {
+        return Some(Waits::Limit { agent, until: Some(until) });
+    }
+    if t.state == TaskState::Limited {
+        return Some(Waits::Limit { agent, until: None });
+    }
+    // The app first: it says more than "the queue is full" when both hold.
+    let has = |app: &CraftApp| active.iter().filter(|a| !a.headless && a.apps.contains(app)).collect::<Vec<_>>();
+    if !t.headless
+        && let Some((app, by)) = t.apps.iter().map(|app| (*app, has(app))).find(|(_, by)| by.len() as u64 >= u64::from(limits.per_app))
+    {
+        return Some(Waits::App { app, by: by.first().map(|a| a.id.clone()) });
+    }
+    if active.iter().filter(|a| a.agent == Some(agent)).count() as u64 >= u64::from(limits.agent(agent)) {
+        return Some(Waits::Agent { agent });
+    }
+    (active.len() as u64 >= u64::from(limits.global)).then_some(Waits::Queue)
+}
+
 /// `~/CraftCrew/tasks/<id>/`.
 pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
     task.workdir.clone().unwrap_or_else(|| workspace.join("tasks").join(&task.id))
@@ -515,6 +541,11 @@ pub struct Note<'a> {
     pub n: usize,
     /// The apps the agent may use for it (a coordinator: the apps of the message).
     pub apps: &'a [CraftApp],
+    /// Those of `apps` the conversation has not been told about: its instructions were written
+    /// for the apps of the message it started with, so their notes ([`APP_NOTES`]) come now.
+    pub new_apps: &'a [CraftApp],
+    /// Who speaks the message's voice-overs ([`narrator_note`]); `None`: it has no narrator.
+    pub narrator: Option<&'a str>,
     /// The permission mode of the message; `None`: not told (a coordinator works in no app).
     pub mode: Option<PermissionMode>,
     pub kind: MessageKind,
@@ -533,9 +564,10 @@ const NOTE_LISTED: usize = 25;
 /// What goes under the prompt of every message of a session. A conversation keeps the instructions
 /// it started with (the CLIs record them and take no new ones when it is resumed), so whatever
 /// holds for one message only cannot be an instruction: its number, its apps and permission mode,
-/// where its results go (`<app>/v<K>/`), whether it is the user's own words (talk or work), talk
-/// only, or work nobody waits on, what the user attached, and the journal's entries the
-/// conversation does not know yet.
+/// where its results go (`<app>/v<K>/`), what to know about an app the conversation has not had
+/// before, a coordinator's apps by id, whether it is the user's own words (talk or work), talk
+/// only, or work nobody waits on, who speaks its voice-overs, what the user attached, and the
+/// journal's entries the conversation does not know yet.
 pub fn session_note(note: &Note<'_>) -> String {
     let Note { folder, n, apps, coordinator, .. } = *note;
     let mut text = format!("{NOTE_HEAD}\n- This is message {n} of the session.");
@@ -548,8 +580,12 @@ pub fn session_note(note: &Note<'_>) -> String {
         let dirs: Vec<String> = apps.iter().map(|a| format!("`{}`", crate::layout::app_results_name(folder, n, *a))).collect();
         let (names, dirs) = (names.join(", "), dirs.join(", "));
         text.push_str(&if coordinator {
+            // The plan names an app by its id, and the apps may differ from message to message.
+            let ids: Vec<String> = apps.iter().map(|a| format!("{} (`{}`)", a.display_name(), a.as_str())).collect();
             format!(
-                "- The apps of this message: {names}. Their results of this message go in {dirs} of the session folder: name these in the steps.\n"
+                "- The apps of this message, each with the id a step's `app` takes: {}. Plan only for these, whatever an earlier \
+                 message had. Their results of this message go in {dirs} of the session folder: name these in the steps.\n",
+                ids.join(", ")
             )
         } else {
             format!(
@@ -557,6 +593,10 @@ pub fn session_note(note: &Note<'_>) -> String {
                  version; the folders are there, and one left empty is removed).\n"
             )
         });
+    }
+    // What the instructions say only for the apps the conversation started with.
+    for (app, about) in APP_NOTES.iter().filter(|(app, _)| !coordinator && note.new_apps.contains(app)) {
+        text.push_str(&format!("- {} is new to this conversation. What to know about it: {about}\n", app.display_name()));
     }
     match note.kind {
         MessageKind::Own { ask } => {
@@ -567,6 +607,9 @@ pub fn session_note(note: &Note<'_>) -> String {
         }
         MessageKind::Talk => text.push_str(&format!("- {TALK_ONLY}\n")),
         MessageKind::Work => text.push_str(&format!("- {WORK_ONLY}\n")),
+    }
+    if let Some(narrator) = note.narrator.filter(|_| !coordinator) {
+        text.push_str(&format!("- {narrator}\n"));
     }
     if !note.material.is_empty() {
         text.push_str(
@@ -748,10 +791,12 @@ pub fn planner_instructions(task: &Task, workspace: &Path, apps: &[CraftApp], fo
     text
 }
 
-/// `## Narrator`: who speaks the voice-overs of a session's message (the hub's `narrate`).
-/// `voice` and `language` are the user's choice for the session; without one the agent picks it
-/// for the video. `fallback` says who speaks when no voice is passed.
-pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: Option<&str>, language: Option<&str>, fallback: &str) -> String {
+/// Who speaks the voice-overs of one message of a session (the hub's `narrate`), for its note
+/// ([`Note::narrator`]): the user may change the narrator between two messages, so it is told with
+/// each and is not an instruction of the conversation. `voice` and `language` are the user's
+/// choice for the session; without one the agent picks it for the video. `fallback` says who
+/// speaks when no voice is passed.
+pub fn narrator_note(provider: craftcrew_proto::TtsProvider, voice: Option<&str>, language: Option<&str>, fallback: &str) -> String {
     let language = match language {
         Some(l) => format!("{l}, the user's choice for this session."),
         None => "the one the voice-over is in: the language the user asks for, otherwise the one they write in. Pass it as \
@@ -767,7 +812,8 @@ pub fn narrator_section(provider: craftcrew_proto::TtsProvider, voice: Option<&s
         ),
     };
     format!(
-        "\n## Narrator\n\nThe narrator is {}. Use narrate only when the user asks for a voice-over or narration, never on your own.\n\n- Language: {language}\n- Voice: {voice}\n",
+        "The narrator of this message is {}. Use narrate only when the user asks for a voice-over or narration, never on your own. \
+         Language: {language} Voice: {voice}",
         provider.display_name()
     )
 }
@@ -921,6 +967,8 @@ mod tests {
             folder,
             n: 3,
             apps: &[PhotoCraft],
+            new_apps: &[],
+            narrator: None,
             mode: Some(PermissionMode::Standard),
             kind: MessageKind::Own { ask: true },
             coordinator: false,
@@ -935,6 +983,18 @@ mod tests {
         assert!(note.contains(TALK_REMINDER) && note.contains("```craftcrew-proposal") && !note.contains(NO_QUIZ), "{note}");
         assert!(note.contains("Done in the session meanwhile") && note.contains("<!-- craftcrew task m2 -->"), "{note}");
         assert!(!note.contains("<!-- craftcrew task m1 -->") && !note.contains("attached"), "{note}");
+        assert!(!note.contains("new to this conversation") && !note.contains("narrator"), "{note}");
+        // An app the conversation has not had before: what its instructions would have said of it.
+        let about = APP_NOTES.iter().find(|(app, _)| *app == PhotoCraft).map(|(_, about)| *about).unwrap();
+        let new = session_note(&Note { apps: &[VectorCraft, PhotoCraft], new_apps: &[PhotoCraft], ..base });
+        assert!(new.contains(&format!("- PhotoCraft is new to this conversation. What to know about it: {about}\n")), "{new}");
+        assert!(!new.contains("VectorCraft is new"), "{new}");
+        // An app with nothing to know about it has no line.
+        assert!(!session_note(&Note { apps: &[VectorCraft], new_apps: &[VectorCraft], ..base }).contains("is new to this conversation"));
+        // Who speaks this message's voice-overs.
+        let voice = narrator_note(craftcrew_proto::TtsProvider::Edge, Some("bs-BA-VesnaNeural"), Some("bs-BA"), "bs-BA-VesnaNeural");
+        let spoken = session_note(&Note { narrator: Some(&voice), ..base });
+        assert!(spoken.contains(&format!("- {voice}\n")) && spoken.find(&voice) < spoken.find("Done in the session meanwhile"), "{spoken}");
         // Questions turned off; talk only; a step of a crew that knows everything.
         assert!(session_note(&Note { kind: MessageKind::Own { ask: false }, ..base }).contains(NO_QUIZ));
         let talk = session_note(&Note { kind: MessageKind::Talk, ..base });
@@ -953,11 +1013,25 @@ mod tests {
         assert!(with.contains(&format!("  - `{}` (6 B)\n", logo.display())), "{with}");
         assert!(with.contains(&format!("  - the folder `{}`:\n    - `a.jpg` (2 KB)\n", shots.display())), "{with}");
         // The coordinator: the apps of the message and where their results go; no mode of its own.
-        let coordinator = session_note(&Note { apps: &[VectorCraft, PhotoCraft], mode: None, coordinator: true, journal: None, known: &all, ..base });
+        let coordinator = session_note(&Note {
+            apps: &[VectorCraft, PhotoCraft],
+            new_apps: &[PhotoCraft],
+            narrator: Some(&voice),
+            mode: None,
+            coordinator: true,
+            journal: None,
+            known: &all,
+            ..base
+        });
         assert!(
-            coordinator
-                .contains("The apps of this message: VectorCraft, PhotoCraft. Their results of this message go in `vectorcraft/v1`, `photocraft/v1`")
+            coordinator.contains(
+                "The apps of this message, each with the id a step's `app` takes: VectorCraft (`vectorcraft`), PhotoCraft (`photocraft`). Plan \
+                 only for these, whatever an earlier message had. Their results of this message go in `vectorcraft/v1`, `photocraft/v1`"
+            ),
+            "{coordinator}"
         );
+        // It works in no app and speaks nothing: no app's note and no narrator.
+        assert!(!coordinator.contains("new to this conversation") && !coordinator.contains("narrator"), "{coordinator}");
         assert!(coordinator.contains(COORDINATOR_TALK_REMINDER) && !coordinator.contains("Permission mode"), "{coordinator}");
         assert_eq!(with_note("Make it red \n", "CraftCrew's note\n"), "Make it red\n\n---\nCraftCrew's note");
     }
@@ -989,19 +1063,19 @@ mod tests {
     }
 
     #[test]
-    fn the_narrator_section() {
-        let chosen = narrator_section(craftcrew_proto::TtsProvider::Edge, Some("bs-BA-VesnaNeural"), Some("bs-BA"), "bs-BA-VesnaNeural");
+    fn the_narrator_of_a_message() {
+        let chosen = narrator_note(craftcrew_proto::TtsProvider::Edge, Some("bs-BA-VesnaNeural"), Some("bs-BA"), "bs-BA-VesnaNeural");
         assert_eq!(
             chosen,
-            "\n## Narrator\n\nThe narrator is Edge TTS. Use narrate only when the user asks for a voice-over or narration, never on your own.\n\n\
-             - Language: bs-BA, the user's choice for this session.\n\
-             - Voice: bs-BA-VesnaNeural, the user's choice: use it (another voice only for a second speaker or a quote).\n"
+            "The narrator of this message is Edge TTS. Use narrate only when the user asks for a voice-over or narration, never on your own. \
+             Language: bs-BA, the user's choice for this session. \
+             Voice: bs-BA-VesnaNeural, the user's choice: use it (another voice only for a second speaker or a quote)."
         );
         // Nothing chosen: the agent picks the language and the voice, the settings' voice is the fallback.
-        let open = narrator_section(craftcrew_proto::TtsProvider::ElevenLabs, None, None, "Rachel (21m00Tcm4TlvDq8ikWAM)");
-        assert!(open.contains("The narrator is ElevenLabs."), "{open}");
-        assert!(open.contains("- Language: the one the voice-over is in"), "{open}");
-        assert!(open.contains("- Voice: choose the one that fits this video best"), "{open}");
+        let open = narrator_note(craftcrew_proto::TtsProvider::ElevenLabs, None, None, "Rachel (21m00Tcm4TlvDq8ikWAM)");
+        assert!(open.starts_with("The narrator of this message is ElevenLabs."), "{open}");
+        assert!(open.contains("Language: the one the voice-over is in"), "{open}");
+        assert!(open.contains("Voice: choose the one that fits this video best"), "{open}");
         assert!(open.contains("Without voice, Rachel (21m00Tcm4TlvDq8ikWAM) speaks."), "{open}");
     }
 
@@ -1123,6 +1197,8 @@ mod tests {
             intent: None,
             phase: None,
             template: None,
+            end_reason: None,
+            auto_continued: 0,
         }
     }
 
@@ -1192,6 +1268,36 @@ mod tests {
         let a = task("a", Claude, &[VectorCraft], 1);
         let b = task("b", Codex, &[PhotoCraft], 2);
         assert_eq!(pick(&[&a, &b], &[], LIMITS, &|agent| agent == Claude), ["b"]);
+    }
+
+    #[test]
+    fn a_waiting_task_says_what_holds_it() {
+        use craftcrew_proto::progress::Waits;
+        let free = |_: AgentKind| None;
+        let a = task("a", Claude, &[VectorCraft], 1);
+        let b = task("b", Codex, &[VectorCraft, PhotoCraft], 2);
+        // Nothing runs: nothing holds it.
+        assert_eq!(held_by(&b, &[], LIMITS, &free), None);
+        // Its app is busy: which one, and with which task.
+        assert_eq!(held_by(&b, &[&a], LIMITS, &free), Some(Waits::App { app: VectorCraft, by: Some("a".into()) }));
+        // A headless task takes no window, and waits for none.
+        let mut copy = task("h", Claude, &[VectorCraft], 0);
+        copy.headless = true;
+        assert_eq!(held_by(&b, &[&copy], LIMITS, &free), None);
+        assert_eq!(held_by(&copy, &[&a], LIMITS, &free), None);
+        // Its agent runs as many as it may; then the queue as a whole.
+        let c = task("c", Claude, &[PhotoCraft], 3);
+        let d = task("d", Claude, &[CraftApp::LightCraft], 4);
+        let e = task("e", Claude, &[CraftApp::DesignCraft], 5);
+        assert_eq!(held_by(&e, &[&a, &c], LIMITS, &free), Some(Waits::Agent { agent: Claude }));
+        let other = task("o", Codex, &[CraftApp::FilmCraft], 6);
+        assert_eq!(held_by(&other, &[&a, &c, &d], Limits { claude: 9, ..LIMITS }, &free), Some(Waits::Queue));
+        // The agent's limit comes before all: nothing of it starts until it resets.
+        let limited = |agent: AgentKind| (agent == Claude).then_some(1_700_000_000_000);
+        assert_eq!(held_by(&e, &[&a], LIMITS, &limited), Some(Waits::Limit { agent: Claude, until: Some(1_700_000_000_000) }));
+        let mut waiting = task("l", Codex, &[PhotoCraft], 7);
+        waiting.state = TaskState::Limited;
+        assert_eq!(held_by(&waiting, &[], LIMITS, &limited), Some(Waits::Limit { agent: Codex, until: None }));
     }
 
     #[test]

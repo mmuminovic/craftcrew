@@ -24,6 +24,7 @@
 //! | `captions_merge` | the `.srt` files of several clips as one, each moved to its clip's start and numbered again ([`crate::captions`]) |
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
 //! | `image_info` | what image files are (pixel size, format, color mode, bits, ppi, ICC profile, alpha, bytes), read from their headers ([`crate::image_info`]); in every mode |
+//! | `images_batch` | one operation on many image files without an agent per file: convert, resize, develop with a preset, or a recorded action list, done by the app's installed command line program; the results are new files in the task's folder ([`craftcrew_proto::images`]) |
 //! | `media_tools` | the media tools (the tool pack's: probe, look, cut, captions, sound, exports…), or one tool's arguments and examples ([`crate::media`]) |
 //! | `media_run` | run one media tool on files, without an app: checked, decided by the policy, its outputs recorded |
 //!
@@ -165,6 +166,21 @@ pub trait HubBackend {
     fn media_call(&mut self, server: &crate::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
         let _ = (server, tool, arguments);
         Err("The media tools are not available here.".into())
+    }
+    /// Run `batch` (checked, and allowed by the policy) with the app's command line program: a
+    /// relative input is taken from `base`, every input is inside `roots` (`None`: no fence, the
+    /// Dangerous mode), and the results go into `<results>/<out>/`, never over a file. An error
+    /// is already what the agent should be told (a path outside, a missing program), and means
+    /// nothing was run.
+    fn images_batch(
+        &mut self,
+        batch: &craftcrew_proto::images::ImagesBatch,
+        base: &Path,
+        roots: Option<&[PathBuf]>,
+        results: &Path,
+    ) -> Result<craftcrew_proto::images::ImagesBatchDone, String> {
+        let _ = (batch, base, roots, results);
+        Err("Batch work on image files is not available here.".into())
     }
     /// Write an audit record of the task.
     fn audit(&mut self, action: &str, details: &Value) {
@@ -460,20 +476,28 @@ a font), find it on the web and save it with fetch_file into the references fold
 prefer free-to-use sources and pass the page and the license. \
 To check an image file (exact pixel size, color mode, bits, ppi, ICC profile, alpha, bytes), call image_info with the files \
 or their folder: it reads the headers itself, in every permission mode, so no shell tool is needed for that. \
+For the same operation on many image files (another format, another pixel size, a develop preset, a recorded action list), call \
+images_batch once with the files or their folder instead of opening them one by one: PhotoCraft's or LightCraft's command line \
+program does it without a window, every result is a new file in the task's folder, and the answer is a row per file. \
 For work on media files themselves (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and \
 loudness, delivery exports), use the media tools, which need no app: media_tools lists them and gives one tool's arguments, \
 media_run runs one.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
-/// (a session's coordinator, which only plans) gets none that work in an app; the media tools
-/// need none and stay.
+/// (a session's coordinator, which only plans) gets none that work in an app; `image_info`,
+/// `images_batch` and the media tools need none and stay.
 pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
     let all = all_tool_definitions(apps);
     if !apps.is_empty() {
         return all;
     }
     all.into_iter()
-        .filter(|t| matches!(t["name"].as_str(), Some("apps_list" | "workspace_info" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL)))
+        .filter(|t| {
+            matches!(
+                t["name"].as_str(),
+                Some("apps_list" | "workspace_info" | "image_info" | "images_batch" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL)
+            )
+        })
         .collect()
 }
 
@@ -560,6 +584,25 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1,
                              "description": "Image files, or folders (every image in them, subfolders included). At most 500 files in one answer."}}), &["paths"]),
                "annotations": {"readOnlyHint": true}}),
+        json!({"name": "images_batch", "description": "One operation on many image files, done by the app's installed command line program without a window and without you opening each file: op convert (another format; photocraft-cli), resize (another pixel size; photocraft-cli), develop (a photo or camera raw file developed with a preset or a settings file; lightcraft-cli), actions (a recorded action list played on each; photocraft-cli). Every result is a NEW file in <results>/<out>/ (see workspace_info), named <stem>_<width>x<height>.<ext>; a name that is taken gets -2, -3, …, so nothing is ever written over, and the originals are never touched. A file that fails does not stop the others: the answer has a row per file ({input, output, width, height} or {input, error}) and the failed ones are also in errors.txt there. Inputs inside ~/CraftCrew or the task's material folders; a relative path is taken from the task folder. Not in the Read only mode; `actions` needs the user's approval (an action list can run any command). Without the program the answer says how to install it; tell the user. Try three files first and check them (image_info, and look at one) before the whole folder. For work that differs per file, or that needs your eyes on each picture, work in the app instead.",
+               "inputSchema": object(json!({
+                   "op": {"type": "string", "enum": craftcrew_proto::images::BatchOp::NAMES},
+                   "inputs": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                              "description": "Image files, or folders (every image in a folder, not in its subfolders). At most 2000 files."},
+                   "format": {"type": "string", "description": "The format written: png, jpg, webp, tif, … Needed by convert; without it resize and actions keep each file's own format, and develop writes jpg."},
+                   "quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "JPEG or WebP quality (a WebP with a quality is lossy, without one lossless)."},
+                   "long_edge": {"type": "integer", "minimum": 1, "description": "[resize, develop] The longer side in pixels, proportions kept."},
+                   "width": {"type": "integer", "minimum": 1, "description": "[resize] The frame's width in pixels. Alone: that width, the height follows."},
+                   "height": {"type": "integer", "minimum": 1, "description": "[resize] The frame's height in pixels. Alone: that height, the width follows."},
+                   "fit": {"type": "string", "enum": ["fit", "fill"], "description": "[resize, with width and height] fit (default): the whole picture inside the frame, so one side may be shorter. fill: exactly width × height, what sticks out cut off evenly from the middle."},
+                   "enlarge": {"type": "boolean", "description": "[resize] Also make smaller pictures larger. Default false: a picture is never enlarged (with fill it then keeps the frame's proportions at the size it has)."},
+                   "preset": {"type": "string", "description": "[develop] The id of a LightCraft preset (its presets.list)."},
+                   "settings": {"type": "string", "description": "[develop] Instead of preset: a file of develop settings (.lcpreset, an XMP preset or a partial settings JSON)."},
+                   "actions": {"type": "string", "description": "[actions] The action list: an actions.json, a droplet or a Photoshop Actions file (.atn)."},
+                   "action": {"type": "string", "description": "[actions] Which action of a set to play."},
+                   "out": {"type": "string", "description": "The folder for the results under the results folder (a name: letters, digits, - and _); default: converted, resized, developed or actions."}}),
+                   &["op", "inputs"]),
+               "annotations": {"readOnlyHint": false}}),
         json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
@@ -627,6 +670,8 @@ enum HubCall {
     ImageInfo {
         paths: Vec<String>,
     },
+    /// One operation on many image files, by an app's command line program.
+    ImagesBatch(craftcrew_proto::images::ImagesBatch),
     /// The media tools, or one tool's arguments and examples.
     MediaTools {
         tool: Option<String>,
@@ -651,6 +696,8 @@ impl HubCall {
             | Self::CaptionsMerge(_)
             | Self::Fetch(_)
             | Self::ImageInfo { .. } => None,
+            // Done by the app's command line program: its window is neither needed nor started.
+            Self::ImagesBatch(_) => None,
             Self::MediaTools { .. } | Self::MediaRun { .. } => None,
             Self::Commands { app, .. }
             | Self::Tools { app, .. }
@@ -1017,6 +1064,11 @@ impl Hub {
                 roots.extend(backend.material_folders());
                 Ok(json_text(&crate::image_info::answer(&paths, &self.task.workdir, &roots)?))
             }
+            HubCall::ImagesBatch(batch) => {
+                let done = self.images_batch(backend, &batch)?;
+                let answer = images_answer(&done);
+                if done.done == 0 { Err(answer.to_string()) } else { Ok(compact_text(&answer)) }
+            }
             HubCall::NarrationVoices { provider, language } => {
                 let voices = backend.narration_voices(provider, language.as_deref())?;
                 let total = voices.len();
@@ -1208,6 +1260,18 @@ impl Hub {
                 }
                 HubCall::ImageInfo { paths }
             }
+            "images_batch" => {
+                // One input as a string is taken as a list of one.
+                let mut given = args.clone();
+                if let Some(one) = args.get("inputs").and_then(Value::as_str) {
+                    given["inputs"] = json!([one]);
+                }
+                let batch: craftcrew_proto::images::ImagesBatch = serde_json::from_value(given).map_err(|e| {
+                    format!("`images_batch`: {e}. It takes `op` (convert, resize, develop or actions), `inputs` (a list of files or folders) and the operation's own arguments.")
+                })?;
+                batch.check().map_err(|e| format!("`images_batch`: {e}"))?;
+                HubCall::ImagesBatch(batch)
+            }
             "narration_voices" => HubCall::NarrationVoices {
                 provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
                 language: text("language").filter(|l| !l.trim().is_empty()),
@@ -1352,6 +1416,60 @@ impl Hub {
                 ChannelState::Responds | ChannelState::NoAnswer => Ok(()),
             },
         }
+    }
+
+    /// One batch on image files for the task, decided by its permission mode like a media tool
+    /// that writes: refused in the Read only mode, new files in the task's own folder otherwise.
+    /// An action list can run any command of the app, so it is asked for in the Standard mode,
+    /// refused in Auto and allowed in Dangerous (which also reads outside the task's folders, as
+    /// the media tools do; the results stay in the task's folder in every mode). The written
+    /// files become events of the task. Also what the daemon runs for the user's own batch
+    /// (`images.batch`) and for a recipe's `images` step.
+    pub fn images_batch(
+        &self,
+        backend: &mut dyn HubBackend,
+        batch: &craftcrew_proto::images::ImagesBatch,
+    ) -> Result<craftcrew_proto::images::ImagesBatchDone, String> {
+        batch.check()?;
+        let (mode, folders) = self.media_scope(backend);
+        let effect = if batch.op == craftcrew_proto::images::BatchOp::Actions {
+            let why = format!("an action list can run any {} command, also one that writes elsewhere", batch.op.app().display_name());
+            crate::policy::MediaEffect::Risky { why, risk: craftcrew_proto::Risk::Code }
+        } else {
+            crate::policy::MediaEffect::Write
+        };
+        match self.policy.media(mode, "images_batch", &effect) {
+            Decision::Allow => {}
+            Decision::Deny { reason } => return Err(format!("Not allowed in mode \"{}\": {reason}. Nothing was done.", mode.label())),
+            Decision::NeedsApproval { reason, .. } => {
+                let ask = ApprovalAsk {
+                    app: batch.op.app(),
+                    action: "images_batch.actions".into(),
+                    params: json!(batch),
+                    question: format!("{} (`images_batch`)", batch.summary()),
+                };
+                let (id, decision) = backend.ask_approval(&ask)?;
+                match decision {
+                    ApprovalDecision::Approved | ApprovalDecision::Always => {}
+                    ApprovalDecision::Denied => {
+                        return Err(format!(
+                            "The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way."
+                        ));
+                    }
+                    ApprovalDecision::TimedOut => {
+                        return Err(format!(
+                            "This needs the user's approval ({reason}), and no answer came in time (request #{id}). It was NOT done. Continue with other work or tell the user what you need."
+                        ));
+                    }
+                }
+            }
+        }
+        let roots = (mode != PermissionMode::Dangerous).then_some(folders.readable.as_slice());
+        let done = backend.images_batch(batch, &folders.home, roots, &folders.results)?;
+        for file in done.items.iter().filter_map(|i| i.output.as_ref()) {
+            backend.event(AgentEvent::FileWritten { path: file.clone() });
+        }
+        Ok(done)
     }
 
     /// An app's reply as the answer's text, within the limits: data it sent as base64 goes into
@@ -1630,6 +1748,46 @@ impl Hub {
             }
         }
     }
+}
+
+/// Most written files one `images_batch` answer lists (the failed ones: all of the first 50).
+const BATCH_LISTED: usize = 100;
+
+/// What `images_batch` answers: the counts, a row per written file (the first [`BATCH_LISTED`])
+/// and every failed input with its reason.
+fn images_answer(done: &craftcrew_proto::images::ImagesBatchDone) -> Value {
+    let written: Vec<Value> = done
+        .items
+        .iter()
+        .filter(|i| i.output.is_some())
+        .take(BATCH_LISTED)
+        .map(|i| json!({"input": i.input, "output": i.output, "width": i.width, "height": i.height, "bytes": i.bytes}))
+        .collect();
+    let failed: Vec<Value> = done.items.iter().filter(|i| i.output.is_none()).take(50).map(|i| json!({"input": i.input, "error": i.error})).collect();
+    let mut answer = json!({
+        "op": done.op, "out_dir": done.out_dir, "done": done.done, "failed": done.failed, "program": done.program,
+        "files": written, "failed_files": failed,
+    });
+    let mut notes = Vec::new();
+    if done.done > BATCH_LISTED {
+        notes.push(format!("The first {BATCH_LISTED} of {} written files are listed; all are in out_dir.", done.done));
+    }
+    if let Some(log) = &done.error_log {
+        answer["error_log"] = json!(log);
+        notes.push(
+            "Some inputs failed: the others are done. Say in your answer which failed and why; do not report the batch as complete.".to_owned(),
+        );
+    }
+    if done.cancelled {
+        notes.push("The batch was stopped before the end.".to_owned());
+    }
+    if done.done == 0 {
+        notes.push("No file was written.".to_owned());
+    }
+    if !notes.is_empty() {
+        answer["note"] = json!(notes.join(" "));
+    }
+    answer
 }
 
 fn parse_provider(text: &str) -> Result<TtsProvider, String> {
@@ -2097,6 +2255,7 @@ mod tests {
                 "captions_merge",
                 "fetch_file",
                 "image_info",
+                "images_batch",
                 "transfer",
                 "media_tools",
                 "media_run"
@@ -2109,6 +2268,7 @@ mod tests {
         assert_eq!(tool("fetch_file")["inputSchema"]["required"], json!(["url"]));
         assert_eq!(tool("image_info")["inputSchema"]["required"], json!(["paths"]));
         assert_eq!(tool("image_info")["annotations"]["readOnlyHint"], json!(true));
+        assert_eq!(tool("images_batch")["inputSchema"]["required"], json!(["op", "inputs"]));
         assert_eq!(tool("transfer")["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tool("narrate")["inputSchema"]["required"], json!(["text"]));
         assert_eq!(tool("narration_voices")["annotations"]["readOnlyHint"], json!(true));
@@ -2121,8 +2281,8 @@ mod tests {
     #[test]
     fn no_apps_no_app_tools() {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        // The media tools need no app.
-        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        // Reading image files, batch work on them and the media tools need no app.
+        assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
     }
 
     fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {
@@ -3627,7 +3787,7 @@ mod tests {
         let (_tmp, _, hub) = media_lab();
         let mut backend = Media::new(PermissionMode::Read);
         let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
         let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({})))).unwrap();
         assert_eq!(list["tools"][0], json!({"tool": "probe", "does": "probe a media file.", "role": "reads", "reads_only": true}));
         assert_eq!(list["tools"].as_array().unwrap().len(), 3);

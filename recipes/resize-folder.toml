@@ -1,0 +1,37 @@
+#:schema ./schema.json
+# A folder of images at another pixel size, without AI: PhotoCraft's command line program resizes
+# every image of the folder (not of its subfolders) so its longer side is `long_edge` pixels,
+# proportions kept; a smaller image is not enlarged. The results are new files in the step's task
+# folder, in `resized/`, named <name>_<width>x<height>.<format>; nothing is written over and the
+# originals are not touched. An image that fails does not stop the others: the step's output is a
+# table with a row per file. Needs photocraft-cli (`craftcrew install-cli photocraft`).
+#
+#   craftcrew recipe run resize-folder --var folder=/Users/name/CraftCrew/shoot --var long_edge=1600
+#   craftcrew recipe run resize-folder --var folder=/Users/name/CraftCrew/shoot --var long_edge=2048 --var format=jpg --var quality=85
+#
+# For an exact frame (1080 × 1350, cut to fill) use `craftcrew images resize … --width 1080
+# --height 1350 --fit fill`.
+
+name = "Resize a folder"
+description = "Every image of a folder at a longer side you give, proportions kept, never enlarged, without AI; new files in the task folder, the originals untouched."
+
+[vars.folder]
+description = "The folder with the images, inside ~/CraftCrew (absolute path); a single file works too"
+
+[vars.long_edge]
+description = "The longer side of each result, in pixels"
+default = "1600"
+
+[vars.format]
+description = "The format to write (png, jpg, webp, tif, …); empty: each image keeps its own"
+default = ""
+
+[vars.quality]
+description = "JPEG or WebP quality, 1-100; empty: the program's default"
+default = ""
+
+[[steps]]
+id = "resize"
+kind = "images"
+command = "resize"
+params = { inputs = ["{{vars.folder}}"], long_edge = "{{vars.long_edge}}", format = "{{vars.format}}", quality = "{{vars.quality}}" }

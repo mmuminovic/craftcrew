@@ -405,3 +405,54 @@ fn the_delivery_recipes_follow_their_skills() {
     let (r, _) = load(include_str!("../../../recipes/product-render.toml"), None).unwrap();
     assert!(r.steps[0].prompt.as_deref().unwrap().contains("Never use open_in_easyprint"));
 }
+
+#[test]
+fn an_images_step_needs_an_operation_and_inputs_and_works_in_the_program_s_app() {
+    use craftcrew_recipes::resolve::{Env, instances};
+
+    let c = check(&recipe("[[steps]]\nid = \"r\"\nkind = \"images\"\n"), None);
+    assert_eq!(
+        messages(&c.errors),
+        [
+            "line 2, column 1: Step `r` (images) has no `command`: the operation: convert, resize, develop or actions",
+            "line 2, column 1: Step `r` (images) has no `params.inputs`: the files or the folder to work on, e.g. `params = { inputs = [\"{{vars.folder}}\"] }`"
+        ]
+    );
+    let c = check(
+        &recipe(
+            "[[steps]]\nid = \"r\"\nkind = \"images\"\ncommand = \"sharpen\"\napp = \"photocraft\"\nparams = { inputs = [\"/x\"], radius = 2, op = \"resize\" }\n",
+        ),
+        None,
+    );
+    let all = messages(&c.errors).join("\n");
+    assert_eq!(c.errors.len(), 4, "{all}");
+    assert!(all.contains("Step `r`: `sharpen` is not an operation on images (allowed: convert, resize, develop, actions)"), "{all}");
+    assert!(all.contains("Field `app` does not apply to step `r` of kind `images`"), "{all}");
+    assert!(all.contains("Step `r`: `radius` is not a parameter of an images step (allowed: inputs, format, quality, "), "{all}");
+    assert!(all.contains("Step `r`: `op` is not a parameter of an images step"), "{all}");
+
+    // The two folder recipes: one step each, no agent, the app whose program does it.
+    for (file, command, app) in [("convert-folder.toml", "convert", CraftApp::PhotoCraft), ("resize-folder.toml", "resize", CraftApp::PhotoCraft)] {
+        let source = craftcrew_recipes::catalog::BUILTIN.iter().find(|(name, _)| *name == file).unwrap().1;
+        let (r, warnings) = load(source, None).unwrap();
+        assert!(warnings.is_empty(), "{file}: {warnings:?}");
+        let [step] = r.steps.as_slice() else { panic!("{:?}", r.steps) };
+        assert_eq!((step.kind, step.command.as_deref(), step.agent, step.apps.is_empty()), (StepKind::Images, Some(command), None, true));
+        let vars =
+            [("folder", "/w/shoot"), ("format", "webp"), ("quality", "82"), ("long_edge", "1600")].map(|(k, v)| (k.to_owned(), v.to_owned())).into();
+        let passed = Default::default();
+        let none = BTreeSet::new();
+        let env = Env { vars: &vars, passed: &passed, workspace: "/w", installed: &none };
+        let [instance] = instances(step, &env).unwrap().try_into().unwrap();
+        assert_eq!((instance.apps.as_slice(), instance.command.as_deref()), ([app].as_slice(), Some(command)));
+        // A value that is one variable and a number is passed as a number.
+        assert_eq!((&instance.params["inputs"], &instance.params["quality"]), (&serde_json::json!(["/w/shoot"]), &serde_json::json!(82)));
+    }
+    // LightCraft's program develops.
+    let (r, _) =
+        load(&recipe("[[steps]]\nid = \"d\"\nkind = \"images\"\ncommand = \"develop\"\nparams = { inputs = [\"/x\"], preset = \"bw\" }\n"), None)
+            .unwrap();
+    let (vars, passed, none) = (Default::default(), Default::default(), BTreeSet::new());
+    let env = Env { vars: &vars, passed: &passed, workspace: "/w", installed: &none };
+    assert_eq!(instances(&r.steps[0], &env).unwrap()[0].apps, [CraftApp::LightCraft]);
+}

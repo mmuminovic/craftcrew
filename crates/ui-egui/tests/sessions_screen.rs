@@ -1010,8 +1010,8 @@ fn a_message_s_picture_is_shown_in_its_answer_by_name() {
     // A click enlarges it.
     h.get_by_role_and_label(Role::Button, "poster.png").click();
     h.run_steps(3);
-    assert_eq!(h.state().state.zoom.as_deref(), Some(poster.as_str()));
-    h.state_mut().state.zoom = None;
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
+    h.state_mut().state.viewer = None;
     h.run_steps(2);
 
     // "Files · 3" in the session's header shows the folder's files on the right, each with the
@@ -1025,7 +1025,7 @@ fn a_message_s_picture_is_shown_in_its_answer_by_name() {
     }
     h.get_by_role_and_label(Role::Button, "Enlarge poster.png").click();
     h.run_steps(3);
-    assert_eq!(h.state().state.zoom.as_deref(), Some(poster.as_str()));
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
     handle.stop();
 }
 

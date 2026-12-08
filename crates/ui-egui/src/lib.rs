@@ -45,6 +45,7 @@ pub mod theme;
 pub mod thumbs;
 pub mod transfer_screen;
 pub mod updates_screen;
+pub mod viewer;
 pub mod voice_picker;
 
 use std::sync::mpsc::{Receiver, Sender};
@@ -455,6 +456,8 @@ impl CraftCrewApp {
             }
         }
         let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs, &mut self.markdown);
+        // Over whichever screen opened it.
+        viewer::show(ui.ctx(), &mut self.state, &mut self.thumbs, &mut actions);
         if std::mem::take(&mut self.prompt_send) {
             prompt_bar::submit(&mut self.state, &mut actions);
         }
@@ -983,7 +986,7 @@ impl CraftCrewApp {
         // shown until it is loaded anew.
         if self.state.detail.as_ref().map(|d| d.id()) != self.state.open_task.as_deref() {
             self.state.detail = None;
-            self.state.zoom = None;
+            self.state.viewer = None;
         }
         let Some(id) = self.state.open_task.clone() else {
             self.loaded_task = None;

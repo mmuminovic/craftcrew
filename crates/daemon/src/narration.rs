@@ -546,9 +546,10 @@ pub(crate) fn task_narrator(d: &Daemon, task: &craftcrew_core::repo::Task) -> Op
 /// narrator even when its session chose none.
 const VOICE_SKILLS: &[&str] = &["voice-over", "promo-video", "spec-ad", "ai-commercial", "ugc-video"];
 
-/// The `## Narrator` section of a session message's instructions: the session's narrator, or —
-/// when the message has a skill for voice-overs — the settings' one; otherwise none.
-pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
+/// Who speaks the voice-overs of a session's message, for its note: the session's narrator as it
+/// is now (the user may have changed it since the last message), or — when the message has a
+/// skill for voice-overs — the settings' one; otherwise none.
+pub(crate) fn note_line(d: &Daemon, task: &craftcrew_core::repo::Task, skills: &[craftcrew_core::skills::Skill]) -> Option<String> {
     task.crew_session.as_ref()?;
     let chosen = task_narrator(d, task);
     let voice_skill = skills.iter().any(|s| VOICE_SKILLS.contains(&s.name.as_str()));
@@ -568,7 +569,7 @@ pub(crate) fn instructions_section(d: &Daemon, task: &craftcrew_core::repo::Task
             }
         }
     };
-    Some(craftcrew_core::runner::narrator_section(narrator.provider, narrator.voice.as_deref(), narrator.language.as_deref(), &fallback))
+    Some(craftcrew_core::runner::narrator_note(narrator.provider, narrator.voice.as_deref(), narrator.language.as_deref(), &fallback))
 }
 
 /// A session's narrator as given (`sessions.set_narrator`, `sessions.send`): ElevenLabs needs its

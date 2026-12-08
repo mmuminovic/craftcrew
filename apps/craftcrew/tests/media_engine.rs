@@ -236,7 +236,7 @@ fn a_task_without_apps_has_the_media_tools() {
     let task = task_without_apps(&lab, PermissionMode::Standard);
     let mut hub = hub(&lab, &task);
     let names: Vec<String> = hub.list_tools().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+    assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
     assert!(lab.server_log().is_empty(), "listing the hub's tools starts no server");
 
     let listed: Value = serde_json::from_str(&text(&hub.call_tool("media_tools", json!({})).unwrap())).unwrap();

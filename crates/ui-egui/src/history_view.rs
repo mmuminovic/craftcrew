@@ -398,6 +398,7 @@ mod tests {
                 intent: None,
                 phase: None,
                 template: None,
+                end_reason: None,
             },
             usage,
             when: String::new(),

@@ -109,6 +109,7 @@ fn hello_status_and_permissions() {
             "hello",
             "hub.call",
             "hub.list",
+            "images.batch",
             "media.info",
             "media.play",
             "media.playing",

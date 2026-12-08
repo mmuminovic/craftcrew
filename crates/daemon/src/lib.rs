@@ -18,6 +18,7 @@ pub mod deps;
 mod doctor;
 mod fetch;
 mod hub;
+mod images;
 mod install;
 mod media;
 mod media_info;
@@ -39,6 +40,7 @@ mod started;
 mod templates;
 mod transfer;
 mod updates;
+mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};

@@ -128,7 +128,7 @@ fn list_show_and_dry_run() {
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("no recipe \"missing\" (there are: ")
             && String::from_utf8_lossy(&out.stderr).contains(
-                "better-of-two, broken, creative-audit, logo-everywhere, pitch-deck, poster, product-render, proposal-pdf, raw-to-pdf, report-pack, resize-for-platforms, same-prompt-everywhere)"
+                "better-of-two, broken, convert-folder, creative-audit, logo-everywhere, pitch-deck, poster, product-render, proposal-pdf, raw-to-pdf, report-pack, resize-folder, resize-for-platforms, same-prompt-everywhere)"
             ),
         "{out:?}"
     );

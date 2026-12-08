@@ -4,7 +4,7 @@ id: 049a59bf-8187-49d7-84db-0941f513befd
 slug: per-message-facts
 title: Činjenice jedne poruke izvan instrukcija razgovora
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: decccd962105769c705c9f1799824e6df4bb867a
 git_base: decccd962105769c705c9f1799824e6df4bb867a

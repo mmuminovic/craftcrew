@@ -4,7 +4,7 @@ id: 919d6756-da89-4bc2-9308-eaeb47963e5e
 slug: sesije-pouzdan-dug-rad
 title: 'Sesije: pouzdan dug rad i rezultati kao podaci'
 order: 42
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

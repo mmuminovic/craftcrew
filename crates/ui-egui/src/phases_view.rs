@@ -827,13 +827,19 @@ pub fn phase_card(
             ui.label(kit::text("Previews", font::small_strong(), t.muted));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::splat(8.0);
-                for f in &r.previews {
+                // The pictures among them, for the viewer's arrows.
+                let previews: Vec<String> = r.previews.iter().map(|f| Path::new(workdir).join(f).display().to_string()).collect();
+                for (i, f) in r.previews.iter().enumerate() {
                     // A preview may be a clip or a sound, not only a frame.
                     let entry = crate::files::FileEntry::new(workdir, f, 0, crate::files::FileRole::Preview);
                     match entry.kind {
                         crate::files::FileKind::Video => crate::media::video_card(ui, state, thumbs, &entry, actions),
                         crate::files::FileKind::Audio => crate::media::sound_row(ui, state, &entry, actions),
-                        _ => crate::sessions_screen::shot(ui, state, thumbs, &entry.path),
+                        _ => {
+                            if crate::sessions_screen::shot(ui, thumbs, &entry.path) {
+                                crate::viewer::open(state, &previews, i);
+                            }
+                        }
                     }
                 }
             });

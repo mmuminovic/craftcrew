@@ -13,10 +13,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
+use craftcrew_core::db::Db;
+use craftcrew_core::repo::session_tasks;
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{SessionInfo, SessionSent, TaskInfo};
+use craftcrew_proto::ending::EndReason;
+use craftcrew_proto::ipc::{MessageAnswer, Push, SessionInfo, SessionSent, TaskInfo, TaskSummary};
+use craftcrew_proto::progress::{MessageProgress, Waits};
 use craftcrew_proto::{CraftApp, TaskState};
-use craftcrew_testkit::make_fake_app_bundle;
+use craftcrew_testkit::{claude_out_of_turns, make_fake_app_bundle};
 use serde_json::{Value, json};
 
 /// One run of `claude -p --output-format stream-json`: its session, its answer, whether it
@@ -58,19 +62,80 @@ fn crew_daemon(runs: &[String], delay_ms: u64) -> (Sandbox, Client) {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
-    let fixtures = s.tmp.path().join("answers");
-    answers(&fixtures, runs);
+    answers(&s.tmp.path().join("answers"), runs);
     s.craftcrew(&["daemon", "--stop"]);
-    let out = s
-        .command(&["daemon"])
-        .env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl"))
-        .env("FAKE_FIXTURE_DIR_CLAUDE", &fixtures)
-        .env("FAKE_DELAY_MS_CLAUDE", delay_ms.to_string())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let c = start(&s, delay_ms, false);
     (s, c)
+}
+
+/// Starts the sandbox's daemon (none runs), whose `claude` goes on with the answers left.
+/// `gated`: each run says which session it is, then waits until its `go/NN` is there
+/// (`FAKE_WAIT_FILE`, `FAKE_WAIT_AFTER`): the agent is in the middle of its work for as long as
+/// the test wants.
+fn start(s: &Sandbox, delay_ms: u64, gated: bool) -> Client {
+    let mut daemon = s.command(&["daemon"]);
+    daemon
+        .env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl"))
+        .env("FAKE_FIXTURE_DIR_CLAUDE", s.tmp.path().join("answers"))
+        .env("FAKE_DELAY_MS_CLAUDE", delay_ms.to_string());
+    if gated {
+        daemon.env("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go/{run}")).env("FAKE_WAIT_AFTER_CLAUDE", "1");
+    }
+    let out = daemon.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60))
+}
+
+/// [`crew_daemon`] whose runs are gated ([`start`]): every run but the `held` ones (from 1) may
+/// answer.
+fn gated_daemon(runs: &[String], held: &[usize]) -> (Sandbox, Client) {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    answers(&s.tmp.path().join("answers"), runs);
+    std::fs::create_dir_all(s.tmp.path().join("go")).unwrap();
+    for n in (1..=runs.len()).filter(|n| !held.contains(n)) {
+        std::fs::write(s.tmp.path().join(format!("go/{n:02}")), "").unwrap();
+    }
+    s.craftcrew(&["daemon", "--stop"]);
+    let c = start(&s, 20, true);
+    (s, c)
+}
+
+/// The session's tasks as they are now, oldest first.
+fn tasks_now(c: &Client, session: &str) -> Vec<TaskInfo> {
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": session})).unwrap();
+    info.messages.into_iter().map(|m| m.task).collect()
+}
+
+/// The session's tasks once `ready` says so.
+fn wait_tasks(c: &Client, session: &str, what: &str, ready: impl Fn(&[TaskInfo]) -> bool) -> Vec<TaskInfo> {
+    let started = Instant::now();
+    loop {
+        let tasks = tasks_now(c, session);
+        if ready(&tasks) {
+            return tasks;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{what}: {:#?}",
+            tasks.iter().map(|t| (&t.summary.crew_role, &t.summary.crew_step, t.summary.state, &t.error)).collect::<Vec<_>>()
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// The session's last message once it has answered (`sessions.answer`: not open any more).
+fn answered(c: &Client, session: &str) -> MessageAnswer {
+    let started = Instant::now();
+    loop {
+        let answer: MessageAnswer = c.call("sessions.answer", &json!({"id": session})).unwrap();
+        if !answer.open {
+            return answer;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{answer:#?}");
+        std::thread::sleep(Duration::from_millis(40));
+    }
 }
 
 /// A message for both apps in a new session with an agent per app.
@@ -151,7 +216,11 @@ fn a_plan_whose_steps_need_each_other() {
     // It has no app's tools.
     let hub: Value = c.call("hub.list", &json!({"task_id": coordinator})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"], "and the media tools, which need no app");
+    assert_eq!(
+        names,
+        ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"],
+        "and the tools that need no app: image files and the media tools"
+    );
     // While the message goes on, the session is busy.
     let busy = c.call::<_, SessionSent>("sessions.send", &json!({"id": sent.session.id, "prompt": "Too soon", "apps": ["vectorcraft"]})).unwrap_err();
     assert!(busy.to_string().contains("still working on the previous message"), "{busy}");
@@ -170,11 +239,11 @@ fn a_plan_whose_steps_need_each_other() {
     let first = run_with(&runs, "A fox logo and a poster with it");
     let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
     assert!(
-        system.contains("You are the coordinator of a CraftCrew session") && system.contains("The apps of this message: VectorCraft, PhotoCraft."),
+        system.contains("You are the coordinator of a CraftCrew session") && system.contains("The first message's apps: VectorCraft, PhotoCraft."),
         "{system}"
     );
     // It is told how much fits in a step: the turns each step gets.
-    assert!(system.contains("**A step has a budget.**") && system.contains("at most 40 turns") && !system.contains("{max_turns}"), "{system}");
+    assert!(system.contains("**A step has a budget.**") && system.contains("at most 80 turns") && !system.contains("{max_turns}"), "{system}");
     // Each step in its own lane; the poster's prompt has the logo's result.
     let logo_run = run_with(&runs, "This is step `logo` of message 1");
     assert_eq!(after(&logo_run["argv"], "--resume"), None);
@@ -518,6 +587,458 @@ fn a_step_that_failed_skips_the_steps_that_need_it() {
         journal.contains("## Step poster of message 1 · ") && journal.contains("**Result:** did not finish: skipped: step logo failed"),
         "{journal}"
     );
+}
+
+/// A step that uses up its turns is not a failed step: it goes on by itself in its conversation,
+/// the step that needs it works, and the answer has both.
+#[test]
+fn a_step_out_of_turns_goes_on_and_the_message_is_whole() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a fox logo and save it as logo.svg.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place logo.svg on a poster and save poster.png.", "needs": ["logo"]}
+    ]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude_out_of_turns("vector-1", "Drawing the fox.", 80),
+            claude("vector-1", "Logo saved as logo.svg.", true),
+            claude("photo-1", "Poster saved as poster.png.", true),
+            claude("coord-1", "Done: logo.svg and poster.png are in the session folder.", true),
+        ],
+        20,
+    );
+    let sent = send_both(&c, "A fox logo and a poster with it");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("step", Some("poster")), ("merge", None)]);
+    assert!(
+        tasks.iter().all(|t| t.summary.state == TaskState::Done),
+        "{:#?}",
+        tasks.iter().map(|t| (&t.summary.crew_step, t.summary.state, &t.error)).collect::<Vec<_>>()
+    );
+    let logo = step(&tasks, "logo");
+    // Done in the end, so no reason is left on it; what it used is both runs' (80 turns and 1).
+    assert_eq!((logo.final_text.as_deref(), logo.summary.end_reason), (Some("Logo saved as logo.svg."), None));
+    assert_eq!(logo.usage.as_ref().map(|u| u["turns"].clone()), Some(json!(81)), "{:?}", logo.usage);
+
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 5, "{runs:#?}");
+    // Its second run goes on in the same conversation, with CraftCrew's own words and no note.
+    let again = runs.get(2).unwrap();
+    assert_eq!(again["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+    assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("vector-1"));
+    // Sessions have their own turn limit.
+    assert_eq!(after(&again["argv"], "--max-turns").as_deref(), Some("80"));
+    // The poster got the logo's result, and the answer names both steps as done.
+    let poster = run_with(&runs, "This is step `poster` of message 1");
+    assert!(poster["stdin"].as_str().unwrap().contains("Logo saved as logo.svg."), "{poster}");
+    let answer = run_with(&runs, "The steps of your plan have ended.");
+    let prompt = answer["stdin"].as_str().unwrap();
+    assert!(prompt.contains("### Step `logo` (VectorCraft) — done") && prompt.contains("### Step `poster` (PhotoCraft) — done"), "{prompt}");
+    // One journal entry per part: the step is told once, as it ended.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Step logo of message 1 · ").count(), 1, "{journal}");
+    assert!(!journal.contains("did not finish") && !journal.contains("maximum number of turns"), "{journal}");
+}
+
+/// The coordinator's instructions are those of its conversation's first message, so the apps of
+/// a later message (their ids, their version folders) come in CraftCrew's note on that message:
+/// it plans a step for an app the first message did not have.
+#[test]
+fn a_later_message_tells_the_coordinator_its_apps_by_id() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::FilmCraft, "0.4.0").unwrap();
+    answers(
+        &s.tmp.path().join("answers"),
+        &[
+            claude("coord-1", "A poster first, then a short clip of it.", true),
+            claude(
+                "coord-1",
+                &plan(json!([{"id": "clip", "app": "filmcraft", "prompt": "Cut a five second clip, save clip.mp4.", "needs": []}])),
+                true,
+            ),
+            claude("film-1", "Clip saved as clip.mp4.", true),
+            claude("coord-1", "Done: clip.mp4 is in the session folder.", true),
+        ],
+    );
+    s.craftcrew(&["daemon", "--stop"]);
+    let c = start(&s, 20, false);
+    let sent = send_both(&c, "What would you make for the sale?");
+    let sid = sent.session.id.clone();
+    assert_eq!(roles(&message(&c, &sid, &sent.task.id)), [("coordinator", None)]);
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Make the clip", "apps": ["photocraft", "filmcraft"], "agent": "claude"})).unwrap();
+    let tasks = message(&c, &sid, &next.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("clip")), ("merge", None)]);
+    assert!(tasks.iter().all(|t| t.summary.state == TaskState::Done), "{:?}", tasks.iter().map(|t| &t.error).collect::<Vec<_>>());
+    assert_eq!(step(&tasks, "clip").summary.apps, [CraftApp::FilmCraft]);
+
+    let runs = runs(&s);
+    // The conversation's instructions were written for the first message's apps.
+    let first = run_with(&runs, "What would you make for the sale?");
+    let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("The first message's apps: VectorCraft, PhotoCraft.") && system.contains("vectorcraft, photocraft"), "{system}");
+    assert!(system.contains("CraftCrew's note on each\nmessage names them, each with its id"), "{system}");
+    let note = first["stdin"].as_str().unwrap();
+    assert!(note.contains("each with the id a step's `app` takes: VectorCraft (`vectorcraft`), PhotoCraft (`photocraft`)."), "{note}");
+    // The second message goes on in that conversation; its note names its own apps and folders.
+    let second = run_with(&runs, "Make the clip");
+    assert_eq!(after(&second["argv"], "--resume").as_deref(), Some("coord-1"));
+    let note = second["stdin"].as_str().unwrap();
+    assert!(
+        note.contains(
+            "- The apps of this message, each with the id a step's `app` takes: PhotoCraft (`photocraft`), FilmCraft (`filmcraft`). Plan only \
+             for these, whatever an earlier message had. Their results of this message go in `photocraft/v1`, `filmcraft/v1` of the session folder"
+        ),
+        "{note}"
+    );
+}
+
+/// The session's last message as `sessions.answer` gives it, once `ready` says so.
+fn answer_when(c: &Client, session: &str, what: &str, ready: impl Fn(&MessageAnswer) -> bool) -> MessageAnswer {
+    let started = Instant::now();
+    loop {
+        let answer: MessageAnswer = c.call("sessions.answer", &json!({"id": session})).unwrap();
+        if ready(&answer) {
+            return answer;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{what}: {answer:#?}");
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// Lets run `n` of the gated daemon's `claude` answer.
+fn release(s: &Sandbox, n: usize) {
+    std::fs::write(s.tmp.path().join(format!("go/{n:02}")), "").unwrap();
+}
+
+/// A part that has not started says what it waits for: a step of the plan — the steps it needs,
+/// or its app while another step works in it — and a message in the queue — the app, and the
+/// task that has it.
+#[test]
+fn a_part_that_waits_says_which_app_or_which_steps_it_waits_for() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo, save logo.svg.", "needs": []},
+        {"id": "icon", "app": "vectorcraft", "prompt": "Draw the icon, save icon.svg.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place both on a poster, save poster.png.", "needs": ["logo", "icon"]}
+    ]);
+    let runs = [
+        claude("coord-1", &plan(steps), true),
+        claude("vector-1", "Logo saved.", true),
+        claude("vector-1", "Icon saved.", true),
+        claude("photo-1", "Poster saved.", true),
+        claude("coord-1", "Done: the poster is in the session folder.", true),
+    ];
+    // The plan is made; the first step works for as long as the test wants.
+    let (s, c) = gated_daemon(&runs, &[2]);
+    let sent = send_both(&c, "A logo, an icon and a poster with both");
+    let sid = sent.session.id.clone();
+    let at_logo = answer_when(&c, &sid, "the first step works", |a| a.progress.as_ref().is_some_and(|p| p.total == 3 && p.parts.len() == 3));
+    let progress = at_logo.progress.unwrap();
+    assert!(at_logo.open && progress.done == 0, "{progress:?}");
+    let [logo, icon, poster] = progress.parts.as_slice() else { panic!("{progress:?}") };
+    let logo_task = step(&tasks_now(&c, &sid), "logo").summary.id.clone();
+    assert_eq!(
+        (logo.name.as_str(), logo.task.as_deref(), logo.app, logo.waits.as_ref()),
+        ("step logo", Some(logo_task.as_str()), Some(CraftApp::VectorCraft), None)
+    );
+    assert!(logo.state == TaskState::Running && logo.idle_s.is_some() && !logo.stalled, "{logo:?}");
+    // Not made yet: one step of an app at a time, and VectorCraft has the logo's.
+    assert_eq!((icon.name.as_str(), icon.task.as_deref(), icon.state), ("step icon", None, TaskState::Queued));
+    assert_eq!(icon.waits, Some(Waits::App { app: CraftApp::VectorCraft, by: Some(logo_task.clone()) }));
+    assert_eq!(icon.line(), "step icon (VectorCraft): waits for VectorCraft (busy with another task)");
+    assert_eq!(poster.waits, Some(Waits::Steps { ids: vec!["logo".into(), "icon".into()] }));
+    assert_eq!(poster.line(), "step poster (PhotoCraft): waits for step logo, step icon");
+    assert_eq!(progress.lines().first().map(String::as_str), Some("0 of 3 done"));
+    // The terminal says it under the session.
+    let listed = s.ok(&["session", "list"]);
+    for line in [
+        "        0 of 3 done\n",
+        "        step logo (VectorCraft): working",
+        "        step icon (VectorCraft): waits for VectorCraft (busy with another task)\n",
+    ] {
+        assert!(listed.contains(line), "{line}: {listed}");
+    }
+
+    // Another session's message for VectorCraft is in the queue behind it, and says so.
+    let other: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "A banner", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"})).unwrap();
+    let queued = answer_when(&c, &other.session.id, "its part is told", |a| a.progress.as_ref().is_some_and(|p| !p.parts.is_empty()));
+    let progress = queued.progress.unwrap();
+    let [banner] = progress.parts.as_slice() else { panic!("{progress:?}") };
+    assert_eq!((banner.task.as_deref(), banner.state, progress.total), (Some(other.task.id.as_str()), TaskState::Queued, 1));
+    assert_eq!(banner.waits, Some(Waits::App { app: CraftApp::VectorCraft, by: Some(logo_task) }));
+    assert_eq!(banner.line(), "message (VectorCraft): waits for VectorCraft (busy with another task)");
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": other.session.id})).unwrap();
+    assert_eq!(info.summary.progress, Some(progress), "the session's summary has it too");
+    // It never ran (the crew's answers stay the crew's).
+    let _: TaskSummary = c.call("tasks.cancel", &json!({"id": other.task.id})).unwrap();
+
+    // The logo is done: the icon is made and works, the poster waits for it alone.
+    release(&s, 2);
+    let at_icon = answer_when(&c, &sid, "the second step", |a| a.progress.as_ref().is_some_and(|p| p.done == 1));
+    let progress = at_icon.progress.unwrap();
+    let names: Vec<(&str, bool, Option<&Waits>)> = progress.parts.iter().map(|p| (p.name.as_str(), p.task.is_some(), p.waits.as_ref())).collect();
+    assert_eq!(names, [("step icon", true, None), ("step poster", false, Some(&Waits::Steps { ids: vec!["icon".into()] }))]);
+    let ended = answered(&c, &sid);
+    assert_eq!(ended.progress, Some(MessageProgress { done: 3, total: 3, parts: Vec::new() }));
+}
+
+/// A crew counts its steps: 1 of 3, 2 of 3, 3 of 3 — in `sessions.answer` and in the session's
+/// pushes, as each step ends — and its plan and its answer are parts that are told, not counted.
+#[test]
+fn a_crew_of_three_steps_counts_them_as_they_end() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo, save logo.svg.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place it on a poster, save poster.png.", "needs": ["logo"]},
+        {"id": "sticker", "app": "vectorcraft", "prompt": "Make a sticker of the poster, save sticker.svg.", "needs": ["poster"]}
+    ]);
+    let runs = [
+        claude("coord-1", &plan(steps), true),
+        claude("vector-1", "Logo saved.", true),
+        claude("photo-1", "Poster saved.", true),
+        claude("vector-1", "Sticker saved.", true),
+        claude("coord-1", "Done: all three are in the session folder.", true),
+    ];
+    let (s, c) = gated_daemon(&runs, &[1, 2, 3, 4, 5]);
+    let listener = Client::connect(&s.socket()).unwrap();
+    let pushes = listener.subscribe().unwrap();
+    let sent = send_both(&c, "A logo, a poster and a sticker");
+    let sid = sent.session.id.clone();
+    let count = |a: &MessageAnswer| a.progress.as_ref().map(|p| (p.done, p.total));
+    let parts = |a: &MessageAnswer| a.progress.as_ref().map(|p| p.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+
+    // The plan is being made: no steps to count yet.
+    let planning = answer_when(&c, &sid, "planning", |a| parts(a) == ["plan"]);
+    assert_eq!(count(&planning), Some((0, 0)));
+    release(&s, 1);
+    let first = answer_when(&c, &sid, "the plan is made", |a| count(a) == Some((0, 3)) && parts(a).len() == 3);
+    assert_eq!(parts(&first), ["step logo", "step poster", "step sticker"]);
+    for (run, done, left) in [(2, 1, vec!["step poster", "step sticker"]), (3, 2, vec!["step sticker"])] {
+        release(&s, run);
+        let now =
+            answer_when(&c, &sid, "a step ended", |a| count(a) == Some((done, 3)) && a.progress.as_ref().is_some_and(|p| p.parts[0].task.is_some()));
+        assert!(now.open && parts(&now) == left, "{now:#?}");
+        assert_eq!(now.progress.unwrap().lines()[0], format!("{done} of 3 done"));
+    }
+    // Every step is done and the answer is still to come: 3 of 3, and not answered.
+    release(&s, 4);
+    let merging = answer_when(&c, &sid, "the answer is written", |a| count(a) == Some((3, 3)) && parts(a) == ["answer"]);
+    assert!(merging.open && merging.text.is_none(), "{merging:#?}");
+    release(&s, 5);
+    let ended = answered(&c, &sid);
+    assert_eq!(ended.progress, Some(MessageProgress { done: 3, total: 3, parts: Vec::new() }));
+    assert_eq!(ended.text.as_deref(), Some("Done: all three are in the session folder."));
+
+    // The session's pushes told the same, in that order.
+    let mut told: Vec<(u32, u32)> = Vec::new();
+    while let Ok(push) = pushes.recv_timeout(Duration::from_millis(300)) {
+        if let Push::Session(summary) = push
+            && summary.id == sid
+            && let Some(p) = summary.progress
+            && told.last() != Some(&(p.done, p.total))
+        {
+            told.push((p.done, p.total));
+        }
+    }
+    assert_eq!(told, [(0, 0), (0, 3), (1, 3), (2, 3), (3, 3)]);
+}
+
+const TWO_STEPS: &str = r#"[
+    {"id": "logo", "app": "vectorcraft", "prompt": "Draw a fox logo and save it as logo.svg.", "needs": []},
+    {"id": "poster", "app": "photocraft", "prompt": "Place logo.svg on a poster and save poster.png.", "needs": ["logo"]}
+]"#;
+
+const GO_ON: &str = "Continue the task where you left off. At the end write a short summary.";
+
+/// The daemon stops while step 1 of 2 works, and starts again: it writes no end for the step, so
+/// nothing is skipped and no answer is written over it; at the start the step goes on in its
+/// conversation, the second step runs with its result, and the message has its one answer.
+#[test]
+fn a_daemon_that_stops_under_a_step_goes_on_with_the_message_at_its_next_start() {
+    let steps: Value = serde_json::from_str(TWO_STEPS).unwrap();
+    let (s, c) = gated_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            // Stopped in the middle: it has said which session it is, and no more.
+            claude("vector-1", "Never said.", true),
+            claude("vector-1", "Logo saved as logo.svg.", true),
+            claude("photo-1", "Poster saved as poster.png.", true),
+            claude("coord-1", "Done: logo.svg and poster.png are in the session folder.", true),
+        ],
+        &[2],
+    );
+    let sent = send_both(&c, "A fox logo and a poster with it");
+    let sid = sent.session.id.clone();
+    let tasks = wait_tasks(&c, &sid, "the logo at work", |tasks| tasks.iter().any(|t| t.session_id.as_deref() == Some("vector-1")));
+    let logo = step(&tasks, "logo").summary.id.clone();
+    drop(c);
+    s.ok(&["daemon", "--stop"]);
+
+    // As the daemon left it: the step still "works", and the message has not moved.
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let left = db.with(|c| session_tasks(c, &sid)).unwrap();
+    assert_eq!(
+        left.iter().map(|t| (t.crew_role.as_deref(), t.state)).collect::<Vec<_>>(),
+        [(Some("coordinator"), TaskState::Done), (Some("step"), TaskState::Running)],
+        "no end written for the step, nothing skipped, no answer"
+    );
+    drop(db);
+
+    let c = start(&s, 20, true);
+    let tasks = message(&c, &sid, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("step", Some("poster")), ("merge", None)]);
+    assert!(
+        tasks.iter().all(|t| t.summary.state == TaskState::Done),
+        "{:#?}",
+        tasks.iter().map(|t| (&t.summary.crew_step, t.summary.state, &t.error)).collect::<Vec<_>>()
+    );
+    let done = step(&tasks, "logo");
+    assert_eq!(done.summary.id, logo, "the same task went on");
+    assert_eq!(
+        (done.final_text.as_deref(), done.summary.end_reason, done.session_id.as_deref()),
+        (Some("Logo saved as logo.svg."), None, Some("vector-1"))
+    );
+    let answer = answered(&c, &sid);
+    assert_eq!(answer.text.as_deref(), Some("Done: logo.svg and poster.png are in the session folder."));
+
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 5, "{runs:#?}");
+    // The step's second run goes on in its conversation.
+    let again = runs.get(2).unwrap();
+    assert_eq!((again["stdin"].as_str(), after(&again["argv"], "--resume").as_deref()), (Some(GO_ON), Some("vector-1")));
+    let poster = run_with(&runs, "This is step `poster` of message 1");
+    assert!(poster["stdin"].as_str().unwrap().contains("Logo saved as logo.svg."), "{poster}");
+    let prompt = run_with(&runs, "The steps of your plan have ended.");
+    let prompt = prompt["stdin"].as_str().unwrap();
+    assert!(prompt.contains("### Step `logo` (VectorCraft) — done") && prompt.contains("### Step `poster` (PhotoCraft) — done"), "{prompt}");
+    // One journal entry per part, and none says the step was interrupted.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Step logo of message 1 · ").count(), 1, "{journal}");
+    assert!(!journal.contains("interrupted") && !journal.contains("skipped"), "{journal}");
+}
+
+/// `tasks.resume` of a step that failed: its message is open again. The step goes on in its
+/// conversation, the step that was skipped for it runs, and a new answer replaces the one written
+/// over the failure; what happened before stays in the session's history.
+#[test]
+fn a_step_that_is_resumed_reopens_its_message() {
+    let steps: Value = serde_json::from_str(TWO_STEPS).unwrap();
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude("vector-1", "VectorCraft did not answer.", false),
+            claude("coord-1", "The logo was not finished, so there is no poster.", true),
+            claude("vector-1", "Logo saved as logo.svg.", true),
+            claude("photo-1", "Poster saved as poster.png.", true),
+            claude("coord-1", "Done: logo.svg and poster.png are in the session folder.", true),
+        ],
+        20,
+    );
+    let sent = send_both(&c, "A fox logo and a poster with it");
+    let sid = sent.session.id.clone();
+    let tasks = message(&c, &sid, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("step", Some("poster")), ("merge", None)]);
+    let logo = step(&tasks, "logo").summary.id.clone();
+    assert_eq!(step(&tasks, "logo").summary.state, TaskState::Failed);
+    assert_eq!(step(&tasks, "poster").error.as_deref(), Some("skipped: step logo failed"));
+    let first = answered(&c, &sid);
+    assert_eq!(first.text.as_deref(), Some("The logo was not finished, so there is no poster."));
+
+    let resumed: TaskSummary = c.call("tasks.resume", &json!({"id": logo})).unwrap();
+    assert_eq!((resumed.state, resumed.end_reason), (TaskState::Queued, None));
+    let answer = answered(&c, &sid);
+    assert_eq!(answer.text.as_deref(), Some("Done: logo.svg and poster.png are in the session folder."), "{answer:#?}");
+    assert_ne!(answer.task, first.task, "a new answer");
+    let tasks = tasks_now(&c, &sid);
+    // The skipped step and the first answer are still there; the step and the answer came again.
+    assert_eq!(
+        tasks.iter().map(|t| (t.summary.crew_role.as_deref().unwrap_or("-"), t.summary.crew_step.as_deref(), t.summary.state)).collect::<Vec<_>>(),
+        [
+            ("coordinator", None, TaskState::Done),
+            ("step", Some("logo"), TaskState::Done),
+            ("step", Some("poster"), TaskState::Cancelled),
+            ("merge", None, TaskState::Done),
+            ("step", Some("poster"), TaskState::Done),
+            ("merge", None, TaskState::Done),
+        ]
+    );
+    assert_eq!(tasks.last().map(|t| t.summary.id.clone()), answer.task);
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 6, "{runs:#?}");
+    let again = runs.get(3).unwrap();
+    assert_eq!((again["stdin"].as_str(), after(&again["argv"], "--resume").as_deref()), (Some(GO_ON), Some("vector-1")));
+    let prompt = runs.last().unwrap()["stdin"].as_str().unwrap();
+    assert!(prompt.contains("### Step `logo` (VectorCraft) — done") && prompt.contains("### Step `poster` (PhotoCraft) — done"), "{prompt}");
+    // The session is free again, and nothing more starts.
+    let next: Result<SessionSent, _> = c.call("sessions.send", &json!({"id": sid, "prompt": "Thanks", "apps": ["vectorcraft"], "agent": "claude"}));
+    assert!(next.is_ok(), "{next:?}");
+}
+
+/// A step of a message the session has gone on from is not resumed: its answer was built on. The
+/// error says what does it instead.
+#[test]
+fn a_step_of_an_earlier_message_is_not_resumed() {
+    let steps: Value = serde_json::from_str(TWO_STEPS).unwrap();
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude("vector-1", "VectorCraft did not answer.", false),
+            claude("coord-1", "The logo was not finished, so there is no poster.", true),
+            claude("vector-1", "A circle, saved as circle.svg.", true),
+        ],
+        20,
+    );
+    let sent = send_both(&c, "A fox logo and a poster with it");
+    let sid = sent.session.id.clone();
+    let tasks = message(&c, &sid, &sent.task.id);
+    let logo = step(&tasks, "logo").summary.id.clone();
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Just a circle", "apps": ["vectorcraft"], "agent": "claude"})).unwrap();
+    wait_tasks(&c, &sid, "the second message", |tasks| tasks.iter().any(|t| t.summary.id == next.task.id && t.summary.state == TaskState::Done));
+
+    let refused = c.call::<_, TaskSummary>("tasks.resume", &json!({"id": logo})).unwrap_err().to_string();
+    assert!(
+        refused.contains(&format!("task {logo} is a step of message 1 of its session, and the session has gone on since (message 2)")),
+        "{refused}"
+    );
+    assert!(refused.contains(&format!("`craftcrew session send --id {sid} \"…\"`")), "{refused}");
+    // Nothing changed: the step is as it ended, and nothing ran.
+    assert_eq!(step(&tasks_now(&c, &sid), "logo").summary.state, TaskState::Failed);
+    assert_eq!(runs(&s).len(), 4);
+}
+
+/// `sessions.auto_continue = 0`: as it was before: the step fails, what needs it is skipped, and
+/// the answer is written about what there is. The task says why it ended.
+#[test]
+fn with_auto_continue_off_a_step_out_of_turns_fails() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a logo.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place logo.svg.", "needs": ["logo"]}
+    ]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude_out_of_turns("vector-1", "Drawing the fox.", 80),
+            claude("coord-1", "The logo was not finished, so there is no poster.", true),
+        ],
+        10,
+    );
+    s.ok(&["config", "set", "sessions.auto_continue", "0"]);
+    let sent = send_both(&c, "A logo and a poster");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    let logo = step(&tasks, "logo");
+    assert_eq!((logo.summary.state, logo.summary.end_reason), (TaskState::Failed, Some(EndReason::OutOfTurns)));
+    let why = logo.error.as_deref().unwrap();
+    assert!(why.starts_with("The agent used up its maximum number of turns (80) before finishing. What it did so far stays"), "{why}");
+    assert!(why.contains(&format!("`craftcrew resume {}`", logo.summary.id)) && why.contains("`sessions.max_turns`"), "{why}");
+    let poster = step(&tasks, "poster");
+    assert_eq!((poster.summary.state, poster.error.as_deref()), (TaskState::Cancelled, Some("skipped: step logo failed")));
+    assert_eq!(poster.summary.end_reason, Some(EndReason::Cancelled));
+    let merge = tasks.last().unwrap();
+    assert_eq!((merge.summary.crew_role.as_deref(), merge.summary.state), (Some("merge"), TaskState::Done));
+    assert_eq!(runs(&s).len(), 3, "the step ran once");
 }
 
 #[test]
