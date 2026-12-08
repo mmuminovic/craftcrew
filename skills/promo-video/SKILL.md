@@ -178,9 +178,6 @@ Check every command and its parameters with `app_commands` for the installed ver
   - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `burnCaptions: true`
     (otherwise the captions and their font are not in the video). CraftCrew follows the export:
     the answer comes when the file is complete.
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and
-    `burnCaptions: true` (otherwise the captions and their font are not in the video). The hub
-    follows the export and answers when the file is there.
 - **Hook variants:** build the body once, then a composition or sequence per hook that starts with
   that hook and continues into the same body.
 - **Each format is framed for itself:** a composition or sequence per format, with the shots

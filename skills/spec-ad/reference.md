@@ -102,8 +102,6 @@ can do every job in the spot, so the film reads as the brand before the logo sho
     false}`, then `renderQueue.add {comp, format: "h264", output, resolution: "half", quality:
     "draft", audio: "on"}` and `renderQueue.render {}` (CraftCrew follows the render: the answer
     comes when the queue is done).
-    "draft", audio: "on"}` and `renderQueue.render` (the hub follows the render and answers when
-    the file is there).
 16. Finals: draft 3D off, motion blur on, `renderQueue.add` with `resolution: "full"`, `quality:
     "best"`. Check a frame at the fastest whip: a stepped trail of copies means too few samples;
     raise `motionBlurSamples` with `comp.settings` and render that frame again.

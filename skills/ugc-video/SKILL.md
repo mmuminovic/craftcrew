@@ -163,8 +163,6 @@ Check every command with `app_commands` for the installed version first. In Film
 - **Export:** `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true`,
   `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the file is
   complete); frames with `file.exportFrame`; the project with `file.saveAs`.
-  `loudnessLufs: -14` (the hub follows the export and answers when the file is there); frames
-  with `file.exportFrame`; the project with `file.saveAs`.
 
 ## Phases
 

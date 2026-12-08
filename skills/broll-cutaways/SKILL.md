@@ -81,8 +81,6 @@ are examples; they change between versions), and run them with `app_execute`.
    `format: "h264"`, `scale: 0.5` (and `burnCaptions: true` with captions; CraftCrew follows the
    export, and the answer comes when the file is complete), and a
    frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).
-   `format: "h264"`, `scale: 0.5` (and `burnCaptions: true` with captions; the hub follows the
-   export and answers when the file is there), and a frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).
    Offer two or three variations to react to (fewer cutaways, a different shot on one claim, a
    tighter run in the middle). Then the finals at full size, and save the project.
 
