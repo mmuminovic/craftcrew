@@ -9,6 +9,7 @@
 
 pub mod apps_screen;
 pub mod audit_screen;
+pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
@@ -109,6 +110,8 @@ pub struct CraftCrewApp {
     picker: Option<std::path::PathBuf>,
     /// The chooser's answer, when it is open.
     picking: Option<std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>>,
+    /// The recipe variable the chooser's answer is for ("Browse…"); `None`: the prompt's material.
+    picking_for: Option<String>,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
@@ -146,6 +149,7 @@ impl CraftCrewApp {
             opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| OPENER.into()).into(),
             picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).map(Into::into),
             picking: None,
+            picking_for: None,
         }
     }
 
@@ -241,18 +245,28 @@ impl CraftCrewApp {
         let dropped: Vec<std::path::PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect());
         if !dropped.is_empty() {
-            self.state.add_material(dropped);
+            self.state.take_dropped(dropped);
         }
         if let Some(rx) = &self.picking {
             match rx.try_recv() {
                 Ok(chosen) => {
                     self.picking = None;
-                    match chosen {
-                        Ok(paths) => self.state.add_material(paths),
-                        Err(e) => self.state.prompt.error = Some(e),
+                    // For a recipe's variable ("Browse…"): the first one chosen is its value.
+                    match (chosen, self.picking_for.take()) {
+                        (Ok(paths), Some(name)) => {
+                            if let Some(path) = paths.first() {
+                                self.state.recipes.vars.insert(name, state::path_text(path));
+                            }
+                        }
+                        (Ok(paths), None) => self.state.add_material(paths),
+                        (Err(e), Some(_)) => self.state.notices.error(e, None),
+                        (Err(e), None) => self.state.prompt.error = Some(e),
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.picking = None;
+                    self.picking_for = None;
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
@@ -585,6 +599,13 @@ impl CraftCrewApp {
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
                 },
                 Action::PickMaterial(kind) => self.pick_material(kind),
+                Action::PickRecipeVar(name, kind) => {
+                    // One chooser at a time: a second "Browse…" while one is open does nothing.
+                    if self.picking.is_none() {
+                        self.picking_for = Some(name);
+                        self.pick_material(kind);
+                    }
+                }
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),

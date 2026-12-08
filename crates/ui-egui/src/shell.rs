@@ -5,7 +5,7 @@
 //! indicator, the permission mode as one pill — amber when it skips every question — and "Stop
 //! all").
 
-use craftcrew_proto::{AgentKind, ApprovalDecision, CraftApp, PermissionMode};
+use craftcrew_proto::{ApprovalDecision, CraftApp, PermissionMode};
 use egui::{
     Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
@@ -84,6 +84,8 @@ pub enum Action {
     LoadAudit,
     /// Ask for files or folders with the system's chooser (the prompt's material).
     PickMaterial(Pick),
+    /// "Browse…" beside a recipe's variable that is a path: the chooser's answer fills it.
+    PickRecipeVar(String, Pick),
     /// Send the prompt to a session: `sessions.send` with these params.
     SendSession(serde_json::Value),
     /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
@@ -395,6 +397,9 @@ fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     ui.allocate_rect(bar, Sense::hover());
 }
 
+/// What the search field says it searches: exactly what [`UiState::search_results`] looks in
+/// (titles of the sessions and of the tasks the window holds; not messages, not files).
+pub const SEARCH_HINT: &str = "Search sessions and tasks by title";
 /// The search field's id (who has the keyboard).
 pub const SEARCH_FIELD: &str = "craftcrew-search";
 /// The most sessions and the most tasks the search shows.
@@ -440,7 +445,7 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
                 }
                 let edit = egui::TextEdit::singleline(&mut state.search.query)
                     .id(field_id)
-                    .hint_text(kit::text("Search sessions, tasks and files", font::body(), t.faint))
+                    .hint_text(kit::text(SEARCH_HINT, font::body(), t.faint))
                     .frame(egui::Frame::NONE)
                     .desired_width((width - 90.0).max(40.0))
                     .font(font::body());
@@ -596,11 +601,7 @@ fn agents_pill(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                 BadgeState::Ok => (t.ok, t.text),
                 BadgeState::Problem => (t.danger, t.danger_text),
             };
-            let name = match badge.agent {
-                AgentKind::Claude => "Claude",
-                AgentKind::Codex => "Codex",
-                AgentKind::Gemini => "Gemini",
-            };
+            let name = crate::state::agent_name(badge.agent);
             let (row, item) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
             item.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &badge.text));
             ui.painter().circle_filled(pos2(row.left() + 14.0, row.top() + 13.0), 4.0, dot);
@@ -642,9 +643,11 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
         (false, 0) => mode.label().to_owned(),
         (false, n) => format!("{} · {n} skip", mode.label()),
     };
-    let warn = dangerous || running > 0;
+    // The mode's own colour (red), the same as its badge on a task and in the audit log.
+    let skips = dangerous || running > 0;
+    let look = crate::danger_badge::look();
     let (fill, stroke, color, icon) =
-        if warn { (t.warn_soft, mix(t.warn, t.bg, 0.45), t.warn_text, Icon::Alert) } else { (t.panel, t.line_strong, t.text, Icon::Shield) };
+        if skips { (look.fill, look.stroke, look.text, Icon::Alert) } else { (t.panel, t.line_strong, t.text, Icon::Shield) };
     let galley = ui.painter().layout_no_wrap(label.clone(), font::small_strong(), Color32::PLACEHOLDER);
     let w = 12.0 + 14.0 + 8.0 + galley.size().x + 6.0 + 14.0 + 10.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
@@ -652,7 +655,7 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(RADIUS), if response.hovered() { mix(fill, t.hover, 0.5) } else { fill });
     painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, stroke), StrokeKind::Inside);
-    let accent = if warn { t.warn } else { t.muted };
+    let accent = if skips { look.strong } else { t.muted };
     icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(14.0)), icon, accent, 1.8);
     painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, color);
     icons::paint(painter, Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(14.0)), Icon::ChevronDown, color, 1.6);
@@ -676,7 +679,7 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
             if item.hovered() || selected {
                 ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.accent_soft } else { t.hover });
             }
-            let color = if option.is_dangerous() { t.warn_text } else { t.text };
+            let color = if option.is_dangerous() { look.text } else { t.text };
             ui.painter().text(rect.left_top() + vec2(10.0, 7.0), egui::Align2::LEFT_TOP, option.label(), font::body_strong(), color);
             ui.painter().text(
                 rect.left_bottom() + vec2(10.0, -7.0),

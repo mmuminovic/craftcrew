@@ -539,9 +539,10 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// The list's group of a session last used at `ms`: Today, Yesterday, This week, Last week, Earlier.
-pub fn date_group(ms: i64, now: i64) -> &'static str {
-    match (now - ms).max(0) / 86_400_000 {
+/// The list's group of a session last used at `ms`: Today, Yesterday, This week, Last week,
+/// Earlier, by calendar days of `clock` ("Today" starts at the local midnight, not 24 hours ago).
+pub fn date_group(ms: i64, now: i64, clock: &crate::clock::Clock) -> &'static str {
+    match (clock.day(now) - clock.day(ms)).max(0) {
         0 => "Today",
         1 => "Yesterday",
         2..=6 => "This week",
@@ -727,7 +728,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
         ui.spacing_mut().item_spacing.y = 2.0;
         let mut group = "";
         for s in shown {
-            let g = date_group(s.updated_at, now);
+            let g = date_group(s.updated_at, now, &state.clock);
             if g != group {
                 if !group.is_empty() {
                     ui.add_space(14.0);
@@ -2406,11 +2407,22 @@ mod tests {
     #[test]
     fn days_group_the_list() {
         let day = 86_400_000;
-        let now = 100 * day;
-        assert_eq!(date_group(now - 1_000, now), "Today");
-        assert_eq!(date_group(now - day - 1_000, now), "Yesterday");
-        assert_eq!(date_group(now - 3 * day, now), "This week");
-        assert_eq!(date_group(now - 8 * day, now), "Last week");
-        assert_eq!(date_group(now - 40 * day, now), "Earlier");
+        let utc = crate::clock::Clock::fixed(0);
+        // Noon of day 100.
+        let now = 100 * day + day / 2;
+        assert_eq!(date_group(now - 1_000, now, &utc), "Today");
+        assert_eq!(date_group(now - day - 1_000, now, &utc), "Yesterday");
+        assert_eq!(date_group(now - 3 * day, now, &utc), "This week");
+        assert_eq!(date_group(now - 8 * day, now, &utc), "Last week");
+        assert_eq!(date_group(now - 40 * day, now, &utc), "Earlier");
+        // Calendar days, not 24-hour windows: 13 hours ago was yesterday at noon, and 23 hours
+        // ago is still today one minute before midnight.
+        assert_eq!(date_group(now - 13 * 3_600_000, now, &utc), "Yesterday");
+        let late = 100 * day + day - 60_000;
+        assert_eq!(date_group(late - 23 * 3_600_000, late, &utc), "Today");
+        // And the day is the zone's: 23:30 UTC is already tomorrow two hours east.
+        let evening = 100 * day + 23 * 3_600_000 + 1_800_000;
+        assert_eq!(date_group(evening - 3 * 3_600_000, evening, &utc), "Today");
+        assert_eq!(date_group(evening - 3 * 3_600_000, evening, &crate::clock::Clock::fixed(2)), "Yesterday");
     }
 }

@@ -84,7 +84,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     if let Some(reason) = state.open_project().filter(|p| p.state.is_open()).and_then(|p| p.stopped_reason.clone()) {
         kit::hint_line(ui, Tone::Warning, Icon::Alert, format!("The automatic run stopped: {reason}"), None);
     }
-    if dangerous && kit::hint_line(ui, Tone::Warning, Icon::Alert, DANGER_BANNER, Some("Change")) {
+    if dangerous && kit::hint_line(ui, crate::danger_badge::TONE, Icon::Alert, DANGER_BANNER, Some("Change")) {
         egui::Popup::open_id(ui.ctx(), egui::Id::new(OPTIONS_POPUP));
     }
     let field_id = egui::Id::new(FIELD);
@@ -485,7 +485,7 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
                 if selected || item.hovered() {
                     ui.painter().rect_filled(row, CornerRadius::same(RADIUS), if selected { t.accent_soft } else { t.hover });
                 }
-                let color = if option.is_dangerous() { t.warn_text } else { t.text };
+                let color = if option.is_dangerous() { crate::danger_badge::look().text } else { t.text };
                 ui.painter().text(pos2(row.left() + 10.0, row.center().y), egui::Align2::LEFT_CENTER, option.label(), font::body(), color);
                 if selected {
                     icons::paint(ui.painter(), Rect::from_center_size(pos2(row.right() - 14.0, row.center().y), Vec2::splat(13.0)), Icon::Check, t.accent_text, 2.0);
@@ -620,15 +620,18 @@ impl egui::Widget for SendButton {
     }
 }
 
-/// Claude, Codex (and Gemini, unless doctor found its CLI missing): the agent of the next message.
+/// Claude, Codex (and Antigravity, unless doctor found its CLI missing): the agent of the next message.
 fn agent_switch(ui: &mut egui::Ui, state: &mut UiState) {
     let current = state.prompt_agent();
     let gemini_missing = state.agents.iter().any(|a| a.agent == AgentKind::Gemini && a.absent_extra());
-    let mut agents = vec![(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)];
+    let name = crate::state::agent_name;
+    let mut agents = vec![(AgentKind::Claude, name(AgentKind::Claude), None), (AgentKind::Codex, name(AgentKind::Codex), None)];
     if !gemini_missing || current == AgentKind::Gemini {
-        agents.push((AgentKind::Gemini, "Gemini", None));
+        agents.push((AgentKind::Gemini, name(AgentKind::Gemini), None));
     }
-    if let Some(a) = segmented(ui, &agents, current) {
+    // On hover: the CLI each one runs as and the subscription it uses (Antigravity is `agy`).
+    let hints: Vec<&str> = agents.iter().map(|(agent, _, _)| crate::state::agent_hint(*agent)).collect();
+    if let Some(a) = segmented_hinted(ui, &agents, current, &hints) {
         state.prompt.set_agent(a);
     }
 }

@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use craftcrew_proto::PermissionMode;
-use craftcrew_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview, RecipeRunSummary};
+use craftcrew_proto::ipc::{RecipeCheck, RecipeEntry, RecipePreview, RecipeRunSummary, RecipeVarInfo};
 use egui::{Align, Color32, CornerRadius, Layout, Margin, Rect, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ use crate::kit::{self, Button, Chip, Mark, Tone};
 use crate::permission_select::{permission_select, permission_select_sized};
 use crate::prompt_bar::DANGER_NOTE;
 use crate::recipe_run::RunView;
-use crate::shell::Action;
+use crate::shell::{Action, Pick};
 use crate::state::UiState;
 use crate::theme::{TOKENS, font, mix};
 
@@ -141,6 +141,14 @@ impl RecipesState {
         }
     }
 
+    /// The variable of the chosen recipe a dropped file goes to: its first path variable that is
+    /// still empty, else its first path variable.
+    pub fn path_variable(&self) -> Option<String> {
+        let paths: Vec<&RecipeVarInfo> = self.entry()?.vars.iter().filter(|v| path_kind(v).is_some()).collect();
+        let empty = paths.iter().find(|v| self.vars.get(&v.name).is_none_or(|x| x.trim().is_empty()));
+        empty.or(paths.first()).map(|v| v.name.clone())
+    }
+
     /// Another recipe: what was chosen for the last one goes.
     pub fn select(&mut self, key: &str) {
         if self.selected.as_deref() != Some(key) {
@@ -204,6 +212,24 @@ fn run(state: &mut UiState, actions: &mut Vec<Action>) {
             state.recipes.busy = true;
             actions.push(Action::Recipes(RecipeCall::Run(params)));
         }
+    }
+}
+
+/// The width of "Browse…" beside a path variable.
+const BROWSE_WIDTH: f32 = 112.0;
+
+/// What a recipe's variable asks for when it is a path, read from how the recipe names and
+/// describes it ("RAW photo (absolute path)", "output folder"): a file, a folder, or `None` for
+/// plain text.
+pub fn path_kind(var: &RecipeVarInfo) -> Option<Pick> {
+    let text = format!("{} {}", var.name, var.description.as_deref().unwrap_or_default()).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.split(|c: char| !c.is_alphanumeric()).any(|part| part == *w));
+    if has(&["folder", "directory", "dir"]) {
+        Some(Pick::Folders)
+    } else if has(&["path", "file"]) {
+        Some(Pick::Files)
+    } else {
+        None
     }
 }
 
@@ -500,13 +526,26 @@ fn detail(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                         }
                         let value = state.recipes.vars.entry(v.name.clone()).or_default();
                         let hint = v.default.clone().or_else(|| v.description.clone()).unwrap_or_default();
-                        ui.add(
-                            egui::TextEdit::singleline(value)
-                                .hint_text(kit::text(hint, font::body(), t.faint))
-                                .desired_width(f32::INFINITY)
-                                .margin(Margin::symmetric(12, 8))
-                                .font(font::body()),
-                        );
+                        // A path is chosen, not typed: "Browse…" beside its field (a file or a
+                        // folder dropped on the window fills it too).
+                        let browse = path_kind(v);
+                        ui.horizontal(|ui| {
+                            let button = if browse.is_some() { BROWSE_WIDTH + ui.spacing().item_spacing.x } else { 0.0 };
+                            ui.add(
+                                egui::TextEdit::singleline(value)
+                                    .hint_text(kit::text(hint, font::body(), t.faint))
+                                    .desired_width((ui.available_width() - button).max(80.0))
+                                    .margin(Margin::symmetric(12, 8))
+                                    .font(font::body()),
+                            );
+                            if let Some(kind) = browse {
+                                let what = if kind == Pick::Folders { "folder" } else { "file" };
+                                let hover = format!("Choose the {what} for \"{}\" (or drop it on the window).", v.name);
+                                if ui.add(Button::secondary("Browse…").icon(Icon::Folder).width(BROWSE_WIDTH)).on_hover_text(hover).clicked() {
+                                    actions.push(Action::PickRecipeVar(v.name.clone(), kind));
+                                }
+                            }
+                        });
                         ui.add_space(4.0);
                     }
                 });
@@ -729,7 +768,8 @@ fn preview_view(ui: &mut egui::Ui, preview: &Result<RecipePreview, String>) {
                     t.text,
                 ));
                 let mode = format!("{} ({})", i.permission.label(), i.permission_source);
-                ui.label(kit::text(mode, font::small(), if i.permission.is_dangerous() { t.danger } else { t.muted }));
+                let skips = i.permission.is_dangerous();
+                ui.label(kit::text(mode, font::small(), if skips { crate::danger_badge::look().text } else { t.muted }));
             });
             kit::inset().inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_width(ui.available_width());

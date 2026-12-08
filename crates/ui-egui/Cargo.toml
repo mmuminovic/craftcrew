@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 log = { workspace = true }
 png = { workspace = true }
 image = { workspace = true }
+jiff = { workspace = true }
 base64 = { workspace = true }
 egui_commonmark = { workspace = true }
 egui_extras = { workspace = true }

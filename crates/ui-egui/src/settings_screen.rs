@@ -31,7 +31,7 @@ use crate::theme::{TOKENS, font, mix};
 use crate::voice_picker::{Item, pick};
 
 /// The note the subscriptions panel always shows.
-pub const NO_API_KEYS: &str = "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT, Gemini through Google AI Pro/Ultra).";
+pub const NO_API_KEYS: &str = "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT, Antigravity through Google AI Pro/Ultra).";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -1005,7 +1005,7 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         setting(ui, "Default agent", None, false, |ui| {
             result(ui, s, "default_agent");
             let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
-            let agents = [(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex"), (AgentKind::Gemini, "Gemini")];
+            let agents = crate::state::AGENT_NAMES;
             if let Some(a) = segmented(ui, &agents, agent) {
                 actions.push(Action::SetConfig("default_agent".into(), a.as_str().into()));
             }

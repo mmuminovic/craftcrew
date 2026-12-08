@@ -14,6 +14,9 @@ use crate::task_detail::TaskDetail;
 
 /// Lines of a task's stream the window keeps.
 pub const STREAM_LINES: usize = 40;
+/// The most tasks the window keeps (newest first). Past it the oldest finished ones go: the
+/// history is asked from the daemon by the page, and a task that still runs or waits always stays.
+pub const TASKS_KEPT: usize = 500;
 
 /// The screens of the left menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -879,6 +882,8 @@ pub struct UiState {
     /// What the window has to say about what it asked for: errors (they stay) and short
     /// confirmations (they leave by themselves).
     pub notices: crate::notices::Notices,
+    /// The time zone the times on screen are in (the computer's; a fixed one in tests).
+    pub clock: crate::clock::Clock,
     /// The composer asks for the keyboard at its next frame (a new session, a session opened).
     pub focus_composer: bool,
     /// Where the Sessions screen's composer began in the last frame (its top, in points): the
@@ -944,18 +949,44 @@ pub struct AgentChoice {
     pub effort: String,
 }
 
+/// A chosen or dropped path as text, without the separator a chooser may leave at its end (`/`
+/// and `C:\` keep theirs).
+pub fn path_text(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    let trimmed = text.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() || trimmed.ends_with(':') { text } else { trimmed.to_owned() }
+}
+
 /// "Codex · gpt-6-sol · high": the agent, and the model and effort when they are known.
 pub fn agent_label(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> String {
     [Some(agent_name(agent)), model.filter(|m| !m.is_empty()), effort.filter(|e| !e.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
+/// What the window calls an agent, everywhere. The third one is Antigravity, the name of the CLI
+/// it runs as (`agy`); "Gemini" is the family of its models (and the id in the protocol).
 pub const fn agent_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "Claude",
         AgentKind::Codex => "Codex",
-        AgentKind::Gemini => "Gemini",
+        AgentKind::Gemini => "Antigravity",
     }
 }
+
+/// What an agent is, for a hover: the CLI it runs as and the subscription it uses.
+pub const fn agent_hint(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "Claude Code (the `claude` CLI), on your claude.ai subscription.",
+        AgentKind::Codex => "Codex (the `codex` CLI), on your ChatGPT subscription.",
+        AgentKind::Gemini => "Antigravity (the `agy` CLI), with Gemini models on your Google AI Pro/Ultra subscription.",
+    }
+}
+
+/// The three agents with their names, for a choice.
+pub const AGENT_NAMES: [(AgentKind, &str); 3] = [
+    (AgentKind::Claude, agent_name(AgentKind::Claude)),
+    (AgentKind::Codex, agent_name(AgentKind::Codex)),
+    (AgentKind::Gemini, agent_name(AgentKind::Gemini)),
+];
 
 impl UiState {
     /// A window without a daemon, saying why.
@@ -1016,7 +1047,13 @@ impl UiState {
                 self.apps = apps;
                 self.seed_prompt_apps();
             }
-            LinkEvent::Tasks(tasks) => self.tasks = tasks,
+            LinkEvent::Tasks(tasks) => {
+                self.tasks = tasks;
+                self.trim_tasks();
+                // Streams are kept for what still works (the apps' cards show them).
+                let tasks = &self.tasks;
+                self.streams.retain(|id, _| tasks.iter().any(|t| t.id == *id && !t.state.is_terminal()));
+            }
             LinkEvent::Push(Push::Task(task)) => {
                 // The history and today's numbers change with it.
                 self.history.dirty = true;
@@ -1028,9 +1065,13 @@ impl UiState {
                     }
                     d.info.summary = task.clone();
                 }
+                // A finished task's stream is not shown anywhere any more.
+                if task.state.is_terminal() {
+                    self.streams.remove(&task.id);
+                }
                 match self.tasks.iter_mut().find(|t| t.id == task.id) {
                     Some(t) => *t = task,
-                    None => self.tasks.insert(0, task),
+                    None => self.add_task(task),
                 }
             }
             LinkEvent::Push(Push::App(app)) => {
@@ -1053,7 +1094,9 @@ impl UiState {
                     d.push_event(event.clone());
                 }
                 let lines = stream_lines(&event);
-                if !lines.is_empty() {
+                // A line that comes after its task ended would start a stream nobody drops.
+                let ended = self.tasks.iter().any(|t| t.id == task_id && t.state.is_terminal());
+                if !lines.is_empty() && !ended {
                     let stream = self.streams.entry(task_id).or_default();
                     stream.extend(lines);
                     while stream.len() > STREAM_LINES {
@@ -1098,7 +1141,7 @@ impl UiState {
                 Ok(child) => {
                     self.open_task = Some(child.id.clone());
                     if !self.tasks.iter().any(|t| t.id == child.id) {
-                        self.tasks.insert(0, child);
+                        self.add_task(child);
                     }
                 }
                 Err(e) => {
@@ -1336,7 +1379,7 @@ impl UiState {
                         self.prompt.settings_for = None;
 
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
-                            self.tasks.insert(0, sent.task.clone());
+                            self.add_task(sent.task.clone());
                         }
                         self.sessions.sent(&sent);
                         // What may not be what was meant (a skill a template names that is not
@@ -1356,7 +1399,7 @@ impl UiState {
                 if let Ok(sent) = &result
                     && !self.tasks.iter().any(|t| t.id == sent.task.id)
                 {
-                    self.tasks.insert(0, sent.task.clone());
+                    self.add_task(sent.task.clone());
                 }
                 self.sessions.retried(result);
             }
@@ -1372,7 +1415,7 @@ impl UiState {
                     Ok(started) => {
                         self.transfer.error = None;
                         if !self.tasks.iter().any(|t| t.id == started.task.id) {
-                            self.tasks.insert(0, started.task.clone());
+                            self.add_task(started.task.clone());
                         }
                         self.transfer.result = Some(crate::transfer_screen::TransferResult::new(started));
                     }
@@ -1591,13 +1634,23 @@ impl UiState {
                 self.prompt.error = Some(format!("{} is not a file or folder: drop or pick the material again.", path.display()));
                 continue;
             }
-            let text = path.display().to_string();
-            let trimmed = text.trim_end_matches(['/', '\\']);
-            // `/` and `C:\` keep their separator.
-            let text = if trimmed.is_empty() || trimmed.ends_with(':') { text } else { trimmed.to_owned() };
+            let text = path_text(&path);
             if !self.prompt.folders.contains(&text) {
                 self.prompt.folders.push(text);
             }
+        }
+    }
+
+    /// Files or folders dropped on the window. On the Recipes screen the first one fills the
+    /// chosen recipe's path variable (the first empty one, else the first); anywhere else, and for
+    /// a recipe that takes no path, they are the prompt's material.
+    pub fn take_dropped(&mut self, paths: Vec<std::path::PathBuf>) {
+        let variable = (self.screen == Screen::Recipes).then(|| self.recipes.path_variable()).flatten();
+        match (variable, paths.first()) {
+            (Some(name), Some(path)) => {
+                self.recipes.vars.insert(name, path_text(path));
+            }
+            _ => self.add_material(paths),
         }
     }
 
@@ -1675,6 +1728,21 @@ impl UiState {
             self.sessions.renaming = None;
             self.sessions.message = None;
             self.sessions.reload = true;
+        }
+    }
+
+    /// A task the window did not know, at the top (newest first), keeping the list bounded.
+    fn add_task(&mut self, task: TaskSummary) {
+        self.tasks.insert(0, task);
+        self.trim_tasks();
+    }
+
+    /// Drops the oldest finished tasks past [`TASKS_KEPT`]; what runs or waits always stays.
+    fn trim_tasks(&mut self) {
+        while self.tasks.len() > TASKS_KEPT {
+            let Some(oldest) = self.tasks.iter().rposition(|t| t.state.is_terminal()) else { return };
+            let gone = self.tasks.remove(oldest);
+            self.streams.remove(&gone.id);
         }
     }
 
@@ -1921,7 +1989,9 @@ mod tests {
     #[test]
     fn who_did_it_and_with_what() {
         assert_eq!(agent_label(AgentKind::Codex, Some("gpt-6-sol"), Some("high")), "Codex · gpt-6-sol · high");
-        assert_eq!(agent_label(AgentKind::Gemini, None, Some("low")), "Gemini · low");
+        assert_eq!(agent_label(AgentKind::Gemini, None, Some("low")), "Antigravity · low");
+        assert!(agent_hint(AgentKind::Gemini).contains("`agy`") && agent_hint(AgentKind::Gemini).contains("Gemini"));
+        assert_eq!(AGENT_NAMES.map(|(_, name)| name), ["Claude", "Codex", "Antigravity"]);
         assert_eq!(agent_label(AgentKind::Claude, Some(""), None), "Claude");
     }
 
@@ -2010,5 +2080,39 @@ mod tests {
         s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
         assert!(s.connection.is_connected() && s.notices.is_empty());
         assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
+    }
+
+    #[test]
+    fn the_tasks_and_their_streams_do_not_grow_without_end() {
+        let say = |id: &str, text: &str| LinkEvent::Push(Push::Event { task_id: id.into(), event: AgentEvent::Text { text: text.into() } });
+        let mut s = UiState::default();
+        // Two that keep working, then far more finished ones than are kept.
+        s.apply(LinkEvent::Push(Push::Task(task("run1", TaskState::Running))));
+        s.apply(LinkEvent::Push(Push::Task(task("wait1", TaskState::WaitingApproval))));
+        s.apply(say("run1", "still at it"));
+        for n in 0..TASKS_KEPT + 120 {
+            let id = format!("t{n}");
+            s.apply(LinkEvent::Push(Push::Task(task(&id, TaskState::Running))));
+            s.apply(say(&id, "working"));
+            assert_eq!(s.stream_tail(&id, 5).len(), 1);
+            s.apply(LinkEvent::Push(Push::Task(task(&id, TaskState::Done))));
+            // Finished: its stream is dropped, and a late line does not bring it back.
+            s.apply(say(&id, "a late line"));
+            assert!(!s.streams.contains_key(&id), "{id}");
+        }
+        assert_eq!(s.tasks.len(), TASKS_KEPT);
+        assert_eq!(s.streams.len(), 1, "only the task that still runs has a stream");
+        assert_eq!(s.stream_tail("run1", 5).len(), 1);
+        // The oldest finished ones went; what works stays however old, and the newest is first.
+        assert!(s.tasks.iter().any(|t| t.id == "run1") && s.tasks.iter().any(|t| t.id == "wait1"));
+        assert!(!s.tasks.iter().any(|t| t.id == "t0"));
+        assert_eq!(s.tasks.first().map(|t| t.id.as_str()), Some(format!("t{}", TASKS_KEPT + 119).as_str()));
+        assert_eq!(s.active_tasks(), 2);
+        // A whole list from the daemon is bounded the same way, and drops the streams it ends.
+        let mut all: Vec<TaskSummary> = (0..TASKS_KEPT + 10).map(|n| task(&format!("d{n}"), TaskState::Done)).collect();
+        all.push(task("run1", TaskState::Done));
+        s.apply(LinkEvent::Tasks(all));
+        assert_eq!(s.tasks.len(), TASKS_KEPT);
+        assert!(s.streams.is_empty());
     }
 }

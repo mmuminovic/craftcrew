@@ -814,7 +814,7 @@ pub fn hint_line(ui: &mut Ui, tone: Tone, icon: Icon, message: impl Into<String>
         ui.allocate_ui(vec2(width, 18.0), |ui| ui.add(egui::Label::new(text(message, font::small(), color)).wrap()));
         if let Some(action) = action {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let link = ui.add(egui::Label::new(text(action, font::small_strong(), t.warn_text)).sense(Sense::click()));
+                let link = ui.add(egui::Label::new(text(action, font::small_strong(), color)).sense(Sense::click()));
                 link.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, action));
                 if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     clicked = true;
@@ -903,19 +903,21 @@ pub fn app_tile(ui: &mut Ui, app: CraftApp, size: f32) -> Response {
 pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let ext = if dir { String::new() } else { name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default() };
-    let (col, label) = match ext.as_str() {
-        _ if dir => (Color32::from_rgb(0x9a, 0x8f, 0xff), String::new()),
-        e if crate::thumbs::is_image_extension(e) => (Color32::from_rgb(0x2d, 0xd4, 0xbf), ext.to_uppercase()),
-        "svg" | "vectorcraft" | "pdf" | "eps" => {
-            (Color32::from_rgb(0xfb, 0x92, 0x3c), if ext == "vectorcraft" { "VC".into() } else { ext.to_uppercase() })
-        }
-        "fig" | "figcraft" => (Color32::from_rgb(0xa3, 0xe6, 0x35), "FIG".into()),
-        "mp4" | "mov" | "webm" | "filmcraft" => (Color32::from_rgb(0xfb, 0x71, 0x85), ext.chars().take(3).collect::<String>().to_uppercase()),
-        "wav" | "mp3" | "flac" | "srt" => (Color32::from_rgb(0xfa, 0xcc, 0x15), ext.to_uppercase()),
-        _ => (Color32::from_rgb(0x94, 0xa3, 0xb8), ext.chars().take(3).collect::<String>().to_uppercase()),
+    use crate::theme::FileKind;
+    let short = || ext.chars().take(3).collect::<String>().to_uppercase();
+    let (kind, label) = match ext.as_str() {
+        _ if dir => (FileKind::Folder, String::new()),
+        e if crate::thumbs::is_image_extension(e) => (FileKind::Image, ext.to_uppercase()),
+        "svg" | "vectorcraft" | "pdf" | "eps" => (FileKind::Vector, if ext == "vectorcraft" { "VC".into() } else { ext.to_uppercase() }),
+        "fig" | "figcraft" => (FileKind::Design, "FIG".into()),
+        "mp4" | "mov" | "webm" | "filmcraft" => (FileKind::Video, short()),
+        "wav" | "mp3" | "flac" | "srt" => (FileKind::Audio, ext.to_uppercase()),
+        _ => (FileKind::Other, short()),
     };
+    // As the app tiles: the kind's colour at 16 % behind its letters in the colour itself.
+    let col = crate::theme::file_color(kind);
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same((size * 0.25) as u8), mix(col, Color32::from_rgb(0x15, 0x16, 0x1c), 0.16));
+    painter.rect_filled(rect, CornerRadius::same((size * 0.25) as u8), mix(col, TOKENS.bg, 0.16));
     if dir {
         icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size * 0.58)), Icon::Folder, col, 1.6);
     } else {

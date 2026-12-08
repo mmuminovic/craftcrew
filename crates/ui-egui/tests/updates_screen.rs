@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::{Ctx, Handler, Server};
-use craftcrew_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push};
+use craftcrew_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push, UpdateState};
 use craftcrew_proto::{CraftApp, InstallAction};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
@@ -198,8 +198,10 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     // Opening the screen asks `updates.list`.
     until(&mut h, "updates", |a| a.state.updates.len() == 6);
     assert_eq!(daemon.last("updates.list").unwrap(), json!({"refresh": false}));
-    // The menu's count: one update, two installs.
-    assert_eq!(available(&h.state().state), 3);
+    // The menu's count: the one upgrade. The two apps that are not installed are not counted.
+    assert_eq!(available(&h.state().state), 1);
+    let waiting = |s: UpdateState| h.state().state.updates.iter().filter(|u| u.state == s).count();
+    assert_eq!((waiting(UpdateState::UpdateAvailable), waiting(UpdateState::Available)), (1, 2));
 
     // The table.
     for head in ["APP", "INSTALLED", "LATEST OFFICIAL", "MCP CLI", "STATUS", "PREVIOUS"] {

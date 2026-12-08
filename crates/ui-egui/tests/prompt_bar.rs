@@ -165,7 +165,7 @@ fn choices_and_reasons_not_to_send() {
     open_model(&mut h);
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    h.get_by_role_and_label(Role::Button, "Gemini");
+    h.get_by_role_and_label(Role::Button, "Antigravity");
     h.key_press(Key::Escape);
     h.run_steps(2);
     // The permission mode of this message is in Options.
@@ -395,7 +395,7 @@ fn sending_standard_then_dangerous_with_its_question() {
 
     // Not asked any more; to Gemini this time.
     open_model_loaded(&mut h);
-    h.get_by_role_and_label(Role::Button, "Gemini").click();
+    h.get_by_role_and_label(Role::Button, "Antigravity").click();
     h.run_steps(1);
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -467,7 +467,7 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
 
     // Gemini is not installed: the list says so and offers only Default.
     open_model_loaded(&mut h);
-    click(&mut h, "Gemini");
+    click(&mut h, "Antigravity");
     assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (None, None));
     until(&mut h, "gemini's catalog", |a| a.state.catalog(craftcrew_proto::AgentKind::Gemini).is_some());
     h.run_steps(2);

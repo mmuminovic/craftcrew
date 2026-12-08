@@ -7,7 +7,7 @@
 //! kept or shown).
 
 use craftcrew_proto::ipc::{HistoryRow, TaskStats};
-use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
+use craftcrew_proto::{CraftApp, PermissionMode, TaskState};
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke};
 use egui_extras::{Column, TableBuilder};
 
@@ -181,7 +181,7 @@ fn content(ui: &mut egui::Ui, state: &mut UiState) {
         });
         let apps: Vec<(CraftApp, &str)> = CraftApp::ALL.iter().map(|a| (*a, a.display_name())).collect();
         changed |= kit::wrap_block(ui, "history-app", block, |ui| choice(ui, "hist-app", "All apps", &mut h.app, &apps));
-        let agents = [(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex"), (AgentKind::Gemini, "Gemini")];
+        let agents = crate::state::AGENT_NAMES;
         changed |= kit::wrap_block(ui, "history-agent", block, |ui| choice(ui, "hist-agent", "All agents", &mut h.agent, &agents));
         let states: Vec<(TaskState, &str)> = TaskState::ALL.iter().map(|s| (*s, s.label())).collect();
         changed |= kit::wrap_block(ui, "history-state", block, |ui| choice(ui, "hist-state", "All states", &mut h.state, &states));
@@ -269,7 +269,14 @@ fn content(ui: &mut egui::Ui, state: &mut UiState) {
                     let usage = (!full).then(|| usage_line(row));
                     body.row(36.0, |mut r| {
                         r.col(|ui| {
-                            ui.label(kit::text(&row.when, font::mono(), t.faint));
+                            // Local time, written as everywhere in the window; what the daemon
+                            // wrote stands in for a row without a moment.
+                            if s.created_at > 0 {
+                                ui.label(kit::text(state.clock.short(s.created_at), font::mono(), t.faint))
+                                    .on_hover_text(state.clock.hover(s.created_at));
+                            } else {
+                                ui.label(kit::text(&row.when, font::mono(), t.faint));
+                            }
                         });
                         r.col(|ui| {
                             let title: String = s.title.lines().next().unwrap_or_default().to_owned();
