@@ -1823,7 +1823,7 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
   once and prints the steps as they happen.
 - **Settings › Media tools** (desktop app, `crates/ui-egui/src/media_tools_view.rs`,
-  `MediaToolsState`; the Settings screen only calls `media_tools_view::show`). A row per registry
+  `MediaToolsState`; the Settings screen only calls `media_tools_view::show`, above Health). A row per registry
   row: what it is for, its state (Installed, Missing, Too old, Incomplete, Could not be checked;
   an optional one that is missing reads "Not installed"), the version and path found, what an
   incomplete one lacks, and **Install**, whose hover says the exact command, its size and that
@@ -1835,8 +1835,10 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   two hours, `DaemonLink::call_patiently`; the steps arrive as `Push::Dep` over the link's
   connection and are shown beside a spinner: "Installing FFmpeg (full build): … (step 2 of 3)").
   Each row then says how it went: "Installed.", that a terminal window is open, or the
-  installer's error as text that can be selected with the log's path. **Check again** is
-  `deps.check`. The requests are `Action::Deps(DepsCall)` and the answers `LinkEvent::Deps(DepsEvent)`.
+  installer's error as text that can be selected with the log's path. **Check tools again** is
+  `deps.check` (its own name: "Check again" on the same screen, in Subscriptions and Health, asks
+  the agents' CLIs and the apps). A row's button is "Install" to the eye and "Install <row's
+  title>" to a screen reader, so no two controls of the screen share a name and do different things. The requests are `Action::Deps(DepsCall)` and the answers `LinkEvent::Deps(DepsEvent)`.
   The sample state (`--demo`) shows its own rows and their plan and installs nothing.
 - **A message that needs what is missing.** `skills::REQUIRES` (beside `COMPANIONS`) says which
   built-in skills need which registry rows: `video-editing` needs `ffmpeg`, `python` and

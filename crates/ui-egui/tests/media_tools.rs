@@ -14,7 +14,7 @@ use craftcrew_proto::deps::{DepId, DepInstallDone, DepInstalled, DepPlan, DepPro
 use craftcrew_proto::ipc::{PROTOCOL_VERSION, Push};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
-use craftcrew_ui_egui::media_tools_view::{self, CONFIRM, Confirm, DepsEvent, EXACTLY, Installing, Outcome, SUBTITLE, TITLE};
+use craftcrew_ui_egui::media_tools_view::{self, CHECK, CONFIRM, Confirm, DepsEvent, EXACTLY, Installing, Outcome, SUBTITLE, TITLE};
 use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -22,8 +22,9 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
-    // Tall enough for the whole Settings screen: nothing of the group is scrolled away.
-    Harness::builder().with_size(egui::vec2(1400.0, 6000.0)).build_ui_state(
+    // Taller than the group, not than the Settings screen: the tests bring the group into view
+    // (`shown`) and wait for the scrolling to end (`settle`) before they press anything.
+    Harness::builder().with_size(egui::vec2(1400.0, 2400.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
@@ -45,11 +46,43 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
     }
 }
 
-/// The sample state on the Settings screen.
+/// Frames until the group stands still: pressing Install brings the group into view, and a
+/// button that is still moving is not where it was when it was looked up.
+fn settle(h: &mut Harness<'static, CraftCrewApp>) {
+    let (mut last, mut still) = (f32::NAN, 0);
+    for _ in 0..240 {
+        h.step();
+        let top = h.get_by_label(TITLE).rect().top();
+        still = if top == last { still + 1 } else { 0 };
+        last = top;
+        if still >= 4 {
+            return;
+        }
+    }
+    panic!("the Media tools group never stood still");
+}
+
+/// The group brought into view, as its own Install does, and at rest.
+fn shown(h: &mut Harness<'static, CraftCrewApp>) {
+    h.state_mut().state.media_tools.reveal = 4;
+    settle(h);
+    let (group, window) = (h.get_by_label(TITLE).rect(), h.ctx.content_rect());
+    assert!(group.top() >= window.top() && group.top() < window.bottom() - 1200.0, "the group is not in view: {group:?} in {window:?}");
+}
+
+/// Press the button `label` (one on the whole screen has that name) and wait for the screen to rest.
+fn press(h: &mut Harness<'static, CraftCrewApp>, label: &str) {
+    settle(h);
+    h.get_by_role_and_label(Role::Button, label).click();
+    settle(h);
+}
+
+/// The sample state on the Settings screen, the Media tools group in view.
 fn settings() -> Harness<'static, CraftCrewApp> {
     let mut h = harness(CraftCrewApp::demo());
     h.state_mut().state.screen = Screen::Settings;
     h.run_steps(3);
+    shown(&mut h);
     h
 }
 
@@ -57,9 +90,15 @@ fn buttons(h: &Harness<'static, CraftCrewApp>, label: &str) -> usize {
     h.query_all_by_role_and_label(Role::Button, label).count()
 }
 
-/// The group's own "Check again": the Subscriptions panel above has one too.
-fn check_again<'a>(h: &'a Harness<'static, CraftCrewApp>) -> egui_kittest::Node<'a> {
-    h.query_all_by_role_and_label(Role::Button, "Check again").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+/// The names of the rows' own Install buttons ("Install Speech model"), top to bottom.
+fn installs(h: &Harness<'static, CraftCrewApp>) -> Vec<String> {
+    let mut found: Vec<(f32, String)> = h
+        .query_all_by_role(Role::Button)
+        .filter_map(|b| Some((b.rect().top(), b.accesskit_node().label()?)))
+        .filter(|(_, label)| label.starts_with("Install ") && !label.starts_with("Install all missing") && label != CONFIRM)
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|(_, label)| label).collect()
 }
 
 fn rows() -> Vec<DepStatus> {
@@ -93,14 +132,19 @@ fn the_rows_say_what_is_missing_and_what_installing_would_run() {
     assert_eq!(h.query_all_by_label("Installed").count(), 3);
     assert_eq!(h.query_all_by_label("Optional").count(), 4);
     h.get_by_label("3 of 7 ready · 4 can be installed");
-    // One Install per row that can be installed, and one for all of them.
-    assert_eq!(buttons(&h, "Install"), 4);
-    assert!(check_again(&h).rect().top() > h.get_by_label(TITLE).rect().top());
+    // One Install per row that can be installed, each named by its row, and one for all of them.
+    assert_eq!(
+        installs(&h),
+        ["Install FFmpeg (full build)", "Install Media tool pack (ffmpeg-skill)", "Install Speech to text (whisper.cpp)", "Install Speech model"]
+    );
+    assert_eq!(buttons(&h, "Install"), 0, "no two buttons of the screen share a name and do different things");
+    // The group's own check has its own name: "Check again" (Subscriptions, Health) asks the CLIs.
+    assert_eq!(buttons(&h, CHECK), 1);
+    assert!(buttons(&h, "Check again") >= 1 && buttons(&h, "Cancel") == 0);
     assert!(h.query_by_label(EXACTLY).is_none(), "no question before it is asked for");
 
     // All missing: first the question, with every command, exactly.
-    h.get_by_role_and_label(Role::Button, "Install all missing (4)").click();
-    h.run_steps(3);
+    press(&mut h, "Install all missing (4)");
     h.get_by_label("Install FFmpeg (full build), Media tool pack (ffmpeg-skill), Speech to text (whisper.cpp) and Speech model?");
     h.get_by_label(EXACTLY);
     h.get_by_label("brew install ffmpeg-full");
@@ -110,17 +154,14 @@ fn the_rows_say_what_is_missing_and_what_installing_would_run() {
     h.get_by_role_and_label(Role::Button, CONFIRM);
     assert!(h.state().state.media_tools.installing.is_none(), "nothing runs before the answer");
     // Cancelled: nothing was asked of anyone.
-    h.get_by_role_and_label(Role::Button, "Cancel").click();
-    h.run_steps(3);
+    press(&mut h, "Cancel");
     assert!(h.state().state.media_tools.confirm.is_none() && h.query_by_label(EXACTLY).is_none());
 
     // One row: its own question. Agreed to in the sample state, it says that nothing runs here.
-    h.query_all_by_role_and_label(Role::Button, "Install").nth(1).unwrap().click();
-    h.run_steps(3);
+    press(&mut h, "Install Media tool pack (ffmpeg-skill)");
     h.get_by_label("Install Media tool pack (ffmpeg-skill)?");
     assert!(h.query_by_label("brew install ffmpeg-full").is_none());
-    h.get_by_role_and_label(Role::Button, CONFIRM).click();
-    h.run_steps(3);
+    press(&mut h, CONFIRM);
     h.get_by_label("This is the sample state: nothing is installed from here.");
     assert!(h.state().state.media_tools.installing.is_none() && h.state().state.media_tools.confirm.is_none());
 }
@@ -138,9 +179,9 @@ fn installing_shows_the_step_and_the_end_stays_on_the_row() {
     h.run_steps(2);
     h.get_by_label("Installing FFmpeg (full build): Pouring ffmpeg-full--8.0.arm64_sequoia.bottle.tar.gz (step 2 of 3)");
     h.get_by_label("This can take several minutes. You can keep working.");
-    assert_eq!(buttons(&h, "Install"), 2, "the rows being installed show a spinner instead");
-    assert!(h.query_all_by_role_and_label(Role::Button, "Install").all(|b| b.accesskit_node().is_disabled()));
-    assert!(check_again(&h).accesskit_node().is_disabled());
+    assert_eq!(installs(&h), ["Install Speech to text (whisper.cpp)", "Install Speech model"], "the rows being installed show a spinner instead");
+    assert!(installs(&h).iter().all(|name| h.get_by_role_and_label(Role::Button, name).accesskit_node().is_disabled()));
+    assert!(h.get_by_role_and_label(Role::Button, CHECK).accesskit_node().is_disabled());
     assert!(h.get_by_role_and_label(Role::Button, "Install all missing (4)").accesskit_node().is_disabled());
 
     // One installed, one failed: the first is a row like any that is there, the second keeps
@@ -177,21 +218,21 @@ fn installing_shows_the_step_and_the_end_stays_on_the_row() {
     h.get_by_label("ffmpeg-skill-install.log");
     assert!(matches!(h.state().state.media_tools.outcomes.get(&DepId::FfmpegSkill), Some(Outcome::Failed { .. })));
     // The failed row can be tried again; the installed one has no button.
-    assert_eq!(buttons(&h, "Install"), 3);
+    assert_eq!(installs(&h).len(), 3);
+    h.get_by_role_and_label(Role::Button, "Install Media tool pack (ffmpeg-skill)");
     h.get_by_role_and_label(Role::Button, "Install all missing (3)");
     h.get_by_label("4 of 7 ready · 3 can be installed");
 
     // A step that went to a terminal window is finished there.
     h.state_mut().state.media_tools.outcomes.insert(DepId::Whisper, Outcome::Terminal);
     h.run_steps(2);
-    h.get_by_label("A terminal window is open: finish the install there, then press Check again.");
+    h.get_by_label("A terminal window is open: finish the install there, then press Check tools again.");
     // A plan that cannot be read is said in the question, with a way out.
     h.state_mut().state.media_tools.confirm = Some(Confirm { ids: vec![DepId::Whisper], plan: Some(Err("unknown dependency \"whisper\"".into())) });
     h.run_steps(2);
     h.get_by_label("unknown dependency \"whisper\"");
     assert_eq!(buttons(&h, CONFIRM), 0);
-    h.get_by_role_and_label(Role::Button, "Close").click();
-    h.run_steps(2);
+    press(&mut h, "Close");
     assert!(h.state().state.media_tools.confirm.is_none());
 }
 
@@ -265,10 +306,11 @@ fn an_install_goes_through_the_daemon_only_after_the_user_agreed() {
     h.state_mut().state.screen = Screen::Settings;
     until(&mut h, "the rows", |a| a.state.media_tools.rows.is_some() && a.state.settings.config.is_some());
     assert_eq!(asked("deps.list").len(), 1);
+    shown(&mut h);
     h.get_by_label("It lacks: drawtext, subtitles, vidstabdetect, vidstabtransform");
 
     // Install on FFmpeg's row: the daemon says what would happen; nothing is installed yet.
-    h.query_all_by_role_and_label(Role::Button, "Install").next().unwrap().click();
+    press(&mut h, "Install FFmpeg (full build)");
     until(&mut h, "the plan", |a| a.state.media_tools.confirm.as_ref().is_some_and(|c| c.plan.is_some()));
     assert_eq!(asked("deps.prepare"), [json!({"ids": ["ffmpeg"]})]);
     h.get_by_label("Install FFmpeg (full build)?");
@@ -276,7 +318,7 @@ fn an_install_goes_through_the_daemon_only_after_the_user_agreed() {
     assert!(asked("deps.install").is_empty());
 
     // Agreed: it runs, and the installer's step is shown as it comes.
-    h.get_by_role_and_label(Role::Button, CONFIRM).click();
+    press(&mut h, CONFIRM);
     until(&mut h, "the step", |a| a.state.media_tools.installing.as_ref().is_some_and(|i| i.progress.is_some()));
     assert_eq!(asked("deps.install"), [json!({"ids": ["ffmpeg"]})]);
     h.get_by_label("Installing FFmpeg (full build): Downloading ffmpeg-full (step 1 of 2)");
@@ -286,12 +328,13 @@ fn an_install_goes_through_the_daemon_only_after_the_user_agreed() {
     h.get_by_label("Installed.");
     h.get_by_label("Version 8.0");
     assert!(h.query_by_label("Incomplete").is_none());
-    assert_eq!(buttons(&h, "Install"), 3);
+    assert_eq!(installs(&h).len(), 3);
 
-    // Check again asks the daemon to look anew.
-    check_again(&h).click();
+    // The group's check asks the daemon to look anew; the screen's other "Check again" does not.
+    let doctors = asked("doctor").len();
+    press(&mut h, CHECK);
     until(&mut h, "checked", |a| !a.state.media_tools.checking);
-    assert_eq!(asked("deps.check").len(), 1);
+    assert_eq!((asked("deps.check").len(), asked("doctor").len()), (1, doctors));
     assert!(h.state().state.media_tools.outcomes.is_empty(), "what the last install said is cleared by a new check");
 }
 

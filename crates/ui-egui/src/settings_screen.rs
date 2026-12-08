@@ -205,12 +205,11 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
             notifications(ui, state, actions);
         }
         per_app(ui, state, actions);
-        crate::media_tools_view::show(ui, state, actions);
         skills(ui, state, actions);
         narrator(ui, state, actions);
-        // Settings › Media tools (the dependency registry's rows and installs) goes here: it is
-        // the ffmpeg-deps area's module, `crate::media_tools_view::show(ui, state, actions)`.
-        // Health below says in one line how those tools stand and points here.
+        // Settings › Media tools (the dependency registry's rows and installs): the ffmpeg-deps
+        // area's module. Health below says in one line how those tools stand and points here.
+        crate::media_tools_view::show(ui, state, actions);
         crate::health::card(ui, state, actions);
         ui.label(kit::text(
             "Changes are saved to config.toml right away: a choice as soon as you make it, fields when you leave them.",
