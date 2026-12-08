@@ -25,9 +25,12 @@
 //!
 //! The parser turns `stream-json` into events: `system/init` → `SessionStarted`; `assistant`
 //! text → `Text`, `tool_use` → `ToolCall`; `user` `tool_result` → `ToolResult` (and
-//! `Screenshot` for the hub's `app_screenshot`); `rate_limit_event` `rejected` →
-//! `LimitReached`; `result` → `Usage` + `Done`. Anything else is ignored. A usage limit in a
-//! failed result is also found by the runner (`detect_limit`).
+//! `Screenshot` for the hub's `app_screenshot`, `FileWritten` for a finished call of one of
+//! [`WRITE_TOOLS`]); `rate_limit_event` `rejected` → `LimitReached`; `result` → `Usage` + `Done`,
+//! and before them one `Error` naming the tools in its `permission_denials`
+//! ([`crate::adapter::refused_event`]): with `--permission-prompts none` a refused tool does not
+//! fail the run, so without it nothing would say why the agent did less than asked. Anything
+//! else is ignored. A usage limit in a failed result is also found by the runner (`detect_limit`).
 //!
 //! Usage: the totals and the cache come from `result`; the context is the input of the last
 //! `assistant` request (`message.usage`: uncached + written to + read from the cache). Claude Code
@@ -48,6 +51,12 @@ pub const EXCHANGE_DIR: &str = "exchange";
 
 /// The CraftCrew hub's tool that takes a screenshot (`mcp__craftcrew__app_screenshot`).
 pub const SCREENSHOT_TOOL: &str = "app_screenshot";
+
+/// Claude Code's own tools that write a file, and the parameters that name it. A finished call
+/// gives [`AgentEvent::FileWritten`], as the hub's tools do for what an app wrote. A file a shell
+/// command wrote is not known here: the session's results find it by its time.
+pub const WRITE_TOOLS: &[&str] = &["Write", "Edit", "MultiEdit", "NotebookEdit"];
+const WRITE_PATH_KEYS: &[&str] = &["file_path", "notebook_path"];
 
 /// A tool result's summary is at most this many characters.
 pub const SUMMARY_CHARS: usize = 300;
@@ -205,9 +214,12 @@ impl ClaudeParser {
             let tool = item["tool_use_id"].as_str().and_then(|id| self.tools.remove(id));
             let ok = item["is_error"] != true;
             let full = result_text(&item["content"]);
-            let shot = tool.as_ref().filter(|_| ok).and_then(|(name, input)| screenshot(name, input, &full));
+            let done = tool.as_ref().filter(|_| ok);
+            let shot = done.and_then(|(name, input)| screenshot(name, input, &full));
+            let written = done.and_then(|(name, input)| crate::adapter::written_file(name, input, WRITE_TOOLS, WRITE_PATH_KEYS));
             events.push(AgentEvent::ToolResult { name: tool.map(|(name, _)| name), ok, summary: summarize(&full) });
             events.extend(shot);
+            events.extend(written);
         }
         events
     }
@@ -274,7 +286,12 @@ fn result(v: &Value, context_tokens: Option<u64>) -> Vec<AgentEvent> {
         let errors: Vec<&str> = v["errors"].as_array()?.iter().filter_map(Value::as_str).collect();
         (!errors.is_empty()).then(|| errors.join("; "))
     });
-    vec![
+    // The tools the permission mode refused (`permission_denials: [{tool_name, tool_use_id,
+    // tool_input}]`): said once, before the result, which stays what the CLI made of the run.
+    let refused: Vec<&str> =
+        v["permission_denials"].as_array().map(|d| d.iter().map(|d| d["tool_name"].as_str().unwrap_or("a tool")).collect()).unwrap_or_default();
+    let mut events: Vec<AgentEvent> = crate::adapter::refused_event(&refused).into_iter().collect();
+    events.extend([
         AgentEvent::Usage {
             // Everything read, cached or not.
             input_tokens: tokens(&["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]),
@@ -285,7 +302,8 @@ fn result(v: &Value, context_tokens: Option<u64>) -> Vec<AgentEvent> {
             context_tokens,
         },
         AgentEvent::Done { ok, final_text },
-    ]
+    ]);
+    events
 }
 
 #[cfg(test)]

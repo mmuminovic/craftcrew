@@ -199,7 +199,11 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     let argv = ["--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "24h"];
     let (out, _) = run(&agy, &argv, &[("FAKE_ARGS_OUT", args_out.to_str().unwrap()), ("GEMINI_API_KEY", "AIza-x")], stdin, work.path());
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "ok")).unwrap());
+    // `<cwd>` in a fixture is filled in with the folder the agent runs in.
+    let here = work.path().canonicalize().unwrap().display().to_string();
+    let fixture = std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "ok")).unwrap();
+    assert!(fixture.contains("\"cwd\":\"<cwd>\""));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fixture.replace("<cwd>", &here));
     let r = &read_jsonl(&args_out)[0];
     assert_eq!((r["agent"].as_str(), r["stdin"].as_str()), (Some("gemini"), Some(stdin)));
     assert_eq!(r["api_vars"]["GEMINI_API_KEY"], true, "it reports Google's key when it gets one");
@@ -207,7 +211,7 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     // `-p … --output-format stream-json` and a fixture of its own.
     let fixture = agent_fixture(AgentKind::Gemini, "mcp-tools");
     let (out, _) = run(&agy, &["-p", "hi", "--output-format", "stream-json"], &[("FAKE_FIXTURE_GEMINI", fixture.to_str().unwrap())], "", work.path());
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap().replace("<cwd>", &here));
 
     // Not signed in, as agy 1.5.25: exit 1, an `ERROR` result on stdout, the sign-in on stderr.
     for state in [("FAKE_AUTH_GEMINI", "none"), ("FAKE_AGENT_STATE", "gemini=none")] {

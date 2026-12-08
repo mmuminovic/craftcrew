@@ -607,7 +607,10 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
                 None if agent == "gemini" => GEMINI_OK.to_owned(),
                 None => CLAUDE_SUCCESS.to_owned(),
             };
-            text.lines().map(str::to_owned).collect()
+            // `<cwd>` in a fixture is the folder the agent runs in, so a fixture can name a file
+            // of the task's own folder as the real CLIs do (by its whole path).
+            let here = serde_json::to_string(&cwd).map(|s| s.trim_matches('"').to_owned()).unwrap_or_default();
+            text.lines().map(|l| l.replace("<cwd>", &here)).collect()
         }
     };
 

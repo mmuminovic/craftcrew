@@ -32,7 +32,10 @@
 //!
 //! Parser: `init` → `SessionStarted`; `step_update` of an `agent_response` → its `text_delta`s
 //! joined, `Text` once the step is `DONE`; of a `tool` → `ToolCall` (`ACTIVE`) and `ToolResult`
-//! (`DONE`, + `Screenshot` for the hub's `app_screenshot`); `result` → `Usage` + `Done`, and a
+//! (`DONE`, + `Screenshot` for the hub's `app_screenshot`, `FileWritten` for one of
+//! [`WRITE_TOOLS`]); `result` → `Usage` + `Done`, before them one `Error` naming the tools in its
+//! `denied_actions` ([`crate::adapter::refused_event`]; the field is in agy 1.5's changelog, its
+//! items were not seen in a real run, so a name is read from a string or an object), and a
 //! `status` other than `SUCCESS` → `Error` first (`LimitReached` before it when it is the usage
 //! limit, [`GEMINI_NOT_LOGGED_IN`] for a run without a sign-in:
 //! [`is_gemini_auth_error`]) and `Done { ok: false }`.
@@ -229,6 +232,19 @@ pub fn user_mcp_servers(home: &Path) -> Vec<String> {
     names
 }
 
+/// `agy`'s own tools that write a file, and the parameters that may name it. The names are the
+/// ones in the agy 1.5.25 binary (`write_to_file`, `replace_file_content`,
+/// `multi_replace_file_content`, with `TargetFile`); a real run was not recorded, so the plainer
+/// names and keys are accepted too.
+pub const WRITE_TOOLS: &[&str] = &["write_to_file", "replace_file_content", "multi_replace_file_content", "write_file", "create_file", "edit_file"];
+const WRITE_PATH_KEYS: &[&str] = &["TargetFile", "target_file", "file_path", "path", "AbsolutePath", "absolute_path"];
+
+/// The tool a `denied_actions` item names: a string, or an object with the tool's name.
+fn denied_tool(action: &Value) -> String {
+    let named = ["tool_name", "tool", "name", "action"].iter().find_map(|k| action.get(*k).and_then(Value::as_str));
+    action.as_str().or(named).filter(|n| !n.trim().is_empty()).unwrap_or("a tool").to_owned()
+}
+
 /// `agy --output-format stream-json` → events.
 #[derive(Debug, Default)]
 pub struct GeminiParser {
@@ -297,8 +313,10 @@ impl GeminiParser {
             None => output_text(info.get("output")),
         };
         let shot = if ok { screenshot(&name, &input, &text) } else { None };
+        let written = if ok { crate::adapter::written_file(&name, &input, WRITE_TOOLS, WRITE_PATH_KEYS) } else { None };
         events.push(AgentEvent::ToolResult { name: Some(name), ok, summary: summarize(&text) });
         events.extend(shot);
+        events.extend(written);
         self.steps += 1;
         if let Some(max) = self.max_turns
             && self.steps > max
@@ -325,13 +343,21 @@ impl GeminiParser {
         };
         let response = result.get("response").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(str::to_owned);
         let status = result.get("status").and_then(Value::as_str).unwrap_or_default();
+        // The actions a headless run was not permitted to take (`denied_actions`, since agy
+        // 1.5): said once, before the result.
+        let denied: Vec<String> =
+            result.get("denied_actions").and_then(Value::as_array).map(|d| d.iter().map(denied_tool).collect()).unwrap_or_default();
+        let refused = crate::adapter::refused_event(&denied);
         if status == "SUCCESS" {
-            return vec![usage, AgentEvent::Done { ok: true, final_text: response.or_else(|| self.last_message.clone()) }];
+            let mut events: Vec<AgentEvent> = refused.into_iter().collect();
+            events.extend([usage, AgentEvent::Done { ok: true, final_text: response.or_else(|| self.last_message.clone()) }]);
+            return events;
         }
         let said = result.get("error").and_then(Value::as_str).filter(|e| !e.trim().is_empty()).map(str::to_owned);
         let said = said.unwrap_or_else(|| format!("Gemini did not finish the task (status {})", if status.is_empty() { "unknown" } else { status }));
         let message = if is_gemini_auth_error(&said) { GEMINI_NOT_LOGGED_IN.to_owned() } else { said.clone() };
         let mut events: Vec<AgentEvent> = detect_limit(AgentKind::Gemini, &said).map(|l| l.event()).into_iter().collect();
+        events.extend(refused);
         events.push(AgentEvent::Error { message: message.clone() });
         events.push(usage);
         events.push(AgentEvent::Done { ok: false, final_text: Some(message) });

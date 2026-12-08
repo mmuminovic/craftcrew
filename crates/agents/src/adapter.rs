@@ -178,9 +178,60 @@ pub fn turns_exceeded(max: Option<u32>) -> String {
     )
 }
 
+/// The tool calls a run was refused, as one line for the user: "3 tool calls were refused by the
+/// permission mode: Bash (2), Write". `tools`: the name of each refused call, in the order they
+/// were refused. `None` without any. An [`AgentEvent::Error`], so the run's own result (`Done`)
+/// stays what the CLI said: a run that was refused its tools and still answered is not a failed
+/// run, but it is not a silent one either.
+pub fn refused_event<S: AsRef<str>>(tools: &[S]) -> Option<AgentEvent> {
+    let mut counted: Vec<(&str, usize)> = Vec::new();
+    for tool in tools.iter().map(AsRef::as_ref) {
+        match counted.iter_mut().find(|(name, _)| *name == tool) {
+            Some((_, n)) => *n += 1,
+            None => counted.push((tool, 1)),
+        }
+    }
+    if counted.is_empty() {
+        return None;
+    }
+    let total = tools.len();
+    let names: Vec<String> = counted.iter().map(|(name, n)| if *n > 1 { format!("{name} ({n})") } else { (*name).to_owned() }).collect();
+    let calls = if total == 1 { "1 tool call was".to_owned() } else { format!("{total} tool calls were") };
+    Some(AgentEvent::Error { message: format!("{calls} refused by the permission mode: {}", names.join(", ")) })
+}
+
+/// The file a finished call of one of an agent's own file-writing tools wrote: `tools` names
+/// them, `keys` the parameters that hold the path (the first that is a non-empty string).
+pub fn written_file(name: &str, input: &serde_json::Value, tools: &[&str], keys: &[&str]) -> Option<AgentEvent> {
+    if !tools.contains(&name) {
+        return None;
+    }
+    let path = keys.iter().find_map(|k| input.get(*k).and_then(serde_json::Value::as_str)).filter(|p| !p.trim().is_empty())?;
+    Some(AgentEvent::FileWritten { path: path.to_owned() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refused_calls_are_one_line() {
+        assert_eq!(refused_event::<&str>(&[]), None);
+        assert_eq!(refused_event(&["Bash"]), Some(AgentEvent::Error { message: "1 tool call was refused by the permission mode: Bash".into() }));
+        assert_eq!(
+            refused_event(&["Bash", "Write", "Bash"]),
+            Some(AgentEvent::Error { message: "3 tool calls were refused by the permission mode: Bash (2), Write".into() })
+        );
+    }
+
+    #[test]
+    fn a_written_file_is_the_tools_path() {
+        let input = serde_json::json!({"file_path": "/a/b.svg", "content": "x"});
+        assert_eq!(written_file("Write", &input, &["Write"], &["file_path"]), Some(AgentEvent::FileWritten { path: "/a/b.svg".into() }));
+        assert_eq!(written_file("Read", &input, &["Write"], &["file_path"]), None);
+        assert_eq!(written_file("Write", &serde_json::json!({"file_path": " "}), &["Write"], &["file_path"]), None);
+        assert_eq!(written_file("Write", &serde_json::json!({}), &["Write"], &["file_path"]), None);
+    }
 
     #[test]
     fn each_kind_has_its_adapter() {

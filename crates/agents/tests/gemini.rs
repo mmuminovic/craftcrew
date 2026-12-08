@@ -79,6 +79,64 @@ fn mcp_tools_and_a_screenshot() {
     assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::ToolResult { ok: true, .. })).count(), 2);
 }
 
+/// What a run did, a line for each event that is not the session, the usage or the end, with
+/// the task folder (`folder`, which the fake fills in for `<cwd>`) written `<task>`.
+fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
+    let folder = folder.canonicalize().unwrap().display().to_string();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolCall { name, input } => Some(craftcrew_proto::text::tool_line(name, input).unwrap_or_else(|| format!("(hub) {name}"))),
+            AgentEvent::ToolResult { name, ok, summary } => {
+                Some(format!("{} {}: {summary}", if *ok { "ok" } else { "failed" }, name.as_deref().unwrap_or("?")))
+            }
+            AgentEvent::FileWritten { path } => Some(format!("wrote {path}")),
+            AgentEvent::Error { message } => Some(format!("error {message}")),
+            AgentEvent::Text { text } => Some(format!("says {text}")),
+            _ => None,
+        })
+        .map(|line| line.replace(&folder, "<task>"))
+        .collect()
+}
+
+/// A finished `write_to_file` or `replace_file_content` is a written file; one that failed is not.
+#[test]
+fn the_agents_own_file_tools_give_written_files() {
+    let lab = Lab::new();
+    let opts = lab.opts(&[("FAKE_FIXTURE", fixture("write-file"))]);
+    let (events, result) = lab.run(&opts);
+    assert_eq!(
+        outside(&events, &opts.cwd),
+        [
+            "→ write_to_file <task>/assets/notes.md",
+            "ok write_to_file: Created file <task>/assets/notes.md",
+            "wrote <task>/assets/notes.md",
+            "→ replace_file_content <task>/assets/logo.svg",
+            "ok replace_file_content: The file was updated.",
+            "wrote <task>/assets/logo.svg",
+            "→ write_to_file /etc/locked.md",
+            "failed write_to_file: permission denied: /etc/locked.md",
+            "says I wrote notes.md and changed logo.svg.",
+        ]
+    );
+    assert!(result.ok);
+}
+
+/// The actions a headless run was not permitted to take (`denied_actions`) are named once,
+/// before the result; the run stays what `agy` made of it.
+#[test]
+fn refused_actions_are_named() {
+    let lab = Lab::new();
+    let opts = lab.opts(&[("FAKE_FIXTURE", fixture("denied"))]);
+    let (events, result) = lab.run(&opts);
+    assert_eq!(
+        outside(&events, &opts.cwd),
+        ["says I could not run the commands I needed.", "error 3 tool calls were refused by the permission mode: run_command (2), write_to_file"]
+    );
+    assert!(matches!(events.last(), Some(AgentEvent::Done { ok: true, .. })), "{events:?}");
+    assert!(result.ok);
+}
+
 #[test]
 fn a_failed_result_and_the_usage_limit() {
     let lab = Lab::new();

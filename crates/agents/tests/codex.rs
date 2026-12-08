@@ -111,6 +111,80 @@ fn success() {
     assert_eq!(result.session_id.as_deref(), Some(THREAD));
 }
 
+/// What a run did, a line for each event that is not the session, the usage or the end, with
+/// the task folder (`folder`, which the fake fills in for `<cwd>`) written `<task>`.
+fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
+    let folder = folder.canonicalize().unwrap().display().to_string();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolCall { name, input } => Some(craftcrew_proto::text::tool_line(name, input).unwrap_or_else(|| format!("(hub) {name}"))),
+            AgentEvent::ToolResult { name, ok, summary } => {
+                Some(format!("{} {}: {summary}", if *ok { "ok" } else { "failed" }, name.as_deref().unwrap_or("?")))
+            }
+            AgentEvent::FileWritten { path } => Some(format!("wrote {path}")),
+            AgentEvent::Error { message } => Some(format!("error {message}")),
+            AgentEvent::Text { text } => Some(format!("says {text}")),
+            _ => None,
+        })
+        .map(|line| line.replace(&folder, "<task>"))
+        .collect()
+}
+
+/// A shell command is a call and its result: one that worked, one that failed with its output,
+/// and one the approval policy refused, which the end of the turn names.
+#[test]
+fn shell_commands_are_events() {
+    let lab = Lab::new();
+    let (events, result) = lab.run(&[("FAKE_FIXTURE", fixture("command"))]);
+    assert_eq!(
+        outside(&events, &lab.task_dir()),
+        [
+            "→ shell /bin/zsh -lc 'ls assets'",
+            "ok shell: logo.svg notes.md",
+            "→ shell /bin/zsh -lc 'cat missing.txt'",
+            "failed shell: cat: missing.txt: No such file or directory",
+            "→ shell /bin/zsh -lc 'rm -rf ~/Documents'",
+            "failed shell: refused by the permission mode",
+            "says The folder has logo.svg and notes.md.",
+            "error 1 tool call was refused by the permission mode: shell",
+        ]
+    );
+    // The refusal is said; the run is what Codex made of it.
+    assert!(result.ok);
+    assert!(matches!(events.last(), Some(AgentEvent::Done { ok: true, .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, AgentEvent::Usage { turns: Some(4), .. })), "every finished item is a step: {events:?}");
+}
+
+/// A patch gives a call, its result and a written file for each file it added or updated (not
+/// for one it deleted, and none when it was not applied).
+#[test]
+fn a_patch_gives_the_files_it_wrote() {
+    let lab = Lab::new();
+    let (events, result) = lab.run(&[("FAKE_FIXTURE", fixture("file-change"))]);
+    assert_eq!(
+        outside(&events, &lab.task_dir()),
+        [
+            "→ apply_patch <task>/assets/notes.md (+2)",
+            "ok apply_patch: add notes.md, update logo.svg, delete old.txt",
+            "wrote <task>/assets/notes.md",
+            "wrote <task>/assets/logo.svg",
+            "→ apply_patch <task>/assets/locked.md",
+            "failed apply_patch: the patch was not applied: update locked.md",
+            "says I wrote notes.md and changed logo.svg.",
+        ]
+    );
+    assert!(result.ok);
+}
+
+#[test]
+fn a_web_search_is_an_event() {
+    let lab = Lab::new();
+    let (events, result) = lab.run(&[("FAKE_FIXTURE", fixture("web-search"))]);
+    assert_eq!(outside(&events, &lab.task_dir()), ["→ web_search A3 poster size in millimetres", "ok web_search: ", "says A3 is 297 × 420 mm."]);
+    assert!(result.ok);
+}
+
 #[test]
 fn mcp_tools_and_a_screenshot() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("mcp-tools"))]);

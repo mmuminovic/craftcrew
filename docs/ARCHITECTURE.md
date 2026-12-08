@@ -1416,6 +1416,22 @@ pub enum AgentEvent {
 
 Time is stored as unix milliseconds (`i64`).
 
+**What an agent does outside the hub** is in the same stream (`craftcrew_agents`' parsers), so the
+window and `craftcrew run` show it and the session knows its files:
+
+| | Becomes |
+|---|---|
+| Claude Code's own tools (`Read`, `Write`, `Bash`, …) | `ToolCall` / `ToolResult`; a finished `Write`, `Edit`, `MultiEdit` or `NotebookEdit` also `FileWritten` |
+| Codex `command_execution` | `ToolCall shell {command}` and `ToolResult` (`ok` for exit code 0, the summary is what it printed) |
+| Codex `file_change` | `ToolCall apply_patch {path, changes}`, `ToolResult`, `FileWritten` for every file added or updated |
+| Codex `web_search` | `ToolCall web_search {query}` and `ToolResult` |
+| agy's tool steps | `ToolCall` / `ToolResult`; a finished `write_to_file`, `replace_file_content` or `multi_replace_file_content` also `FileWritten` |
+| Refused tools: Claude's `result.permission_denials`, a Codex command with `status: "declined"`, agy's `result.denied_actions` | one `Error` before `Usage` and `Done`: "3 tool calls were refused by the permission mode: Bash (2), Write". `Done.ok` stays what the CLI said |
+
+A file a shell command wrote gives no `FileWritten` (nothing names it); the session's results find
+it by its time (`craftcrew_core::results::scan`). `craftcrew_proto::text::tool_line` writes each
+call on one line of at most 120 characters.
+
 **Usage.** What the agent CLI reported at the end of a run, never an amount of money (on a
 subscription there is none). `input_tokens` is everything read, cached or not (for Claude
 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` of `result`; Codex's

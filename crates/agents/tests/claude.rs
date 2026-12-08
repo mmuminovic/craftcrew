@@ -156,6 +156,66 @@ fn mcp_tools_and_a_screenshot() {
     assert!(result.ok);
 }
 
+/// What a run did, a line for each event that is not the session, the usage or the end, with
+/// the task folder (`folder`, which the fake fills in for `<cwd>`) written `<task>`.
+fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
+    let folder = folder.canonicalize().unwrap().display().to_string();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolCall { name, input } => Some(craftcrew_proto::text::tool_line(name, input).unwrap_or_else(|| format!("(hub) {name}"))),
+            AgentEvent::ToolResult { name, ok, summary } => {
+                Some(format!("{} {}: {summary}", if *ok { "ok" } else { "failed" }, name.as_deref().unwrap_or("?")))
+            }
+            AgentEvent::FileWritten { path } => Some(format!("wrote {path}")),
+            AgentEvent::Error { message } => Some(format!("error {message}")),
+            AgentEvent::Text { text } => Some(format!("says {text}")),
+            _ => None,
+        })
+        .map(|line| line.replace(&folder, "<task>"))
+        .collect()
+}
+
+/// A finished `Write` or `Edit` is a written file; one that failed is not.
+#[test]
+fn the_agents_own_file_tools_give_written_files() {
+    let lab = Lab::new();
+    let (events, result) = lab.run(&[("FAKE_FIXTURE", fixture("write-file"))]);
+    assert_eq!(
+        outside(&events, lab.work.path()),
+        [
+            "→ Write <task>/assets/notes.md",
+            "ok Write: File created successfully at: <task>/assets/notes.md",
+            "wrote <task>/assets/notes.md",
+            "→ Edit <task>/assets/logo.svg",
+            "ok Edit: The file <task>/assets/logo.svg has been updated.",
+            "wrote <task>/assets/logo.svg",
+            "→ Write /etc/locked.md",
+            "failed Write: EACCES: permission denied, open '/etc/locked.md'",
+            "says I wrote notes.md and changed logo.svg.",
+        ]
+    );
+    assert!(result.ok);
+}
+
+/// The tools the permission mode refused are named once, before the result, and the run stays
+/// what Claude Code made of it (`subtype: success`).
+#[test]
+fn refused_tools_are_named() {
+    let lab = Lab::new();
+    let (events, result) = lab.run(&[("FAKE_FIXTURE", fixture("denied"))]);
+    let lines = outside(&events, lab.work.path());
+    assert_eq!(lines.iter().filter(|l| l.starts_with("failed ")).count(), 3, "{lines:?}");
+    assert_eq!(
+        lines.get(lines.len().saturating_sub(2)..).unwrap(),
+        ["says I could not run the commands I needed.", "error 3 tool calls were refused by the permission mode: Bash (2), Write"]
+    );
+    assert!(!events.iter().any(|e| matches!(e, AgentEvent::FileWritten { .. })), "a refused Write wrote nothing: {events:?}");
+    let refusal = events.iter().position(|e| matches!(e, AgentEvent::Error { .. })).unwrap();
+    assert!(matches!(events.get(refusal + 1..).unwrap(), [AgentEvent::Usage { .. }, AgentEvent::Done { ok: true, .. }]), "{events:?}");
+    assert!(result.ok);
+}
+
 #[test]
 fn max_turns() {
     let (events, result) = Lab::new().run(&[("FAKE_FIXTURE", fixture("max-turns")), ("FAKE_EXIT", "1".into())]);
