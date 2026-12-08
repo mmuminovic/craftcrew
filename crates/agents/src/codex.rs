@@ -16,6 +16,10 @@
 //!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! ```
 //!
+//! - `<mode flags>` are [`crate::permissions`]'s: the sandbox for the mode and, outside the
+//!   dangerous mode, the permission profile that keeps the run from CraftCrew's tokens and
+//!   settings (`-c permissions.craftcrew={…} -c default_permissions="craftcrew"`, with `-c
+//!   sandbox_mode=…` in place of `--sandbox …`), for a new and a resumed run alike.
 //! - **The user's own skills, plugins and MCP servers stay out** (`isolate_skills`,
 //!   `isolate_mcp`; both on by default), for a new and a resumed run alike, since a `-c` setting
 //!   holds for one process. Checked on codex-cli 0.171.0 with `codex debug prompt-input` and `codex
@@ -225,6 +229,10 @@ pub struct ImageRun {
     pub user_skills: Vec<PathBuf>,
     /// The user's own MCP servers, turned off for the run as for a task ([`user_extras`]).
     pub user_mcp_servers: Vec<String>,
+    /// What the run may neither read nor write, as for a task: `~/.craftcrew/tokens`.
+    pub secret_dirs: Vec<PathBuf>,
+    /// The same for single files: `~/.craftcrew/config.toml`.
+    pub secret_files: Vec<PathBuf>,
 }
 
 /// The command for one picture:
@@ -235,11 +243,21 @@ pub struct ImageRun {
 ///       -c features.plugins=false [-c skills.config=[…]] -c features.image_generation=true -
 /// ```
 ///
+/// (With [`ImageRun::secret_dirs`] or [`ImageRun::secret_files`], as the daemon always gives
+/// them: `-c sandbox_mode="workspace-write" -c permissions.craftcrew={extends=":workspace",
+/// filesystem={"<tokens>"="deny","<config.toml>"="deny"}} -c default_permissions="craftcrew"` in
+/// place of `--sandbox workspace-write`, as for a task: the same sandbox, with CraftCrew's secrets
+/// out of reach.)
+///
 /// It is a task's own command ([`CodexAdapter::build_command`], Standard mode) without the hub,
 /// the exchange folder and the web search, and with the image tool on instead of off. That is
 /// the command a real run made a picture with (codex-cli 0.171.0 on a ChatGPT plan, docs/SMOKE.md,
-/// 2026-12-08): 23 s, exit 0, nothing asked. So nothing in it is a guess but these two:
+/// 2026-12-08): 23 s, exit 0, nothing asked. So nothing in it is a guess but these three:
 ///
+/// - The permission profile in place of `--sandbox workspace-write`: the real run was made with
+///   the flag. `codex debug prompt-input` and `codex sandbox` of 0.171.0 show the profile to be
+///   the workspace sandbox with the two bans added (`crate::permissions`), and Codex saves the
+///   picture itself, outside any sandbox; no real run has made a picture with it yet.
 /// - `-i` for a reference (the CLI's own option for attaching pictures; Codex's `imagegen` skill
 ///   says its tool takes pictures "visible in the conversation" as references): no real run with
 ///   a reference has been made.
@@ -265,7 +283,12 @@ pub fn image_command(run: &ImageRun) -> CommandSpec {
     }
     args.extend(["--json", "--skip-git-repo-check", "-C"].map(str::to_owned));
     args.push(run.cwd.display().to_string());
-    args.extend(["--sandbox", "workspace-write"].map(str::to_owned));
+    // The task's own Standard mode: the workspace sandbox, and CraftCrew's secrets out of reach
+    // (with secrets named: `-c sandbox_mode=…` and Codex's permission profile, see
+    // `crate::permissions`).
+    let mut permissions = PermissionArgsOpts::new(&run.cwd, false);
+    permissions.protected = crate::permissions::Protected { read_only: &[], secret_dirs: &run.secret_dirs, secret_files: &run.secret_files };
+    args.extend(crate::permissions::codex_image_run_args(&permissions));
     args.extend(mcp_off_args(&run.user_mcp_servers));
     args.extend(["-c".to_owned(), PLUGINS_OFF.to_owned()]);
     let own: Vec<PathBuf> = run.user_skills.iter().filter(|file| !is_system_skill(file)).cloned().collect();
@@ -366,7 +389,7 @@ pub fn image_output(stdout: &str, codex_home: &Path, home: Option<&Path>) -> Ima
 }
 
 /// A TOML basic string: a JSON string is one (`"`, `\\`, `\n`, `\uXXXX` escapes).
-fn toml_string(s: &str) -> String {
+pub(crate) fn toml_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace(['"', '\\'], "")))
 }
 

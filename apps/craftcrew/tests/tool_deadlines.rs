@@ -1,5 +1,6 @@
-//! Each agent CLI waits for one answer of the hub a little longer than the hub can take
-//! (`[hub] job_minutes` for a followed export, `approval_timeout_s` for a question): Codex with
+//! Each agent CLI waits for one answer of the hub a little longer than the hub can take (the wait
+//! for an approval, `approval_timeout_s`, then the work: `[hub] job_minutes` for a followed
+//! export, never less than the ten minutes of one media call), plus five minutes: Codex with
 //! the hub's `tool_timeout_sec`, Claude Code with the hub's `timeout` in its MCP configuration
 //! and both of its environment limits, `agy` with `timeoutSeconds` in the workspace's MCP
 //! configuration. The daemon runs `fake-agent`, which records what it was started with.
@@ -66,14 +67,15 @@ fn deadlines(s: &Sandbox) -> (u64, u64, u64) {
 #[test]
 fn each_agent_waits_a_little_longer_than_the_hub() {
     let s = lab();
-    // As installed: the hub follows a job for 60 minutes.
-    assert_eq!(deadlines(&s), (3900, 3900, 3900));
+    // As installed: 5 minutes for an approval, 60 for a followed job, 5 to spare.
+    assert_eq!(deadlines(&s), (4200, 4200, 4200));
     // A longer limit for long renders.
     s.ok(&["config", "set", "hub.job_minutes", "90"]);
-    assert_eq!(deadlines(&s), (5700, 5700, 5700));
-    // A short one: the wait for the user's approval (300 s) is then the longest answer.
+    assert_eq!(deadlines(&s), (6000, 6000, 6000));
+    // A short one: a media call (or one wait of `media_job`) may still take its ten minutes.
     s.ok(&["config", "set", "hub.job_minutes", "1"]);
-    assert_eq!(deadlines(&s), (600, 600, 600));
+    assert_eq!(deadlines(&s), (1200, 1200, 1200));
+    // A longer wait for the user's approval comes before the work.
     s.ok(&["config", "set", "approval_timeout_s", "1800"]);
-    assert_eq!(deadlines(&s), (2100, 2100, 2100));
+    assert_eq!(deadlines(&s), (2700, 2700, 2700));
 }

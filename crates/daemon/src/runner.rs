@@ -841,11 +841,33 @@ enum Ended {
 
 /// `path`, and where it really is when a link leads to it (`/var/…` is `/private/var/…` on macOS):
 /// a permission rule is written for both, since a CLI may compare either.
+/// A path that is not there yet (the tokens before the first one is made) is real as far as its
+/// folders are.
 fn with_real_path(path: PathBuf) -> Vec<PathBuf> {
-    match path.canonicalize() {
-        Ok(real) if real != path => vec![path, real],
+    let real = path.ancestors().find_map(|known| {
+        let rest = path.strip_prefix(known).ok()?;
+        let real = known.canonicalize().ok()?;
+        Some(if rest.as_os_str().is_empty() { real } else { real.join(rest) })
+    });
+    match real {
+        Some(real) if real != path => vec![path, real],
         _ => vec![path],
     }
+}
+
+/// What no agent reaches outside the dangerous mode, as (folders, files): the tokens (the
+/// narrator's key, the control tokens) and the settings, where the default permission mode is.
+pub(crate) fn secrets(d: &Daemon) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    (with_real_path(d.paths.dir(Dir::Tokens)), with_real_path(d.paths.config_file()))
+}
+
+/// The longest the hub may take over one answer: the wait for the user's approval, then the
+/// longest work a tool waits for (an export or a transcription the hub follows for `[hub]
+/// job_minutes`, one wait of `media_job`, one picture of `generate_image`). A media job in the
+/// background may run for `[media] job_minutes`, but no single call waits for it that long.
+pub(crate) fn longest_hub_answer(config: &craftcrew_core::config::Config) -> std::time::Duration {
+    let work = config.hub.job_limit().max(craftcrew_core::media::JOB_WAIT_MAX).max(crate::generate::TIMEOUT);
+    std::time::Duration::from_secs(config.approval_timeout_s) + work
 }
 
 fn execute(d: &Daemon, task: &Task) -> Ended {
@@ -953,20 +975,15 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         return fail(format!("{}: {e}", system_file.display()));
     }
     let craftcrew = craftcrew_binary();
-    // The agent's CLI waits for one answer of the hub a little longer than the hub can take: a
-    // followed export (`[hub] job_minutes`) or a question waiting for the user's approval.
-    let tool_deadline =
-        craftcrew_agents::adapter::tool_deadline(config.hub.job_limit().max(std::time::Duration::from_secs(config.approval_timeout_s)));
+    // The agent's CLI waits for one answer of the hub a little longer than the hub can take.
+    let tool_deadline = craftcrew_agents::adapter::tool_deadline(longest_hub_answer(&config));
     let mcp_config = match write_mcp_config(&prompts, &task.id, &craftcrew, tool_deadline) {
         Ok(p) => p,
         Err(e) => return fail(format!("MCP configuration: {e}")),
     };
     // The material: read in place (a headless task has copies in its own folder); a file's folder.
     let read_dirs = if task.headless { Vec::new() } else { craftcrew_core::runner::material_dirs(&task.folders) };
-    // What no agent reaches outside the dangerous mode: the tokens (the narrator's key, the control
-    // tokens) and the settings, where the default permission mode is.
-    let secret_dirs = with_real_path(d.paths.dir(Dir::Tokens));
-    let secret_files = with_real_path(d.paths.config_file());
+    let (secret_dirs, secret_files) = secrets(d);
     // `agy` reads its MCP servers and settings from the folder it works in.
     let protected = craftcrew_agents::permissions::Protected { read_only: &read_dirs, secret_dirs: &secret_dirs, secret_files: &secret_files };
     if agent == AgentKind::Gemini

@@ -179,15 +179,22 @@ You → craftcrew (window) / craftcrew (terminal)
 - **The agent's CLI waits that long too.** Each CLI gives up on an MCP tool call on its own, far
   sooner than an export takes: Codex after 60 s, `agy` after 3 minutes, Claude Code when a stdio
   server has said nothing for 30 minutes. A task therefore gets a deadline for the hub's answers
-  a little over the longest the hub takes (`craftcrew_agents::adapter::tool_deadline`: the larger
-  of `[hub] job_minutes` and `approval_timeout_s`, plus 5 minutes; 65 minutes as installed), so
-  the hub's own "still running" answer arrives before the CLI's timeout does:
+  a little over the longest the hub takes over one (`craftcrew_agents::adapter::tool_deadline`
+  of the daemon's `longest_hub_answer`): the wait for the user's approval (`approval_timeout_s`,
+  300 s), then the longest work one call waits for — `[hub] job_minutes` for a followed export,
+  an `app_wait` or a `transcribe`, never less than the 10 minutes one `media_run` or one wait of
+  `media_job` may take (a background media job may run for `[media] job_minutes`, but no single
+  call waits for it longer) — plus 5 minutes: 70 minutes as installed. So the hub's own "still
+  running" answer arrives before the CLI's timeout does:
 
   | CLI | Where the deadline goes |
   |---|---|
-  | Codex | `-c mcp_servers.craftcrew.tool_timeout_sec=3900`, on `exec` and `exec resume` |
-  | Claude Code | `"timeout": 3900000` in the hub's entry of `--mcp-config`, and `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (milliseconds) in its environment, over a value of the user's own |
-  | Gemini (`agy`) | `"timeoutSeconds": 3900` in the hub's entry of the task's `.agents/mcp_config.json` (the same value is its limit for connecting to the server) |
+  | Codex | `-c mcp_servers.craftcrew.tool_timeout_sec=4200`, on `exec` and `exec resume` |
+  | Claude Code | `"timeout": 4200000` in the hub's entry of `--mcp-config`, and `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (milliseconds) in its environment, over a value of the user's own |
+  | Gemini (`agy`) | `"timeoutSeconds": 4200` in the hub's entry of the task's `.agents/mcp_config.json` (the same value is its limit for connecting to the server) |
+
+  `generate_image` makes one picture at a time (5 minutes at most each), so a call behind
+  several others waits for them too; that stays under the deadline for up to a dozen.
 - **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
   (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
   characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and
@@ -250,7 +257,7 @@ release without the zip names no command: the release page has the installer.
   | | Material (`--folder`) | `~/.craftcrew/tokens/**`, `config.toml` |
   |---|---|---|
   | Claude (`read`, `standard`, `auto`) | `--add-dir <folder>` and, in `--disallowedTools`, `Edit(//<folder>/**) Write(//<folder>/**)` | in `--disallowedTools`: `Read(…) Edit(…) Write(…)` for `//<home>/.craftcrew/tokens/**` and for `//<home>/.craftcrew/config.toml` (Claude applies `Read` rules to `Grep` and `Glob` too) |
-  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | nothing: its sandbox cannot write there, but **can read** it (Codex has no path rule in these flags) |
+  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | a permission profile of its own, for a new and a resumed run and for the run that makes a picture (`generate_image`): `-c permissions.craftcrew={extends=":workspace",filesystem={"<tokens>"="deny","<config.toml>"="deny","<exchange>"="write"}} -c default_permissions="craftcrew"` (`:read-only` and no folder to write in for `read`), and `-c sandbox_mode="…"` in place of `--sandbox …` (below) |
   | Gemini (`read`, `standard`, `auto`) | `--add-dir <folder>` and `write_file(<folder>)` under `deny` in the task's `.agents/settings.json` | `read_file(<path>)` and `write_file(<path>)` under `deny` there |
   | any agent, `dangerous` | Claude and Gemini: `--add-dir <folder>`; **no rule** | **no rule** |
 
@@ -258,6 +265,21 @@ release without the zip names no command: the release page has the installer.
   (or the exchange folder) is in gets no rule, for the rule would refuse the task's own files; the
   daemon log says so. In `auto` Claude may still run a shell command its classifier lets through;
   path rules do not reach into a shell.
+
+  Codex's profile (`craftcrew_agents::permissions::codex_profile_args`) is its sandbox itself, so
+  it does reach into the shell, which is how Codex reads a file at all: `"deny"` is "neither read
+  nor written, with everything under it", and the model is told the entry cannot be asked away
+  (`escalatable="false"`), so the Auto mode's automatic review does not lift it. A profile does
+  not go with `--sandbox` (with the flag Codex takes its older sandbox settings and drops the
+  profile without a word), so a run with secrets to keep gets `-c sandbox_mode="…"` instead:
+  `default_permissions` among the `-c` settings wins over every `sandbox_mode` that is not the
+  flag, the user's own in `~/.codex/config.toml` included, and a Codex from before profiles
+  ignores the keys it does not know and keeps its sandbox. `--approve-for-me` stays (it is three
+  `-c` settings of Codex's own). Read in Codex's source for 0.162.1 and 0.171.0 and seen on the
+  installed 0.171.0 without a prompt: `codex <the settings> debug prompt-input` lists both paths
+  as `deny`, and under `codex <the settings> sandbox -- cat <token>` the read fails with
+  "Operation not permitted" while the task's folder and the exchange folder are still written
+  (`crates/agents/tests/codex.rs`). Not yet seen in a real task (`cargo xtask smoke`).
 - **The web, in every mode:** Claude has `WebSearch` and `WebFetch` (read only), Codex gets `-c
   web_search="live"` (on `exec` and `exec resume`; `--search` is not taken by `resume`), `agy` its own
   search. An agent finds a reference, a template, a mock-up, stock, a sound or a font there; files are

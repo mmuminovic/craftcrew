@@ -535,3 +535,190 @@ fn the_installed_codex_reads_the_hubs_tool_timeout() {
     assert_eq!(server["tool_timeout_sec"].as_f64(), Some(3900.0), "{server}");
     assert_eq!(server["transport"]["args"], json!(["mcp", "--task", "abc123"]));
 }
+
+/// The permission settings among `args`: every `-c` for the sandbox, the reviewer and the profile.
+fn permission_settings(args: &[String]) -> Vec<String> {
+    let ours = |s: &str| {
+        ["sandbox_mode=", "approvals_reviewer=", "approval_policy=", "permissions.", "default_permissions="].iter().any(|k| s.starts_with(k))
+    };
+    args.windows(2).filter(|w| w[0] == "-c" && ours(&w[1])).flat_map(|w| w.to_vec()).collect()
+}
+
+/// A run with CraftCrew's secrets named: the folder and the file, as the daemon gives them.
+fn with_secrets(lab: &Lab) -> (AgentRunOptions, PathBuf, PathBuf) {
+    let home = lab.work.path().canonicalize().unwrap().join(".craftcrew");
+    std::fs::create_dir_all(home.join("tokens")).unwrap();
+    std::fs::write(home.join("tokens/control.token"), "SECRET-TOKEN\n").unwrap();
+    std::fs::write(home.join("config.toml"), "SECRET-SETTINGS\n").unwrap();
+    std::fs::write(home.join("notes.txt"), "not a secret\n").unwrap();
+    let mut opts = lab.opts(&[]);
+    opts.cwd = lab.task_dir().canonicalize().unwrap();
+    opts.workspace_dir = opts.cwd.parent().unwrap().parent().unwrap().to_owned();
+    std::fs::create_dir_all(opts.workspace_dir.join("exchange")).unwrap();
+    opts.secret_dirs = vec![home.join("tokens")];
+    opts.secret_files = vec![home.join("config.toml")];
+    (opts, home.join("tokens"), home.join("config.toml"))
+}
+
+/// Codex's arguments carry the ban on reading the tokens and `config.toml` in the Read, Standard
+/// and Auto modes, for a new and a resumed run, and for the run that makes a picture; the
+/// Dangerous mode carries none.
+#[test]
+fn the_secrets_are_denied_in_every_mode_but_dangerous() {
+    let lab = Lab::new();
+    let (mut opts, tokens, config) = with_secrets(&lab);
+    let deny = |path: &Path| format!("{}=\"deny\"", serde_json::to_string(&path.display().to_string()).unwrap());
+    for resume in [false, true] {
+        opts.resume_session_id = resume.then(|| THREAD.to_owned());
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Auto] {
+            opts.permission = mode;
+            let args = CodexAdapter.build_command(&opts).args;
+            let settings = permission_settings(&args);
+            let profile: Vec<&String> = settings.iter().filter(|s| s.starts_with("permissions.craftcrew=")).collect();
+            assert_eq!(profile.len(), 1, "{mode} resume={resume}: {args:?}");
+            assert!(profile[0].contains(&deny(&tokens)) && profile[0].contains(&deny(&config)), "{mode} resume={resume}: {profile:?}");
+            assert_eq!(settings.last().map(String::as_str), Some("default_permissions=\"craftcrew\""), "{mode} resume={resume}");
+            assert!(!args.iter().any(|a| a == "--sandbox"), "{mode} resume={resume}: with the flag the profile would not count: {args:?}");
+            let parent = if mode == PermissionMode::Read { ":read-only" } else { ":workspace" };
+            assert!(profile[0].contains(&format!("extends=\"{parent}\"")), "{mode}: {profile:?}");
+            // The prompt still comes on stdin, last.
+            assert_eq!(args.last().map(String::as_str), Some("-"));
+        }
+        opts.permission = PermissionMode::Dangerous;
+        let args = CodexAdapter.build_command(&opts).args;
+        assert!(permission_settings(&args).is_empty() && !args.iter().any(|a| a.contains("deny") || a.contains(".craftcrew/")), "{args:?}");
+        assert!(args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+    }
+    // The run that makes a picture: the workspace sandbox with the same ban.
+    let run = craftcrew_agents::codex::ImageRun {
+        cwd: lab.task_dir(),
+        prompt: "A jar".into(),
+        secret_dirs: vec![tokens.clone()],
+        secret_files: vec![config.clone()],
+        ..Default::default()
+    };
+    let args = craftcrew_agents::codex::image_command(&run).args;
+    let settings = permission_settings(&args);
+    assert_eq!(settings.len(), 6, "{args:?}");
+    assert_eq!(settings[1], "sandbox_mode=\"workspace-write\"");
+    assert_eq!(settings[3], format!("permissions.craftcrew={{extends=\":workspace\",filesystem={{{},{}}}}}", deny(&tokens), deny(&config)));
+    assert_eq!(settings[5], "default_permissions=\"craftcrew\"");
+    assert!(!args.iter().any(|a| a == "--sandbox"), "{args:?}");
+    // Without secrets named it is the command as it was.
+    let plain = craftcrew_agents::codex::image_command(&craftcrew_agents::codex::ImageRun { cwd: lab.task_dir(), ..Default::default() }).args;
+    assert!(plain.windows(2).any(|w| w == ["--sandbox", "workspace-write"]) && permission_settings(&plain).is_empty(), "{plain:?}");
+}
+
+/// What the installed `codex` answered to `args` with nothing on stdin: (success, stdout, stderr).
+fn ask_codex(codex: &Path, args: &[String], cwd: &Path) -> (bool, String, String) {
+    let extra_env = path_with_bin_dir(codex).into_iter().collect();
+    let mut p =
+        spawn_agent_process(codex, args, SpawnOptions { cwd: Some(cwd.to_owned()), stdin: AgentStdin::Bytes(Vec::new()), extra_env }).unwrap();
+    let (mut out, mut err) = (String::new(), String::new());
+    p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    p.child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    (p.child.wait().unwrap().success(), out, err)
+}
+
+/// The installed `codex` keeps a run with CraftCrew's settings from the tokens and `config.toml`,
+/// asked two ways that send nothing to a model, with the permission settings exactly as
+/// [`CodexAdapter`] builds them:
+///
+/// - `codex <settings> debug prompt-input` renders what the model is told: its filesystem
+///   permissions list both paths as `deny` (not escalatable), whatever the mode.
+/// - `codex <settings> sandbox -- <command>` runs a command in the sandbox those settings make:
+///   reading a token or the settings fails, a file beside them is read, and the task's folder and
+///   the exchange folder are still written in the Standard mode (not in the Read mode).
+///
+/// A new run in the Auto mode gets `--approve-for-me`, which neither subcommand takes: it is asked
+/// with the three settings the flag stands for in Codex's source (`approvals_reviewer`,
+/// `approval_policy`, `sandbox_mode`).
+#[test]
+fn the_installed_codex_keeps_the_secrets_out_of_reach() {
+    let Some(codex) = on_path("codex") else {
+        eprintln!("codex is not on PATH: test skipped");
+        return;
+    };
+    let lab = Lab::new();
+    let (mut opts, tokens, config) = with_secrets(&lab);
+    let (cwd, exchange) = (opts.cwd.clone(), opts.workspace_dir.join("exchange"));
+    let token = tokens.join("control.token");
+    let notes = config.with_file_name("notes.txt");
+    let sandboxed = |settings: &[String], command: &[&str]| {
+        let mut args = settings.to_vec();
+        args.extend(["sandbox".to_owned(), "--".to_owned()]);
+        args.extend(command.iter().map(|a| (*a).to_owned()));
+        ask_codex(&codex, &args, &cwd)
+    };
+    let mut seen = Vec::new();
+    for (mode, resume) in [
+        (PermissionMode::Read, false),
+        (PermissionMode::Standard, false),
+        (PermissionMode::Standard, true),
+        (PermissionMode::Auto, false),
+        (PermissionMode::Auto, true),
+    ] {
+        opts.permission = mode;
+        opts.resume_session_id = resume.then(|| THREAD.to_owned());
+        let built = CodexAdapter.build_command(&opts).args;
+        let mut settings = permission_settings(&built);
+        if built.iter().any(|a| a == "--approve-for-me") {
+            let flag = ["approvals_reviewer=\"auto_review\"", "approval_policy=\"on-request\"", "sandbox_mode=\"workspace-write\""];
+            settings = [flag.iter().flat_map(|s| ["-c".to_owned(), (*s).to_owned()]).collect(), settings].concat();
+        }
+        let what = format!("{mode} resume={resume}");
+
+        // What the model is told.
+        let (ok, out, err) = ask_codex(&codex, &[settings.clone(), vec!["debug".into(), "prompt-input".into()]].concat(), &cwd);
+        assert!(ok, "{what}: {err}");
+        let text = out.replace("\\\"", "\"");
+        let entry = |access: &str, path: &Path| format!("<entry access=\"{access}\"><path>{}</path></entry>", path.display());
+        for secret in [&tokens, &config] {
+            let denied = format!("<entry access=\"deny\" escalatable=\"false\"><path>{}</path></entry>", secret.display());
+            assert!(text.contains(&denied), "{what}: {} is not denied in {}", secret.display(), filesystem_of(&text));
+        }
+        let writes = mode != PermissionMode::Read;
+        assert_eq!(text.contains(&entry("write", &cwd)), writes, "{what}: {}", filesystem_of(&text));
+        assert_eq!(text.contains(&entry("write", &exchange)), writes, "{what}: {}", filesystem_of(&text));
+
+        // What commands in that sandbox can do (the Auto mode's sandbox is the Standard mode's;
+        // a resumed run's settings are a new one's).
+        if resume || mode == PermissionMode::Auto {
+            seen.push(what);
+            continue;
+        }
+        let made = [cwd.join("made.txt"), exchange.join("made.txt")];
+        let script = format!(
+            "cat '{token}' && echo READ-TOKEN; cat '{config}' && echo READ-SETTINGS; ls '{tokens}' && echo LISTED; cat '{notes}'; \
+             touch '{}' && echo WROTE-TASK; touch '{}' && echo WROTE-EXCHANGE; true",
+            made[0].display(),
+            made[1].display(),
+            token = token.display(),
+            config = config.display(),
+            tokens = tokens.display(),
+            notes = notes.display(),
+        );
+        let (ok, out, err) = sandboxed(&settings, &["/bin/sh", "-c", &script]);
+        assert!(ok, "{what}: {out}{err}");
+        assert!(!out.contains("SECRET") && !out.contains("READ-") && !out.contains("LISTED") && !out.contains("control.token"), "{what}: {out}{err}");
+        assert_eq!(err.matches("Operation not permitted").count(), if writes { 3 } else { 5 }, "{what}: {err}");
+        assert!(out.contains("not a secret"), "{what}: a file beside the secrets is read: {out}{err}");
+        assert_eq!((out.contains("WROTE-TASK"), out.contains("WROTE-EXCHANGE")), (writes, writes), "{what}: {out}{err}");
+        assert_eq!(made.iter().filter(|f| f.exists()).count(), if writes { 2 } else { 0 }, "{what}");
+        for file in &made {
+            let _ = std::fs::remove_file(file);
+        }
+        seen.push(what);
+    }
+    // Without the profile the same sandbox reads the token: the ban is the profile's doing.
+    let (ok, out, _) = sandboxed(&["-c".to_owned(), "sandbox_mode=\"workspace-write\"".to_owned()], &["/bin/cat", token.to_str().unwrap()]);
+    assert!(ok && out.contains("SECRET-TOKEN"), "{out}");
+    eprintln!("the installed codex denies the tokens and config.toml to the model and to its sandbox: {}", seen.join("; "));
+}
+
+/// The `<filesystem>` part of a rendered prompt input, for a failure's message.
+fn filesystem_of(text: &str) -> &str {
+    let from = text.find("<filesystem>").unwrap_or(0);
+    let to = text.find("</filesystem>").map_or(text.len().min(from + 2000), |i| i + "</filesystem>".len());
+    text.get(from..to).unwrap_or("")
+}

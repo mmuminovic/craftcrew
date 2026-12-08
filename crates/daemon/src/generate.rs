@@ -290,6 +290,7 @@ pub(crate) fn generate(
     out_dir: &Path,
     scratch: &Path,
     limit: Duration,
+    secrets: &(Vec<PathBuf>, Vec<PathBuf>),
     stop: &dyn Fn() -> bool,
 ) -> Result<Generated, String> {
     std::fs::create_dir_all(scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
@@ -304,6 +305,9 @@ pub(crate) fn generate(
         bin: Some(generator.bin.clone()),
         user_skills: user.skills,
         user_mcp_servers: user.mcp_servers,
+        // CraftCrew's tokens and settings are out of its reach, as for a task's own agent.
+        secret_dirs: secrets.0.clone(),
+        secret_files: secrets.1.clone(),
     });
     // What is in Codex's folder of generated pictures already is not this run's picture; its
     // file must also be written after the run started (two seconds of slack for a coarse clock).
@@ -377,7 +381,7 @@ pub(crate) fn for_task(d: &Daemon, task: &Task, req: &GenerateArgs, out_dir: &Pa
         if ended() {
             return Err("The task ended before the picture was started: nothing was made.".to_owned());
         }
-        generate(&generator, req, out_dir, &scratch, time_limit(), &ended)
+        generate(&generator, req, out_dir, &scratch, time_limit(), &crate::runner::secrets(d), &ended)
     };
     let _ = std::fs::remove_dir_all(&scratch);
     let made = made?;
