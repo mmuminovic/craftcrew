@@ -6,6 +6,7 @@
 mod bundle;
 #[cfg(unix)]
 mod check_windows;
+mod generate;
 mod layers;
 mod no_api;
 mod portable;
@@ -37,6 +38,11 @@ commands:
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
            of the subscription; by hand, not part of ci), plus the command lists of the newer
            apps read headless from their CLIs (no window) → result in docs/SMOKE.md
+  smoke --generate codex|gemini
+           instead of the chain: one prompt to that real CLI for one picture from its own image
+           tool (spends a little of the subscription's image allowance; by hand, by you, never by
+           ci or an agent) → the command, the events, where the file landed, lines about a
+           permission and the time in docs/SMOKE.md (`cargo xtask smoke --help`)
   record-fixtures
            record what the real claude and codex print for one read-only prompt (spends a little
            of the subscription; by hand, not part of ci) → crates/testkit/fixtures/real/
@@ -45,6 +51,68 @@ commands:
   no-api   subscription only: no package with `anthropic`/`openai` in its name, no API host
            in the code, claude/codex start only through spawn_agent_process
 ";
+
+const SMOKE_USAGE: &str = "\
+usage: cargo xtask smoke [--generate codex|gemini]
+
+Both forms use the real CLIs on your subscriptions, so they are run by hand and are not part of
+`cargo xtask ci`. The result is appended to docs/SMOKE.md.
+
+  (no option)
+           the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex in a temporary
+           folder with isolated app profiles; both apps must not be running
+  --generate codex|gemini
+           one prompt to the real `codex` (ChatGPT plan) or `agy` (Google AI plan) asking its own
+           image tool for one picture, with the flags of a standard task and no apps. Records the
+           exact command, every kind of event the CLI printed, the pictures that appeared and
+           where, the lines about a permission, and the time; the whole output stays in a
+           temporary folder. Then write the four answers in docs/SMOKE.md (see \"How to check an
+           agent's image tool\" there). It spends a little of the plan's image allowance.
+  -h, --help
+           this text; nothing is run
+";
+
+/// What `cargo xtask smoke <args>` asks for.
+#[derive(Debug, PartialEq, Eq)]
+enum SmokeArgs {
+    Help,
+    /// The whole chain with the real apps and agents.
+    Chain,
+    /// One picture from that agent's own image tool.
+    Generate(craftcrew_proto::AgentKind),
+}
+
+/// The arguments after `smoke`. Anything not understood is an error, so that a mistyped option
+/// never starts the chain.
+fn smoke_args(args: &[String]) -> Result<SmokeArgs, String> {
+    let mut asked = SmokeArgs::Chain;
+    let mut rest = args.iter().map(String::as_str);
+    while let Some(arg) = rest.next() {
+        match arg {
+            "-h" | "--help" | "help" => return Ok(SmokeArgs::Help),
+            "--generate" => {
+                let name = rest.next().ok_or_else(|| format!("`--generate` needs an agent: codex or gemini\n\n{SMOKE_USAGE}"))?;
+                asked = SmokeArgs::Generate(generate::agent(name)?);
+            }
+            other => match other.strip_prefix("--generate=") {
+                Some(name) => asked = SmokeArgs::Generate(generate::agent(name)?),
+                None => return Err(format!("unknown option `{other}`\n\n{SMOKE_USAGE}")),
+            },
+        }
+    }
+    Ok(asked)
+}
+
+fn cmd_smoke(args: &[String]) -> Result<(), String> {
+    match smoke_args(args)? {
+        SmokeArgs::Help => {
+            print!("{SMOKE_USAGE}");
+            Ok(())
+        }
+        SmokeArgs::Chain => root().and_then(|r| smoke::cmd(&r)),
+        SmokeArgs::Generate(agent) => root().and_then(|r| generate::cmd(&r, agent)),
+    }
+}
 
 /// `cargo xtask ci` steps run before `layers` and `no-api`.
 const CI_STEPS: &[&[&str]] =
@@ -58,7 +126,7 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         Some("check-windows") => root().and_then(|r| check_windows::cmd(&r)),
         Some("no-api") => cmd_no_api(),
-        Some("smoke") => root().and_then(|r| smoke::cmd(&r)),
+        Some("smoke") => cmd_smoke(args.get(1..).unwrap_or_default()),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
         Some("recipe-schema") => root().and_then(|r| cmd_recipe_schema(&r)),
         Some("bundle") => bundle::parse(args.get(1..).unwrap_or_default()).and_then(|o| root().and_then(|r| bundle::cmd(&r, &o))),
@@ -186,5 +254,37 @@ fn cmd_no_api() -> Result<(), String> {
             println!("  - {v}");
         }
         Err(format!("{} violation(s) of the \"subscription only\" rule", violations.len()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craftcrew_proto::AgentKind;
+
+    fn smoke(args: &[&str]) -> Result<SmokeArgs, String> {
+        smoke_args(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn smoke_takes_generate_and_help_and_nothing_it_does_not_know() {
+        assert_eq!(smoke(&[]), Ok(SmokeArgs::Chain));
+        assert_eq!(smoke(&["--generate", "codex"]), Ok(SmokeArgs::Generate(AgentKind::Codex)));
+        assert_eq!(smoke(&["--generate=gemini"]), Ok(SmokeArgs::Generate(AgentKind::Gemini)));
+        // Asking for help never starts anything, wherever it stands.
+        for help in [&["--help"][..], &["-h"], &["--generate", "codex", "--help"]] {
+            assert_eq!(smoke(help), Ok(SmokeArgs::Help));
+        }
+        assert!(smoke(&["--generate"]).unwrap_err().contains("needs an agent"));
+        assert!(smoke(&["--generate", "claude"]).unwrap_err().contains("no image tool"));
+        // A mistyped option is an error, not the chain.
+        assert!(smoke(&["--generat", "codex"]).unwrap_err().contains("unknown option `--generat`"));
+        assert!(SMOKE_USAGE.contains("--generate codex|gemini") && USAGE.contains("smoke --generate codex|gemini"));
+    }
+
+    /// `cargo xtask ci` runs cargo's own checks, then `layers` and `no-api`: never a smoke.
+    #[test]
+    fn ci_never_runs_a_smoke() {
+        assert!(CI_STEPS.iter().all(|step| step.iter().all(|arg| !arg.contains("smoke") && !arg.contains("xtask"))));
     }
 }

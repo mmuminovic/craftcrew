@@ -936,6 +936,13 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
     (the files that came in, and the clips still to come). The message it sends has then seen
     them. Nothing is watched: the state is read from the folder when asked.
+- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
+  tool, which event carries the picture, where the file lands and whether a permission is asked.
+  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
+  picture to the real CLI and records the command, the events, the pictures that appeared, the
+  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
+  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
+  agent. `generate_image` is built on those answers.
 
 ## Folders
 
