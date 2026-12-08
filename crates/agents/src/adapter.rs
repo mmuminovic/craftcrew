@@ -19,9 +19,18 @@ pub struct AgentRunOptions {
     /// More folders the agent may use besides `cwd`.
     pub extra_dirs: Vec<PathBuf>,
     /// Folders the agent reads but does not change (the task's material). Claude gets them with
-    /// `--add-dir` (its edits stay limited by the permission mode); Codex's sandbox already reads
-    /// everywhere, and its `--add-dir` would make them writable, so it gets nothing.
+    /// `--add-dir` and, in every mode but dangerous, a rule that denies editing in each (`--add-dir`
+    /// alone makes a folder editable without a question under `acceptEdits`); Codex's sandbox
+    /// already reads everywhere, and its `--add-dir` would make them writable, so it gets nothing;
+    /// Gemini gets `--add-dir` and a deny rule in its workspace settings.
     pub read_dirs: Vec<PathBuf>,
+    /// Folders no agent reads or changes outside the dangerous mode, with everything in them
+    /// (`~/.craftcrew/tokens`: the narrator's key, the control tokens). Deny rules for Claude and
+    /// Gemini ([`crate::permissions::Protected`]).
+    pub secret_dirs: Vec<PathBuf>,
+    /// Files no agent reads or changes outside the dangerous mode (`~/.craftcrew/config.toml`,
+    /// where the default permission mode is).
+    pub secret_files: Vec<PathBuf>,
     /// Continue this session instead of starting one.
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
@@ -59,6 +68,8 @@ impl AgentRunOptions {
             permission,
             extra_dirs: Vec::new(),
             read_dirs: Vec::new(),
+            secret_dirs: Vec::new(),
+            secret_files: Vec::new(),
             resume_session_id: None,
             max_turns: None,
             model: None,

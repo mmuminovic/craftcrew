@@ -30,7 +30,11 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
    `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
    `GOOGLE_CLOUD_LOCATION` (and every `GEMINI_*KEY|TOKEN|BASE_URL`, `GOOGLE_GEMINI_BASE_URL`,
-   `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`; `craftcrew_agents::env`). Before a run it checks:
+   `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`, and the other ways to another endpoint or
+   credential: `CLAUDE_CODE_API_BASE_URL`, `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR`,
+   `ANTHROPIC_UNIX_SOCKET`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_IDENTITY_TOKEN_FILE`,
+   `OPENAI_IDENTITY_TOKEN_FILE`, `CODEX_REFRESH_TOKEN_URL_OVERRIDE`, `ANTIGRAVITY_PROJECT_ID`; names
+   are compared without regard to case; `craftcrew_agents::env`). Before a run it checks:
    `claude auth status --json` → `loggedIn: true` and `authMethod: "claude.ai"`;
    `codex login status` → "Logged in using ChatGPT"; `agy usage --json` → exit 0 and
    `status: "SUCCESS"` (signed out it says "Please sign in to view account usage" and exits with
@@ -166,14 +170,32 @@ release without the zip names no command: the release page has the installer.
 
 | Mode | Agent (Claude / Codex) | Gemini (`agy`) | Apps (CraftCrew MCP hub) |
 |---|---|---|---|
-| `read` — Read only | `--permission-mode plan --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
-| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
+| `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
+| `auto` — Auto | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill WebSearch WebFetch Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
   the skills in the task's folder (§ Skills).
+- **What every agent is kept away from, in every mode but dangerous** (`<deny>` in the table; `craftcrew_agents::permissions`,
+  `Protected`): the task's material may be read and never written (§ Material folders), and
+  CraftCrew's secrets are neither read nor written: `~/.craftcrew/tokens/` (the narrator's key, the
+  control tokens) and `~/.craftcrew/config.toml` (where the default permission mode is). Each
+  path gets a rule as the daemon has it and as it really is when a link leads to it. What each
+  agent gets:
+
+  | | Material (`--folder`) | `~/.craftcrew/tokens/**`, `config.toml` |
+  |---|---|---|
+  | Claude (`read`, `standard`, `auto`) | `--add-dir <folder>` and, in `--disallowedTools`, `Edit(//<folder>/**) Write(//<folder>/**)` | in `--disallowedTools`: `Read(…) Edit(…) Write(…)` for `//<home>/.craftcrew/tokens/**` and for `//<home>/.craftcrew/config.toml` (Claude applies `Read` rules to `Grep` and `Glob` too) |
+  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | nothing: its sandbox cannot write there, but **can read** it (Codex has no path rule in these flags) |
+  | Gemini (`read`, `standard`, `auto`) | `--add-dir <folder>` and `write_file(<folder>)` under `deny` in the task's `.agents/settings.json` | `read_file(<path>)` and `write_file(<path>)` under `deny` there |
+  | any agent, `dangerous` | Claude and Gemini: `--add-dir <folder>`; **no rule** | **no rule** |
+
+  A deny rule wins over every allow and over the mode. A material folder the agent's own folder
+  (or the exchange folder) is in gets no rule, for the rule would refuse the task's own files; the
+  daemon log says so. In `auto` Claude may still run a shell command its classifier lets through;
+  path rules do not reach into a shell.
 - **The web, in every mode:** Claude has `WebSearch` and `WebFetch` (read only), Codex gets `-c
   web_search="live"` (on `exec` and `exec resume`; `--search` is not taken by `resume`), `agy` its own
   search. An agent finds a reference, a template, a mock-up, stock, a sound or a font there; files are
@@ -205,7 +227,8 @@ release without the zip names no command: the release page has the installer.
   <id>`). A headless `agy` silently denies a tool that would ask ("soft-denied", exit 0), so the
   task's `.agents/settings.json` allows the `craftcrew` MCP server in every mode
   (`craftcrew_agents::gemini::workspace_settings`: `{"permissions": {"allow": ["mcp(craftcrew/*)"]}}`,
-  plus `deny` rules for the material folders) — the hub enforces the apps' permissions itself.
+  plus `deny` rules for the material folders and CraftCrew's secrets, none of them in dangerous
+  mode) — the hub enforces the apps' permissions itself.
   That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
   (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
 
@@ -751,10 +774,14 @@ Finder's chooser through `osascript` on macOS, Explorer's dialogs through `rfd` 
 `kdialog` on Linux). The daemon checks each one (an existing file or
 folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
 home folder) and stores them with the task (`tasks.folders_json`); a continuation keeps them. The
-agent gets them read-only (for a file, its folder: Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
+agent gets them read-only (for a file, its folder: Claude `--add-dir` and the deny rules
+`Edit(//<folder>/**) Write(//<folder>/**)` in `--disallowedTools`, since Claude auto-approves edits
+"inside your working directory or `additionalDirectories`" and `acceptEdits` would change the
+originals without a question; Codex's sandbox reads everywhere and gets no
 `--add-dir`, which would make them writable; Gemini `--add-dir`, because `agy` reads nothing outside
 its workspace otherwise, and a deny rule `write_file(<folder>)` for each in `.agents/settings.json`,
-since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking) and a listing of their files in its instructions
+since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking; in
+dangerous mode no agent gets a deny rule, § Permission modes) and a listing of their files in its instructions
 (`## Material`, at most 80 files per folder; a file with its size), with the rule to save results in the task folder. The
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.

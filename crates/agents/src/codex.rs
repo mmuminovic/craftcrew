@@ -82,7 +82,7 @@ impl AgentAdapter for CodexAdapter {
                 args.extend(["--add-dir".to_owned(), dir.display().to_string()]);
             }
         }
-        args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
+        args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
         // Live web search (references, templates, stock pictures; files are saved with the hub's
         // `fetch_file`). A setting rather than `--search`, which `exec resume` does not take.
         args.extend(["-c".to_owned(), WEB_SEARCH.to_owned()]);

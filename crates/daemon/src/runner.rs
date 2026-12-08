@@ -479,6 +479,15 @@ enum Ended {
     Cancelled(Option<Value>),
 }
 
+/// `path`, and where it really is when a link leads to it (`/var/…` is `/private/var/…` on macOS):
+/// a permission rule is written for both, since a CLI may compare either.
+fn with_real_path(path: PathBuf) -> Vec<PathBuf> {
+    match path.canonicalize() {
+        Ok(real) if real != path => vec![path, real],
+        _ => vec![path],
+    }
+}
+
 fn execute(d: &Daemon, task: &Task) -> Ended {
     let fail = |e: String| Ended::Failed(e, None);
     let Some(agent) = task.agent else { return fail("the task has no agent".into()) };
@@ -583,9 +592,14 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     };
     // The material: read in place (a headless task has copies in its own folder); a file's folder.
     let read_dirs = if task.headless { Vec::new() } else { craftcrew_core::runner::material_dirs(&task.folders) };
+    // What no agent reaches outside the dangerous mode: the tokens (the narrator's key, the control
+    // tokens) and the settings, where the default permission mode is.
+    let secret_dirs = with_real_path(d.paths.dir(Dir::Tokens));
+    let secret_files = with_real_path(d.paths.config_file());
     // `agy` reads its MCP servers and settings from the folder it works in.
+    let protected = craftcrew_agents::permissions::Protected { read_only: &read_dirs, secret_dirs: &secret_dirs, secret_files: &secret_files };
     if agent == AgentKind::Gemini
-        && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &read_dirs)
+        && let Err(e) = craftcrew_agents::gemini::write_workspace_files(&dir, &craftcrew, &task.id, task.permission, &protected)
     {
         return fail(format!("Gemini's MCP configuration: {e}"));
     }
@@ -643,6 +657,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.isolate_mcp = config.isolate_mcp;
     opts.isolate_skills = config.isolate_skills;
     opts.read_dirs = read_dirs;
+    opts.secret_dirs = secret_dirs;
+    opts.secret_files = secret_files;
     // A dangerous run is in the audit log before the agent starts, or it does not start.
     if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {
         return fail(format!("audit: {e}"));
