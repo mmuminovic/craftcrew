@@ -4,7 +4,7 @@ id: 5e7471c8-9f60-4172-80b5-ff6ee633efd5
 slug: progress-and-stall
 title: Napredak i otkrivanje zastoja
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 git_base: b806d5e904cc7411844a7d4bef78aca3e2025678

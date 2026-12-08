@@ -4,7 +4,7 @@ id: 64596a9d-da90-47d8-9778-e8f9156203ab
 slug: cli-drift-check
 title: Provjera odstupanja CLI-jeva u doctoru
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

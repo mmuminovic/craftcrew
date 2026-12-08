@@ -4,7 +4,7 @@ id: 68afd4e0-0660-4ca6-92c7-d560a8b1f31d
 slug: background-media-jobs
 title: Dugi renderi kao pozadinski poslovi
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
