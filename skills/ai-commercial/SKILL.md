@@ -172,7 +172,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | `stills` | the presenter reference, then one corrected key still per shot (label composited from the packshot), `prompts.md` with every prompt and chosen take | one contact sheet of every still, the presenter reference beside it | the product matches the photo and the presenter the reference in every still; no generated letters |
 | `clips` | the chosen take per shot, label tracks fixed in EffectCraft, the packshot animation | the chosen takes played in shot order, and the takes that were rejected and why | every shot has a take with no warp or melt; the same look in all |
 | `voice` | the voice-over clips and `vo-script.md` (skill `voice-over`), only when the user asked for one | the clips' lengths against the shot list, one line listened to | every line inside its shot |
-| `preview` | the main cut assembled and graded in FilmCraft, rendered at half resolution with a rough sound bed, and a frame per shot | the half-resolution MP4 and the frames side by side | the length is exact; the checklist passes on the frames |
+| `preview` | the main cut assembled and graded in FilmCraft, rendered at half resolution (`scale: 0.5` on the export) with a rough sound bed, and a frame per shot | the half-resolution MP4 and the frames side by side | the length is exact; the checklist passes on the frames |
 | `finals` | every cut and format at full size with music, captions where there is speech, poster frames, the projects saved, the AI-label notes | the poster frames and one frame per format | the whole checklist passes; names as in Deliver |
 
 ## Check before you deliver

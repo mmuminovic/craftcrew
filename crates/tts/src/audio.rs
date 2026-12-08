@@ -29,6 +29,16 @@ impl Default for AudioTools {
 
 const BITS_PER_SAMPLE: u16 = 16;
 
+/// The MP3 Edge TTS sends (`audio-24khz-48kbitrate-mono-mp3`) is 48 kbit/s at a constant rate:
+/// 6 bytes a millisecond. The one place that knows it.
+pub const MP3_BYTES_PER_MS: u64 = 6;
+
+/// How long `bytes` of that MP3 play, in milliseconds (an estimate: the file's own headers are
+/// counted as sound).
+pub fn mp3_duration_ms(bytes: usize) -> u64 {
+    u64::try_from(bytes).unwrap_or(u64::MAX) / MP3_BYTES_PER_MS
+}
+
 /// A WAV file of signed 16-bit little-endian PCM `samples` (a trailing half sample is dropped).
 pub fn wav_from_pcm16(samples: &[u8], sample_rate: u32, channels: u16) -> Vec<u8> {
     let channels = channels.max(1);

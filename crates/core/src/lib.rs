@@ -5,6 +5,7 @@
 //! file transfers between apps, the skills agents get, the prompt templates, the sessions' journals (`crew.md`) and
 //! folders, and the audit log.
 
+pub mod captions;
 pub mod config;
 pub mod db;
 pub mod fetch;

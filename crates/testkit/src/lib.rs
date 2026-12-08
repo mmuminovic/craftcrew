@@ -22,6 +22,7 @@ pub mod fake_agent;
 pub mod fake_agent_run;
 pub mod fake_browser;
 pub mod fake_craft;
+pub mod fake_media;
 pub mod fake_tts;
 pub mod media;
 pub mod png;
@@ -35,6 +36,7 @@ pub use bundle::{
     make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
+pub use fake_media::{fake_ffmpeg, fake_ffprobe, probe_sound, probe_video_with_sound, set_fake_probe};
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
 /// macOS on Apple silicon: tests that build `.app` bundles look for them as on a Mac, also when
 /// they run on Linux.

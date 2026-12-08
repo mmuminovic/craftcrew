@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod captions;
 pub mod ipc;
 pub mod isolation;
 pub mod phases;
@@ -89,6 +90,7 @@ macro_rules! named_enum {
 }
 
 // After `named_enum!`, which it uses.
+pub mod media;
 pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 

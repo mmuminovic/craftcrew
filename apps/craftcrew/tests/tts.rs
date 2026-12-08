@@ -92,12 +92,19 @@ fn edge_speaks_into_a_wav_with_subtitles_and_never_over_a_file() {
     // The stand-in afconvert copies its input: the WAV holds the MP3's bytes.
     assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
     assert!(!folder.join("narration.mp3").exists(), "the MP3 goes once it is a WAV");
-    assert_eq!(fs::read_to_string(said.srt.as_ref().unwrap()).unwrap(), "1\n00:00:00,100 --> 00:00:01,050\nHello world\n\n");
+    // The subtitle stays 0.2 s after the last word (heard until 1.05 s).
+    assert_eq!(fs::read_to_string(said.srt.as_ref().unwrap()).unwrap(), "1\n00:00:00,100 --> 00:00:01,250\nHello world\n\n");
+    // The words as Edge timed them, beside the subtitles.
+    assert_eq!(said.words.as_deref(), Some(folder.join("narration.words.json").as_path()));
+    let words: Value = serde_json::from_str(&fs::read_to_string(said.words.as_ref().unwrap()).unwrap()).unwrap();
+    assert_eq!(words["language"], "en-US");
+    assert_eq!(words["words"], json!([{"text": "Hello", "start_ms": 100, "end_ms": 500}, {"text": "world", "start_ms": 550, "end_ms": 1050}]));
     assert!(lab.file("afconvert.log").contains("-f WAVE -d LEI16 "), "{}", lab.file("afconvert.log"));
 
     let out = lab.s.ok(&["tts", "say", "Hello world", "--voice", "bs-BA-VesnaNeural"]);
     assert!(out.starts_with(&format!("{} (", folder.join("narration-2.wav").display())), "{out}");
     assert!(out.contains(&folder.join("narration-2.srt").display().to_string()), "{out}");
+    assert!(out.contains(&folder.join("narration-2.words.json").display().to_string()), "{out}");
     assert_eq!(fs::read(folder.join("narration.wav")).unwrap(), EDGE_HELLO_MP3, "the first stays");
     let ssml = lab.edge.connections()[1].ssml().unwrap().to_owned();
     assert!(ssml.contains("xml:lang='bs-BA'"), "{ssml}");
@@ -273,6 +280,21 @@ fn previews_play_samples_and_stop_the_one_before() {
     let ssml = lab.edge.connections().last().unwrap().ssml().unwrap().to_owned();
     assert!(ssml.contains(">Zdravo, ja ću biti narator vašeg videa.<"), "{ssml}");
     let _: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+
+    // A player that plays to its end is forgotten: stopping afterwards signals nothing (its
+    // process id may be another process's by then).
+    let script = lab.s.tmp.path().join("fake-afplay");
+    let log = lab.s.tmp.path().join("afplay.log");
+    fs::write(&script, format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\nexit 0\n", log.display())).unwrap();
+    // The preview stopped just above may not have written its line before it was stopped.
+    std::thread::sleep(Duration::from_millis(300));
+    let before = lab.file("afplay.log").lines().count();
+    let _: TtsPreview = c.call("tts.preview", &json!({"provider": "edge"})).unwrap();
+    let played = lab.played(before + 1);
+    let ended = played.lines().last().unwrap().split(' ').next().unwrap().to_owned();
+    assert!(gone(&ended), "the daemon reaped the player that ended");
+    let stopped: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+    assert_eq!(stopped["stopped"], false);
 }
 
 #[test]
@@ -339,17 +361,32 @@ fn the_hub_narrates_into_the_task_folder() {
     let answer: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(answer["audio"], json!(folder.join("intro.wav")));
     assert_eq!(answer["srt"], json!(folder.join("intro.srt")));
+    assert_eq!(answer["words"], json!(folder.join("intro.words.json")));
     assert_eq!(
         (answer["provider"].as_str(), answer["voice"].as_str(), answer["duration_s"].as_f64()),
         (Some("edge"), Some("en-US-AriaNeural"), Some(0.1))
     );
     assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
     assert!(folder.join("intro.srt").is_file());
+    assert!(fs::read_to_string(folder.join("intro.words.json")).unwrap().contains("\"start_ms\": 550"));
 
     // The same name again: a new file next to it.
     let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Hello world", "name": "intro"}));
-    assert!(text.contains("intro-2.wav"), "{text}");
+    assert!(text.contains("intro-2.wav") && text.contains("intro-2.words.json"), "{text}");
     assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
+
+    // The two clips' subtitles as one file for the cut, through the real hub.
+    let clips = json!([{"srt": "intro.srt", "at_s": 0}, {"srt": folder.join("intro-2.srt"), "at_s": 4}]);
+    let (text, error) = hub(&lab, &task, "captions_merge", json!({"clips": clips, "name": "cut"}));
+    assert!(!error, "{text}");
+    let merged: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(merged, json!({"srt": folder.join("cut.srt"), "subtitles": 2, "clips": 2, "end_s": 5.3}));
+    assert_eq!(
+        fs::read_to_string(folder.join("cut.srt")).unwrap(),
+        "1\n00:00:00,100 --> 00:00:01,250\nHello world\n\n2\n00:00:04,100 --> 00:00:05,250\nHello world\n\n"
+    );
+    let (text, error) = hub(&lab, &task, "captions_merge", json!({"clips": [{"srt": "/etc/hosts.srt", "at_s": 0}]}));
+    assert!(error && text.contains("clip 1:"), "{text}");
 
     // A voice by its exact name; the settings' voice otherwise.
     let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Zdravo", "voice": "vesna"}));
@@ -369,7 +406,10 @@ fn the_hub_narrates_into_the_task_folder() {
     let events: Vec<Value> = db.with(|c| list_events(c, &task, 0, None)).unwrap().into_iter().map(|e| e.payload).collect();
     let written: Vec<&str> = events.iter().filter(|e| e["type"] == "file_written").filter_map(|e| e["path"].as_str()).collect();
     assert!(
-        written.contains(&folder.join("intro.wav").to_str().unwrap()) && written.contains(&folder.join("intro.srt").to_str().unwrap()),
+        written.contains(&folder.join("intro.wav").to_str().unwrap())
+            && written.contains(&folder.join("intro.srt").to_str().unwrap())
+            && written.contains(&folder.join("intro.words.json").to_str().unwrap())
+            && written.contains(&folder.join("cut.srt").to_str().unwrap()),
         "{written:?}"
     );
     let audit = lab.audit("narrate");

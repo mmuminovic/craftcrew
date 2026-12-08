@@ -1838,6 +1838,9 @@ pub struct Said {
     pub audio: PathBuf,
     /// `<name>.srt`, when the provider told when the words are heard.
     pub srt: Option<PathBuf>,
+    /// `<name>.words.json` ([`crate::captions::Words`]): when each word is heard; with `srt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<PathBuf>,
     pub duration_ms: u64,
     pub provider: TtsProvider,
     pub voice: String,
@@ -1946,6 +1949,7 @@ mod tests {
         let said = Said {
             audio: "/w/narration.wav".into(),
             srt: Some("/w/narration.srt".into()),
+            words: Some("/w/narration.words.json".into()),
             duration_ms: 1050,
             provider: TtsProvider::Edge,
             voice: "en-US-AriaNeural".into(),
@@ -1954,6 +1958,10 @@ mod tests {
             note: None,
         };
         assert_eq!(serde_json::from_value::<Said>(serde_json::to_value(&said).unwrap()).unwrap(), said);
+        // An answer from a daemon that wrote no words file still reads.
+        let mut old = serde_json::to_value(&said).unwrap();
+        old.as_object_mut().unwrap().remove("words");
+        assert_eq!(serde_json::from_value::<Said>(old).unwrap(), Said { words: None, ..said });
         // A doctor answer from before the narrator still reads.
         let old = json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []});
         assert_eq!(serde_json::from_value::<DoctorReport>(old).unwrap().narration, NarrationHealth::default());

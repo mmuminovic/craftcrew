@@ -140,7 +140,7 @@ You → craftcrew (window) / craftcrew (terminal)
   Without a filter the hub (`app_commands`) gives the agent only ids by kind, and descriptions
   and parameters with `filter` (one or more words, at most 60 commands): the full list with
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
-  notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
+  notes (`runner::APP_NOTES`: how PhotoCraft saves files under automation; how FilmCraft's, EffectCraft's and SoundCraft's exports, renders and bounces are followed without `wait: true`) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
@@ -934,7 +934,7 @@ approval. A headless task gets copies in `<task folder>/material/`.
 ## Narration
 
 CraftCrew can speak a text an agent wrote: the narrator (`craftcrew-tts`) turns it into a WAV with
-SRT subtitles in the task's or session's folder, and the agent puts that file on an audio track
+SRT subtitles and the words' timings in the task's or session's folder, and the agent puts that file on an audio track
 (FilmCraft `file.import` + `timeline.place` with `audioTrack`, or an EffectCraft composition) and
 turns the music down under the voice.
 
@@ -962,7 +962,10 @@ turns the music down under the voice.
   `Date` (kept for later calls), a second 403 points to `narration.edge.client_version`. Text over
   4000 escaped bytes goes in several turns, cut after a sentence or a word, and the later words
   are moved by the earlier parts (their last word's end, or the MP3's length at 48 kbit/s when
-  longer).
+  longer; `audio::MP3_BYTES_PER_MS` is the one place that knows that rate). A turn that fails with
+  a network error within 20 s (no connection, a socket dropped without a close frame) is spoken
+  once more from its start after 0.4 s (`craftcrew_tts::retry_network`); a timeout, a refusal and
+  every ElevenLabs call (paid) are not tried again.
 - **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
   call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
   `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,
@@ -988,7 +991,11 @@ turns the music down under the voice.
   {provider?, voice?, language?, text?}` (an ElevenLabs voice without text plays its `preview_url`,
   no credits; otherwise a short sentence, English or Bosnian for bs/sr/hr, at most 300 characters,
   into `cache/tts/preview/`) and `tts.preview_stop`. A preview plays with `afplay` in its own
-  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. Clients are made
+  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. The daemon keeps
+  the player's process itself (`PreviewSlot`, not its id) and reaps it only under that lock: a
+  player that ended is forgotten within 200 ms and never signalled afterwards, so a process id the
+  system gave to something else is never hit (`tts.preview_stop` then answers `stopped: false`).
+  Clients are made
   from `[narration]` at every call; `curl`, `afconvert` and `afplay` can be replaced with
   `CRAFTCREW_CURL`, `CRAFTCREW_AFCONVERT` and `CRAFTCREW_AFPLAY` (tests). `synthesize_to` (shared
   with the hub) picks the provider, voice and language (the request, then the settings; an Edge
@@ -1007,10 +1014,16 @@ turns the music down under the voice.
   `afplay` found (`DoctorReport.narration`, from what the daemon knows, nothing is asked).
 - **Hub tools** (every task with apps, headless ones too; not a session's coordinator):
   `narrate {text, name?, voice?, language?, provider?, rate?, speed?}` speaks into
-  `<task folder>/<name>.wav` (and `.srt`) through `HubBackend::narrate` → `narration::synthesize_to`,
-  never over a file, and answers `{audio, srt, duration_s, provider, voice, language, chars, note?}`;
+  `<task folder>/<name>.wav` (and `.srt`, `.words.json`) through `HubBackend::narrate` →
+  `narration::synthesize_to`, never over a file, and answers `{audio, srt, words, duration_s,
+  provider, voice, language, chars, note?}`;
   `narration_voices {language?, provider?}` lists at most 60 voices (id, name, language, gender,
-  description). Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
+  description); `captions_merge {clips: [{srt, at_s}], name?}` (`craftcrew_core::captions`) reads
+  the clips' `.srt` files (absolute or relative to the assets folder, only inside the task's own
+  folders, at most 200 files of 2 MiB), moves each by its clip's start in the cut, sorts them,
+  ends a subtitle where the next one starts, numbers them from 1 and writes a new
+  `<assets>/<name>.srt` (default `captions`, never over a file): `{srt, subtitles, clips, end_s,
+  shortened?, note?}`; refused in `read` mode like `narrate`. Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
   its voice and language only for its own provider), then `[narration]`; a voice may also be named by
   its exact name. `parse` refuses an empty or too long text, a `name` that is not letters, digits,
   `-`, `_`, an unknown provider, a bad `rate` or a `speed` outside 0.7–1.2 before anything is spoken.
@@ -1021,8 +1034,44 @@ turns the music down under the voice.
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
   Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,
-  at most 42 characters and 3.5 s each, broken at sentence ends).
+  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
+  word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
+  `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
+  [{text, start_ms, end_ms}]}`, the provider's own timings, for word-by-word captions and cuts on
+  words). The last two exist only when the provider told when the words are heard. SRT reading,
+  writing and merging is in `craftcrew_proto::captions` (plain text, no I/O).
+
+## Media info and posters
+
+A finished video or sound file is more than a tile with its extension: the daemon reads what it
+holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`, types in
+`craftcrew_proto::media`).
+
+- **`media.info {path}`** → `MediaInfo {kind, width?, height?, duration_s?, fps?, video_codec?,
+  audio_codec?, channels?, bytes}` through `ffprobe -print_format json -show_format -show_streams`
+  (20 s at most). `kind` is `video`, `audio` (a cover picture inside a sound file does not make it
+  a video) or `image` (one still picture: no length, no frame rate). Width and height are as shown:
+  a video stored on its side (a phone held upright, `rotation` ±90) has them swapped. What the
+  file does not have is left out of the answer.
+- **`media.poster {path, max_px?}`** → `MediaPoster {png_path}`: one frame from a tenth into the
+  video (the first frame when the file cannot be sought), its longer side at most `max_px`
+  (default 640, kept within 64–2048, never enlarged), through `ffmpeg` (60 s at most). A sound
+  file answers the error "no picture: … is a sound file". Posters are kept in
+  `~/.craftcrew/cache/posters/<key>.png`, the key 128 bits of FNV-1a over the file's real path, its
+  time of change, its size and `max_px`: asked again, neither program runs; a changed file gets a
+  new picture. A picture is written beside its place and renamed; at most 500 are kept (the oldest
+  go).
+- **Which files:** only inside the workspace or what any task was given as material
+  (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
+  links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
+  and the folders given as material").
+- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
+  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
+  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
+  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
+  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
+  dependency registry (`craftcrew_core::deps`) replaces this lookup.
 
 ## References from the web
 
@@ -1133,7 +1182,7 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   Portable installs; builds from source as `apps/<app>/<version>-src/`), `src/` (the clones apps are
   built from, `craftcrew_craft::source`: `git clone`, the release's tag, `cargo build --release
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
-  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `cache/` (downloads, voice lists, and `posters/`: the pictures `media.poster` makes of videos), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):

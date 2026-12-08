@@ -105,6 +105,13 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "video-editing",
+        &[
+            ("SKILL.md", include_str!("../../../skills/video-editing/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/video-editing/reference.md")),
+        ],
+    ),
+    (
         "app-store-assets",
         &[
             ("SKILL.md", include_str!("../../../skills/app-store-assets/SKILL.md")),
@@ -351,6 +358,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("captions", &["typography"]),
     ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
     ("youtube-package", &["typography"]),
+    ("video-editing", &["typography", "social-formats", "motion-direction", "captions"]),
 ];
 
 /// The skills every task gets, whatever its apps, when its session chose none.
@@ -2267,6 +2275,7 @@ mod tests {
         "promo-video",
         "music-for-video",
         "voice-over",
+        "video-editing",
         "brand-kit",
         "campaign-plan",
         "delivery-handoff",

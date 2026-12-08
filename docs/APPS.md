@@ -17,10 +17,10 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | PhotoCraft | `308ef632` (2026-10-11) | 0.7.0 (`photocraft/Cargo.toml:6-7`) | `v0.15.1` = `60c87b98`, 2026-10-23 22:44 ([release](https://github.com/storytold/photocraft/releases/tag/v0.15.1)) | 0.15.1 |
 | LightCraft | `76b53778` (2026-10-11) | 0.6.0 (`lightcraft/Cargo.toml:5-6`) | `v0.13.0` = `23e18128`, 2026-10-23 00:35 ([release](https://github.com/storytold/lightcraft/releases/tag/v0.13.0)) | 0.13.0 |
 | DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | `v0.12.0` = `5e8ef678`, 2026-10-22 20:50 ([release](https://github.com/storytold/designcraft/releases/tag/v0.12.0)) | 0.12.0 |
-| EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | `v0.16.0` = `9581b53c`, 2026-10-23 00:35 ([release](https://github.com/storytold/effectcraft/releases/tag/v0.16.0)) | 0.16.0 |
-| FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0 |
+| EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | `v0.16.0` = `9581b53c`, 2026-10-23 00:35 ([release](https://github.com/storytold/effectcraft/releases/tag/v0.16.0)) | 0.16.0; **0.25.1** on 2026-12-08 (`v0.25.1` = `f5ce0dc5`, 2026-11-23 21:25, [release](https://github.com/storytold/effectcraft/releases/tag/v0.25.1); § EffectCraft › Since 0.16.0) |
+| FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0; **0.20.1** on 2026-12-08 (`v0.20.1` = `cedf0c9b`, 2026-11-12 00:26, [release](https://github.com/storytold/filmcraft/releases/tag/v0.20.1); § FilmCraft › Since 0.12.0) |
 | FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0 |
-| SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
+| SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1; **0.20.1** on 2026-12-08 (`v0.20.1` = `a52bbdcc`, 2026-11-12 00:57, [release](https://github.com/storytold/soundcraft/releases/tag/v0.20.1); § SoundCraft › Since 0.12.1) |
 | DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
 | GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
 | WordCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `02a802cb`, 2026-11-06 20:22 ([release](https://github.com/storytold/wordcraft/releases/tag/v0.16.0)) | not installed |
@@ -1876,6 +1876,37 @@ Installed now: 0.16.0 (`/Applications/EffectCraft.app`). Releases in between: 0.
 **Releases**
 - `v0.16.0` (2026-10-23) has every package CraftCrew uses; FreeBSD x86_64 only since 0.13.0 ([v0.13.0](https://github.com/storytold/effectcraft/releases/tag/v0.13.0)).
 
+### Since 0.16.0 (refreshed for 0.25.1, 2026-12-08)
+
+Installed now: 0.25.1 (`CFBundleShortVersionString` of `/Applications/EffectCraft.app`, read with `plutil`; `~/.craftcrew/bin/effectcraft/current` → `0.25.1`). Releases in between: 0.17.0 (2026-10-25), 0.18.0, 0.19.0, 0.20.0, 0.21.0, 0.21.1, 0.22.0, 0.23.0, 0.23.1, 0.24.0, 0.24.1 and 0.25.1 (2026-11-23 21:25 UTC, `f5ce0dc5`); the latest official release is 0.26.0 (2026-11-29), not installed. Read on 2026-12-08 without launching the app: the documentation at the tag from GitHub (`effectcraft/docs/…@v0.25.1`), the release notes (`https://api.github.com/repos/storytold/effectcraft/releases`), and the CLIs CraftCrew keeps in `~/.craftcrew/bin/effectcraft/<version>/`, run headless with `EFFECTCRAFT_CONFIG_DIR` in a temporary folder: `effectcraft-cli commands` of 0.9.2, 0.16.0 and 0.25.1 (compared by command id and by parameter text) and `mcp` `tools/list` of 0.16.0 and 0.25.1.
+
+**Control channel**
+- An app started with a control port does not wait for a person: the window opens without taking keyboard focus and the app skips crash recovery, the Home screen (unless `--home`) and the update check at start (`effectcraft/docs/control-protocol.md@v0.25.1:12-14`).
+- **Waiting for a render:** `engine.execute` of `renderQueue.render` with `wait: true` (its default) keeps the window responsive while the reply waits (PR #3306, [v0.23.0](https://github.com/storytold/effectcraft/releases/tag/v0.23.0)). During that wait only `ui.inspect`, `ui.elements`, the command and menu listings, resize, focus and the commands `renderQueue.list`, `renderQueue.stop`, `editor.state`, `app.capabilities`, `command.list`, `scriptui.list` and `scriptui.get` are answered; other requests get an error, and they need another connection, since one connection answers in order. **The channel's 60 s request timeout still applies to a long render** (`effectcraft/docs/control-protocol.md@v0.25.1:63-81`).
+- `jobs.list` lists the Progress panel's jobs, such as the footage check that runs in the background after a project is opened (`effectcraft/docs/control-protocol.md@v0.25.1:56-58`; `effectcraft/docs/agents.md@v0.25.1:192-196`).
+
+**Document commands**
+- 731 commands in 0.16.0, 766 in 0.25.1, none removed (681 in 0.9.2). New groups: `library.*` (8, the plug-in library: `library.list`, `library.refresh`, `library.preview`, `library.install`, `library.update`, `library.uninstall`, `library.missing`, `library.loadInstalled`), `journal.export` (the commands since the project was opened, as a replay script) and `timeline.revealMask`; `objectMatte.*` (5) came between 0.9.2 and 0.16.0 (the three command lists).
+- Other new commands: `file.importAep` and `file.exportAep` (After Effects projects, with `dryRun` and `allowLosses`), `camera.exportBlender`, `comp.scale`, `comp.deleteAllMarkers`, `layer.unprecompose`, `layer.replaceSource`, `layer.quickSetAnchor`, `mask.setRoundness`, `keys.setMuted`, `effect.helpers.list` / `.load` / `.scan`, `effect.plugins.install`, `effect.pickCryptomatte`, `effect.cryptomatteAt`, `file.checkOutput {path}` (whether an export may be written there), `help.exportRepro`, `file.runStartupScripts`, `file.runShutdownScripts`, `scriptui.fileDialogs`, `scriptui.fileDialog`, `scriptui.resize`, `text.deleteSurrounding`, `path.toggleClosed` (the command lists of 0.16.0 and 0.25.1).
+- The parameters of 51 commands changed. For an agent: `renderQueue.add` (+ `tga`, `exrCompression`, `exrBitDepth`), `comp.saveFrameAs` (+ `transparent`, default true), `file.exportTimeline` (+ `background`: it then runs as a job, `jobs.list` / `jobs.wait`), `file.import` (+ `newComp`), `layer.addItem` (+ `in`, `out`), `layer.newText` and `layer.setText` (+ `lineJoin`; a text layer's name follows its text until it is renamed) (the same lists).
+
+**Long operations (jobs)**
+- 33 commands take `wait`: `renderQueue.render`, `file.exportTimeline`, `file.import`, `footage.check`, `file.relinkFootage`, the trackers (`track.analyze`, `track.mask`, `track.warpStabilizer`, `warp.analyze`, `track.camera`, `camera.analyze`, `camera.deletePoints`), Roto Brush and Object Matte (`roto.propagate`, `roto.freeze`, `objectMatte.propagate`, `objectMatte.freeze`), `layer.sceneEditDetection`, content-aware fill (`contentFill.generate`, `layer.newContentAwareFill`), the model commands (`roto.model.*`, `face.model.*`) and the plug-in library (the command list of 0.25.1). In the app these run in the background unless `wait: true` (`effectcraft/docs/agents.md@v0.25.1:423`, `:463`, `:561-562`); `renderQueue.render` is the exception, its `wait` defaults to true.
+- **Rendering without waiting:** `renderQueue.render {"wait": false}` returns the ids being rendered at once; `renderQueue.list` gives each item's status and `renderQueue.stop` stops it (`effectcraft/docs/mcp.md@v0.25.1:96-100`). While a render runs, every way of starting a second one is refused; other commands run and change the project but not the running render, which works on a snapshot taken at its start (`:78-87`). A stopped render removes exactly the files it opened; finished items stay (`:89-94`).
+- Progress of the other jobs: `jobs.list`, `jobs.wait` and `jobs.cancel {job?: render|track|maskTrack|warp|camera|roto|task:<n>|all}` (the command list of 0.25.1), and per feature `track.status`, `warp.status`, `camera.solveStatus`, `roto.status`, `objectMatte.status` (`effectcraft/docs/agents.md@v0.25.1:452`, `:493`, `:523`, `:570`).
+- A confined `renderQueue.add` without `output` needs a saved project (#2479, PR #2636, [v0.19.0](https://github.com/storytold/effectcraft/releases/tag/v0.19.0)); the Render Queue picks the faster of the GPU and CPU renderers (PR #3336, [v0.23.1](https://github.com/storytold/effectcraft/releases/tag/v0.23.1)).
+
+**Risky actions**
+- New, and not in the list below: `library.install`, `library.update` and `library.preview` download a plug-in release and load its code, `library.refresh {catalog}` fetches a URL, `effect.plugins.install {path | folder}` copies a `.wasm` plug-in that is loaded on every start, `effect.helpers.load` and `effect.helpers.scan` start helper programs, and `file.runStartupScripts` / `file.runShutdownScripts` run the scripts in the Scripts folders (the command list of 0.25.1). `file.exportAep` writes a file.
+
+**`effectcraft-cli mcp`**
+- The 27 tools are the same in 0.16.0 and 0.25.1 (`tools/list` of both, headless); `list_commands` and `list_effects` take `compact: true` (#2020, PR #2344, 0.19.0).
+- Headless, `renderQueue.render` runs as a background job while the server keeps reading requests; `params._meta.progressToken` opts into `notifications/progress` (at most ten a second), and `notifications/cancelled` stops it at the next batch of frames (`effectcraft/docs/mcp.md@v0.25.1:69-76`, `:89-94`). Bridge calls, `wait: false` and batches report no progress (`:96-97`).
+- After a broken connection the bridge sends again only read-only queries; timeouts and malformed replies are never sent again (`effectcraft/docs/agents.md@v0.25.1:50-53`).
+
+**Releases**
+- [`v0.25.1`](https://github.com/storytold/effectcraft/releases/tag/v0.25.1) has `effectcraft-0.25.1-macos-universal.dmg`, `effectcraft-cli-0.25.1-macos-universal.zip` and `SHA256SUMS.txt` among its 50 files (the releases API, 2026-12-08).
+
 ### Package (macOS)
 
 - `.app`: `EffectCraft.app` (`effectcraft/packaging/macos/package.sh:42`, `:130`). The executable is `Contents/MacOS/EffectCraft`: `CFBundleExecutable` = `EffectCraft` (`effectcraft/packaging/macos/Info.plist.in:13-14`), into which the cargo binary `effectcraft` is copied (`effectcraft/packaging/macos/package.sh:103-104`). `CFBundleName` and `CFBundleDisplayName` are `EffectCraft` (`effectcraft/packaging/macos/Info.plist.in:9-12`).
@@ -2117,6 +2148,34 @@ Installed now: 0.12.0 (`/Applications/FilmCraft.app`; `filmcraft --version` prin
 
 **Releases**
 - `v0.12.0` (2026-10-23) has every package CraftCrew uses; FreeBSD x86_64 only since 0.10.0 ([v0.10.0](https://github.com/storytold/filmcraft/releases/tag/v0.10.0)).
+
+### Since 0.12.0 (refreshed for 0.20.1, 2026-12-08)
+
+Installed now: 0.20.1 (`CFBundleShortVersionString` of `/Applications/FilmCraft.app`, read with `plutil`; `~/.craftcrew/bin/filmcraft/current` → `0.20.1`). Releases in between: 0.13.0 (2026-10-25), 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.17.1, 0.18.0, 0.19.0, 0.20.0 and 0.20.1 (2026-11-12 00:26 UTC, `cedf0c9b`); the latest official release is 0.21.1 (2026-12-07), not installed. Read on 2026-12-08 without launching the app: the documentation at the tag from GitHub (`filmcraft/docs/…@v0.20.1`), the release notes (`https://api.github.com/repos/storytold/filmcraft/releases`), and the CLIs CraftCrew keeps in `~/.craftcrew/bin/filmcraft/<version>/`, run headless with `FILMCRAFT_CONFIG_DIR` in a temporary folder: `filmcraft-cli commands` of 0.7.2, 0.12.0 and 0.20.1 (compared by command id and by parameter text) and `mcp` `tools/list` of 0.12.0 and 0.20.1.
+
+**Control channel**
+- **A token is required since 0.13.0** (PR #2764, [v0.13.0](https://github.com/storytold/filmcraft/releases/tag/v0.13.0); `filmcraft/docs/control-protocol.md@v0.20.1:4-19`); how CraftCrew gives it: § How CraftCrew launches and quits apps › Launching.
+- **Limits changed:** a socket read or write that makes no progress for two minutes closes the connection without a reply (reconnect before the next request), and waiting for a reply from the UI has its own 60 s limit (`filmcraft/docs/control-protocol.md@v0.20.1:21-24`). The "no idle timeout" above holds only up to 0.12.0.
+- A control server that is not serving now says why (#3436, PR #3535, [v0.15.0](https://github.com/storytold/filmcraft/releases/tag/v0.15.0)).
+
+**Document commands**
+- 701 commands in 0.12.0, 718 in 0.20.1, none removed (700 in 0.7.2). New: the group `colors.*` (`colors.addCustom`, `colors.removeCustom`, `colors.updateCustom`), `timeline.delete {clips?, clip?, ripple?}` (PR #3631, 0.15.0), `captions.duplicate`, `markers.delete`, `lumetri.exportCube {clip?, path, size}`, `sequence.setWorkArea`, `sequence.setWorkAreaIn`, `sequence.setWorkAreaOut`, `sequence.workAreaBar`, `sequence.duplicateFrames`, `sequence.showDuplicateFrameMarkers`, `graphics.moveLayers`, `history.clear`, `history.deleteRedoable`, `presets.scan` (the command lists of 0.12.0 and 0.20.1).
+- The parameters of 50 commands changed. For an agent: `file.exportMedia` (+ `mp3`, `h264Profile`, `h264IntraOnly`), `clip.speedDuration` (+ `maintainPitch`), `timeline.place` (+ `matchSequence`; `sourceIn` and `duration` also as `frame`, `seconds` or `timecode`), `timeline.trim` and `timeline.rateStretch` (+ `linked`), `timeline.move` (+ `captions`), `edit.rippleDelete` and `edit.clear` (+ `clips` / `clip`: they work without a selection), `sequence.applyVideoTransition` and `sequence.applyAudioTransition` (+ `align`), `captions.import` (+ `language`), `captions.setStyle` (+ `fontStyle`, default `SemiBold`: § Fonts' "captions always draw SemiBold" is now only the default), `markers.edit` (by `marker` id, + `kind: comment|chapter|segmentation|webLink|flashCue`), the `file.new*` item commands (+ `bin`) (the same lists).
+- **The groups for editing existing footage** are in the list since 0.7.2 and are mostly not named in this section: `transcript.*` (14: `generate`, `inspect`, `search`, `select`, `extract`, `lift`, `removePauses`, `removeFillers`, `createCaptions`, `models`, `downloadModel`…), `essentialSound.*` (9: `setType`, `set`, `autoMatch`, `generateDucking`…), `captions.*` (23), `markers.*` (33, with `markers.addChapter` and `markers.exportCsv`), `lumetri.*` (8), `media.*` (17: `media.createProxies`, `media.status`, `media.colorInfo`, `media.relink`…), `mixer.*` (20), `tts.*` (7), `scopes.read`, `clip.sceneEditDetection`, `export.*` (19), `jobs.*` (2) (the command list of 0.20.1; counts by id prefix).
+
+**Long operations (jobs)**
+- 16 commands take `wait`: `file.exportMedia`, `export.quick`, `export.queue.add`, `export.queue.start`, `export.queue.cancel`, `export.queue.retry`, `sequence.renderInToOut`, `sequence.renderEffectsInToOut`, `sequence.renderSelection`, `sequence.renderAudio`, `media.createProxies`, `clip.sceneEditDetection`, `masks.track`, `file.projectManager`, `tts.render`, `tts.downloadVoices`; where the list states a default it is `false` (the command list of 0.20.1).
+- Without `wait`, `file.exportMedia` answers at once with `{job, path, poll: "jobs.list", cancel: "jobs.cancel"}`. `jobs.list {}` gives every job's `progress`, `etaSeconds` (`null` until a second of progress is measured and once it is done), `finished`, `result` and `offlineMedia`; `jobs.cancel {job}` stops it and deletes the partial output. `export.queue.list` lists the Export Queue only, not direct exports (#1544) (`filmcraft/docs/agents.md@v0.20.1:122-146`).
+- An image sequence never writes the path it is given (`a.png` becomes `a000.png`…): the result names the first still as `path` and adds `lastPath` and `basePath` (`filmcraft/docs/agents.md@v0.20.1:147-152`). `file.exportMedia`, `export.quick`, `export.resolve` and `export.queue.add` also return `warnings` (an In/Out range of one frame suggests `range: "entire"`, #3364) (`:153-159`).
+- Background export jobs read their own copy of each file, so playback goes on (PR #3723, [v0.16.0](https://github.com/storytold/filmcraft/releases/tag/v0.16.0)).
+- **Not tried with the app:** `wait: true` over the control channel. The 60 s limit for a UI reply suggests it is safe only for a short export; CraftCrew's agents are told to leave `wait` out and follow the job (`crates/core/src/runner.rs`, `APP_NOTES`).
+
+**`filmcraft-cli mcp`**
+- The 17 tools are the same in 0.12.0 and 0.20.1 (`command_list`, `command_run`, `command_batch`, `doc_inspect`, `render_preview`, `project_inspect`, `sequence_inspect`, `media_import`, `render_frame`, and the `ui_*` tools; `tools/list` of both, headless).
+- Headless, `command_run` of `file.exportMedia` with `wait: true` blocks until the file is written while other requests are answered; with `_meta.progressToken` it sends `notifications/progress {progress: <frames done>, total, message}` at most every 100 ms, and `notifications/cancelled` stops the encode and deletes the partial output (`filmcraft/docs/agents.md@v0.20.1:124-143`).
+
+**Releases**
+- [`v0.20.1`](https://github.com/storytold/filmcraft/releases/tag/v0.20.1) has `filmcraft-0.20.1-macos-universal.dmg`, `filmcraft-cli-0.20.1-macos-universal.zip` and `SHA256SUMS.txt` among its 50 files (the releases API, 2026-12-08).
 
 ### Package (macOS)
 
@@ -2444,6 +2503,30 @@ Installed now: 0.12.1 (`soundcraft/Cargo.toml@v0.12.1:7`; `/Applications/SoundCr
 
 **Releases**
 - `v0.12.1` (2026-10-22) has every package CraftCrew uses; FreeBSD x86_64 only since 0.11.0 ([v0.11.0](https://github.com/storytold/soundcraft/releases/tag/v0.11.0)).
+
+### Since 0.12.1 (refreshed for 0.20.1, 2026-12-08)
+
+Installed now: 0.20.1 (`CFBundleShortVersionString` of `/Applications/SoundCraft.app`, read with `plutil`; `~/.craftcrew/bin/soundcraft/current` → `0.20.1`). Releases in between: 0.13.1 (2026-10-25), 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.17.1, 0.18.0, 0.19.0, 0.20.0 and 0.20.1 (2026-11-12 00:57 UTC, `a52bbdcc`); the latest official release is 0.21.0 (2026-11-29), not installed. Read on 2026-12-08 without launching the app: the documentation at the tag from GitHub (`soundcraft/docs/…@v0.20.1`), the release notes (`https://api.github.com/repos/storytold/soundcraft/releases`), and the CLIs CraftCrew keeps in `~/.craftcrew/bin/soundcraft/<version>/`, run headless with `SOUNDCRAFT_CONFIG_DIR` in a temporary folder: `soundcraft-cli commands` of 0.7.0, 0.12.1 and 0.20.1 (compared by command id and by parameter text) and `mcp` `tools/list` of 0.12.1 and 0.20.1.
+
+**Control channel**
+- `--control 0` picks a free port and prints it as `SOUNDCRAFT_CONTROL_PORT=…` (`soundcraft/docs/control-protocol.md@v0.20.1:9`).
+- `SOUNDCRAFT_CONFIG_DIR`: a value that is not empty is the whole settings folder (UI preferences, `Autosave`, `Presets`, `logs`), also in portable mode; an **empty** value turns the settings folder off instead of falling back to the personal profile (`soundcraft/docs/control-protocol.md@v0.20.1:15-19`).
+- `--no-audio` turns the output player off, not recording: a run must still never arm a track, monitor an input or record (`:21-24`).
+- `ui.screenshot` answers once per request and fails with `screenshot stale` when the window's geometry keeps changing past its 8 s deadline (`:57`); scripted input queues at most 4096 events, then fails with `synthetic input queue full` (`:60`).
+
+**Document commands**
+- 480 commands in 0.12.1, 483 in 0.20.1, none removed (478 in 0.7.0). New: `clip.auto_rename`, `edit.strip_silence_preview` (the ranges `edit.strip_silence` would keep with the same settings; it changes nothing) and `view.zoom_toggle_cancel` (`soundcraft-cli commands` of 0.12.1 and 0.20.1).
+- For work on a video's sound: `file.import_video {path, at?}` adds a Video track clip for the picture (H.264, ProRes, Motion JPEG) and puts the movie's audio on a new track; `video.list`, `video.offset {at}` and `video.online` handle it; `edit.strip_silence {threshold_db?: -48, min_length_ms?: 50, pad_before_ms?: 5, pad_after_ms?: 20, mode?: strip|extract|separate}` removes silence (the command list of 0.20.1).
+
+**Long operations**
+- **No command takes `wait` and there is no job list** (the command list of 0.20.1: no `jobs.*`, no `wait` in any parameter text). `file.bounce_mix` and `file.bounce_stems` answer when the files are written; `bounce_mix` returns the peak in dBFS and the integrated LUFS (`soundcraft/docs/mcp.md@v0.20.1:105`). A bounce that takes longer than the channel's 90 s reply deadline (above) therefore ends in `timeout` on the channel while it goes on: the file is what to wait for.
+- Bounce changes: the CLI's `--bounce` without a range bounces the whole session (PR #760) and bounces take a `dither` option, also for stems (#522, PR #551) ([v0.13.1](https://github.com/storytold/soundcraft/releases/tag/v0.13.1)); a mix bounce is about 20 % faster with the same bytes (PR #1144, 0.14.0); WAV bounces carry their timecode position (BWF `bext` TimeReference, PR #1300, 0.18.0); a stem format that is not supported is refused (PR #1364, 0.20.0).
+
+**`soundcraft-cli mcp`**
+- The 17 tools are the same in 0.12.1 and 0.20.1 (`tools/list` of both, headless); `batch` takes up to 1000 commands and a larger one is refused before anything runs (`soundcraft/docs/mcp.md@v0.20.1`, § Tools).
+
+**Releases**
+- [`v0.20.1`](https://github.com/storytold/soundcraft/releases/tag/v0.20.1) has `soundcraft-0.20.1-macos-universal.dmg`, `soundcraft-cli-0.20.1-macos-universal.zip` and `SHA256SUMS.txt` among its 50 files (the releases API, 2026-12-08).
 
 ### Package (macOS)
 

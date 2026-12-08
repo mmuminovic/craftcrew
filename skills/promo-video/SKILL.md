@@ -201,8 +201,11 @@ Check every command and its parameters with `app_commands` for the installed ver
   track the user gives wins. Put the WAVs under the video — FilmCraft: `file.import` with `paths`,
   then `timeline.place` on an audio track; EffectCraft: `file.import` with `addToComp` — or move
   them with `transfer`.
-- Sound: music under voice (12–18 dB below it, ducked where the voice speaks), about −14 LUFS
-  overall; the video must still work muted.
+- Sound: music under voice (12–18 dB below it, ducked where the voice speaks: in FilmCraft
+  `essentialSound.generateDucking` with the music `clips`), about −14 LUFS overall
+  (`loudnessLufs: -14` on the export); the video must still work muted.
+- The half-resolution preview: in FilmCraft `scale: 0.5` on `file.exportMedia`, in EffectCraft
+  `resolution: "half"` on `renderQueue.add`.
 
 ## Phases
 

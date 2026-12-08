@@ -908,6 +908,14 @@ pub fn builtin() -> Registry {
         to_value(crate::narration::preview(d, provider, voice, language, text)?)
     });
     r.add("tts.preview_stop", |d, _, _| Ok(json!({"stopped": crate::narration::stop_preview(d)})));
+    r.add("media.info", |d, _, p| {
+        let craftcrew_proto::media::MediaInfoRequest { path } = params("media.info", p)?;
+        to_value(crate::media_info::info(d, &path)?)
+    });
+    r.add("media.poster", |d, _, p| {
+        let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
+        to_value(crate::media_info::poster(d, &path, max_px)?)
+    });
     r.add("shutdown", |_, ctx, _| {
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();

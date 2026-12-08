@@ -294,6 +294,22 @@ pub fn set_task_folders(conn: &Connection, id: &str, folders: &[PathBuf]) -> Res
     found(changed, id)
 }
 
+/// Every file and folder any task was given as material, each once (`media.info` and
+/// `media.poster` read only there and in the workspace).
+pub fn material_paths(conn: &Connection) -> Result<Vec<PathBuf>, DbError> {
+    let mut stmt = conn.prepare_cached("SELECT DISTINCT folders_json FROM tasks WHERE folders_json != '[]'")?;
+    let rows = stmt.query_map([], |row| json::<Vec<PathBuf>>(row, "folders_json"))?;
+    let mut all: Vec<PathBuf> = Vec::new();
+    for folders in rows {
+        for path in folders? {
+            if !all.contains(&path) {
+                all.push(path);
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// Why a message of a session starts a fresh agent conversation (`context` | `user`).
 pub fn set_task_fresh_reason(conn: &Connection, id: &str, reason: &str) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET fresh_reason = ?2 WHERE id = ?1")?.execute(params![id, reason])?;
@@ -604,6 +620,22 @@ mod tests {
             assert!(!requeue_task(c, &t.id)?);
             assert_eq!(state_of(c, &t.id), TaskState::Done);
             Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn material_of_every_task_once() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            assert_eq!(material_paths(c)?, Vec::<PathBuf>::new());
+            let (a, b, _none) = (insert_task(c, &agent_task("a"))?, insert_task(c, &agent_task("b"))?, insert_task(c, &agent_task("c"))?);
+            set_task_folders(c, &a.id, &["/shoot".into(), "/logo.svg".into()])?;
+            set_task_folders(c, &b.id, &["/shoot".into(), "/music".into()])?;
+            let mut all = material_paths(c)?;
+            all.sort();
+            assert_eq!(all, [PathBuf::from("/logo.svg"), PathBuf::from("/music"), PathBuf::from("/shoot")]);
+            Ok::<_, DbError>(())
         })
         .unwrap();
     }
