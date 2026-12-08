@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use craftcrew_craft::{AppSettings, ScanConfig, process, scan};
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::ipc::{AppStatus, ChannelState};
+use craftcrew_proto::ipc::{AppState, AppStatus, ChannelState};
 use craftcrew_testkit::make_fake_app_bundle;
 
 /// A fake app the test itself started (discovery never starts anything); killed on drop.
@@ -105,6 +105,41 @@ fn installed_running_and_answering() {
     assert_eq!(status(&scan(&cfg), CraftApp::PhotoCraft).channel, ChannelState::TokenRejected);
     cfg.apps.get_mut(&CraftApp::PhotoCraft).unwrap().token_file = Some(token_file);
     assert_eq!(status(&scan(&cfg), CraftApp::PhotoCraft).channel, ChannelState::Responds);
+}
+
+/// Two apps document the same port (FigCraft and VectorCraft both say 7979). When one listens
+/// there and the other runs without a channel of its own, the other is not "with a channel":
+/// its commands would go to the wrong app.
+#[test]
+fn another_app_on_the_port_is_not_this_apps_channel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let apps = tmp.path().join("Applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.16.0").unwrap();
+    let fc = make_fake_app_bundle(&apps, CraftApp::FigCraft, "0.19.0").unwrap();
+    let running_fc = Started::run(&fc, CraftApp::FigCraft, &[]);
+    // VectorCraft runs too, and its own channel is somewhere else (as when its bind failed).
+    let running_vc = Started::run(&vc, CraftApp::VectorCraft, &[]);
+    let mut cfg = config(std::slice::from_ref(&apps), tmp.path());
+    for app in [CraftApp::VectorCraft, CraftApp::FigCraft] {
+        cfg.apps.get_mut(&app).unwrap().control_port = Some(running_fc.port);
+    }
+    if process::listeners(running_fc.port).is_none() {
+        eprintln!("no tool here says who listens on a port: nothing to check");
+        return;
+    }
+    let all = scan(&cfg);
+    let f = status(&all, CraftApp::FigCraft);
+    assert_eq!((f.state, f.channel, f.problem.as_deref()), (AppState::RunningWithChannel, ChannelState::Responds, None));
+    let v = status(&all, CraftApp::VectorCraft);
+    assert_eq!((v.state, v.channel, v.pid), (AppState::RunningWithoutChannel, ChannelState::NoAnswer, Some(running_vc.child.id())), "{v:?}");
+    let problem = v.problem.as_deref().unwrap();
+    let who = format!("port {} is answered by another program (pid {}, `FigCraft`), not by VectorCraft", running_fc.port, running_fc.child.id());
+    assert!(problem.starts_with(&who), "{problem}");
+    // On its own port it is itself again.
+    cfg.apps.get_mut(&CraftApp::VectorCraft).unwrap().control_port = Some(running_vc.port);
+    let v = craftcrew_craft::status_of(&cfg, CraftApp::VectorCraft);
+    assert_eq!((v.state, v.problem), (AppState::RunningWithChannel, None));
 }
 
 #[test]

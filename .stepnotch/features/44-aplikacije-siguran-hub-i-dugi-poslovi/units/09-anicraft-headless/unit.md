@@ -4,7 +4,7 @@ id: b7e8e6d3-3c75-4294-a14f-21bbd4b30b27
 slug: anicraft-headless
 title: AniCraft kao headless aplikacija
 order: 9
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 0317c695ac01488cec46df6c504d5f3aad2108a7
 git_base: 0317c695ac01488cec46df6c504d5f3aad2108a7

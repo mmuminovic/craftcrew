@@ -375,3 +375,15 @@ From the headless list of `materialcraft-cli` 0.2.0 (`.stepnotch/research/materi
 | `edit.undo` | Undo |
 | `session.inspect` | Inspect |
 | `library.list` | Library |
+
+## anicraft
+
+From AniCraft's source at `v0.2.1` (`github.com/storytold/anicraft`, read 2026-12-08): `headless-commands.json` is what `anicraft_commands` (and `anicraft-cli commands`) gives, `CommandSpec::to_json` → `{id, label, menu (a string), shortcut, params (a text), mutates}` (`crates/engine/src/lib.rs:110`). 0.2 has no window channel, so `commands.json` is the same commands in the `engine.commands` shape, only for the fake.
+
+| id | source |
+|---|---|
+| `file.new`, `file.open`, `file.save`, `file.save_as`, `file.export_png`, `file.export_gif`, `file.export_video`, `file.export_png_sequence`, `edit.undo`, `doc.info` | `crates/engine/src/cmds_file.rs:14-106` |
+| `file.discard_recovery` | `crates/engine/src/cmds_recovery.rs:33` |
+| `draw.rect`, `draw.ellipse` | `crates/engine/src/cmds_draw.rs:13-14` |
+| `timeline.insert_keyframe`, `timeline.create_tween`, `timeline.clear_keyframe` | `crates/engine/src/cmds_timeline.rs:14-19` |
+| `plugin.install`, `plugin.run` | `crates/engine/src/cmds_plugin.rs:18-20` |

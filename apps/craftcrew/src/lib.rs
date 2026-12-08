@@ -3092,7 +3092,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
 
 const TRANSFER_HELP: &str = "The file goes to ~/CraftCrew/exchange as <document>-<time>.<format> and never overwrites another.\n\
                              A task (`kind = transfer`) records every step and a screenshot of the target: `craftcrew show <ID>`.\n\
-                             If an app cannot do a step without AI (e.g. placing into PhotoCraft), an agent does the transfer.\n\n\
+                             If an app cannot do a step without AI (e.g. a format it does not export), an agent does the transfer.\n\n\
                              Examples:\n  craftcrew transfer photocraft vectorcraft --format png --as place\n  \
                              craftcrew transfer vectorcraft photocraft --format png --as open\n  \
                              craftcrew transfer vectorcraft designcraft --format svg --as place --with-agent";

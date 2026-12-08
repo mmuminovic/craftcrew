@@ -20,7 +20,9 @@ not use other programs in their place.
    color mode, bits, ppi, color profile, alpha, bytes) the `image_info` tool reads from the files
    or their folder, in every permission mode: check your exports with it, not with a shell tool.
 5. The `transfer` tool moves a file from one app to another in a single call (export, then open or
-   place into a document); do not do it by hand with commands.
+   place into a document); do not do it by hand with commands. With `from_file` it takes a file
+   you already have (a picture you fetched, generated or made) and places it into an app's
+   active document or opens it there.
 6. Skills in your folder (`.claude/skills`; `.agents/skills` for Codex and Gemini) describe how to
    do common jobs well; use them when the task fits.
 7. Do not quit the apps and do not close documents without saving. Risky actions (quitting,

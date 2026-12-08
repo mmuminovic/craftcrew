@@ -1,9 +1,12 @@
-//! Long work in the video apps, end to end and in real time: a fake FilmCraft export and a fake
-//! EffectCraft render that take 75 s, longer than any channel waits for one reply (the fake
-//! answers `timeout` after 60 s, as the apps do). Through the hub's `app_execute` and through
-//! `transfer` the answer is the finished file, and the task is told how far the job is meanwhile.
+//! Long work in the video apps, end to end: a fake FilmCraft export and a fake EffectCraft render
+//! that take 12 s, three times as long as the fake waits for a command that asks it to wait (it
+//! answers `timeout` after 4 s, as the apps do after 60). Through the hub's `app_execute` and
+//! through `transfer` the answer is the finished file, and the task is told how far the job is
+//! meanwhile. The hub never waits inside the app, so the job's length changes nothing but the
+//! time the test takes; the client's own deadlines against a slow app are tested in
+//! `crates/craft/tests/control.rs`.
 //!
-//! Each test takes about 80 s; they run side by side.
+//! Each test takes about 15 s; they run side by side.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -21,18 +24,18 @@ use craftcrew_testkit::make_fake_app_bundle;
 use serde_json::{Value, json};
 
 /// How long the fake apps' exports and renders take here.
-const JOB: Duration = Duration::from_secs(75);
+const JOB: Duration = Duration::from_secs(12);
 
 /// FilmCraft and EffectCraft whose long work takes [`JOB`], a task with both, and its hub.
-/// `permission`: a render is risky by the policy (nothing checks where the queue writes), so in
-/// Standard the user is asked first; the tests of a render run where nothing is asked.
+/// `permission`: a render whose queue writes into the task's own folders is a plain change, so
+/// every test here runs in Standard and nothing is asked.
 fn video_apps(permission: PermissionMode) -> (Sandbox, String, StdioClient) {
     let (s, apps, _) = sandbox_with_apps();
     make_fake_app_bundle(&apps, CraftApp::FilmCraft, "0.20.1").unwrap();
     make_fake_app_bundle(&apps, CraftApp::EffectCraft, "0.25.1").unwrap();
     s.ok(&["daemon", "--stop"]);
     // The daemon, and so the apps it starts, with slow jobs and the apps' reply deadline.
-    let started = s.command(&["daemon"]).env("FAKE_JOB_MS", JOB.as_millis().to_string()).env("FAKE_REPLY_DEADLINE_MS", "60000").output().unwrap();
+    let started = s.command(&["daemon"]).env("FAKE_JOB_MS", JOB.as_millis().to_string()).env("FAKE_REPLY_DEADLINE_MS", "4000").output().unwrap();
     assert!(started.status.success(), "{started:?}");
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     let task = db
@@ -92,14 +95,14 @@ fn progress(s: &Sandbox, task: &str, what: &str) -> Vec<Value> {
     let all = events(s, task);
     let told: Vec<Value> =
         all.iter().filter(|e| e["type"] == "progress" && e["text"].as_str().is_some_and(|t| t.starts_with(what))).cloned().collect();
-    assert!(told.len() >= 20, "one look at the job after another: {} of {told:?}", told.len());
+    assert!(told.len() >= 6, "one look at the job after another: {} of {told:?}", told.len());
     let last = all.iter().rposition(|e| e["type"] == "progress").unwrap();
     assert!(all[last + 1..].iter().any(|e| e["type"] == "tool_result" && e["ok"] == true), "the result follows the progress: {:?}", &all[last..]);
     told
 }
 
 #[test]
-fn a_filmcraft_export_of_75_s_answers_app_execute_with_the_finished_file() {
+fn a_filmcraft_export_that_outlives_the_reply_deadline_answers_app_execute_with_the_finished_file() {
     let (s, task, mut hub) = video_apps(PermissionMode::Standard);
     let movie = s.workspace().join("promo.mp4");
     let began = Instant::now();
@@ -146,7 +149,7 @@ fn a_filmcraft_export_of_75_s_answers_app_execute_with_the_finished_file() {
 }
 
 #[test]
-fn a_filmcraft_export_of_75_s_goes_through_a_transfer() {
+fn a_filmcraft_export_that_outlives_the_reply_deadline_goes_through_a_transfer() {
     let (s, task, mut hub) = video_apps(PermissionMode::Standard);
     let began = Instant::now();
     let args = json!({"from_app": "filmcraft", "to_app": "effectcraft", "format": "h264", "as": "place", "name": "promo"});
@@ -168,9 +171,12 @@ fn a_filmcraft_export_of_75_s_goes_through_a_transfer() {
 }
 
 #[test]
-fn an_effectcraft_render_of_75_s_answers_app_execute_with_the_finished_queue() {
-    let (s, task, mut hub) = video_apps(PermissionMode::Dangerous);
-    let movie = s.workspace().join("intro.mp4");
+fn an_effectcraft_render_that_outlives_the_reply_deadline_answers_app_execute_with_the_finished_queue() {
+    let (s, task, mut hub) = video_apps(PermissionMode::Standard);
+    // Into the task's own folder: the hub reads the queue and does not ask about the render.
+    let folder = s.workspace().join("tasks").join(&task).join("renders");
+    std::fs::create_dir_all(&folder).unwrap();
+    let movie = folder.join("intro.mp4");
     let add = json!({"app": "effectcraft", "command": "renderQueue.add", "params": {"format": "h264", "output": movie}});
     assert!(!hub.call_tool("app_execute", add).unwrap().is_error);
     let began = Instant::now();
@@ -185,12 +191,12 @@ fn an_effectcraft_render_of_75_s_answers_app_execute_with_the_finished_queue() {
     let renders = sent(&s, "renderQueue.render");
     assert_eq!(renders.len(), 1, "{renders:?}");
     assert_eq!(renders[0]["wait"], false);
-    assert!(sent(&s, "renderQueue.list").len() >= 20);
+    assert!(sent(&s, "renderQueue.list").len() >= 10);
     progress(&s, &task, "EffectCraft: renderQueue.render ");
 
     // A render that is stopped is an error. It is followed on its own connection, so the stop
     // gets through meanwhile.
-    let second = s.workspace().join("outro.mp4");
+    let second = folder.join("outro.mp4");
     assert!(
         !hub.call_tool("app_execute", json!({"app": "effectcraft", "command": "renderQueue.add", "params": {"output": second}})).unwrap().is_error
     );
@@ -213,8 +219,8 @@ fn an_effectcraft_render_of_75_s_answers_app_execute_with_the_finished_queue() {
 }
 
 #[test]
-fn an_effectcraft_render_of_75_s_goes_through_a_transfer() {
-    let (s, task, mut hub) = video_apps(PermissionMode::Dangerous);
+fn an_effectcraft_render_that_outlives_the_reply_deadline_goes_through_a_transfer() {
+    let (s, task, mut hub) = video_apps(PermissionMode::Standard);
     let began = Instant::now();
     let args = json!({"from_app": "effectcraft", "to_app": "filmcraft", "format": "h264", "as": "place", "name": "intro"});
     let r = hub.call_tool("transfer", args).unwrap();
