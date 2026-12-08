@@ -55,6 +55,8 @@ pub struct Config {
     pub sessions: Sessions,
     pub narration: Narration,
     pub images: Images,
+    pub hub: HubSettings,
+    pub media: Media,
 }
 
 impl Default for Config {
@@ -81,6 +83,8 @@ impl Default for Config {
             sessions: Sessions::default(),
             narration: Narration::default(),
             images: Images::default(),
+            hub: HubSettings::default(),
+            media: Media::default(),
         }
     }
 }
@@ -320,6 +324,62 @@ impl Default for Images {
     fn default() -> Self {
         Self { generate: true, max_per_message: crate::generate::MAX_PER_MESSAGE }
     }
+}
+
+/// `[hub]`: what the CraftCrew MCP hub lets one answer and one tool list cost the agent that
+/// reads them (`craftcrew_core::hub::HubLimits`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HubSettings {
+    /// Most official tools of one app in the agent's tool list; the others are reached through
+    /// `app_tools` and `app_tool`. 0: none is listed.
+    pub official_tools: u32,
+    /// Most kilobytes of one app's official tool definitions in the tool list.
+    pub official_tools_kb: u32,
+    /// Most characters of one answer's text; a longer reply is cut and saved whole in the task's
+    /// `replies` folder.
+    pub reply_chars: u32,
+    /// The longest edge, in pixels, of a picture an answer carries (the file stays whole).
+    pub screenshot_px: u32,
+    /// Most kilobytes of a picture an answer carries.
+    pub screenshot_kb: u32,
+    /// How many minutes a long job of a video or audio app (a FilmCraft export, an EffectCraft
+    /// render, a SoundCraft bounce) is followed before the answer is that it still runs.
+    pub job_minutes: u32,
+}
+
+impl Default for HubSettings {
+    fn default() -> Self {
+        Self { official_tools: 12, official_tools_kb: 16, reply_chars: 30_000, screenshot_px: 1568, screenshot_kb: 400, job_minutes: 60 }
+    }
+}
+
+impl HubSettings {
+    /// How long a long job is followed.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
+    }
+
+    /// The settings as the hub takes them.
+    pub fn limits(&self) -> crate::hub::HubLimits {
+        let n = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+        crate::hub::HubLimits {
+            reply_chars: n(self.reply_chars),
+            shot_side: self.screenshot_px,
+            shot_bytes: n(self.screenshot_kb).saturating_mul(1000),
+            official_tools: n(self.official_tools),
+            official_bytes: n(self.official_tools_kb).saturating_mul(1000),
+        }
+    }
+}
+
+/// `[media]`: the media tools (`craftcrew_core::deps`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Media {
+    /// A folder with the user's own copy of ffmpeg-skill, used instead of the pinned one under
+    /// `~/.craftcrew/tools` (`~` is the user's home); empty: the pinned one.
+    pub skill_dir: String,
 }
 
 /// `[narration]`: the narrator, which speaks a text an agent wrote (`craftcrew-tts`).
@@ -617,6 +677,31 @@ url = "https://api.elevenlabs.io"
 generate = true
 # Pictures one message may make before you are asked to allow each further one.
 max_per_message = 8
+
+# What the CraftCrew MCP hub lets one tool list and one answer cost the agent that reads them.
+[hub]
+# Most official tools of one app (<app>-cli mcp) in the agent's tool list, and most kilobytes of
+# their definitions; an app may offer hundreds. The agent reaches the others through app_tools and
+# app_tool. 0 tools: none is listed.
+official_tools = 12
+official_tools_kb = 16
+# Most characters of one answer; a longer reply of an app is cut and saved whole in the task's
+# replies folder.
+reply_chars = 30000
+# A screenshot in an answer: its longest edge in pixels and most kilobytes. The file in the task's
+# screenshots folder stays whole.
+screenshot_px = 1568
+screenshot_kb = 400
+# How many minutes an export, a render or a bounce of FilmCraft, EffectCraft and SoundCraft is
+# followed before the answer is that it still runs (the work itself goes on in the app, and
+# app_wait follows it further).
+job_minutes = 60
+
+# The media tools: FFmpeg driven by the ffmpeg-skill tool pack (craftcrew deps).
+[media]
+# A folder with your own copy of ffmpeg-skill (e.g. "~/.claude/skills/ffmpeg-skill"), used instead
+# of the pinned one CraftCrew downloads into ~/.craftcrew/tools; empty: the pinned one.
+skill_dir = ""
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -728,6 +813,13 @@ const KEYS: &[(&str, Kind)] = &[
     ("narration.elevenlabs.stability", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.similarity", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.url", Kind::Text),
+    ("hub.official_tools", Kind::Int { min: 0, max: 1000 }),
+    ("hub.official_tools_kb", Kind::Int { min: 1, max: 1000 }),
+    ("hub.reply_chars", Kind::Int { min: 2000, max: 1_000_000 }),
+    ("hub.screenshot_px", Kind::Int { min: 256, max: 8192 }),
+    ("hub.screenshot_kb", Kind::Int { min: 50, max: 20_000 }),
+    ("hub.job_minutes", Kind::Int { min: 1, max: 1440 }),
+    ("media.skill_dir", Kind::Text),
 ];
 
 fn known_keys() -> String {
@@ -1586,6 +1678,41 @@ mod tests {
         assert!(e.contains("invalid value \"google\" for \"narration.provider\""), "{e}");
         fs::write(paths.config_file(), "[narration.elevenlabs]\nspeed = 1\n").unwrap();
         assert_eq!(load_config(&paths).unwrap().narration.elevenlabs.speed, 1.0, "a whole number is a number too");
+    }
+
+    #[test]
+    fn hub_settings() {
+        let (_tmp, paths) = temp();
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.hub, HubSettings::default());
+        assert_eq!(config.hub.limits(), crate::hub::HubLimits::default(), "the file's defaults are the hub's");
+        assert!(file(&paths).contains("official_tools = 12\nofficial_tools_kb = 16\n"));
+        set(&paths, "hub.official_tools", "0").unwrap();
+        set(&paths, "hub.official_tools_kb", "8").unwrap();
+        set(&paths, "hub.reply_chars", "12000").unwrap();
+        set(&paths, "hub.screenshot_px", "1024").unwrap();
+        set(&paths, "hub.screenshot_kb", "200").unwrap();
+        assert_eq!(config.hub.job_limit(), std::time::Duration::from_secs(3600));
+        set(&paths, "hub.job_minutes", "90").unwrap();
+        assert_eq!(load_config(&paths).unwrap().hub.job_limit(), std::time::Duration::from_secs(5400));
+        let limits = load_config(&paths).unwrap().hub.limits();
+        assert_eq!(
+            limits,
+            crate::hub::HubLimits { reply_chars: 12_000, shot_side: 1024, shot_bytes: 200_000, official_tools: 0, official_bytes: 8000 }
+        );
+        for (key, value, why) in [
+            ("hub.official_tools", "-1", "a whole number from 0 to 1000 expected"),
+            ("hub.official_tools_kb", "0", "a whole number from 1 to 1000 expected"),
+            ("hub.reply_chars", "100", "a whole number from 2000 to 1000000 expected"),
+            ("hub.screenshot_px", "64", "a whole number from 256 to 8192 expected"),
+            ("hub.job_minutes", "0", "a whole number from 1 to 1440 expected"),
+        ] {
+            let e = set(&paths, key, value).unwrap_err().to_string();
+            assert!(e.contains(why), "{key}: {e}");
+        }
+        // A file from before the section: the defaults.
+        fs::write(paths.config_file(), "max_turns = 10\n").unwrap();
+        assert_eq!(load_config(&paths).unwrap().hub, HubSettings::default());
     }
 
     /// `KEYS` lists exactly the settings of `Config`.

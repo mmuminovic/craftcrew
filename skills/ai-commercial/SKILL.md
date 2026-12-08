@@ -66,7 +66,8 @@ Everything goes into `commercial.md` before a single prompt is written.
 1. **Brief.** Product, audience, the one thing to remember, the CTA, lengths (6, 15, 30, 60 s),
    platforms and sizes (skill `social-formats`), a person on screen or not, a voice-over or not
    (only when the user asked for one). The idea in one sentence with one moment people would
-   retell; without one, get it from the skill `ad-creative`.
+   retell; without one, get it from the skill `ad-creative`. Every line of the spot (spoken,
+   a super, the end card) is written and edited with the skill `copywriting`.
 2. **Angle and register.** One lead angle and one register ([reference.md](reference.md) › Angles,
    Registers); they decide the setting, the light, the pace and whether anyone is on screen.
 3. **The look bible**, a short block in `commercial.md` that every still prompt carries word for
@@ -167,8 +168,8 @@ what comes back and offers them to continue; stop there and wait for the takes.
    exact length, the peak on the packshot; sound effects tied to their action (a cap on stone, a
    pour); the music ducked under the voice (`essentialSound.generateDucking`).
 8. **Export**: `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true` when there
-   are captions, `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project
-   saved with `file.saveAs`.
+   are captions, `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the
+   file is complete); frames with `file.exportFrame`; the project saved with `file.saveAs`.
 
 ## Phases
 

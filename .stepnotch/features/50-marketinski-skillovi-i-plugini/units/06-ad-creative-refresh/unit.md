@@ -2,16 +2,18 @@
 schema_version: 1
 id: d4b13033-5e8a-4adf-9607-8c4ad037b40a
 slug: ad-creative-refresh
-title: "Osvježavanje `ad-creative` i provjera novih skillova"
+title: Osvježavanje `ad-creative` i provjera novih skillova
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "`ad-creative` ima nove reference; NOTICE nosi upstream verziju"
-  - "Test skillova prolazi; broj skillova u dokumentima odgovara `BUILTIN`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - '`ad-creative` ima nove reference; NOTICE nosi upstream verziju'
+  - Test skillova prolazi; broj skillova u dokumentima odgovara `BUILTIN`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: low
 tags:
   - ext-skills-marketing
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XMP-11: prilagođena kopija `ad-creative` je starija od 7 referenci koje upstream (marketingskills 2.12.1) sada ima (Meta format
 tierovi, oglasi u stilu poruka, kreativni plan). XMP-12: briefovi i tekstovi ponavljaju pogrešan broj ugrađenih skillova.

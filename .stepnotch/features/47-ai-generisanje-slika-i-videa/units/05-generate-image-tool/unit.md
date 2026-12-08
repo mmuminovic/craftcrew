@@ -2,18 +2,24 @@
 schema_version: 1
 id: 904b9234-f3c3-4904-9bb3-55884bd5dad9
 slug: generate-image-tool
-title: "Hub alat `generate_image` s Codex generatorom"
+title: Hub alat `generate_image` s Codex generatorom
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "S lažnim agentom Claudeov `generate_image` daje PNG u `assets/generated/`, zapis u logu, audit red i događaj"
-  - "Bez generatora, na limitu, u `read` režimu i za fajl koji nije slika: svaka greška je svoja (testovi)"
-  - "Deveta slika poruke traži odobrenje (test)"
-  - "Običan Codex run nosi `--disable image_generation` (test argumenata)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - >-
+    S lažnim agentom Claudeov `generate_image` daje PNG u `assets/generated/`,
+    zapis u logu, audit red i događaj
+  - >-
+    Bez generatora, na limitu, u `read` režimu i za fajl koji nije slika: svaka
+    greška je svoja (testovi)
+  - Deveta slika poruke traži odobrenje (test)
+  - Običan Codex run nosi `--disable image_generation` (test argumenata)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: high
 tags:
   - ai-generation
@@ -22,6 +28,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 GEN-01, 02, 03, 08, 10, 14: Codex agent već danas može generisati sliku bez traga (parser baca stavke), a Claude i Antigravity
 agenti u CraftCrewu ne mogu nikako. Jedan hub alat daje svakom agentu isti put: daemon pušta kratak Codex pod-run koji napravi

@@ -97,6 +97,43 @@ only for 3D renders), rounded to one decimal.
 
 A strong thumb-stop with weak clicks is a hook that attracts the wrong people.
 
+## Brand voice check
+
+For a piece of a brand whose `brand.json` has a `tone` (skill `brand-kit`, reference › Tone). Read
+every line of copy in the piece, in this order:
+
+1. **`tone.avoid`:** a word or pattern from it anywhere in the piece.
+2. **`tone.rules`:** each habit: sentence length, who speaks to whom, punctuation, emoji, numbers.
+3. **`tone.voice` and `tone.means`:** does the line sound like each word, or like what that word
+   is said not to mean?
+4. **Beside `tone.samples`:** would the same hand have written both?
+5. **`tone.cta`**, and the names of the product and its features, spelled and capitalized as the
+   brand writes them.
+6. **Claims**, with or without a `tone`: a superlative with nothing behind it ("best", "fastest",
+   "the only"), a guarantee, a health or money promise, a comparison with a competitor, a quote
+   without a name. List them as claims to back or to remove; whether one is allowed is for the
+   user and their lawyer, not for the review.
+
+| Severity | When | It costs |
+|---|---|---|
+| **High** | contradicts the voice in the headline, the hook or the CTA; a word of `tone.avoid` in any of them; a claim nothing in the material backs | the Copy and Brand rows score 2 at most; it is among the three changes that matter most |
+| **Medium** | off the rules in the body (a sentence twice the usual length, "users" where the brand says "you"), a feature name written another way | one point in the Copy row |
+| **Low** | a matter of taste the tone does not settle | listed under "Also worth fixing" |
+
+Each finding: where (the time or the area), the line as it is, what of the tone it breaks, the
+severity, and the line rewritten. A rewrite keeps the fact and the offer and changes only the
+voice; a number that is not in the material is never added to make a line stronger.
+
+| Where | Before | After | Why |
+|---|---|---|---|
+| Headline, 0–2 s | "Revolutionize your prayer routine!!" | "Know every prayer time, wherever you are." | High: "revolutionize" and "!!" are in `tone.avoid`; "calm" means no urgency words |
+| Body, 6 s | "Users can configure notification preferences in settings." | "Choose which prayers remind you." | Medium: the brand says "you", in sentences of 6–12 words |
+| CTA | "Click here to learn more" | "Download the app" | Medium: `tone.cta` is a short verb first, the action itself |
+
+With a `tone` whose `source` is `"assumed"`, say that the findings are measured against a guess,
+and keep the severities one step lower. Without a `tone`: only that the piece keeps one voice from
+the first line to the last, and the claims.
+
 # Template
 
 ```markdown
@@ -125,6 +162,15 @@ not apply).
 | … | | |
 
 Never-ship items found: <number and where, or "none">.
+
+## Brand voice
+Checked against: <`brand.json` › tone, read from … | assumed | no tone: one voice and claims only>
+
+| Where | Before | After | Severity | Why |
+|---|---|---|---|---|
+| Headline, 0–2 s | "…" | "…" | High | … |
+
+Claims to back or remove: <the line and what would back it, or "none">.
 
 ## What to change first
 1. **<what>** — at <time/area>: <how>. Why: <effect>.

@@ -4,13 +4,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use craftcrew_core::db::now_ms;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::repo::{NewTask, TaskOutcome, finish_task, get_task, insert_event, insert_task, set_task_state};
 use craftcrew_core::time::utc_stamp;
-use craftcrew_craft::catalog::entry;
-use craftcrew_craft::control::{ControlClient, ControlError, base64_decode, png_size};
+use craftcrew_craft::catalog::{entry, follow};
+use craftcrew_craft::control::{ControlClient, ControlError, JobProgress, base64_decode, png_size};
 use craftcrew_proto::ipc::{AppState, ChannelState, Push};
 use craftcrew_proto::{AgentEvent, CraftApp, PermissionMode, TaskKind, TaskState};
 use serde_json::{Value, json};
@@ -28,6 +29,14 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
             return Ok(Arc::clone(c));
         }
     }
+    let client = Arc::new(Mutex::new(new_client(d, app)?));
+    let mut clients = d.clients.lock().unwrap_or_else(PoisonError::into_inner);
+    // Another call may have made one meanwhile: one connection per app.
+    Ok(Arc::clone(clients.entry(app).or_insert(client)))
+}
+
+/// A client for `app` as its current status says it is reached (not connected yet).
+fn new_client(d: &Daemon, app: CraftApp) -> Result<ControlClient, String> {
     let cfg = crate::methods::manage_config(d)?;
     let status = craftcrew_craft::status_of(&cfg.scan, app);
     let name = app.display_name();
@@ -47,10 +56,82 @@ fn client(d: &Daemon, app: CraftApp, fresh: bool) -> Result<Arc<Mutex<ControlCli
         ChannelState::Responds | ChannelState::NoAnswer => {}
     }
     let port = status.control_port.unwrap_or_else(|| cfg.scan.port(app));
-    let client = Arc::new(Mutex::new(ControlClient::new(app, port, cfg.scan.token(app).flatten())));
-    let mut clients = d.clients.lock().unwrap_or_else(PoisonError::into_inner);
-    // Another call may have made one meanwhile: one connection per app.
-    Ok(Arc::clone(clients.entry(app).or_insert(client)))
+    Ok(ControlClient::new(app, port, cfg.scan.token(app).flatten()))
+}
+
+/// Run `f` on a connection of its own to `app`, with `limit` as the time a job is followed.
+/// Long work is followed there, so the app's shared client stays free meanwhile: another task's
+/// calls, the commands that ask about the job or cancel it, a screenshot. As in [`with_client`],
+/// a request that was not sent is tried once more from the app's current status.
+fn apart<T>(
+    d: &Daemon,
+    app: CraftApp,
+    limit: Duration,
+    f: impl Fn(&mut ControlClient) -> Result<T, ControlError>,
+) -> Result<Result<T, ControlError>, String> {
+    let once = || -> Result<Result<T, ControlError>, String> {
+        let mut client = new_client(d, app)?;
+        client.set_job_timeout(limit);
+        Ok(f(&mut client))
+    };
+    let first = once()?;
+    if !matches!(first, Err(ControlError::NotSent { .. })) {
+        return Ok(first);
+    }
+    once()
+}
+
+/// How long a long job of `app` is followed (`[hub] job_minutes`).
+fn job_limit(d: &Daemon) -> Duration {
+    craftcrew_core::config::load_config(&d.paths).map(|c| c.hub.job_limit()).unwrap_or(craftcrew_craft::control::LONG_JOB_TIMEOUT)
+}
+
+/// One look at a job that still runs, told to its task as a progress event. `false` (stop
+/// following) once the task was cancelled or has ended: nobody waits for the answer any more.
+fn progress(d: &Daemon, task_id: &str, p: &JobProgress) -> bool {
+    let done = p.percent();
+    record_event(d, task_id, AgentEvent::Progress { text: p.text(), done, total: done.map(|_| 100) });
+    let ended = d.db.with(|c| get_task(c, task_id)).ok().flatten().is_some_and(|t| t.state.is_terminal());
+    !ended && !crate::runner::cancelled(d, task_id)
+}
+
+/// A request on `app`'s channel for the task `task_id`, not recorded (the caller records it).
+/// Long work is followed to its end ([`ControlClient::call_following`]) and reported to the task
+/// as progress events; a long command of the video and audio apps on a connection of its own.
+pub(crate) fn task_call(d: &Daemon, task_id: &str, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
+    if read {
+        return channel_call(d, app, method, params, true);
+    }
+    let on = |p: &JobProgress| progress(d, task_id, p);
+    let command = if method == "engine.execute" { params.get("command").and_then(Value::as_str) } else { None };
+    if command.is_some_and(|c| follow(app, c).is_some()) {
+        return text(apart(d, app, job_limit(d), |c| c.call_following(method, params.clone(), &on))?);
+    }
+    text(with_client(d, app, |c| c.call_following(method, params.clone(), &on))?)
+}
+
+/// Follow work that already runs in `app` for the task `task_id` (`app_wait`): its job `job`,
+/// its render queue, and the file `path`, for `limit` at most (`None`: as long as a job is
+/// followed). Only reads.
+pub(crate) fn task_wait(
+    d: &Daemon,
+    task_id: &str,
+    app: CraftApp,
+    job: Option<&Value>,
+    path: Option<&Path>,
+    limit: Option<Duration>,
+) -> Result<Value, String> {
+    let on = |p: &JobProgress| progress(d, task_id, p);
+    let limit = limit.unwrap_or_else(|| job_limit(d)).min(job_limit(d));
+    text(apart(d, app, limit, |c| c.wait(job, path, limit, &on))?)
+}
+
+/// [`task_wait`] for a file alone, where the app has no channel to ask (it works headless).
+pub(crate) fn file_wait(d: &Daemon, task_id: &str, app: CraftApp, path: &Path, limit: Option<Duration>) -> Result<Value, String> {
+    let on = |p: &JobProgress| progress(d, task_id, p);
+    let limit = limit.unwrap_or_else(|| job_limit(d)).min(job_limit(d));
+    // Nothing is sent: a file is only looked at.
+    text(ControlClient::new(app, 0, None).wait(None, Some(path), limit, &on))
 }
 
 /// Run `f` on `app`'s client. A request that was not sent (the app was restarted, maybe on
@@ -192,11 +273,11 @@ fn recorded(
     method: &str,
     params: &Value,
     task_id: Option<String>,
-    run: impl FnOnce() -> Result<Value, String>,
+    run: impl FnOnce(&str) -> Result<Value, String>,
 ) -> Result<Value, String> {
     client(d, app, false)?;
     let rec = begin(d, app, method, params, task_id)?;
-    let outcome = run();
+    let outcome = run(&rec.task_id);
     end(d, &rec, &outcome);
     if let (Ok(v), "ui.screenshot") = (&outcome, method)
         && let Some(path) = v.get("path").and_then(Value::as_str)
@@ -208,14 +289,12 @@ fn recorded(
 
 /// `app.call`: any method; `read` allows one automatic retry (only for methods that read).
 pub fn call(d: &Daemon, app: CraftApp, method: &str, params: Value, read: bool, task_id: Option<String>) -> Result<Value, String> {
-    recorded(d, app, method, &params, task_id, || {
-        text(with_client(d, app, |c| if read { c.call_read(method, params.clone()) } else { c.call(method, params.clone()) })?)
-    })
+    recorded(d, app, method, &params, task_id, |task| task_call(d, task, app, method, params.clone(), read))
 }
 
 /// `app.inspect`: `ui.inspect`.
 pub fn inspect(d: &Daemon, app: CraftApp, task_id: Option<String>) -> Result<Value, String> {
-    recorded(d, app, "ui.inspect", &json!({}), task_id, || text(with_client(d, app, |c| c.call_read("ui.inspect", json!({})))?))
+    recorded(d, app, "ui.inspect", &json!({}), task_id, |_| text(with_client(d, app, |c| c.call_read("ui.inspect", json!({})))?))
 }
 
 /// `app.screenshot`: a PNG of the app's window in `~/CraftCrew/screenshots/<app>-<time>.png`, or at
@@ -235,7 +314,7 @@ pub fn screenshot(d: &Daemon, app: CraftApp, out: Option<PathBuf>, focus: bool, 
         params
     };
     let params = with_focus(json!({"path": target}));
-    let shot = recorded(d, app, "ui.screenshot", &params, task_id, || {
+    let shot = recorded(d, app, "ui.screenshot", &params, task_id, |_| {
         let png = shoot(d, app, &target, focus)?;
         let path = match out {
             Some(out) => {

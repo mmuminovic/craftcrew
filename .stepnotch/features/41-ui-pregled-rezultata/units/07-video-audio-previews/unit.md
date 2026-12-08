@@ -2,17 +2,21 @@
 schema_version: 1
 id: 5644cc1c-5bdd-41c8-be09-9969ba51a7c7
 slug: video-audio-previews
-title: "Pregled videa i zvuka"
+title: Pregled videa i zvuka
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "S lažnim daemonom koji odgovara na `media.info`, `.mp4` prikazuje trajanje i poster (kittest)"
-  - "Play šalje putanju otvaraču; `.wav` red svira i staje (test)"
-  - "Bez ffmpeg-a pločica ostaje i nudi put do Settings"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - >-
+    S lažnim daemonom koji odgovara na `media.info`, `.mp4` prikazuje trajanje i
+    poster (kittest)
+  - Play šalje putanju otvaraču; `.wav` red svira i staje (test)
+  - Bez ffmpeg-a pločica ostaje i nudi put do Settings
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-03: nigdje nema pregleda videa ni zvuka. Od talasa 1 daemon ima `media.info {path}` (vrsta, dimenzije, trajanje, kodeci) i
 `media.poster {path, max_px?}` (PNG poster u kešu); radi ih agent za video.

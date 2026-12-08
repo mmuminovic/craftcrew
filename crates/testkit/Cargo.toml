@@ -19,6 +19,10 @@ name = "fake-agent"
 path = "src/bin/fake-agent.rs"
 
 [[bin]]
+name = "fake-ffmpeg-skill"
+path = "src/bin/fake-ffmpeg-skill.rs"
+
+[[bin]]
 name = "fake-browser"
 path = "src/bin/fake-browser.rs"
 

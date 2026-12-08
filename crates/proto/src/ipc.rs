@@ -109,6 +109,8 @@ pub enum Push {
     Session(SessionSummary),
     /// A session was deleted (its tasks and files stay).
     SessionDeleted { id: String },
+    /// An install of something the media tools need goes on (`deps.install`).
+    Dep(crate::deps::DepProgress),
     /// `config.toml` became unusable, got settings CraftCrew does not know, or is fine again.
     Settings(crate::settings::SettingsHealth),
 }
@@ -1403,6 +1405,9 @@ pub struct DoctorReport {
     /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
     #[serde(default)]
     pub gemini_user_mcp_servers: Vec<String>,
+    /// The media tools' dependencies, as `deps.list`; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub deps: Vec<crate::deps::DepStatus>,
     /// The user's own skills, plugins and MCP servers a Codex task would load, and whether the
     /// settings leave them out; absent in answers of a daemon from before it.
     #[serde(default)]

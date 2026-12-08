@@ -574,7 +574,9 @@ through CraftCrew's tools in the apps.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
-    folder (plus a `brand-sheet.png`), which the other marketing skills follow;
+    folder (plus a `brand-sheet.png`), which the other marketing skills follow; the tone is read
+    from texts the brand really published (rules, words to use and to avoid, quoted samples and
+    their source), or marked as assumed;
   - `marketing-strategy` — before anything is designed: which of five elements is broken
     (message, eyeballs, interest, leads, conversion), one position from a catalog (shelf test),
     a positioning statement, the copy voice, the brand world (characters, sets, events, plot), the
@@ -591,13 +593,17 @@ through CraftCrew's tools in the apps.
     recommendation, prompts for the generated pictures (made with `generate_image`, or by you in your own tool), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
-    `concepts.md`;
+    `concepts.md`; which format to make first (the ones that open new audiences and the ones that
+    convert), a chat-style ad that reveals the product, and, for an account that already runs
+    ads, a plan of what to test next sized to what can be made, with a monthly look back
+    (`roadmap.md`);
   - `copywriting` — the words of any piece (a headline, a page, a caption, a CTA, screen and
     store text, or an edit of your draft): who reads it, what they believe now and the one action,
     two complete versions on two frameworks with a recommendation, seven editing sweeps and a
     self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
     skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
-    `pitch-deck`…) bring it along;
+    `pitch-deck`…) and the video skills that write a script or text on screen (`promo-video`,
+    `spec-ad`, `ugc-video`, `storyboard`) bring it along;
   - `web-images` — images for a website: the format per image (WebP, AVIF, JPEG, PNG, SVG), the
     shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
     favicon and app icon set, names and alt text, exported from the apps into `web/` with
@@ -609,13 +615,15 @@ through CraftCrew's tools in the apps.
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
-    and at least two rounds of looking at it at phone size and in grayscale and fixing it
-    (`design-notes.md`);
+    one bright element with quiet chrome around it, and at least two rounds of looking at it at
+    phone size and in grayscale and fixing it (`design-notes.md`);
   - `carousel` — carousels for Instagram, LinkedIn (PDF) and TikTok photo mode in one of five
     structures, a first slide that works alone, one template for every slide, numbered PNGs and
     the caption;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
-    feed, thumbnails, covers) and how to make every format from one master;
+    feed, thumbnails, covers) and how to make every format from one master; before you publish,
+    each file measured against its platform's limits, a title and text per platform and the
+    choices that are yours, in `publish.md` (CraftCrew never uploads or posts);
   - `typography` — the fonts of any piece with text: text roles, a pairing, a size hierarchy per
     format, text over footage and captions, and the check that every app really used the font
     (a missing one is silently drawn in a fallback); it comes along with every skill that puts
@@ -623,7 +631,9 @@ through CraftCrew's tools in the apps.
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
-    measured gates (the end hold, the last shot's share, each line's reading time);
+    measured gates (the end hold, the last shot's share, each line's reading time); with a tone in
+    `brand.json`, every line checked against the brand's voice, by severity, with the line before
+    and after;
   - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
     product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
     framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
@@ -653,10 +663,12 @@ through CraftCrew's tools in the apps.
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
     sizes, prototype and Dev Mode hand-off, with the rules of each product type and of the
-    screens that ask for a decision (pricing page, paywall, popup, signup, first run);
+    screens that ask for a decision (pricing page, paywall, popup, signup, first run), and a
+    polish pass against a generated look (how much to change, a direction, nine passes in order);
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
-    the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
+    the problems ranked by severity and their fixes, in `ux-review-<name>.md`, with the signs of
+    a generated look and their level (heavy, light, none);
   - `pitch-deck` — a presentation in DeckCraft from a storyline: brand theme and fonts, real charts,
     notes, every slide looked at; `.deckcraft`, `.pptx`, `.pdf` and a PNG per slide;
   - `business-documents` — a proposal, brief, case study, one-pager, report or letter in WordCraft with
@@ -716,12 +728,27 @@ through CraftCrew's tools in the apps.
     60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
     repeats the title (looked at 320 px wide), chapters from the transcript, the description,
     the end plate and a short sting;
+  - `product-demo-video` — a demo or walkthrough built only from the product's real screens
+    (your screenshots and recordings, or FigCraft frames): a step table, a storyboard, then a
+    device frame, cursor and clicks, zooms, callouts, narration and music;
+  - `explainer-video` — one idea explained in 30–90 s: the script, the narration recorded first,
+    every scene timed from the narration's files, and diagrams that build as they are named;
+  - `lower-thirds` — name straps over footage: one design in EffectCraft, a clip per name with
+    an alpha channel, tested with the longest name, empty on the first and last frame, laid over
+    the cut in FilmCraft;
+  - `logo-sting` — the brand's mark drawn on or built on in 2–5 s, landing on a sound hit; as
+    video, with alpha and as Lottie;
+  - `data-video` — numbers from GridCraft or a CSV as a film: the still chart approved first,
+    then revealed in reading order with counters and honest axes; every figure is in the data;
+  - `photo-slideshow` — your photos as a film in FilmCraft: a planned order, a different slow
+    move on every picture, changes on the beat, portrait and landscape mixed without stretching;
   - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
     its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
     cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
     a half-size preview, and every finished file measured (size, rate, length, loudness).
-- `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
-  `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
+- `ad-creative` (refreshed from version 2.12.1), `carousel` and parts of `ad-variants`,
+  `creative-review`, `promo-video` and `social-formats` adapt material from marketingskills by
+  Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
   Impeccable by Paul Bakaus (Apache 2.0). `marketing-strategy`, `campaign-plan` and the marketing
   parts of other skills are built from the training of Alex Cattoni, Joanna Wiebe, Oren John and
@@ -732,10 +759,17 @@ through CraftCrew's tools in the apps.
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
   Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit`
   ghost-editor by kurbaitaev (MIT) and `captions` the caption reference of HyperFrames
-  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
+  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT);
+  `product-demo-video` video-shotcraft by Vincentwei1021, `explainer-video` and `data-video` the
+  explainer and data references of HyperFrames (Apache 2.0). `copywriting` adapts
   marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
   claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
-  listing text marketingskills (MIT). The licenses and sources are in `skills/NOTICE.md`.
+  listing text marketingskills (MIT). The signs of a generated look in `ux-review`, the polish
+  pass of `ui-screens` and the bright-element rule of `graphic-design` adapt unslop by Damir
+  Sokolovsky (CC BY 4.0); the tone of `brand-kit` and the check before publishing of
+  `social-formats` adapt ECC by Affaan Mustafa (MIT); the brand voice check of `creative-review`
+  adapts Anthropic's knowledge-work-plugins (Apache 2.0). The licenses and sources are in
+  `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
@@ -762,8 +796,9 @@ through CraftCrew's tools in the apps.
 A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
 App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
-whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
-them in thirteen categories; you can add your own.
+whole campaign, a photo to fix or a folder of photos to make ready, a recording to edit, a YouTube
+package, a product demo or an explainer, name straps and a logo sting. CraftCrew has about 260 of
+them in seventeen categories; you can add your own.
 
 - **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then

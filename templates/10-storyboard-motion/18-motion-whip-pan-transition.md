@@ -24,14 +24,14 @@ Write the prompts for a whip-pan transition from `{{SCENE_A}}` to `{{SCENE_B}}`:
   - `product/` — a sharp photo of the real product, when it appears in scene B (Image 1).
   - `scenes/` — the user's own photos of either scene, if any (then they are the start frames).
   - `frames/` — an approved start frame, if the user already has one (then no start-frame prompt is written).
-  - `takes/` — the user's takes, when there already are some.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's takes, when there already are some.
 
 ## Deliverables
 
 1. `brief.md` — every field filled, ASSUMPTION for each choice, MISSING for each gap.
 2. `prompts.md` — the two start-frame prompts with their media; the motion prompt for each model in `{{VIDEO_MODEL}}`; the avoid list; tool, model, settings and media order; takes A–C and the one thing each changes.
-3. `handoff.md` — generate both start frames in `{{IMAGE_TOOL}}`; approve them side by side only when eye height, lens and light direction continue from A to B; put them in `frames/`; then 2–3 takes per model per clip, each from its own frame, named `{{SLUG}}_whip-<a|b>_<model>_take-a.mp4` …, into `takes/`.
-4. `review.md` — only when takes are already in `takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why, the blurriest frame of each clip (the cut goes there).
+3. `handoff.md` — generate both start frames in `{{IMAGE_TOOL}}`; approve them side by side only when eye height, lens and light direction continue from A to B; put them in `frames/`; then 2–3 takes per model per clip, each from its own frame, named `{{SLUG}}_whip-<a|b>_<model>_take-a.mp4` …, into `assets/takes/`.
+4. `review.md` — only when takes are already in `assets/takes/`: frames every 0.5 s, the verdict per take in one line, the chosen take and why, the blurriest frame of each clip (the cut goes there).
 
 ## Work plan
 
@@ -40,7 +40,7 @@ Write the prompts for a whip-pan transition from `{{SCENE_A}}` to `{{SCENE_B}}`:
 3. Fill both start-frame prompts below (skip either when `frames/` or `scenes/` holds it).
 4. Fill both neutral motion prompts below (3 s each), then write the result once per model in that model's shape: the same beats, camera and closing block; only the layout and tags change.
 5. Write the avoid list, the take plan and `handoff.md`.
-6. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
+6. If takes are in `assets/takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame`), judge motion first and look second against **Checks**, choose one take, write `review.md`. Check the commands with `app_commands` first.
 7. Review the prompts against **Checks** and fix them.
 
 ## Start frames

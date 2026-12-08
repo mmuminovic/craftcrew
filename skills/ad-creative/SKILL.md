@@ -1,6 +1,6 @@
 ---
 name: ad-creative
-description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed - the strategy in one sentence, 3-5 angles, 15-20 headlines, concepts with a key visual and a layout, copy within each platform's limits, in concepts.md with a recommendation.
+description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed, and for what to test next - the strategy in one sentence, angles, 15-20 headlines, concepts with a format, a key visual and a layout, copy within each platform's limits, in concepts.md.
 ---
 
 # Ad creative
@@ -11,6 +11,13 @@ polished picture without an idea gets "nice, so what?": the idea comes before an
 
 **Quick mode**, when the user wants it fast: steps 1–3 in short, 5 headlines and 3 concepts in
 one sentence each, the filter (step 8) and a recommendation; then offer the full version.
+
+**Planning mode**, when the question is what to make next (a month of creative, results from the
+ad account to read, "what should we test", "our ads stopped working"):
+[creative-plan.md](creative-plan.md) first. It reads the account, the customers and what people
+watch unpaid, ranks concepts by their evidence, sizes the month to what can really be made, and
+keeps `roadmap.md` with a look back each month. Each scheduled concept then goes through the
+steps below as its own brief.
 
 ## Steps
 
@@ -99,10 +106,15 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
    9. not on the "Avoid" list, not like the competitors' ads;
    10. **the competitor's logo test:** with a competitor's logo on it, does it stop working? If it
        still works, it is too generic.
-9. **Template per concept** from [templates.md](templates.md): each has a layout, the copy it
+9. **Format, then template, per concept.** Which format is worth making first for this goal
+   (one that opens new audiences, or one that converts people who know the product), its effort
+   and what it needs: [formats.md](formats.md). Then the template from
+   [templates.md](templates.md): each has a layout, the copy it
    needs and where it works. Cold: Founder message, Origin story, Product grid, Demo, Bold
    headline. Warm: Callout, FAQ card, Before/after, Us vs. them, Problem/solution. Spread a batch
-   over several templates; do not make five of the same layout.
+   over several templates; do not make five of the same layout. A concept told as a chat between
+   two people that reveals the product (an offer with a code, a result that fits in one picture):
+   its angles, script and rules are in [message-ads.md](message-ads.md).
 10. **Headline** by awareness stage ([copy.md](copy.md) › Headlines). One idea, specific, in the
    customer's words where possible; 3–8 words for an image, the rest goes into the caption.
 11. **Hook.**
@@ -126,6 +138,7 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
    ```markdown
    ## 1. Founder message — cold
    Angle: pain · Stage: problem-aware · Placement: Instagram feed 1080×1350
+   Format: the founder tells why the product exists (tier 1, opens) · Effort: low
    Headline: "I built this after my third missed tax deadline."
    On image: headline + founder photo + small logo, no CTA button
    Caption (125 visible): "..." · CTA: "Try it free for 30 days"
@@ -170,7 +183,9 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The obvious ideas are listed under "Avoid" and no concept looks like them.
 - [ ] 15–20 headlines from several angles; three concepts that differ in angle, emotion and visual.
 - [ ] Every concept passed the filter, including the competitor's logo test.
-- [ ] Every concept has an angle, a stage, a template and a placement.
+- [ ] Every concept has an angle, a stage, a format, a template and a placement.
+- [ ] A batch of five or more has at least one format that opens new audiences and two that
+      convert (formats.md › Using it).
 - [ ] At least three different angles and three different templates in a batch of five or more.
 - [ ] Every number, quote, rating and name traces to `proof.md`; nothing invented.
 - [ ] Every line fits its platform's limit (count the characters).
@@ -192,5 +207,5 @@ next step: the image (`graphic-design`) or the video (`promo-video`).
 The strategy sentence, the obvious-ideas list, the headline angles and the concept filter follow
 the principles of *Hey, Whipple, Squeeze This!* (Luke Sullivan).
 
-Adapted from the `ad-creative` skill of marketingskills by Corey Haines (MIT; the license is in
-NOTICE.md next to this file).
+Adapted from the `ad-creative` skill of marketingskills by Corey Haines, version 2.12.1 (MIT; the
+license is in NOTICE.md next to this file).

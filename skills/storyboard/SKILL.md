@@ -73,7 +73,8 @@ reference exists. Never a stock face or a stock product standing in for the user
    middle of a phrase; joined in order, the pieces give the script exactly, nothing reworded. A
    line belongs to the panel that shows what it says. Spoken on camera, every panel keeps a moment
    with the mouth closed while the hands work. Over budget: the line is rewritten in `script.md`,
-   never sped up, and the shot is never stretched to fit it.
+   never sped up, and the shot is never stretched to fit it. A line you rewrite, and on-screen
+   text a panel needs that the script lacks, follow the skill `copywriting`.
 6. **Choose each panel's picture source**, the cheapest that answers the question the panel asks:
    - **a rough frame**: gray shapes for the subject, the product and the text area, an arrow for
      the camera move; enough to approve order, framing and pace;
@@ -99,9 +100,9 @@ reference exists. Never a stock face or a stock product standing in for the user
    Make them with `generate_image` when this computer has a generator (skill `image-generation`:
    the same `references` in the same order for every panel, one sheet's panels inside the limit
    per message). Without one the user generates them in their own tool, with one tool and one
-   model for the whole video, and puts the files in the material folder. Write the next sheet's
-   prompts only once the previous sheet's key frames are approved: each sheet is written against
-   the one before.
+   model for the whole video, and puts the files in `assets/takes/` in the session's folder.
+   Write the next sheet's prompts only once the previous sheet's key frames are approved: each
+   sheet is written against the one before.
 
 ## Build the sheets
 

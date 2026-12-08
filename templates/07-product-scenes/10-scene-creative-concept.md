@@ -21,7 +21,7 @@ Make one creative frame of `{{PRODUCT}}` by `{{BRAND}}` that breaks how its cate
   - `product/` — sharp photos of the real product in its true color, front and three-quarter (required).
   - `proof.txt` — facts behind the idea, each with its source.
   - `brand/` — the logo and `brand.json`.
-  - `takes/` — the takes the user generates from `prompts.md` (`X1_a.png`, `X1_b.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`X1_a.png`, `X1_b.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -39,7 +39,7 @@ Make one creative frame of `{{PRODUCT}}` by `{{BRAND}}` that breaks how its cate
 2. Write how the category is usually shown, then three ideas from `{{PRODUCT_TRUTH}}`. Pick the one that would not work with any other product of the category and is true at the level of the metaphor ("as light as paper" only if it really is light).
 3. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3).
 4. Write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill): the idea lands at phone size, the product's place and angle match a real photo; note the chosen one in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of the take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the idea's light matched on the product with clipped adjustment layers, never its hue; a contact shadow where it rests, or an offset shadow and none at contact where it floats; the take's grain on the product.
 8. Lay out both sizes from the master; export.

@@ -358,6 +358,7 @@ pub fn show_event_as(p: &str, event: &AgentEvent, interactive: bool) {
         AgentEvent::Generated { path, generator, n, max, .. } => {
             out(DIM, &format!("{p} picture {n} of {max} made by {}: {path}", craftcrew_core::generate::generator_name(*generator)));
         }
+        AgentEvent::Progress { text, .. } => out(DIM, &format!("{p} {}", craftcrew_proto::text::progress_line(text))),
         AgentEvent::ApprovalNeeded { request_id, app, action } if !interactive => out(
             YELLOW,
             &format!(

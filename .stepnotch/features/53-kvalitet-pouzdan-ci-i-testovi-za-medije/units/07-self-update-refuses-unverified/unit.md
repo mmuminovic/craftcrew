@@ -2,17 +2,19 @@
 schema_version: 1
 id: d2c4cf85-04b2-4928-829e-354bdf6ca7ca
 slug: self-update-refuses-unverified
-title: "Samo-ažuriranje odbija ono što ne može provjeriti"
+title: Samo-ažuriranje odbija ono što ne može provjeriti
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Izdanje bez `SHA256SUMS.txt` je odbijeno s jasnom porukom (test)"
-  - "Linux komanda više ne pokazuje na skriptu koja izlazi"
-  - "Tri nova testa prolaze"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - Izdanje bez `SHA256SUMS.txt` je odbijeno s jasnom porukom (test)
+  - Linux komanda više ne pokazuje na skriptu koja izlazi
+  - Tri nova testa prolaze
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: normal
 tags:
   - quality
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-12, QA-13: kontrolni zbir se provjerava samo ako izdanje ima `SHA256SUMS.txt`: izdanje bez njega se instalira neprovjereno;
 potpis i Team ID preuzete aplikacije se ne provjeravaju. Na Linuxu ažuriranje nudi skriptu koja izlazi s "CraftCrew runs on macOS".

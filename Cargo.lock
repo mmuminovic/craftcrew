@@ -990,6 +990,7 @@ dependencies = [
  "env_logger",
  "jiff",
  "log",
+ "png",
  "rustix 1.1.5",
  "serde",
  "serde_json",
@@ -1015,9 +1016,12 @@ name = "craftcrew-mcp"
 version = "0.9.0"
 dependencies = [
  "craftcrew-proto",
+ "craftcrew-testkit",
  "log",
  "proptest",
+ "rustix 1.1.5",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -22,6 +22,8 @@ pub mod fake_agent;
 pub mod fake_agent_run;
 pub mod fake_browser;
 pub mod fake_craft;
+pub mod fake_deps;
+pub mod fake_ffmpeg_skill;
 pub mod fake_image;
 pub mod fake_media;
 pub mod fake_tts;
@@ -53,7 +55,8 @@ pub use releases::{
     make_fake_portable_release, make_fake_release, make_fake_release_with_broken_cli, release_at, release_fixture, write_releases, write_sums,
 };
 pub use spawn::{
-    FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_browser_bin, fake_craft_bin, link_fake_agents, spawn_fake_craft,
+    FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_browser_bin, fake_craft_bin, fake_ffmpeg_skill_bin, link_fake_agents,
+    spawn_fake_craft,
 };
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec

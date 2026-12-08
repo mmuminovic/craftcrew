@@ -68,8 +68,11 @@ you start it.
 
 - **CraftCrew's hub follows exports and renders.** Start the job and let the hub wait for it:
   never pass `wait: true` to an app's command (a call that waits inside the app is cut off when
-  the job takes long, and you lose track of it). When the answer says the job still runs, wait
-  for it with `app_wait` (the app, and the job or the file it writes); do not ask again and again,
+  the job takes long, and you lose track of it). The answer comes when the file is complete, or
+  after an hour at most. When the answer says the job still runs, wait
+  for it with `app_wait` (`app`, and the `job` or the `path` of the file it writes; `timeout_s`
+  when you want the answer sooner). It changes nothing in the app, and when it ends before the
+  job does it says so: call it again; do not ask again and again with other calls,
   and do not start the same job twice.
 - **Check the file when the job has ended.** An ended job is not a result yet: see that the file
   is there, is not empty and is what was asked for. Look at a picture; for a clip or a sound check
