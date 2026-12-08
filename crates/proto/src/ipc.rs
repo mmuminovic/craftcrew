@@ -499,6 +499,10 @@ pub struct SessionSent {
     /// What may not be what was meant, e.g. a model the CLI does not list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The media tools the message's skills or template need that are not on this computer
+    /// (one of `warnings` says so in words): what an Install action would install.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_deps: Vec<crate::deps::DepId>,
 }
 
 /// `tasks.enqueue`: the tasks made, and what may not be what was meant.

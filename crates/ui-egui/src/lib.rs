@@ -17,6 +17,7 @@ pub mod history_view;
 pub mod icons;
 pub mod kit;
 pub mod link;
+pub mod media_tools_view;
 pub mod model_picker;
 pub mod notices;
 pub mod notify;
@@ -483,6 +484,7 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::AgentSignIn(agent, Err(self.offline()))),
                 },
+                Action::Deps(call) => media_tools_view::run(self.link.as_ref(), &mut self.state, call),
                 Action::RecheckAgents => {
                     if let Some(link) = &self.link {
                         link.doctor();

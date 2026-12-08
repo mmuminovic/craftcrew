@@ -563,6 +563,22 @@ fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     };
     // What the CLI does not offer is refused before anything is stored.
     let mut warnings = crate::agent_models::check_choice(d, &config, agent, model.as_deref(), effort.as_deref())?;
+    // What the message's skills (the session's choice, the template's) need on this computer and
+    // do not find: said now, before any agent starts and spends steps on finding it out.
+    let needing: Vec<String> = skills
+        .clone()
+        .or_else(|| existing.as_ref().and_then(|s| s.skills.clone()))
+        .unwrap_or_default()
+        .into_iter()
+        .chain(template.iter().flat_map(|t| t.skills.clone()))
+        .collect();
+    let missing_deps = match crate::deps::lacking_for(d, &needing).filter(|_| !talk) {
+        Some((ids, sentence)) => {
+            warnings.push(sentence);
+            ids
+        }
+        None => Vec::new(),
+    };
     // The apps: the ones named; else those of the message answered or sent again; else every installed one.
     let chosen_apps = settings.apps.clone().unwrap_or_default();
     let named_apps: Vec<CraftApp> = match (&brief, asked) {
@@ -612,7 +628,7 @@ fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         let task = crate::phases::message(d, &config, s, &earlier, &project, p.prompt.trim(), p.plan_first == Some(true), folders)?;
         keep(&s.id)?;
         let session = summary(d, &session(d, &s.id)?)?;
-        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
+        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings, missing_deps });
     }
     let s = match existing {
         Some(s) => s,
@@ -665,7 +681,7 @@ fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         };
         let task = crate::phases::start(d, &config, start)?;
         let session = summary(d, &session(d, &s.id)?)?;
-        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings });
+        return Ok(SessionSent { session, task: crate::runner::summary(&task), warnings, missing_deps });
     }
     // Talk only: read only and with no app's tools, so nothing can start or change.
     let intent = talk.then_some(INTENT_TALK);
@@ -750,7 +766,7 @@ fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
         (None, SessionMode::Single, _) => own(Lane::Agent, &apps)?,
     };
     let session = summary(d, &session(d, &s.id)?)?;
-    Ok(SessionSent { session, task: crate::runner::summary(&task), warnings })
+    Ok(SessionSent { session, task: crate::runner::summary(&task), warnings, missing_deps })
 }
 
 /// Which agent conversation a new task of a session goes on with.

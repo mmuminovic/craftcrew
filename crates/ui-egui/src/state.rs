@@ -255,6 +255,8 @@ pub enum LinkEvent {
     AgentDefaults(BTreeMap<AgentKind, AgentChoice>),
     /// The answer to `agents.install`.
     AgentInstalled(AgentKind, Result<craftcrew_proto::ipc::AgentInstall, String>),
+    /// An answer for Settings › Media tools (`deps.*`).
+    Deps(crate::media_tools_view::DepsEvent),
     /// The answer to `agents.sign_in`.
     AgentSignIn(AgentKind, Result<craftcrew_proto::ipc::AgentSignIn, String>),
 }
@@ -940,6 +942,8 @@ pub struct UiState {
     pub agent_defaults: BTreeMap<AgentKind, AgentChoice>,
     /// What Settings › Subscriptions was asked to do with each agent CLI (install, sign in).
     pub agent_jobs: BTreeMap<AgentKind, AgentJob>,
+    /// Settings › Media tools: the dependency registry's rows and what is being installed.
+    pub media_tools: crate::media_tools_view::MediaToolsState,
 }
 
 /// A model and an effort; empty: none chosen.
@@ -1385,6 +1389,9 @@ impl UiState {
                             self.add_task(sent.task.clone());
                         }
                         self.sessions.sent(&sent);
+                        // What its skills need and the computer lacks: the chat offers to install it.
+                        self.media_tools.wanted.clone_from(&sent.missing_deps);
+                        self.media_tools.wanted_in = Some(sent.session.id.clone());
                         // What may not be what was meant (a skill a template names that is not
                         // there, a model the CLI does not list) is said above the chat.
                         if !sent.warnings.is_empty() {
@@ -1409,9 +1416,9 @@ impl UiState {
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
-            // An install of a media tool goes on (`deps.install`); Settings › Media tools shows it
-            // once that group exists.
-            LinkEvent::Push(Push::Dep(_)) => {}
+            // An install of a media tool goes on (`deps.install`): Settings › Media tools shows it.
+            LinkEvent::Push(Push::Dep(p)) => self.media_tools.apply(crate::media_tools_view::DepsEvent::Progress(p)),
+            LinkEvent::Deps(event) => self.media_tools.apply(event),
             LinkEvent::TransferOptions(options) => {
                 self.transfer.options.insert(options.app, options);
             }

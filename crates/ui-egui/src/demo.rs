@@ -235,7 +235,7 @@ pub fn session(id: &str) -> Option<craftcrew_proto::ipc::SessionInfo> {
 
 pub fn state() -> UiState {
     use CraftApp::*;
-    let mut s = UiState { connection: Connection::Demo, ..UiState::default() };
+    let mut s = UiState { connection: Connection::Demo, media_tools: crate::media_tools_view::demo(), ..UiState::default() };
     s.apps = vec![
         app(VectorCraft, AppState::RunningWithChannel, Some("0.9.0"), 7979),
         app(PhotoCraft, AppState::RunningWithChannel, Some("0.7.0"), 7878),

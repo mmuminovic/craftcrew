@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 use craftcrew_proto::CraftApp;
+use craftcrew_proto::deps::DepId;
 
 /// Where the skills go in a working folder.
 pub const SKILLS_DIR: &str = ".claude/skills";
@@ -394,6 +395,29 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("photo-slideshow", &["typography", "motion-direction"]),
     ("video-editing", &["typography", "social-formats", "motion-direction", "captions"]),
 ];
+
+/// The media tools' own three rows of the dependency registry: nothing of `media_run` works
+/// without each of them.
+const MEDIA_TOOLS: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill];
+
+/// What a skill's work needs on the computer besides the apps: rows of the dependency registry
+/// (`craftcrew_core::deps`). A message whose skills (the session's choice and its template's)
+/// need a row that is missing says so before any agent starts (`sessions.send`), with the way to
+/// install it. A skill whose text tells the agent to call `media_run` belongs here.
+pub const REQUIRES: &[(&str, &[DepId])] = &[("video-editing", MEDIA_TOOLS)];
+
+/// The registry rows the skills `names` need ([`REQUIRES`]), each once in the registry's order,
+/// with the skills that need it.
+pub fn requires(names: &[String]) -> Vec<(DepId, Vec<&'static str>)> {
+    DepId::ALL
+        .into_iter()
+        .filter_map(|id| {
+            let by: Vec<&str> =
+                REQUIRES.iter().filter(|(skill, rows)| rows.contains(&id) && names.iter().any(|n| n == skill)).map(|(skill, _)| *skill).collect();
+            (!by.is_empty()).then_some((id, by))
+        })
+        .collect()
+}
 
 /// The skills every task gets, whatever its apps, when its session chose none.
 pub const CORE: &[&str] = &["craftcrew-basics"];
@@ -2674,6 +2698,32 @@ mod tests {
 
     /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, only
     /// CraftCrew tools that exist, and a valid `## Phases` table where it has one.
+    #[test]
+    fn what_a_skill_needs_on_the_computer() {
+        // A skill that sends the agent to the media tools needs them; one that only mentions
+        // them for a case ("when your tool list has media_tools") does not.
+        for (name, text) in
+            BUILTIN.iter().filter_map(|(name, files)| files.iter().find(|(path, _)| *path == "SKILL.md").map(|(_, text)| (*name, *text)))
+        {
+            let listed = REQUIRES.iter().any(|(skill, _)| *skill == name);
+            assert_eq!(
+                text.contains("media_run"),
+                listed,
+                "{name}: a skill whose SKILL.md tells the agent to call media_run has a line in skills::REQUIRES, and only such a skill"
+            );
+        }
+        for (skill, rows) in REQUIRES {
+            assert!(BUILTIN.iter().any(|(n, _)| n == skill), "requires: {skill} is not a built-in skill");
+            assert!(!rows.is_empty() && REQUIRES.iter().filter(|(n, _)| n == skill).count() == 1, "requires: {skill}");
+        }
+        let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            requires(&names(&["typography", "video-editing"])),
+            [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill].map(|id| (id, vec!["video-editing"]))
+        );
+        assert!(requires(&names(&["typography", "social-formats"])).is_empty());
+    }
+
     #[test]
     fn every_built_in_skill_is_valid() {
         let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)

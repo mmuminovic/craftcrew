@@ -1331,6 +1331,34 @@ before it is still to move over: `media_info`'s own, § Media info and posters).
   "worked" while the row is still not `ok` is an error. A failed step changes nothing and gives the
   installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
   once and prints the steps as they happen.
+- **Settings › Media tools** (desktop app, `crates/ui-egui/src/media_tools_view.rs`,
+  `MediaToolsState`; the Settings screen only calls `media_tools_view::show`). A row per registry
+  row: what it is for, its state (Installed, Missing, Too old, Incomplete, Could not be checked;
+  an optional one that is missing reads "Not installed"), the version and path found, what an
+  incomplete one lacks, and **Install**, whose hover says the exact command, its size and that
+  nothing runs before the user confirms. **Install all missing (N)** takes every row that is not
+  `ok` and has something to run. Both first ask `deps.prepare` and show the answer in the group:
+  the steps, "CraftCrew will run exactly this:" with each command as text that can be selected, the
+  size, whether a terminal window or the administrator password comes into it, and the plan's
+  warnings; only **Install now** sends `deps.install` (on a connection of its own that waits up to
+  two hours, `DaemonLink::call_patiently`; the steps arrive as `Push::Dep` over the link's
+  connection and are shown beside a spinner: "Installing FFmpeg (full build): … (step 2 of 3)").
+  Each row then says how it went: "Installed.", that a terminal window is open, or the
+  installer's error as text that can be selected with the log's path. **Check again** is
+  `deps.check`. The requests are `Action::Deps(DepsCall)` and the answers `LinkEvent::Deps(DepsEvent)`.
+  The sample state (`--demo`) shows its own rows and their plan and installs nothing.
+- **A message that needs what is missing.** `skills::REQUIRES` (beside `COMPANIONS`) says which
+  built-in skills need which registry rows: `video-editing` needs `ffmpeg`, `python` and
+  `ffmpeg-skill` (a test holds the table to the skills whose `SKILL.md` names `media_run`).
+  `sessions.send` looks at the message's skills (or the session's) and its template's: when a row
+  they need is `missing` or `too_old` (`deps::lacking_for`), the answer says so in `warnings`
+  ("the skill video-editing needs the media tools, and on this computer … is missing: … Install
+  it in Settings › Media tools, or with `craftcrew deps install …`") and lists the rows in
+  `SessionSent.missing_deps`, before the task's agent starts. The message is still sent (the user
+  may want the plan, and the agent is told the same by the hub); a `talk` message is not warned
+  about. The CLI prints the warning on stderr; the desktop app shows it above the chat with an
+  **Install** action (`media_tools_view::session_note`) that opens the confirmation in Settings ›
+  Media tools.
 - **The user's own copy of the tool pack.** `[media] skill_dir` in `config.toml` (or
   `CRAFTCREW_FFMPEG_SKILL`) names a folder used instead of the pinned copy, e.g.
   `~/.claude/skills/ffmpeg-skill`; CraftCrew only reads it. A folder without `mcp/server.py` reads

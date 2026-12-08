@@ -925,6 +925,7 @@ fn conversation(
         ui.add_space(4.0);
         ui.label(kit::text(text, font::small(), if *ok { t.ok } else { t.danger_text }));
     }
+    crate::media_tools_view::session_note(ui, state, &summary.id, actions);
     ui.add_space(8.0);
     // What the agent waits for stays in sight at the bottom of the chat, however long it is.
     let pending: Vec<ApprovalInfo> = view.pending().into_iter().cloned().collect();
