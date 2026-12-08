@@ -4,7 +4,7 @@
 //! (`ui: true`); it is stored with `source = "cli"` and replaced by the app's own
 //! `engine.commands` at the first connection (`crate::commands`).
 //!
-//! The CLI runs as `<app>-cli mcp` with [`official::headless_args`] (VectorCraft `--headless`,
+//! The CLI runs as `<app>-cli mcp` with [`official::headless_args_at`] (VectorCraft `--headless`,
 //! else it looks for the app on 7979), held to a scratch folder
 //! (`~/.craftcrew/cache/headless-probe/<app>-<version>/`, deleted afterwards) that is also its
 //! `HOME` and profile folder. The list comes the way [`headless_list`] says. Each step may take
@@ -73,7 +73,7 @@ pub fn read_and_store(d: &Daemon, app: CraftApp, cli: &Path, version: &str) -> R
 /// folder under the cache (deleted afterwards), not stored.
 pub fn read(d: &Daemon, app: CraftApp, cli: &Path, version: &str) -> Result<Capabilities, String> {
     let scratch = d.paths.dir(Dir::Cache).join("headless-probe").join(format!("{app}-{version}"));
-    let result = fetch_headless(app, cli, &scratch).map(|(commands, tools)| {
+    let result = fetch_headless(app, cli, version, &scratch).map(|(commands, tools)| {
         let tools: Vec<Value> = tools.iter().map(official::classified).collect();
         log::info!(
             "{} {version}: read {} commands and {} official tools headless from {app}-cli",
@@ -100,14 +100,14 @@ pub fn read(d: &Daemon, app: CraftApp, cli: &Path, version: &str) -> Result<Capa
 
 /// The command list (as `engine.commands` gives it) and the official MCP's tools of `cli`,
 /// run headless in `scratch`.
-pub fn fetch_headless(app: CraftApp, cli: &Path, scratch: &Path) -> Result<(Value, Vec<Value>), String> {
+pub fn fetch_headless(app: CraftApp, cli: &Path, version: &str, scratch: &Path) -> Result<(Value, Vec<Value>), String> {
     let files = scratch.join("files");
     std::fs::create_dir_all(&files).map_err(|e| format!("{}: {e}", files.display()))?;
     let envs = probe_env(scratch);
     for (_, dir) in &envs {
         std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
     }
-    let args = official::headless_args(app, &files);
+    let args = official::headless_args_at(app, Some(version), &files, &files);
     let mut client = StdioClient::start(cli, &args, &envs, STEP_TIMEOUT).map_err(|e| format!("{app}-cli mcp: {e}"))?;
     let tools = client.list_tools().map_err(|e| format!("{app}-cli mcp: tools/list: {e}"))?;
     let text = match headless_list(app) {

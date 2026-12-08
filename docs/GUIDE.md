@@ -3,7 +3,7 @@
 ## 1. What CraftCrew is for
 
 CraftCrew is one place from which you get work done in the official **ArtCraft apps** —
-VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft and MaterialCraft — by AI agents.
+VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft and AniCraft — by AI agents.
 
 You describe what you want ("make a poster: a logo in VectorCraft, the photo in PhotoCraft, export a
 PNG"), pick the apps, and CraftCrew starts **Claude Code**, **Codex** or **Gemini** for you. The agent works
@@ -391,12 +391,17 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
 ### 6.6 Transfers
 
 A transfer exports the active document of one app to `~/CraftCrew/exchange/` and places it into
-(or opens it in) another app. *Without AI* uses the apps' own commands; if a step cannot be done
-that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
-screenshot of the target.
+(or opens it in) another app; it can also start from a file (one a task made, fetched or
+generated), which is copied there first. *Without AI* uses the apps' own commands; if a step
+cannot be done that way (a format the app does not export, a command its version lacks), an
+agent does it. Every transfer is a task with a screenshot of the target. An agent has the same
+as its `transfer` tool: `from_app` and `format`, or `from_file` for a file inside `~/CraftCrew`
+or the task's material.
 
 **Placing an image into PhotoCraft.** With its window, PhotoCraft refuses the Place commands
-(Place Embedded, Place Linked) under automation, so an image is placed in three calls: `app.open
+(Place Embedded, Place Linked) under automation. A transfer with *place* does it without AI
+(and without asking about the close, since the document it closes is the one it opened): the
+image lands centred in the active document as a new layer. By hand it is three calls: `app.open
 {path}` opens it as a document of its own; `layer.copyToDocument {document: <the target's index>,
 source: <the opened image's index>, center: true}` (or `at: [x, y]`) copies it into the target as
 a new layer; `file.close {document: <the opened image's index>, save: "discard"}` closes the
@@ -1388,6 +1393,7 @@ craftcrew config set max_turns 100
 | A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |
 | "VectorCraft reads files only below …" | The material folder is outside the app's read root; add it to `apps.vectorcraft.automation_read_roots` or move the material. |
 | `craftcrew run --agent both`: "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
+| An app's card says "CLI 0.20.1, app 0.22.0" | The app was updated outside CraftCrew and its CLI stayed behind, so agents miss the app's official tools. Press **Install matching CLI** on the card (or **Install matching** on the Updates screen), or run `craftcrew install-cli <app>`. |
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |

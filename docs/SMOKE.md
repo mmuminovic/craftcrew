@@ -822,6 +822,21 @@ agents work in `pdfcraft-cli mcp`, in the task folder.
    AI exists for PdfCraft.
 5. `ps` must show no `PdfCraft.app` process during or after these steps.
 
+**AniCraft (headless only; added 2026-12-08, not run yet).** CraftCrew never starts AniCraft's
+window; agents work in `anicraft-cli mcp` from the app's own bundle, in the task folder. Tests
+cover it only with `fake-craft`; no command of the real CLI has been run.
+1. `craftcrew apps` lists AniCraft with its version and the CLI of the same version (0.2.1 here).
+2. `craftcrew apps start anicraft` must refuse: `AniCraft works without its window: agents use
+   anicraft-cli in the task's folder …`.
+3. `craftcrew app anicraft commands | head -1` reads the list headless (`anicraft_commands`) and
+   stores it; `<S>/h/logs/daemon.log` has the number of commands and the five tools.
+4. A task with `--apps anicraft` that draws a shape, exports a GIF into its folder and takes a
+   screenshot: the GIF and `screenshots/NN-anicraft.png` are there, and the log's line "headless
+   AniCraft" shows `mcp` alone for 0.2 and `mcp --automation-read-root … --automation-write-root …`
+   from 0.3 (whose `mcp` exits with code 2 without them).
+5. The same export again: the app refuses until `confirm: true`; with it, Standard asks first.
+6. `ps` must show no `AniCraft.app` process during or after these steps.
+
 **At the end:**
 - Quit what the check started: `craftcrew apps stop --started --force`; only these scratch
   instances, with new documents.

@@ -337,6 +337,7 @@ fn pushes_reach_subscribed_clients() {
             control_port: None,
             channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,

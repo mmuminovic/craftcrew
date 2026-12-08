@@ -54,6 +54,109 @@ struct Document {
     commands: Vec<Value>,
     ui_events: Vec<Value>,
     screenshots: u64,
+    /// PhotoCraft's open documents, one tab each (`ui.inspect` › `session`), for the commands
+    /// that name a document by its index: `layer.copyToDocument`, `document.activate`,
+    /// `file.close {document}`. `None` until first asked: it starts with the one document.
+    tabs: Option<Tabs>,
+}
+
+/// PhotoCraft's tabs: the documents and the index of the active one.
+#[derive(Debug)]
+struct Tabs {
+    documents: Vec<Tab>,
+    active: usize,
+}
+
+#[derive(Debug)]
+struct Tab {
+    name: String,
+    path: Option<String>,
+    layers: Vec<String>,
+    dirty: bool,
+}
+
+impl Tab {
+    fn of(path: Option<&str>, name: &str) -> Self {
+        let name = path.and_then(|p| std::path::Path::new(p).file_name()).map_or_else(|| name.to_owned(), |n| n.to_string_lossy().into_owned());
+        Self { name, path: path.map(str::to_owned), layers: vec!["Background".to_owned()], dirty: false }
+    }
+}
+
+impl Document {
+    fn tabs(&mut self) -> &mut Tabs {
+        let path = self.path.clone();
+        self.tabs
+            .get_or_insert_with(|| Tabs { documents: if no_document() { Vec::new() } else { vec![Tab::of(path.as_deref(), "Untitled")] }, active: 0 })
+    }
+}
+
+impl Tabs {
+    fn open(&mut self, tab: Tab) {
+        self.documents.push(tab);
+        self.active = self.documents.len() - 1;
+    }
+
+    /// The index a command names (`key`), the active one without it. An error as the app's.
+    fn index(&self, command: &str, params: &Value, key: &str) -> Result<usize, String> {
+        let index = match params.get(key) {
+            None | Some(Value::Null) => self.active,
+            Some(v) => v.as_u64().ok_or_else(|| format!("invalid parameters for `{command}`: `{key}` is a document's index"))? as usize,
+        };
+        if index >= self.documents.len() {
+            return Err(format!("invalid parameters for `{command}`: no document at index {index} ({} open)", self.documents.len()));
+        }
+        Ok(index)
+    }
+
+    /// The commands that name documents. `None`: not one of them.
+    fn command(&mut self, command: &str, params: &Value) -> Option<Result<Value, String>> {
+        Some(match command {
+            "file.new" => {
+                let n = self.documents.len() + 1;
+                self.open(Tab::of(None, &format!("Untitled-{n}")));
+                Ok(json!({"document": self.active}))
+            }
+            "layer.copyToDocument" => (|| {
+                if params.get("document").is_none() {
+                    return Err(format!("invalid parameters for `{command}`: missing `document`"));
+                }
+                let (to, from) = (self.index(command, params, "document")?, self.index(command, params, "source")?);
+                if to == from {
+                    return Err(format!("invalid parameters for `{command}`: the destination is the source document"));
+                }
+                let copied: Vec<String> = match self.documents.get(from) {
+                    Some(source) => source.layers.iter().map(|l| format!("{l} of {}", source.name)).collect(),
+                    None => Vec::new(),
+                };
+                if let Some(target) = self.documents.get_mut(to) {
+                    target.layers.extend(copied.iter().cloned());
+                    target.dirty = true;
+                }
+                Ok(json!({"layers": copied, "document": to, "center": params.get("center"), "at": params.get("at")}))
+            })(),
+            "document.activate" => self.index(command, params, "document").map(|index| {
+                self.active = index;
+                json!({"document": index})
+            }),
+            "file.close" => self.index(command, params, "document").map(|index| {
+                self.documents.remove(index);
+                if index < self.active || self.active >= self.documents.len() {
+                    self.active = self.active.saturating_sub(1);
+                }
+                Value::Null
+            }),
+            _ => return None,
+        })
+    }
+
+    fn inspect(&self) -> Value {
+        let documents: Vec<Value> = self
+            .documents
+            .iter()
+            .map(|d| json!({"name": d.name, "path": d.path, "dirty": d.dirty, "layers": d.layers, "width": 1920, "height": 1080}))
+            .collect();
+        json!({"active": self.active, "documents": documents})
+    }
 }
 
 struct Shared {
@@ -274,6 +377,12 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
             (true, "engine.execute" | "engine.commands" | "app.quit" | "app.open" | "app.save" | "app.export") => format!("{method} "),
             _ => method,
         };
+        // `FAKE_STARTING_MS`: the channel listens before the app is ready, and every request is
+        // answered like this until it is (the apps' own words).
+        if starting_for().is_some() {
+            send(json!({"id": id, "ok": false, "error": format!("{} is still starting; send the request again", shared.app().display_name())}))?;
+            continue;
+        }
         let quit_command = matches!(method.as_str(), "engine.execute" | "ui.menu.invoke")
             && matches!(params.get("command").or_else(|| params.get("id")).and_then(Value::as_str), Some("app.quit" | "ui.quit"));
         if method == "app.quit" || quit_command {
@@ -293,6 +402,15 @@ fn serve_connection(shared: &Shared, conn: u64, stream: TcpStream) -> std::io::R
         };
         send(reply)?;
     }
+}
+
+/// `FAKE_STARTING_MS=<ms>`: how much longer the app is "still starting", counted from when this
+/// process first looked (its start). `None`: it is ready.
+fn starting_for() -> Option<Duration> {
+    static BEGAN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let began = *BEGAN.get_or_init(std::time::Instant::now);
+    let whole = Duration::from_millis(std::env::var("FAKE_STARTING_MS").ok()?.trim().parse().ok()?);
+    whole.checked_sub(began.elapsed()).filter(|left| !left.is_zero())
 }
 
 fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, String> {
@@ -367,6 +485,10 @@ fn app_method(shared: &Shared, method: &str, params: &Value) -> Result<Value, St
     let mut doc = shared.doc();
     let target = match (method, &path) {
         ("app.open", Some(p)) => {
+            // PhotoCraft: one more tab, the active one from now on.
+            if shared.app() == CraftApp::PhotoCraft {
+                doc.tabs().open(Tab::of(Some(p), "Untitled"));
+            }
             doc.path = Some(p.clone());
             doc.dirty = false;
             None
@@ -426,6 +548,8 @@ fn perform(shared: &Shared, command: &str, params: &Value, write: bool) -> Resul
     let batch = if writes { batch_export(shared, command, params)? } else { None };
     let mut doc = shared.doc();
     doc.commands.push(json!({"command": command, "params": params}));
+    // PhotoCraft's commands on a document named by its index: what they answer is added below.
+    let tabs = if shared.app() == CraftApp::PhotoCraft { doc.tabs().command(command, params).transpose()? } else { None };
     if let Some(files) = batch {
         return Ok((content, json!({"command": command, "executed": doc.commands.len(), "files": files, "warnings": []})));
     }
@@ -446,6 +570,9 @@ fn perform(shared: &Shared, command: &str, params: &Value, write: bool) -> Resul
     let mut result = json!({"command": command, "executed": doc.commands.len()});
     if let (Some(obj), Some(p)) = (result.as_object_mut(), written.or(path)) {
         obj.insert("path".into(), Value::String(p));
+    }
+    if let (Some(obj), Some(Value::Object(more))) = (result.as_object_mut(), tabs) {
+        obj.extend(more);
     }
     Ok((content, result))
 }
@@ -486,13 +613,14 @@ fn no_document() -> bool {
 }
 
 fn inspect(shared: &Shared) -> Value {
-    let doc = shared.doc();
+    let mut doc = shared.doc();
+    let session = (shared.app() == CraftApp::PhotoCraft).then(|| doc.tabs().inspect());
     let title = doc
         .path
         .as_deref()
         .and_then(|p| std::path::Path::new(p).file_name())
         .map_or_else(|| "Untitled".to_owned(), |n| n.to_string_lossy().into_owned());
-    json!({
+    let mut reply = json!({
         "app": shared.app(),
         "version": shared.config.version,
         "fake": true,
@@ -503,7 +631,11 @@ fn inspect(shared: &Shared) -> Value {
         "document": {"path": doc.path, "dirty": doc.dirty, "commands": doc.commands},
         "uiEvents": doc.ui_events,
         "screenshots": doc.screenshots,
-    })
+    });
+    if let (Some(obj), Some(session)) = (reply.as_object_mut(), session) {
+        obj.insert("session".into(), session);
+    }
+    reply
 }
 
 /// `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs instead of

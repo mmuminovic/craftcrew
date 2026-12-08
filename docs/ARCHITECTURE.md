@@ -2,7 +2,7 @@
 
 CraftCrew is a local program, written in **Rust**, from which the user drives the **official
 ArtCraft apps** (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft,
-SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft)
+SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft, AniCraft)
 installed from DMGs. The user writes a prompt, and **Claude Code** and **Codex**, through the
 user's monthly subscription, work directly in the apps: they run commands, click, take
 screenshots, transfer files from one app to another and run recipes (combinations across
@@ -158,6 +158,11 @@ You → craftcrew (window) / craftcrew (terminal)
   the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
   descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
   permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **An app's status is read once per call.** Reading it costs a process list, the app's
+  `Info.plist`, a connection with `ui.inspect` and a look at who listens on its port, and one hub
+  call used to ask up to four times. The daemon keeps each app's status for 1.5 s
+  (`app_calls::status`) and drops it when CraftCrew starts, stops, restarts or installs the app,
+  when a setting changes and when a request does not reach the app.
 - **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
   for one reply. The control client starts it without waiting and follows it by asking
   (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a
@@ -396,8 +401,9 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   app's release; without it "Both" is disabled with an explanation. `craftcrew recipe pick <id> <step>`
   opens the chosen step's result (`result.*` from its folder) as a new document in the app with
   a window.
-- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`; PdfCraft once it is
-  added): an app whose window's channel has nothing an agent can use is always used through its
+- **Apps used only headless** (`CraftApp::works_headless()` in `craftcrew-proto`: PdfCraft, and
+  AniCraft, whose CLI is in the app's bundle and whose tools are `anicraft_run`,
+  `anicraft_commands`, `anicraft_document` and `anicraft_render`): an app whose window's channel has nothing an agent can use is always used through its
   task's headless session, in every task, as "Both" uses the others: the hub never starts or
   restarts its window (`HubBackend::headless_app`), `apps_list` shows it as `"headless": true`,
   `transfer` to or from it is refused with "export into the task folder and open it with its
@@ -417,7 +423,21 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   and is logged as an event, and at the end a screenshot of the target is taken into
   `tasks/<id>/screenshots/`. A given name (`--name`) that already exists is risky (saving over an
   existing file, also inside `~/CraftCrew`).
-- `--with-agent`, or a step the app can't do without AI (e.g. placing into PhotoCraft, a format
+- **From a file:** the IPC `transfer {file, to, as}` and the hub tool's `from_file` start from a
+  file instead of an app's document: it is copied into `exchange/` as `<name>-<time>.<ext>` and
+  placed or opened. The hub takes only a file inside the workspace or the task's material folders
+  (links resolved; a path relative to the task folder is allowed), and refuses in a read-only task
+  before anything is copied.
+- **Placing into PhotoCraft**, whose automation refuses the Place commands, is a plan of six
+  requests (`craftcrew_craft::adapters`): `ui.inspect` (the active document is the target),
+  `app.open {path}`, `ui.inspect` again (the active one must now be that file: its index is the
+  source, and the target's moves up if the new tab landed before it), `layer.copyToDocument
+  {document, source, center: true}`, `document.activate {document}` where the version has it, and
+  `file.close {document: <source>, save: "discard"}`. The close is of the plan's own, unchanged
+  document, so it is decided as a change and nobody is asked. When the file did not open as a
+  document of its own, or another document is active than the one just opened, nothing is copied
+  and nothing closed. A PhotoCraft without `layer.copyToDocument` cannot place: an agent does it.
+- `--with-agent`, or a step the app can't do without AI (a format
   it doesn't export, a command that version doesn't have), gives a "one agent for all" agent
   task for both apps, with transfer instructions and checking with screenshots. When this only
   becomes known during the work, the transfer ends as failed and the agent continues it
@@ -2152,7 +2172,7 @@ daemon --stop` waits for that. Tests shorten the times with `CRAFTCREW_IDLE_QUIT
 pub enum AgentKind { Claude, Codex, Gemini }   // "claude" | "codex" | "gemini" (CLI `agy`); is_extra(): Gemini
 pub enum PermissionMode { Read, Standard, Auto, Dangerous }
 pub enum TaskState { Queued, Running, WaitingApproval, Done, Failed, Limited, Cancelled }
-pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft }   // group(), works_headless()
+pub enum CraftApp { VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft, AniCraft }   // group(), works_headless()
 pub enum TtsProvider { Edge, ElevenLabs }   // tts.rs, with TtsVoice, TtsLanguage, Narrator, WordTiming
 
 // ipc.rs: where CraftCrew runs, which picks the package of an official release

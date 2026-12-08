@@ -182,11 +182,11 @@ fn photocraft_commands_over_its_token() {
     s.ok(&["apps", "start", "photocraft"]);
     let out = s.ok(&["app", "photocraft", "commands", "--filter", "file.close"]);
     let expected = "\
-PhotoCraft 0.7.0: 3 of 12 commands (filter \"file.close\"; read 0, modify 0, risky 3)";
+PhotoCraft 0.7.0: 3 of 14 commands (filter \"file.close\"; read 0, modify 0, risky 3)";
     assert!(out.starts_with(expected), "{out}");
     assert!(out.contains("risky    file.closeOthers  Close Others — drops unsaved changes: does not ask through engine.execute\n"), "{out}");
     // `--refresh` reads it again from the running app.
-    assert!(s.ok(&["app", "photocraft", "commands", "--refresh"]).starts_with("PhotoCraft 0.7.0: 12 commands"));
+    assert!(s.ok(&["app", "photocraft", "commands", "--refresh"]).starts_with("PhotoCraft 0.7.0: 14 commands"));
     s.ok(&["apps", "stop", "photocraft"]);
 }
 

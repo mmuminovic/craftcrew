@@ -361,16 +361,17 @@ impl Official {
 /// Official tools that run a command of the app by id: decided as that command. (The names the
 /// installed CLIs use: `command_run` and `run_command` in most, `execute` in CADCraft, DesignCraft,
 /// SolidCraft, SoundCraft and WordCraft, `execute_command` in EffectCraft and GridCraft,
-/// `ui_menu_invoke` in MaterialCraft, PhotoCraft and TextureCraft.)
-const COMMAND_TOOLS: &[&str] = &["command_run", "run_command", "invoke_menu", "ui_menu_invoke", "command", "exec", "execute", "execute_command"];
+/// `ui_menu_invoke` in MaterialCraft, PhotoCraft and TextureCraft, `anicraft_run` in AniCraft.)
+const COMMAND_TOOLS: &[&str] =
+    &["command_run", "run_command", "invoke_menu", "ui_menu_invoke", "command", "exec", "execute", "execute_command", "anicraft_run"];
 /// Official tools that run several commands: decided step by step.
-const BATCH_TOOLS: &[&str] = &["command_batch", "batch"];
+const BATCH_TOOLS: &[&str] = &["command_batch", "batch", "anicraft_run_script"];
 /// Official tools that call any channel method: decided as that method (`ui_control` is
 /// FilmCraft's, `control_call` PhotoCraft's).
 const CHANNEL_TOOLS: &[&str] = &["ui_control", "control_call"];
 
 /// Official tools that list the app's commands: `app_commands` answers the same.
-const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "describe_command", "menu_list"];
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "describe_command", "menu_list", "anicraft_commands"];
 /// Words in the name of an official tool that gives real input to the window (or looks at it):
 /// what `app_ui`, `app_inspect` and `app_screenshot` do.
 const INPUT_WORDS: &[&str] = &["ui", "pointer", "key", "click", "drag", "type", "ime", "dialog", "menu", "screenshot", "gesture"];
@@ -669,12 +670,13 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "out": {"type": "string", "description": "The folder for the results under the results folder (a name: letters, digits, - and _); default: converted, resized, developed or actions."}}),
                    &["op", "inputs"]),
                "annotations": {"readOnlyHint": false}}),
-        json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
+        json!({"name": "transfer", "description": "Move the active document of one app (from_app), or a file (from_file: a picture you fetched, generated or made), into another app in one step. A document is exported into ~/CraftCrew/exchange as `<document>-<time>.<format>` and a file is copied there (a new file, never over another); then it is placed into the destination's active document (as: place) or opened there as a new document (as: open). Returns the file and a screenshot of the destination. Placing a picture into a PhotoCraft document goes this way. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
-                   "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
+                   "from_file": {"type": "string", "description": "Instead of from_app: a file inside ~/CraftCrew or the task's material (absolute, or relative to the task folder). Its extension is the format."},
+                   "format": {"type": "string", "description": "With from_app: the export format, as the source app names it (png, jpg, svg, pdf, …)."},
                    "as": {"type": "string", "enum": ["place", "open"]},
                    "name": {"type": "string", "description": "A file name in exchange instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
-                   &["from_app", "to_app", "format", "as"])}),
+                   &["to_app", "as"])}),
     ]
     .into_iter()
     .chain(crate::media::definitions())
@@ -1011,6 +1013,13 @@ impl Hub {
                 };
                 let definition = tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(tool.as_str()));
                 let Some(definition) = definition else {
+                    // A tool that works only headless is not offered with the window: say what is.
+                    if let Some(instead) = craftcrew_craft::capabilities::headless_only_tool(app, &tool) {
+                        return Err(format!(
+                            "{app}__{tool} works only in a headless task, not with {}'s window; nothing was sent. Instead: {instead}.",
+                            app.display_name()
+                        ));
+                    }
                     return Err(format!("{}'s official MCP server has no tool `{tool}` (app_tools lists them)", app.display_name()));
                 };
                 // Decided as what it does on the channel, where that is known.
@@ -1040,7 +1049,19 @@ impl Hub {
                 let result = backend.official_call(app, &tool, &arguments)?;
                 Ok(self.bounded_result(backend, app, &tool, result))
             }
-            HubCall::Transfer(t) => {
+            HubCall::Transfer(mut t) => {
+                // A file is read only from where the task may read: the workspace and its material.
+                if let Some(file) = &t.file {
+                    if backend.mode(t.to) == PermissionMode::Read {
+                        return Err(format!(
+                            "A transfer changes {}'s document; this task is read only (permission mode \"Read only\"). Tell the user.",
+                            t.to.display_name()
+                        ));
+                    }
+                    let mut roots = vec![self.task.workspace.clone()];
+                    roots.extend(backend.material_folders());
+                    t.file = Some(transfer_source(Path::new(file), &roots)?.display().to_string());
+                }
                 let done = crate::transfer::run(self, backend, &t).map_err(|e| e.to_string())?;
                 let mut result = json_text(&json!({
                     "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_text(&t),
@@ -1449,11 +1470,23 @@ impl Hub {
                     Ok(app)
                 };
                 let as_ = need("as")?.parse::<craftcrew_proto::TransferAs>().map_err(|e| e.to_string())?;
+                // One source: an app's active document, or a file (checked where it is run).
+                let file = text("from_file").map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
+                let (from, file, format) = match (args.get("from_app").is_some_and(|v| !v.is_null()), file) {
+                    (true, Some(_)) => return Err("`transfer` takes `from_app` or `from_file`, not both".into()),
+                    (false, None) => return Err("`transfer` needs a source: `from_app` (its active document) or `from_file` (a file)".into()),
+                    (true, None) => (Some(mine("from_app")?), None, need("format")?),
+                    (false, Some(file)) => {
+                        let path = Path::new(&file);
+                        let path = if path.is_absolute() { path.to_path_buf() } else { self.task.workdir.join(path) };
+                        (None, Some(path.display().to_string()), String::new())
+                    }
+                };
                 HubCall::Transfer(craftcrew_proto::ipc::TransferRequest {
-                    from: Some(mine("from_app")?),
-                    file: None,
+                    from,
+                    file,
                     to: mine("to_app")?,
-                    format: need("format")?,
+                    format,
                     as_,
                     name: text("name").filter(|n| !n.trim().is_empty()),
                     with_agent: false,
@@ -1855,6 +1888,32 @@ impl Hub {
         self.settle(backend, app, key, params, self.policy.input_over_dialog(mode, app, &dialog))
     }
 
+    /// EffectCraft's `renderQueue.render` names no file: it writes what the queue's items say, so
+    /// by the call alone it is risky ("render outputs are not checked"). Here they are checked:
+    /// the queue is read, and when every item has an output and each is inside the task's own
+    /// folders, the render is decided as a change (Standard does not ask, Auto does not refuse).
+    /// `None`: not that command, a mode where it makes no difference, or not every output is
+    /// known to be there; the call is then decided as it always was.
+    fn render_in_the_task(&self, backend: &mut dyn HubBackend, app: CraftApp, key: &str) -> Option<Classification> {
+        if app != CraftApp::EffectCraft || key != "renderQueue.render" {
+            return None;
+        }
+        if !matches!(backend.mode(app), PermissionMode::Standard | PermissionMode::Auto) {
+            return None;
+        }
+        let queue = backend.call(app, "engine.execute", json!({"command": "renderQueue.list", "params": {}}), true).ok()?;
+        let outputs = queue_outputs(&queue)?;
+        let task = &self.task;
+        let mut own = vec![task.workdir.clone(), task.results.clone(), task.assets.clone(), task.exchange.clone()];
+        own.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
+        let own: Vec<PathBuf> = own.iter().map(|dir| crate::policy::resolve(&crate::policy::lexical(dir))).collect();
+        let inside = |path: &PathBuf| {
+            let real = crate::policy::resolve(&crate::policy::lexical(path));
+            path.is_absolute() && own.iter().any(|dir| real.starts_with(dir))
+        };
+        outputs.iter().all(inside).then_some(Classification { kind: CommandKind::Modify, risk: None, note: None })
+    }
+
     /// The folders inside the workspace an allowed call writes into, made before it is sent: an
     /// app does not make them, and "no such folder" was the most common failed call.
     fn make_folders(&self, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) {
@@ -1887,6 +1946,9 @@ impl Hub {
         let list = if crate::policy::batch_steps(step_params).is_empty() { None } else { backend.commands(app, None).ok() };
         let steps = |id: &str| list.as_ref().and_then(|l| l.commands.iter().find(|c| c.id == id)).map(Classification::from);
         self.input_guard(backend, app, key, step_params)?;
+        // A render whose every output is in the task's own folders is a plain change.
+        let checked = self.render_in_the_task(backend, app, key);
+        let class = checked.as_ref().or(class);
         let read_only = match self.policy.decide_with(mode, app, &call, class, &steps) {
             Decision::Allow => {
                 let kind = class.map_or_else(|| craftcrew_craft::capabilities::classify(app, key).kind, |c| c.kind);
@@ -2494,6 +2556,35 @@ fn outline(value: &Value) -> Value {
     size(value, 2)
 }
 
+/// The file a `transfer` starts from, with links resolved: an existing file inside one of `roots`
+/// (the workspace, the task's material). The error says which it is not.
+fn transfer_source(file: &Path, roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let real = file.canonicalize().map_err(|_| format!("{}: there is no such file", file.display()))?;
+    if !real.is_file() {
+        return Err(format!("{}: not a file (a transfer moves one file)", file.display()));
+    }
+    let roots: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+    if !roots.iter().any(|r| real.starts_with(r)) {
+        return Err(format!(
+            "{} is outside ~/CraftCrew and this task's material: `transfer` reads only files there. Copy it into the task folder first (fetch_file for a link).",
+            file.display()
+        ));
+    }
+    Ok(real)
+}
+
+/// The output file of every item of a render queue (`renderQueue.list`: `{items: [{output, …}]}`;
+/// also a bare list, and `queue` / `renderQueue` for `items`, `path` / `outputPath` / `file` for
+/// `output`). `None`: no items, or an item without an output: what the render writes is not known.
+fn queue_outputs(queue: &Value) -> Option<Vec<PathBuf>> {
+    let items = ["items", "queue", "renderQueue"].iter().find_map(|k| queue.get(*k).and_then(Value::as_array)).or_else(|| queue.as_array())?;
+    if items.is_empty() {
+        return None;
+    }
+    let output = |item: &Value| ["output", "path", "outputPath", "file"].iter().find_map(|k| item.get(*k).and_then(Value::as_str)).map(PathBuf::from);
+    items.iter().map(output).collect()
+}
+
 /// JSON on one line: for long answers, where indentation would only cost the model.
 fn compact_text(v: &Value) -> ToolResult {
     ToolResult::text(v.to_string())
@@ -2724,6 +2815,24 @@ mod tests {
                 .contains("PhotoCraft is not one of this task's apps")
         );
         assert!(hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "x"})).is_err());
+        // A file instead of an app's document: one source, a relative path from the task folder.
+        let file = |args: Value| match hub.parse("transfer", &args) {
+            Ok(HubCall::Transfer(t)) => Ok((t.from, t.file, t.format)),
+            Ok(_) => Err("not a transfer".to_owned()),
+            Err(e) => Err(e),
+        };
+        assert_eq!(
+            file(json!({"from_file": "assets/references/hero.png", "to_app": "vectorcraft", "as": "place"})),
+            Ok((None, Some("/w/tasks/t/assets/references/hero.png".to_owned()), String::new()))
+        );
+        assert_eq!(file(json!({"from_file": "/w/x.svg", "to_app": "vectorcraft", "as": "open"})).unwrap().1.as_deref(), Some("/w/x.svg"));
+        assert!(
+            file(json!({"from_file": "/w/x.svg", "from_app": "vectorcraft", "format": "svg", "to_app": "vectorcraft", "as": "open"}))
+                .unwrap_err()
+                .contains("not both")
+        );
+        assert!(file(json!({"to_app": "vectorcraft", "as": "open"})).unwrap_err().contains("needs a source"));
+        assert!(file(json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "as": "open"})).unwrap_err().contains("`format`"));
         assert!(matches!(
             hub.parse("transfer", &json!({"from_app": "vectorcraft", "to_app": "vectorcraft", "format": "png", "as": "open", "name": " "})).unwrap(),
             HubCall::Transfer(t) if t.name.is_none() && t.as_ == craftcrew_proto::TransferAs::Open
@@ -2823,6 +2932,7 @@ mod tests {
                 control_port: None,
                 channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
                 cli_version: Some("1.0.0".into()),
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: false,
                 source: craftcrew_proto::AppSource::Release,
@@ -2932,6 +3042,7 @@ mod tests {
                 control_port: Some(7979),
                 channel: craftcrew_proto::ipc::ChannelState::Responds,
                 cli_version: Some("1.0.0".into()),
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: true,
                 source: craftcrew_proto::AppSource::Release,
@@ -3331,6 +3442,57 @@ mod tests {
         dangerous.reply = Some(json!({"dialog": "saveChanges"}));
         assert!(!hub.call(&mut dangerous, "app_ui", &click).is_error);
         assert_eq!(methods(&dangerous), ["ui.click"], "nothing is checked in Dangerous");
+    }
+
+    /// An EffectCraft render writes what its queue says. With every output in the task's own
+    /// folders it is a change like an export there; with one elsewhere, or a queue that does not
+    /// say, it is asked about (Standard) or refused (Auto) as before.
+    #[test]
+    fn a_render_into_the_tasks_folders_is_not_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let workdir = tmp.path().join("CraftCrew/tasks/t");
+        std::fs::create_dir_all(&workdir).unwrap();
+        let mut t = task(&[CraftApp::EffectCraft], &workdir);
+        t.workspace = tmp.path().join("CraftCrew");
+        let hub = Hub::new(t);
+        let render = json!({"app": "effectcraft", "command": "renderQueue.render", "params": {}});
+        let methods = |b: &Recording| b.sent.iter().map(|(m, p)| p["command"].as_str().unwrap_or(m).to_owned()).collect::<Vec<_>>();
+        let inside = json!({"rendering": false, "items": [
+            {"index": 1, "output": workdir.join("renders/spot.mp4"), "status": "queued"},
+            {"index": 2, "output": workdir.join("renders/spot-alpha.mov"), "status": "queued"}]});
+        let outside = json!({"items": [{"index": 1, "output": workdir.join("a.mp4")}, {"index": 2, "output": tmp.path().join("Desktop/b.mp4")}]});
+
+        for mode in [PermissionMode::Standard, PermissionMode::Auto] {
+            let mut backend = Recording::new(mode);
+            backend.reply = Some(inside.clone());
+            let r = hub.call(&mut backend, "app_execute", &render);
+            assert!(!r.is_error, "{mode}: {:?}", texts(&r));
+            assert!(backend.asked.is_empty(), "{mode}");
+            assert_eq!(methods(&backend), ["renderQueue.list", "renderQueue.render"], "{mode}");
+        }
+        // One output outside the task's folders; no items; an item that names no file; a link out.
+        std::os::unix::fs::symlink(tmp.path(), workdir.join("out")).unwrap();
+        let linked = json!({"items": [{"output": workdir.join("out/b.mp4")}]});
+        for queue in [outside, json!({"items": []}), json!({"items": [{"index": 1, "status": "queued"}]}), json!({"ok": true}), linked] {
+            let mut backend = Recording::new(PermissionMode::Standard);
+            backend.reply = Some(queue.clone());
+            let r = hub.call(&mut backend, "app_execute", &render);
+            assert!(r.is_error && texts(&r)[0].contains("The user did not allow this"), "{queue}: {:?}", texts(&r));
+            assert_eq!(backend.asked, ["renderQueue.render"], "{queue}");
+            assert_eq!(methods(&backend), ["renderQueue.list"], "{queue}: the render was not sent");
+            let mut auto = Recording::new(PermissionMode::Auto);
+            auto.reply = Some(queue.clone());
+            let r = hub.call(&mut auto, "app_execute", &render);
+            assert!(r.is_error && texts(&r)[0].contains("render outputs are not checked"), "{queue}: {:?}", texts(&r));
+        }
+        // Dangerous asks nothing and looks at nothing; Read refuses without looking.
+        let mut dangerous = Recording::new(PermissionMode::Dangerous);
+        assert!(!hub.call(&mut dangerous, "app_execute", &render).is_error);
+        assert_eq!(methods(&dangerous), ["renderQueue.render"]);
+        let mut read = Recording::new(PermissionMode::Read);
+        assert!(hub.call(&mut read, "app_execute", &render).is_error && read.sent.is_empty());
+        // Another app's command of that name is not EffectCraft's queue.
+        assert_eq!(queue_outputs(&json!([{"path": "/a.mp4"}])), Some(vec![PathBuf::from("/a.mp4")]));
     }
 
     /// `app_wait` only asks: it runs in every mode, sends nothing to the app, and hands the job,
@@ -4318,6 +4480,7 @@ mod tests {
                 control_port: Some(9876),
                 channel: craftcrew_proto::ipc::ChannelState::Responds,
                 cli_version: Some("0.20.1".into()),
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: true,
                 source: craftcrew_proto::AppSource::Release,

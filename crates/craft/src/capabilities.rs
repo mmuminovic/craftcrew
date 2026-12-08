@@ -181,6 +181,77 @@ pub const READ_TOOLS: &[&str] = &[
     "probe",
 ];
 
+/// Official tools that work only in a headless session, per app, with what to call instead when
+/// the app is used with its window. In bridge mode PhotoCraft's send `file.*` commands, which the
+/// desktop's automation filter refuses because they read or write a path ("uses ambient
+/// filesystem paths and is disabled"): every call of them in a window task failed
+/// (`docs/APPS.md` › PhotoCraft › Official MCP).
+const HEADLESS_ONLY_TOOLS: &[(CraftApp, &str, &str)] = &[
+    (
+        CraftApp::PhotoCraft,
+        "doc_place",
+        "`transfer` with `from_file`, `to_app: \"photocraft\"` and `as: \"place\"` places a file into the active document (or: `app_call` `app.open`, then `app_execute` `layer.copyToDocument {document, source, center: true}` and `file.close {document, save: \"discard\"}`)",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_select",
+        "`app_execute` `document.activate {document: <index>}` makes a document the active one; `app_inspect` lists them",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_close",
+        "`app_execute` `file.close {document: <index>, save: \"discard\"}` closes a document (it may need the user's approval)",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_export_layers",
+        "save each layer with `app_call` `app.save {path}` after showing only that layer, or do it in a headless task",
+    ),
+    (
+        CraftApp::PhotoCraft,
+        "doc_replace_smart_object",
+        "place the new picture with `transfer` (`from_file`, `as: \"place\"`) and delete the old layer, or do it in a headless task",
+    ),
+];
+
+/// Arguments of official tools that work only in a headless session: with the window the tool
+/// itself works, these do not (PhotoCraft's `app.save` takes the format from the extension).
+const HEADLESS_ONLY_ARGUMENTS: &[(CraftApp, &str, &[&str])] =
+    &[(CraftApp::PhotoCraft, "doc_save", WINDOW_SAVE_LACKS), (CraftApp::PhotoCraft, "doc_export", WINDOW_SAVE_LACKS)];
+
+/// What PhotoCraft's bridge does not forward of `doc_save` (`docs/APPS.md` › `photocraft-cli mcp`).
+const WINDOW_SAVE_LACKS: &[&str] = &["format", "quality", "tiffLayers", "dpxBits", "index"];
+
+/// What to call instead of the official tool `tool` of `app` when the app runs with its window:
+/// `Some` for a tool that works only headless.
+pub fn headless_only_tool(app: CraftApp, tool: &str) -> Option<&'static str> {
+    HEADLESS_ONLY_TOOLS.iter().find(|(a, name, _)| *a == app && *name == tool).map(|(_, _, instead)| *instead)
+}
+
+/// The official tools of `app` as a task with the app's window is offered them: without the
+/// tools that work only headless, and without the arguments that do.
+pub fn tools_for_window(app: CraftApp, tools: Vec<Value>) -> Vec<Value> {
+    let name = |t: &Value| t.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    tools
+        .into_iter()
+        .filter(|t| headless_only_tool(app, &name(t)).is_none())
+        .map(|mut t| {
+            let tool = name(&t);
+            if let Some((_, _, arguments)) = HEADLESS_ONLY_ARGUMENTS.iter().find(|(a, n, _)| *a == app && *n == tool)
+                && let Some(schema) = t.get_mut("inputSchema")
+            {
+                if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.retain(|key, _| !arguments.contains(&key.as_str()));
+                }
+                if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|key| !key.as_str().is_some_and(|k| arguments.contains(&k)));
+                }
+            }
+            t
+        })
+        .collect()
+}
+
 /// Classify a tool of an official MCP server for the permission policy, from its definition
 /// (`{name, annotations}`):
 /// 1. a risky word in its name (quit, close, discard, revert, delete, remove, save, export,
@@ -393,6 +464,9 @@ const VECTORCRAFT: &[Documented] = &[
     r("ui.installPlugin", Code, "installs a plug-in"),
     r("plugin.remove", Code, ""),
     r("plugin.run", Code, "may delete objects"),
+    r("script.run", Code, "runs JavaScript against the open documents; a file it wrote stays written"),
+    r("ui.runScript", Code, "runs a JavaScript file against the open documents"),
+    r("ui.runInstalledScript", Code, "runs a script of the Scripts folder without the warning"),
     r("file.print", Outside, "prints to a real printer without a dialog"),
     r("prefs.set", Profile, ""),
     r("prefs.reset", Profile, ""),
@@ -455,6 +529,7 @@ const LIGHTCRAFT: &[Documented] = &[
     r("denoise.models.install", Code, ""),
     r("denoise.models.download", Code, "downloads a model"),
     r("segment.model.download", Code, "downloads a model of about 3.4 GB"),
+    r("lens.downloadDatabase", Profile, "downloads the lens database into the app's data folder"),
     r("preset.import", Code, "imports a preset"),
     r("profile.import", Code, "imports a profile"),
     r("photo.editInPhotoCraft", Outside, "starts another app"),
@@ -485,6 +560,8 @@ const DESIGNCRAFT: &[Documented] = &[
     r("book.paginate", Overwrite, "overwrites the book's documents"),
     r("book.syncStyles", Overwrite, "overwrites the book's documents"),
     r("links.copyTo", Overwrite, "writes files and relinks links"),
+    r("links.unembed", Overwrite, "writes the embedded graphic as a file into `dir`"),
+    r("layout.alternate.delete", Discard, "deletes the layout's pages and their objects"),
     r("file.recovery.save", Overwrite, "takes any folder"),
     r("file.print", Outside, "really prints; there is `dryRun`"),
     r("help.*", Outside, "opens the browser"),
@@ -513,6 +590,15 @@ const EFFECTCRAFT: &[Documented] = &[
     r("renderQueue.deleteTemplate", Files, "deletes a template"),
     r("edit.purge", Files, "when `what` touches the disk"),
     r("effect.plugins.load", Code, "loads WASM"),
+    r("effect.plugins.install", Code, "copies a WASM plug-in that is loaded on every start"),
+    r("effect.helpers.load", Code, "starts a helper program"),
+    r("effect.helpers.scan", Code, "starts helper programs"),
+    r("library.install", Code, "downloads a plug-in release and loads its code"),
+    r("library.update", Code, "downloads a plug-in release and loads its code"),
+    r("library.preview", Code, "downloads a plug-in release and loads its code"),
+    r("library.refresh", Outside, "fetches the catalog from a URL"),
+    r("file.runStartupScripts", Code, "runs the scripts of the Scripts folder"),
+    r("file.runShutdownScripts", Code, "runs the scripts of the Scripts folder"),
     r("file.installScript", Code, ""),
     r("file.installScriptUIPanel", Code, ""),
     r("roto.model.install", Code, ""),
@@ -579,6 +665,7 @@ const FIGCRAFT: &[Documented] = &[
     r("plugin.import", Code, "installs a plug-in"),
     r("plugins.runLast", Code, "runs a plug-in"),
     r("plugin.directory.install", Code, "downloads and installs a plug-in"),
+    r("font.download", Profile, "downloads a font family into the Craft apps' shared font folder"),
     r("widget.insert", Code, "the plug-in draws the widget: runs its code"),
     r("plugin.event", Code, "calls a plug-in back"),
     r("plugin.remove", Files, "deletes a plug-in"),
@@ -790,6 +877,30 @@ const MATERIALCRAFT: &[Documented] = &[
 ];
 
 /// The commands `docs/APPS.md` names for `app`.
+/// `docs/APPS.md` › AniCraft › Risky actions (the ids its headless `anicraft_run` takes). The app
+/// itself refuses what would lose work or replace a file until the call says `confirm: true`;
+/// the policy treats that flag as the risk (`craftcrew_core::policy`), so the rows here are what
+/// the flag would do, plus what is risky without it.
+const ANICRAFT: &[Documented] = &[
+    r("file.save", Overwrite, "with `confirm: true` replaces a file that is there"),
+    r("file.save_as", Overwrite, "with `confirm: true` replaces a file that is there"),
+    r("file.export_*", Overwrite, "with `confirm: true` replaces files of the same name"),
+    r("file.autosave", Overwrite, "writes a recovery copy into `dir`"),
+    r("file.publish", Overwrite, "writes every format of the publish settings beside the document"),
+    r("file.new", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.new_sample", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.open", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.open_recent", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.recover", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.discard_recovery", Files, "deletes an autosaved document for good"),
+    r("plugin.install", Code, "installs a WebAssembly plug-in into the user's plug-ins folder"),
+    r("plugin.remove", Files, "deletes the plug-in's file from the user's plug-ins folder"),
+    r("plugin.reload", Code, "loads the plug-ins of a folder"),
+    r("plugin.run", Code, "runs a plug-in's code"),
+    r("prefs.recent_clear", Profile, "empties the user's list of recent files"),
+    r("prefs.recent_remove", Profile, "changes the user's list of recent files"),
+];
+
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
         CraftApp::VectorCraft => VECTORCRAFT,
@@ -808,6 +919,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::SolidCraft => SOLIDCRAFT,
         CraftApp::TextureCraft => TEXTURECRAFT,
         CraftApp::MaterialCraft => MATERIALCRAFT,
+        CraftApp::AniCraft => ANICRAFT,
     }
 }
 
@@ -841,6 +953,8 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        // `[{id, label, menu, shortcut, params, …}]` with whether each changes the document.
+        CraftApp::AniCraft => HeadlessList::Tool("anicraft_commands"),
         CraftApp::MaterialCraft => HeadlessList::Tool("command_list"),
         CraftApp::TextureCraft => HeadlessList::Tool("command_list"),
         CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
@@ -1103,6 +1217,31 @@ pub fn diff(app: CraftApp, old_version: &str, old: &Value, new_version: &str, ne
 mod tests {
     use super::*;
 
+    /// A window task is not offered PhotoCraft's tools that work only headless, nor the
+    /// arguments of `doc_save` the bridge does not forward; other apps' lists are untouched.
+    #[test]
+    fn the_window_gets_no_headless_only_tools() {
+        let tool = |name: &str, props: Value, required: Value| json!({"name": name, "inputSchema": {"type": "object", "properties": props, "required": required}});
+        let all = vec![
+            tool("command_run", json!({"id": {}}), json!(["id"])),
+            tool("doc_place", json!({"path": {}}), json!(["path"])),
+            tool("doc_select", json!({"index": {}}), json!(["index"])),
+            tool("doc_close", json!({}), json!([])),
+            tool("doc_export_layers", json!({"dir": {}}), json!(["dir"])),
+            tool("doc_replace_smart_object", json!({"path": {}}), json!(["path"])),
+            tool("doc_save", json!({"path": {}, "format": {}, "quality": {}, "index": {}, "tgaBits": {}}), json!(["path", "format"])),
+        ];
+        let window = tools_for_window(CraftApp::PhotoCraft, all.clone());
+        let names: Vec<&str> = window.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, ["command_run", "doc_save"]);
+        assert_eq!(window[1]["inputSchema"], json!({"type": "object", "properties": {"path": {}, "tgaBits": {}}, "required": ["path"]}));
+        assert_eq!(window[0], all[0]);
+        // Only PhotoCraft's: a tool of that name in another app stays.
+        assert_eq!(tools_for_window(CraftApp::PdfCraft, all.clone()), all);
+        assert!(headless_only_tool(CraftApp::PhotoCraft, "doc_place").unwrap().contains("`transfer` with `from_file`"));
+        assert_eq!((headless_only_tool(CraftApp::PhotoCraft, "doc_save"), headless_only_tool(CraftApp::PdfCraft, "doc_close")), (None, None));
+    }
+
     #[test]
     fn quit_and_close_shortcuts_in_every_spelling() {
         use Risk::{Discard, Quit};
@@ -1231,6 +1370,15 @@ mod tests {
         assert_eq!(kind(MaterialCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(MaterialCraft, "file.sendToTextureCraft"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(MaterialCraft, "graph.node.add"), (CommandKind::Modify, None));
+        // AniCraft: what its `confirm: true` would do, and what is risky without it.
+        assert_eq!(kind(AniCraft, "file.export_gif"), (CommandKind::Risky, Some(Overwrite)), "`file.export_*`");
+        assert_eq!(kind(AniCraft, "file.save"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(AniCraft, "file.open"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(AniCraft, "file.discard_recovery"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(AniCraft, "plugin.install"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(AniCraft, "plugin.run"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(AniCraft, "draw.rect"), (CommandKind::Modify, None));
+        assert_eq!(kind(AniCraft, "doc.info"), (CommandKind::Read, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

@@ -704,8 +704,9 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[
         "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
      `file.saveACopy`, `file.export.*`, `layer.exportAs`, `file.placeEmbedded`, `file.placeLinked`). Open with the `app_call` \
      method `app.open {\"path\": …}`, and save and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
-     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into a \
-     document: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
+     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into the \
+     active document, call `transfer` with `from_file`, `to_app: \"photocraft\"` and `as: \"place\"` (one call, centred, a new layer). \
+     By hand: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
      {\"document\": <the target's index>, \"source\": <the opened image's index>, \"center\": true}` (or `\"at\": [x, y]`), \
      then close the opened image with `file.close {\"document\": <its index>, \"save\": \"discard\"}` (the file itself is \
      untouched; closing may ask for approval); `app_inspect` lists the open documents and their indexes. The official tools \
@@ -746,6 +747,17 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[
      peak and the loudness. When an answer is a timeout instead, the bounce is still running: do not bounce again; \
      `app_wait` with `app: \"soundcraft\"` and the `path` waits for the file. Bounce the exact range (`start`, `end`) the \
      video needs, and a new mix to a new file name.",
+    ),
+    (
+        CraftApp::AniCraft,
+        "AniCraft works without its window, in a session of its own for this task, starting with a new, empty document. Every \
+     edit is a command: `app_commands` with a `filter` such as `tween` or `export` finds one, `app_execute` runs it, and \
+     `anicraft__anicraft_run_script` runs several in order (`steps: [{\"command\": …, \"params\": {…}}]`). Frames in params are \
+     0-based. Look at a frame with `app_screenshot` or `anicraft__anicraft_render {\"frame\": …, \"scale\": …}`, and at the \
+     document with `app_inspect`. Save with `file.save_as {\"path\": …}` and export (`file.export_gif`, `file.export_video`, \
+     `file.export_png_sequence`, `file.export_png`) with an absolute path to a new file name in this task's folder. The app \
+     refuses to replace a file or to drop unsaved work until the params say `\"confirm\": true`: do not add it to get past a \
+     refusal; write to a new file name instead, and confirm only what the user asked for.",
     ),
 ];
 
@@ -1399,6 +1411,20 @@ mod tests {
         t.apps = vec![EffectCraft];
         let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
         assert!(text.contains(&format!("- {effect}\n")) && !text.contains("file.bounce_mix") && !text.contains("jobs.cancel"), "{text}");
+    }
+
+    /// What AniCraft's note must keep saying: the tools by the names a task has them under, and
+    /// not to confirm a way past the app's own refusal.
+    #[test]
+    fn the_anicraft_note() {
+        let note = APP_NOTES.iter().find(|(app, _)| *app == CraftApp::AniCraft).map(|(_, note)| *note).unwrap();
+        // The names the agent has in a task: CraftCrew's own tools, and the app's two under its prefix.
+        for part in
+            ["`app_commands`", "`app_execute`", "`app_screenshot`", "`app_inspect`", "`anicraft__anicraft_run_script`", "`anicraft__anicraft_render"]
+        {
+            assert!(note.contains(part), "{part}: {note}");
+        }
+        assert!(note.contains("0-based") && note.contains("\"confirm\": true") && note.contains("new file name"), "{note}");
     }
 
     /// What PhotoCraft's note must keep saying: the way to place that works under automation, the
