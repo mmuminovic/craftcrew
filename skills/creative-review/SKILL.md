@@ -50,6 +50,11 @@ Do not change the original while you review it.
 4. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
    what you saw (name the frame or time). The Copy row is judged against the generated patterns
    and the competitor test of the skill `copywriting`.
+   **The brand's voice:** when `brand.json` has a `tone`, read every line of the piece (headline,
+   on-screen text, spoken lines, caption, CTA) against it as [reference.md](reference.md) › Brand
+   voice check says: each finding with its severity (high, medium, low) and, for the worst, the
+   line before and after. Without a `tone`, check that the piece keeps one voice and say that
+   there was none to check against.
 5. **The three changes that matter most**, most impact first: what to change, where (time or area),
    how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
    prayer' instead of the logo animation", not "make the hook stronger". A video that fails the
@@ -67,5 +72,6 @@ The overall score, the top three changes in one line each, and the path of the r
 
 Parts adapted from marketingskills by Corey Haines (MIT) and from Anthropic's `frontend-design`
 skill and Impeccable by Paul Bakaus (Apache 2.0); the video never-ship list and gates from
-motionmaxxing by Tejas Makwana (Apache 2.0) and cinetic by Leonxlnx (MIT). The licenses are in
-NOTICE.md next to this file.
+motionmaxxing by Tejas Makwana (Apache 2.0) and cinetic by Leonxlnx (MIT); the brand voice check
+from Anthropic's `brand-review` skill (Apache 2.0). The licenses are in NOTICE.md next to this
+file.

@@ -2,18 +2,20 @@
 schema_version: 1
 id: d621dfe1-9a97-483b-9356-c878e8717abd
 slug: media-viewer
-title: "Preglednik slika: kretanje, zoom, poređenje, verzije"
+title: 'Preglednik slika: kretanje, zoom, poređenje, verzije'
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "kittest: strelice mijenjaju sliku, Esc zatvara, Compare pokazuje oba imena"
-  - "\"Use as material\" dodaje putanju u prompt (test)"
-  - "Unit test grupisanja verzija; kittest otvara poređenje iz grupe"
-  - "Screenshot preglednika i poređenja je u izvještaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - 'kittest: strelice mijenjaju sliku, Esc zatvara, Compare pokazuje oba imena'
+  - '"Use as material" dodaje putanju u prompt (test)'
+  - Unit test grupisanja verzija; kittest otvara poređenje iz grupe
+  - Screenshot preglednika i poređenja je u izvještaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: high
 tags:
   - image
@@ -22,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-04 i UI-09 (audit UI-ja): korisnik ocjenjuje slike, a preglednik je jedna gola slika bez imena, prethodna/sljedeća, zooma i
 poređenja. Sličice za sve formate (UI agent, talas 1) i `sessions.results` (sessions, talas 1) već postoje.

@@ -61,7 +61,7 @@ Only without a real lifestyle photo. Write it in `prompts.md` with product-scene
 - Vertical 2:3; the idea shown in a real, lived-in space, rich but tidy.
 - The product the sharpest, brightest object, at an angle you have a real photo of.
 - The top quarter calm and even, for the title.
-- No text, logo or label drawn by the generator; no people's faces. 2–4 takes per pin, named `pin01_<n>.png` and `pin02_<n>.png`, into `{{MATERIAL_FOLDER}}/takes/`.
+- No text, logo or label drawn by the generator; no people's faces. 2–4 takes per pin, named `pin01_<n>.png` and `pin02_<n>.png`, into `assets/takes/` in the session's folder.
 
 `handoff.md` says which prompt, with which image attached, how many takes, where they go, and that compositing the real product into the chosen take and the final export are the next job; and that publishing and choosing the board are the user's.
 

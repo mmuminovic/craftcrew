@@ -1,6 +1,12 @@
 //! `fake-craft mcp --connect <addr>`: an MCP server on stdio (JSON-RPC 2.0) that drives a running
 //! app over its control channel, like `<app>-cli mcp --connect` (`docs/APPS.md`). It offers
 //! a few tools, enough to test forwarding the official MCP.
+//!
+//! `FAKE_MCP_TOOLS=<n>` makes it a large server of `n` tools, shaped like LightCraft's (409 tools,
+//! a quarter of a megabyte): the four below, a dozen high-level tools with long descriptions, one
+//! `cmd_<id with . as _>` per fixture command (it runs that command on the channel), and
+//! `cmd_fake_<i>` up to `n`. A tool that is not one of the four answers
+//! `{"tool", "arguments"}` without asking the app.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -49,12 +55,103 @@ pub fn run_headless(app: CraftApp, read_root: Option<PathBuf>, write_root: Optio
     serve(app, headless_tools(app), |name, args| session.call(name, args))
 }
 
+/// The server's input, read on a thread of its own so a tool that takes a while can still see
+/// what arrives meanwhile (`notifications/cancelled`). `None`: the input closed.
+struct Input {
+    lines: std::sync::mpsc::Receiver<String>,
+    /// Read while a tool waited, not yet handled.
+    waiting: std::collections::VecDeque<String>,
+}
+
+impl Input {
+    fn stdin() -> Self {
+        let (tx, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { return };
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { lines, waiting: std::collections::VecDeque::new() }
+    }
+
+    fn next(&mut self) -> Option<String> {
+        self.waiting.pop_front().or_else(|| self.lines.recv().ok())
+    }
+
+    /// Wait `time`, keeping what arrives for later. `true`: a `notifications/cancelled` for the
+    /// request `id` arrived, or the input closed.
+    fn cancelled_within(&mut self, id: &Value, time: Duration) -> bool {
+        let until = std::time::Instant::now() + time;
+        loop {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(line) => {
+                    let msg: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+                    if msg.get("method").and_then(Value::as_str) == Some("notifications/cancelled") && msg.pointer("/params/requestId") == Some(id) {
+                        return true;
+                    }
+                    self.waiting.push_back(line);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return true,
+            }
+        }
+    }
+}
+
+/// Tools for the tests of long calls (`craftcrew-mcp`), in every headless session; in its
+/// `tools/list` only with `FAKE_CRAFT_TEST_TOOLS` set:
+/// - `test_wait {ms}`: answers after `ms`; a `notifications/cancelled` for it ends it early
+///   without an answer, as MCP asks;
+/// - `test_spawn {seconds, pid_file}`: starts `/bin/sleep <seconds>`, writes its pid and this
+///   server's to `pid_file` (`<child> <server>`) and waits for it, deaf to everything: a server
+///   stuck in a call, with a child of its own;
+/// - `test_progress {steps}`: reports `steps` times (`notifications/progress`, when the call
+///   carries a `progressToken`), then answers.
+///
+/// `None`: not one of them. `Some(None)`: no answer is sent (the call was cancelled).
+fn test_tool(name: &str, id: &Value, params: &Value, input: &mut Input, stdout: &mut impl Write) -> Option<Option<Value>> {
+    let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let number = |key: &str| args.get(key).and_then(Value::as_u64).unwrap_or(0);
+    match name {
+        "test_wait" => {
+            let ms = number("ms");
+            Some(if input.cancelled_within(id, Duration::from_millis(ms)) { None } else { Some(text_result(json!({"waited_ms": ms}), false)) })
+        }
+        "test_spawn" => {
+            let result = std::process::Command::new("/bin/sleep").arg(number("seconds").to_string()).spawn().and_then(|mut child| {
+                if let Some(file) = args.get("pid_file").and_then(Value::as_str) {
+                    std::fs::write(file, format!("{} {}", child.id(), std::process::id()))?;
+                }
+                child.wait()
+            });
+            Some(Some(match result {
+                Ok(status) => text_result(json!({"slept": status.success()}), false),
+                Err(e) => text_result(Value::String(e.to_string()), true),
+            }))
+        }
+        "test_progress" => {
+            let steps = number("steps");
+            if let Some(token) = params.pointer("/_meta/progressToken") {
+                for step in 1..=steps {
+                    let note = json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {"progressToken": token, "progress": step, "total": steps, "message": format!("step {step} of {steps}")}});
+                    let _ = writeln!(stdout, "{note}").and_then(|()| stdout.flush());
+                }
+            }
+            Some(Some(text_result(json!({"steps": steps}), false)))
+        }
+        _ => None,
+    }
+}
+
 /// The JSON-RPC loop on stdio, with `call` for `tools/call`.
 fn serve(app: CraftApp, tools: Value, mut call: impl FnMut(&str, &Value) -> Option<Value>) -> Result<(), String> {
-    let stdin = std::io::stdin();
+    let mut input = Input::stdin();
     let mut stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
+    while let Some(line) = input.next() {
         if line.trim().is_empty() {
             continue;
         }
@@ -82,9 +179,14 @@ fn serve(app: CraftApp, tools: Value, mut call: impl FnMut(&str, &Value) -> Opti
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                match call(name, &args) {
-                    Some(result) => ok(result),
-                    None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
+                match test_tool(name, &id, &params, &mut input, &mut stdout) {
+                    // Cancelled: a cancelled request gets no answer.
+                    Some(None) => continue,
+                    Some(Some(result)) => ok(result),
+                    None => match call(name, &args) {
+                        Some(result) => ok(result),
+                        None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
+                    },
                 }
             }
             _ => error(id.clone(), -32601, &format!("Method not found: {method}")),
@@ -124,6 +226,17 @@ fn headless_tools(app: CraftApp) -> Value {
         return Value::Array(tools);
     };
     tools.extend(rest);
+    // The tools of long calls, for a test that reaches them through the hub (which forwards only
+    // what a server lists).
+    if std::env::var_os("FAKE_CRAFT_TEST_TOOLS").is_some_and(|v| !v.is_empty()) {
+        let number = || json!({"type": "integer"});
+        let read = json!({"readOnlyHint": true});
+        tools.extend([
+            json!({"name": "test_wait", "description": "Answers after `ms`.", "inputSchema": object(json!({"ms": number()}), &["ms"]), "annotations": read}),
+            json!({"name": "test_spawn", "description": "Starts a sleeping child and waits for it.", "inputSchema": object(json!({"seconds": number(), "pid_file": path()}), &["seconds"]), "annotations": read}),
+            json!({"name": "test_progress", "description": "Reports `steps` times.", "inputSchema": object(json!({"steps": number()}), &["steps"]), "annotations": read}),
+        ]);
+    }
     Value::Array(tools)
 }
 
@@ -248,11 +361,11 @@ fn handle(app: CraftApp, channel: &Channel, msg: &Value) -> Option<Value> {
             }))
         }
         "ping" => ok(json!({})),
-        "tools/list" => ok(json!({"tools": tools()})),
+        "tools/list" => ok(json!({"tools": all_tools(app)})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match call_tool(channel, name, &args) {
+            match call_tool(channel, name, &args).or_else(|| call_extra(app, channel, name, &args)) {
                 Some(result) => ok(result),
                 None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
             }
@@ -273,6 +386,79 @@ fn tools() -> Value {
         {"name": "ui_screenshot", "description": "A PNG of the app window (ui.screenshot).",
          "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
     ])
+}
+
+/// The high-level tools of a large server.
+const EXTRA_TOOLS: &[&str] = &[
+    "doc_inspect",
+    "render_preview",
+    "import",
+    "query_photos",
+    "select_photos",
+    "list_controls",
+    "get_develop",
+    "set_develop",
+    "apply_preset",
+    "crop",
+    "render_photo",
+    "export",
+    "run_command",
+];
+
+/// `FAKE_MCP_TOOLS`: how many tools the server offers, when it is a large one.
+fn tool_count() -> Option<usize> {
+    std::env::var("FAKE_MCP_TOOLS").ok()?.trim().parse().ok()
+}
+
+/// The tools of a large server beyond the four of [`tools`]: see the module's description.
+fn extra_tools(app: CraftApp, count: usize) -> Vec<Value> {
+    // As long as the real ones: 600 to 7500 characters a definition.
+    let long = |what: &str, chars: usize| {
+        format!("{what} {}", "Params: {ids?, preset?, format?: jpeg|png|tiff, longEdge?, quality?: 1..100}. ".repeat(chars / 80))
+    };
+    let read = |name: &str| ["inspect", "preview", "query", "list", "get"].iter().any(|w| name.split('_').any(|p| p == *w));
+    let high = EXTRA_TOOLS.iter().map(|name| {
+        json!({"name": name, "description": long(&format!("{name}: a high-level tool."), if *name == "export" { 7000 } else { 900 }),
+               "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"readOnlyHint": read(name)}})
+    });
+    let mirrors = super::fixture_commands(app).into_iter().filter_map(|c| {
+        let id = c.get("id")?.as_str()?.to_owned();
+        Some(json!({"name": format!("cmd_{}", id.replace('.', "_")), "description": long(&format!("(command `{id}`)."), 400),
+                    "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"destructiveHint": true}}))
+    });
+    let mut extra: Vec<Value> = high.chain(mirrors).collect();
+    let filler = (0..count.saturating_sub(4 + extra.len())).map(|i| {
+        json!({"name": format!("cmd_fake_{i}"), "description": long(&format!("Fake {i} (command `fake.{i}`)."), 400),
+               "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"destructiveHint": true}})
+    });
+    extra.extend(filler);
+    extra.truncate(count.saturating_sub(4));
+    extra
+}
+
+fn all_tools(app: CraftApp) -> Value {
+    let mut all = tools();
+    if let (Some(count), Some(list)) = (tool_count(), all.as_array_mut()) {
+        list.extend(extra_tools(app, count));
+    }
+    all
+}
+
+/// A tool of a large server: the mirror of a fixture command runs it, any other answers what it
+/// was called with. `None` for an unknown tool.
+fn call_extra(app: CraftApp, channel: &Channel, name: &str, args: &Value) -> Option<Value> {
+    extra_tools(app, tool_count()?).iter().find(|t| t["name"] == name)?;
+    let mirrored = super::fixture_commands(app).into_iter().find_map(|c| {
+        let id = c.get("id")?.as_str()?.to_owned();
+        (format!("cmd_{}", id.replace('.', "_")) == name).then_some(id)
+    });
+    Some(match mirrored {
+        Some(id) => match channel.call("engine.execute", json!({"command": id, "params": args})) {
+            Ok(result) => json!({"content": [{"type": "text", "text": result.to_string()}], "isError": false}),
+            Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+        },
+        None => json!({"content": [{"type": "text", "text": json!({"tool": name, "arguments": args}).to_string()}], "isError": false}),
+    })
 }
 
 /// `None` for an unknown tool.

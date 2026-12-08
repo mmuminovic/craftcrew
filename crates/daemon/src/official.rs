@@ -21,15 +21,80 @@ use craftcrew_core::hub::Official;
 use craftcrew_core::repo::{get_capabilities, put_tools};
 use craftcrew_craft::capabilities::classify_tool;
 use craftcrew_craft::catalog::{McpMode, TokenStyle, entry};
-use craftcrew_mcp::{McpProcess, ServerSpec, ToolResult};
-use craftcrew_proto::CraftApp;
+use craftcrew_mcp::{CallOptions, McpError, McpProcess, Progress, ServerSpec, ToolResult};
 use craftcrew_proto::ipc::AppState;
+use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
 
 /// How long one official tool call may take (a long export, a PhotoCraft job).
 const CALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// How often a server's progress is passed on, at most.
+const PROGRESS_EVERY: Duration = Duration::from_secs(2);
+
+/// Whether `task_id` was cancelled: asked several times a second while one of its calls runs.
+/// The runner's flag is there while the agent runs; the stored state is what stays after it (and
+/// all there is for a task whose agent never ran here).
+pub(crate) fn task_cancelled(d: &Daemon, task_id: &str, asked: &std::cell::Cell<u32>) -> bool {
+    if crate::runner::cancelled(d, task_id) {
+        return true;
+    }
+    // The stored state about once a second.
+    let n = asked.get();
+    asked.set(n.wrapping_add(1));
+    n.is_multiple_of(10) && d.db.with(|c| craftcrew_core::repo::get_task(c, task_id)).ok().flatten().is_some_and(|t| t.state == TaskState::Cancelled)
+}
+
+/// What a server says about how far a long call is (`notifications/progress`), for `task_id`.
+/// It becomes an [`AgentEvent::Progress`] of the task, so the task's row shows it.
+pub(crate) fn report_progress(d: &Daemon, task_id: &str, what: &str, progress: &Progress) {
+    crate::app_calls::record_event(d, task_id, progress_event(what, progress));
+}
+
+/// A server's progress as the task's event: "media cut: 42% (encoding)" with `done` of `total`
+/// when the server says how much there is, "media cut: encoding" when it does not.
+fn progress_event(what: &str, progress: &Progress) -> AgentEvent {
+    // Whole steps only; a server may count in anything (frames, seconds, percent).
+    let whole = |v: f64| (v.is_finite() && v >= 0.0).then(|| v.round() as u64);
+    let message = progress.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    let (done, total) = match (whole(progress.progress), progress.total.and_then(whole).filter(|t| *t > 0)) {
+        (Some(done), Some(total)) => (Some(done.min(total)), Some(total)),
+        _ => (None, None),
+    };
+    let text = match (done.zip(total), message) {
+        (Some((done, total)), Some(message)) => format!("{what}: {}% ({message})", done.saturating_mul(100) / total),
+        (Some((done, total)), None) => format!("{what}: {}%", done.saturating_mul(100) / total),
+        (None, Some(message)) => format!("{what}: {message}"),
+        (None, None) => format!("{what}: working"),
+    };
+    AgentEvent::Progress { text, done, total }
+}
+
+/// `tool` on `process` for `task_id`: given up when the task is cancelled (the server is told,
+/// and stopped with everything it started if it does not answer afterwards), its progress passed
+/// on.
+pub(crate) fn watched_call(
+    d: &Daemon,
+    task_id: &str,
+    what: &str,
+    process: &mut McpProcess,
+    tool: &str,
+    arguments: &Value,
+    timeout: Option<Duration>,
+) -> Result<ToolResult, McpError> {
+    let asked = std::cell::Cell::new(0);
+    let cancelled = || task_cancelled(d, task_id, &asked);
+    let mut last: Option<std::time::Instant> = None;
+    let mut progress = |p: Progress| {
+        if last.is_none_or(|at| at.elapsed() >= PROGRESS_EVERY) {
+            last = Some(std::time::Instant::now());
+            report_progress(d, task_id, what, &p);
+        }
+    };
+    process.call_tool_with(tool, arguments.clone(), CallOptions { timeout, cancelled: Some(&cancelled), progress: Some(&mut progress) })
+}
 
 /// What [`Daemon`] keeps per app: the spec a server was made for, and the server.
 pub type Servers = std::collections::HashMap<CraftApp, (ServerSpec, Arc<Mutex<OfficialServer>>)>;
@@ -95,7 +160,14 @@ fn server(d: &Daemon, app: CraftApp, cli: PathBuf) -> Result<Arc<Mutex<OfficialS
         return Err(format!("{} does not run with CraftCrew's control channel", app.display_name()));
     }
     let port = status.control_port.unwrap_or_else(|| scan.port(app));
-    let spec = ServerSpec { command: cli, args: mcp_args(app, port, scan.token_file(app)), envs: mcp_envs(app, &scan), timeout: CALL_TIMEOUT };
+    let spec = ServerSpec {
+        command: cli,
+        args: mcp_args(app, port, scan.token_file(app)),
+        envs: mcp_envs(app, &scan),
+        timeout: CALL_TIMEOUT,
+        cwd: None,
+        clean_env: false,
+    };
     let mut servers = d.official.lock().unwrap_or_else(PoisonError::into_inner);
     // The map holds the spec next to the server, so checking it never waits for a call.
     if let Some((started_for, s)) = servers.get(&app)
@@ -232,7 +304,7 @@ fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::P
     // An app used only headless (PdfCraft) works on what other apps made: it may read the whole
     // workspace (every task's and session's results), and writes only in its task folder.
     let args = if app.works_headless() { headless_args_reading(app, root, d.paths.workspace()) } else { headless_args(app, root) };
-    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT };
+    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT, cwd: None, clean_env: false };
     log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
@@ -250,7 +322,8 @@ pub fn headless_tools(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path
 pub fn headless_call(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::Path, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
     let server = headless_server(d, task_id, app, root)?;
     let mut server = server.lock().unwrap_or_else(PoisonError::into_inner);
-    server.process.call_tool(tool, arguments.clone()).map_err(|e| format!("{app}-cli (headless): {e}"))
+    watched_call(d, task_id, &format!("{app}-cli (headless) {tool}"), &mut server.process, tool, arguments, None)
+        .map_err(|e| format!("{app}-cli (headless): {e}"))
 }
 
 /// The task ended: its headless sessions go (their processes end with them).
@@ -263,17 +336,34 @@ pub fn end_headless(d: &Daemon, task_id: &str) {
     }
 }
 
-/// One call to `app`'s official server.
-pub fn call(d: &Daemon, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+/// One call of `task_id` to `app`'s official server.
+pub fn call(d: &Daemon, task_id: &str, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
     let (cli, _, _) = cli(d, app).map_err(|why| why.describe(app))?;
     let server = server(d, app, cli)?;
     let mut server = server.lock().unwrap_or_else(PoisonError::into_inner);
-    server.process.call_tool(tool, arguments.clone()).map_err(|e| format!("{}-cli: {e} (the call may have been made; check before retrying)", app))
+    watched_call(d, task_id, &format!("{app}-cli {tool}"), &mut server.process, tool, arguments, None)
+        .map_err(|e| format!("{}-cli: {e} (the call may have been made; check before retrying)", app))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server's progress becomes the task's event: a share when the server says how much
+    /// there is, its message otherwise.
+    #[test]
+    fn a_servers_progress_as_the_tasks_event() {
+        let event = |progress: f64, total: Option<f64>, message: Option<&str>| {
+            progress_event("media cut", &Progress { progress, total, message: message.map(str::to_owned) })
+        };
+        let progress = |text: &str, done, total| AgentEvent::Progress { text: text.into(), done, total };
+        assert_eq!(event(120.4, Some(300.0), Some("encoding")), progress("media cut: 40% (encoding)", Some(120), Some(300)));
+        assert_eq!(event(50.0, Some(100.0), None), progress("media cut: 50%", Some(50), Some(100)));
+        assert_eq!(event(7.0, Some(5.0), Some(" ")), progress("media cut: 100%", Some(5), Some(5)), "never more than all of it");
+        assert_eq!(event(3.0, None, Some("pass 2")), progress("media cut: pass 2", None, None));
+        assert_eq!(event(3.0, Some(0.0), None), progress("media cut: working", None, None));
+        assert_eq!(event(f64::NAN, Some(10.0), None), progress("media cut: working", None, None));
+    }
 
     #[test]
     fn mcp_arguments_per_app() {

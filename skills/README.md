@@ -20,16 +20,24 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   a `description` under `metadata:` is not the skill's.
 - English, short and operational: when to use it, the steps, a quality checklist, how to name the
   files, what to say in the summary.
-- **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
+- **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): a skill carries no script,
+  and an agent never runs a program itself. Agents work in the
   ArtCraft apps only through the CraftCrew MCP tools (`apps_list`, `app_commands`,
-  `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `transfer`,
-  `workspace_info`, `render_html`, which renders an HTML or SVG file of the session into a PNG,
-  the narrator's `narrate` and `narration_voices`, `fetch_file`, which saves a reference, stock
-  picture, sound or font found on the web into the references folder with its source and
-  license, and `image_info`, which reads what image files are: pixel size, format, color mode,
-  bits, ppi, color profile, alpha and bytes, in every permission mode) and the apps' official
-  `<app>__…` tools. A voice-over is spoken by CraftCrew's narrator (skill `voice-over`); a skill
+  `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `app_tools`, `app_tool`,
+  `app_wait`, `transfer`, `workspace_info`, `render_html`, which renders an HTML or SVG file of the
+  session into a PNG, the narrator's `narrate` and `narration_voices`, `fetch_file`, which saves a
+  reference, stock picture, sound or font found on the web into the references folder with its
+  source and license, and `image_info`, which reads what image files are: pixel size, format,
+  color mode, bits, ppi, color profile, alpha and bytes, in every permission mode) and the apps'
+  official `<app>__…` tools (only the main ones are in the tool list; `app_tools` names all of an
+  app's, and `app_tool {app, tool, arguments}` calls any of them). A voice-over is spoken by
+  CraftCrew's narrator (skill `voice-over`); a skill
   never names a speech service, a program or a key.
+- **Media programs run only through the hub's media tools.** Work on media files themselves
+  (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and loudness,
+  delivery exports) is done with `media_tools` (the list, and one tool's arguments and examples)
+  and `media_run {tool, arguments}`: FFmpeg behind checked tools, with the task's permission mode
+  and folders. A skill names these tools and their arguments, never an `ffmpeg` command line.
 - Material and questions: a skill names what user material would make its result much better and
   what to do without it; the shared rules (the quick quiz, free references from the web, licenses)
   are in `craftcrew-basics` › Material, references and quick questions, and the agent's

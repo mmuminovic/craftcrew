@@ -4,7 +4,7 @@ id: 4725f2d8-05c8-4760-8eaa-6cbb9eaafe12
 slug: output-folders-and-outside-writes
 title: Folderi koji nedostaju i pisanje van radnog foldera
 order: 5
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: effe12c5cf383deb17b3b10eae1518de77d9b3ff
 git_base: effe12c5cf383deb17b3b10eae1518de77d9b3ff

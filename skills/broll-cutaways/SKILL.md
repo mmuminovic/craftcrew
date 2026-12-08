@@ -78,7 +78,8 @@ are examples; they change between versions), and run them with `app_execute`.
    FilmCraft), the font from the skill `typography`. They run across the cutaways unchanged.
    Page sizes, placement per format and side files: skill `captions`.
 7. **Check** (› Checklist), then a half-resolution preview: `file.exportMedia` with `path`,
-   `format: "h264"`, `scale: 0.5`, `wait: true` (and `burnCaptions: true` with captions), and a
+   `format: "h264"`, `scale: 0.5` (and `burnCaptions: true` with captions; CraftCrew follows the
+   export, and the answer comes when the file is complete), and a
    frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).
    Offer two or three variations to react to (fewer cutaways, a different shot on one claim, a
    tighter run in the middle). Then the finals at full size, and save the project.

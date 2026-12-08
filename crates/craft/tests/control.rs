@@ -3,10 +3,11 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use craftcrew_craft::control::{ControlClient, ControlError};
+use craftcrew_craft::control::{ControlClient, ControlError, JobProgress};
 use craftcrew_proto::CraftApp;
 use craftcrew_testkit::{FakeCraftConfig, spawn_fake_craft};
 use serde_json::{Value, json};
@@ -327,4 +328,165 @@ fn long_photocraft_commands_run_as_jobs() {
     // An explicit `wait` is left alone.
     let r = c.call("engine.execute", json!({"command": "file.close", "wait": true})).unwrap();
     assert_eq!(r["command"], "file.close");
+}
+
+/// A fake video app whose long work takes `job_ms`, and a client whose reply deadline is
+/// shorter than that: waiting on one reply would end as `MaybeApplied`.
+fn slow(app: CraftApp, job_ms: u64) -> (craftcrew_testkit::FakeCraft, ControlClient) {
+    let fake = FakeCraftConfig::new(app).env("FAKE_JOB_MS", &job_ms.to_string()).env("FAKE_REPLY_DEADLINE_MS", "1500").spawn().unwrap();
+    let client = ControlClient::new(app, fake.port(), fake.token().map(str::to_owned))
+        .with_reply_timeout(Duration::from_millis(1000))
+        .with_slow_reply_timeout(Duration::from_millis(2000))
+        .with_file_quiet(Duration::from_millis(600));
+    (fake, client)
+}
+
+/// The requests that ran `command` through `engine.execute`.
+fn executed(fake: &craftcrew_testkit::FakeCraft, command: &str) -> Vec<Value> {
+    fake.requests().unwrap().into_iter().filter(|r| r["method"] == "engine.execute" && r["params"]["command"] == command).collect()
+}
+
+#[test]
+fn a_filmcraft_export_longer_than_the_reply_deadline_is_followed_as_a_job() {
+    let (fake, mut c) = slow(CraftApp::FilmCraft, 3000);
+    let movie = fake.dir().join("film.mp4");
+    let seen: Mutex<Vec<JobProgress>> = Mutex::new(Vec::new());
+    let began = Instant::now();
+    // The caller asks to wait: it is still started as a job.
+    let r = c
+        .call_following("engine.execute", json!({"command": "file.exportMedia", "params": {"path": movie, "format": "h264", "wait": true}}), &|p| {
+            seen.lock().unwrap().push(p.clone());
+            true
+        })
+        .unwrap();
+    assert!(began.elapsed() >= Duration::from_millis(2900), "{:?}", began.elapsed());
+    assert_eq!(r["path"], movie.to_str().unwrap(), "{r}");
+    assert_eq!(r["command"], "file.exportMedia", "the job's result: {r}");
+    assert_eq!(std::fs::read_to_string(&movie).unwrap(), "fake-craft filmcraft file.exportMedia\n", "the whole file, not its first bytes");
+
+    let sent = executed(&fake, "file.exportMedia");
+    assert_eq!(sent.len(), 1, "never sent twice: {sent:?}");
+    assert_eq!(sent[0]["params"]["params"]["wait"], false);
+    assert!(executed(&fake, "jobs.list").len() >= 3);
+
+    let seen = seen.into_inner().unwrap();
+    assert!(seen.len() >= 2, "{seen:?}");
+    assert!(seen.iter().all(|p| p.app == CraftApp::FilmCraft && p.command == "file.exportMedia" && p.job.as_deref() == Some("1")), "{seen:?}");
+    let last = seen.last().unwrap();
+    assert!(last.fraction.is_some_and(|f| f > 0.2 && f < 1.0), "{last:?}");
+    assert!(last.text().starts_with("FilmCraft: file.exportMedia "), "{}", last.text());
+}
+
+#[test]
+fn a_cancelled_or_failed_job_is_an_error() {
+    let (fake, mut c) = slow(CraftApp::FilmCraft, 20_000);
+    let movie = fake.dir().join("film.mp4");
+    let (port, token) = (fake.port(), fake.token().map(str::to_owned));
+    let cancel = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        let mut other = ControlClient::new(CraftApp::FilmCraft, port, token);
+        other.call("engine.execute", json!({"command": "jobs.cancel", "params": {"job": 1}})).unwrap();
+    });
+    let e = c.call("engine.execute", json!({"command": "file.exportMedia", "params": {"path": movie}})).unwrap_err();
+    cancel.join().unwrap();
+    assert!(
+        matches!(&e, ControlError::AppError { method, message, .. } if method == "file.exportMedia" && message == "job 1 was cancelled"),
+        "{e:?}"
+    );
+    assert_eq!(executed(&fake, "file.exportMedia").len(), 1);
+
+    let failing = FakeCraftConfig::new(CraftApp::FilmCraft).env("FAKE_JOB_MS", "400").env("FAKE_JOB_FAIL", "encoder: disk full").spawn().unwrap();
+    let mut c = ControlClient::new(CraftApp::FilmCraft, failing.port(), failing.token().map(str::to_owned));
+    let e = c.call("engine.execute", json!({"command": "file.exportMedia", "params": {"path": failing.dir().join("x.mp4")}})).unwrap_err();
+    assert!(matches!(&e, ControlError::AppError { message, .. } if message == "encoder: disk full"), "{e:?}");
+}
+
+#[test]
+fn a_job_the_caller_starts_itself_is_picked_up_by_wait() {
+    let (fake, mut c) = slow(CraftApp::FilmCraft, 2500);
+    let movie = fake.dir().join("own.mp4");
+    // `wait: false` from the caller: the reply is the job, at once.
+    let began = Instant::now();
+    let started = c.call("engine.execute", json!({"command": "file.exportMedia", "params": {"path": movie, "wait": false}})).unwrap();
+    assert!(began.elapsed() < Duration::from_millis(1000), "{:?}", began.elapsed());
+    assert_eq!((started["job"].as_u64(), started["poll"].as_str()), (Some(1), Some("jobs.list")), "{started}");
+    assert_eq!(executed(&fake, "jobs.list").len(), 0);
+
+    // Too short a wait says the job goes on, and how to follow it.
+    let e = c.wait(Some(&started["job"]), None, Duration::from_millis(600), &|_| true).unwrap_err();
+    assert!(matches!(&e, ControlError::JobTimeout { job, .. } if job == "job 1"), "{e:?}");
+    assert!(e.to_string().contains("jobs.cancel"), "{e}");
+
+    let r = c.wait(Some(&started["job"]), Some(&movie), Duration::from_secs(20), &|_| true).unwrap();
+    assert_eq!(r["command"], "file.exportMedia", "{r}");
+    assert_eq!(r["file"]["bytes"], 38, "{r}");
+    assert_eq!(executed(&fake, "file.exportMedia").len(), 1);
+
+    // Whoever follows may stop following; the job is left alone.
+    let other = fake.dir().join("left.mp4");
+    let e = c.call_following("engine.execute", json!({"command": "file.exportMedia", "params": {"path": other}}), &|_| false).unwrap_err();
+    assert!(matches!(&e, ControlError::JobLeft { job, .. } if job == "job 2"), "{e:?}");
+    let jobs = c.call_read("engine.execute", json!({"command": "jobs.list", "params": {}})).unwrap();
+    assert_eq!(jobs["jobs"][1]["state"], "running", "{jobs}");
+}
+
+#[test]
+fn an_effectcraft_render_is_started_and_followed_through_its_queue() {
+    let (fake, mut c) = slow(CraftApp::EffectCraft, 2500);
+    let movie = fake.dir().join("intro.mp4");
+    c.call("engine.execute", json!({"command": "renderQueue.add", "params": {"format": "h264", "output": movie}})).unwrap();
+    let looks = AtomicUsize::new(0);
+    let began = Instant::now();
+    let r = c
+        .call_following("engine.execute", json!({"command": "renderQueue.render", "params": {"wait": true}}), &|p| {
+            assert_eq!((p.command.as_str(), p.job.as_deref()), ("renderQueue.render", None));
+            looks.fetch_add(1, Ordering::SeqCst);
+            true
+        })
+        .unwrap();
+    assert!(began.elapsed() >= Duration::from_millis(2400), "{:?}", began.elapsed());
+    assert_eq!((r["rendering"].as_bool(), r["items"][0]["status"].as_str()), (Some(false), Some("done")), "{r}");
+    assert_eq!(r["items"][0]["output"], movie.to_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&movie).unwrap(), "fake-craft effectcraft renderQueue.add\n");
+    let sent = executed(&fake, "renderQueue.render");
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["params"]["params"]["wait"], false);
+    assert!(looks.load(Ordering::SeqCst) >= 2);
+
+    // A render that is stopped is an error, and so is one that fails.
+    let second = fake.dir().join("second.mp4");
+    c.call("engine.execute", json!({"command": "renderQueue.add", "params": {"output": second}})).unwrap();
+    let (port, token) = (fake.port(), fake.token().map(str::to_owned));
+    let stop = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(700));
+        ControlClient::new(CraftApp::EffectCraft, port, token).call("engine.execute", json!({"command": "renderQueue.stop", "params": {}})).unwrap();
+    });
+    let e = c.call("engine.execute", json!({"command": "renderQueue.render"})).unwrap_err();
+    stop.join().unwrap();
+    assert!(matches!(&e, ControlError::AppError { message, .. } if message == "the render was stopped before it finished"), "{e:?}");
+
+    let failing = FakeCraftConfig::new(CraftApp::EffectCraft).env("FAKE_JOB_MS", "300").env("FAKE_JOB_FAIL", "out of memory").spawn().unwrap();
+    let mut c = ControlClient::new(CraftApp::EffectCraft, failing.port(), failing.token().map(str::to_owned));
+    c.call("engine.execute", json!({"command": "renderQueue.add", "params": {"output": failing.dir().join("x.mp4")}})).unwrap();
+    let e = c.call("engine.execute", json!({"command": "renderQueue.render", "params": {}})).unwrap_err();
+    assert!(matches!(&e, ControlError::AppError { message, .. } if message == "the render failed: out of memory"), "{e:?}");
+}
+
+#[test]
+fn a_soundcraft_bounce_outlives_the_reply_deadline() {
+    // Shorter than the long reply deadline: the reply itself comes.
+    let (fake, mut c) = slow(CraftApp::SoundCraft, 1300);
+    let mix = fake.dir().join("mix.wav");
+    let r = c.call("engine.execute", json!({"command": "file.bounce_mix", "params": {"path": mix, "format": "wav"}})).unwrap();
+    assert_eq!(r["command"], "file.bounce_mix", "{r}");
+
+    // Longer than the app's own deadline: it answers `timeout`, and the file is followed.
+    let (fake, mut c) = slow(CraftApp::SoundCraft, 3000);
+    let mix = fake.dir().join("long.wav");
+    let began = Instant::now();
+    let r = c.call("engine.execute", json!({"command": "file.bounce_mix", "params": {"path": mix, "format": "wav"}})).unwrap();
+    assert!(began.elapsed() >= Duration::from_millis(2900), "{:?}", began.elapsed());
+    assert_eq!((r["path"].as_str(), r["bytes"].as_u64()), (mix.to_str(), Some(38)), "{r}");
+    assert_eq!(std::fs::read_to_string(&mix).unwrap(), "fake-craft soundcraft file.bounce_mix\n");
+    assert_eq!(executed(&fake, "file.bounce_mix").len(), 1);
 }

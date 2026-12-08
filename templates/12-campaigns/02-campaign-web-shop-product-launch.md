@@ -47,7 +47,7 @@ Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the 
 9. Four statics in 1080×1080, 1080×1350 and 1080×1920, a carousel at 1080×1350 with its caption, the variants and `variants.csv`.
 10. `review-<file>.md` per final and `review.md` with the results of **Checks**.
 11. The pack: `deliverables/<channel>/`, `source/`, `contact-sheet.pdf`, `README.md`.
-12. `handoff.md` — what only the user does: generate each scene from `prompts.md` in their own AI image tool and put the takes in `takes/<scene>/` (the label and logo are then composited from the packshot in a later job, never generated); brief and film the creator; the publishing schedule; set up the tracking; read the numbers and when to send them back.
+12. `handoff.md` — what only the user does: generate each scene from `prompts.md` in their own AI image tool and put the takes in `assets/takes/<scene>/` (the label and logo are then composited from the packshot in a later job, never generated); brief and film the creator; the publishing schedule; set up the tracking; read the numbers and when to send them back.
 
 ## Phases
 
@@ -96,5 +96,5 @@ With no fact in `proof.txt` the proof section goes to the product. The price sta
 - Every vertical file overlaid with the safe zones from social-formats.
 - The app's missing-fonts check on every project: no fallback font.
 - Every on-screen fact found on the proof sheet; every link has a row in the UTM table.
-- Every prompt in `prompts.md` names the packshot as its reference and appears in `handoff.md` with its `takes/` folder.
+- Every prompt in `prompts.md` names the packshot as its reference and appears in `handoff.md` with its `assets/takes/` folder.
 - Every asset in the plan has a file or a MISSING line in the README.

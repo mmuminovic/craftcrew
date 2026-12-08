@@ -2,17 +2,19 @@
 schema_version: 1
 id: d8762ab2-93cb-4a31-b308-6524a780ec20
 slug: demo-and-explainer-video
-title: "Skillovi `product-demo-video` i `explainer-video`"
+title: Skillovi `product-demo-video` i `explainer-video`
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "`product-demo-video`: samo stvarni ekrani; faze sa storyboardom i nacrtom"
-  - "`explainer-video`: dužina svake scene dolazi iz fajla naracije"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - '`product-demo-video`: samo stvarni ekrani; faze sa storyboardom i nacrtom'
+  - '`explainer-video`: dužina svake scene dolazi iz fajla naracije'
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: normal
 tags:
   - ext-skills-media
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Demo iz stvarnih ekrana se traži češće od reklame, a `app-store-assets` pokriva samo pregled za store; `storyboard` i `voice-over`
 imenuju explainere, ali ih ništa ne gradi.

@@ -89,7 +89,8 @@ names below are examples; they change between versions).
    this order: the fidelity block, the mode's fields from [modes.md](modes.md), the set's look,
    the quality line, the avoid block (craft.md › Fixed blocks). Generate at the largest crop the
    frame needs, with room around the product, so a crop never has to invent. Ask for 2–4 takes
-   per frame, named by frame id, in the material folder. Then tell the user what to run and wait.
+   per frame, named by frame id, in `assets/takes/` in the session's folder. Then tell the user
+   what to run and wait.
 5. **Judge the takes.** Open each in PhotoCraft and `app_screenshot` it whole and zoomed on the
    product, hands and edges. Per take: does the generated product sit where the real one can go
    (angle, size, perspective); light direction and shadows match the look; a contact shadow;
@@ -137,7 +138,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | Phase | Deliverable | The user reviews | Done when |
 |---|---|---|---|
 | `brief` | the frame list: argument, mode, channel and angle per frame; the product notes; no app work | the frame list and the set's look in a few lines | every frame has a mode and an angle there is a real photo of |
-| `prompts` | the cut-outs and `prompts.md` with every frame's prompt, attachments and aspect ratio | `prompts.md` | the user has run the prompts and the takes are in the material folder |
+| `prompts` | the cut-outs and `prompts.md` with every frame's prompt, attachments and aspect ratio | `prompts.md` | the user has run the prompts and the takes are in `assets/takes/` |
 | `takes` | the takes judged, the chosen one per frame noted in `prompts.md` | a contact sheet of the chosen takes, with the rejected ones and why | every frame has a usable take, or a changed prompt the user agreed to |
 | `composite` | the real product composited and matched in every chosen take, layered masters | each master beside the original product photo, zoomed on the product | silhouette, color and label match the photo; no halo, shadows follow the light |
 | `finals` | text and callouts where planned, every crop per channel at its exact size, a contact sheet of the set | the final contact sheet | the checklist passes |
