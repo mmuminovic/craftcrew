@@ -9,6 +9,9 @@
 //! fake-craft commands [--json] [--app <name>]
 //! ```
 //!
+//! Started as `photocraft-cli` or `lightcraft-cli` it also has their commands that work on files
+//! (`convert`, `run`, `batch`, `render`): [`images`].
+//!
 //! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
 //!   takes the app from its own name and the version from the bundle's `Info.plist`, so `ps`
 //!   shows the bundle's executable like for a real app. Started as `<root>/bin/<app>` of a
@@ -39,6 +42,7 @@
 //! - Isolation flags the real apps take (`--automation-read-root`, `--library`, `--no-demo`, …)
 //!   are accepted and reported in `ui.inspect` → `args`.
 
+pub mod images;
 mod mcp;
 mod server;
 
@@ -460,6 +464,19 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exe = std::env::args_os().next().map(PathBuf::from);
+    // As `<app>-cli`, the commands that work on files (`convert`, `run`, `batch`, `render`).
+    let cli_app = exe.as_deref().and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
+    if let Some(app) = cli_app
+        && args.first().is_some_and(|first| images::is_file_command(app, first))
+    {
+        return match images::run(app, &args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     let command = match parse(&args, exe.as_deref(), &|key| std::env::var(key).ok()) {
         Ok(c) => c,
         Err(e) => {

@@ -179,7 +179,7 @@
           ]
         },
         "command": {
-          "description": "[app] A command from that app's `engine.commands`, e.g. `file.new`.",
+          "description": "[app] A command from that app's `engine.commands`, e.g. `file.new`. [images] The\noperation: `convert`, `resize`, `develop` or `actions`.",
           "type": [
             "string",
             "null"
@@ -256,7 +256,7 @@
           ]
         },
         "kind": {
-          "description": "`agent`, `app`, `transfer` or `summary`.",
+          "description": "`agent`, `app`, `transfer`, `summary` or `images`.",
           "$ref": "#/$defs/StepKind"
         },
         "mode": {
@@ -279,7 +279,7 @@
           "$ref": "#/$defs/OnFail"
         },
         "params": {
-          "description": "[app] The command's parameters.",
+          "description": "[app] The command's parameters. [images] `inputs` (files or folders) and the operation's\nown parameters.",
           "type": [
             "object",
             "null"
@@ -362,6 +362,11 @@
           "description": "A summary of the steps in `needs`, without AI: `summary.md` with a table (app, state,\nscreenshots, last screenshot, final text) in the folder of the run's first task.",
           "type": "string",
           "const": "summary"
+        },
+        {
+          "description": "One operation on many image files, without AI, by an app's command line program:\n`command` (`convert`, `resize`, `develop` or `actions`) and `params` (`inputs` and the\noperation's own: `format`, `quality`, `long_edge`, `width`, `height`, `fit`, `enlarge`,\n`preset`, `settings`, `actions`, `action`, `out`). The results are new files in the\nstep's task folder.",
+          "type": "string",
+          "const": "images"
         }
       ]
     },
