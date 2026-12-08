@@ -28,6 +28,7 @@
 //! - `FAKE_DIALECT=command-run`: the channel of TextureCraft and MaterialCraft (`command.run {id,
 //!   params}`, `command.list`, no `engine.*` and no `app.quit`; `ui.screenshot` only answers
 //!   `{width, height, png}`).
+//! - `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs (default 8x6).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an

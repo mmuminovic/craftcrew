@@ -455,9 +455,18 @@ fn inspect(shared: &Shared) -> Value {
     })
 }
 
+/// `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs instead of
+/// [`SCREENSHOT_SIZE`] (a Retina window is 3024x1694; the PNG is stored uncompressed).
+fn screenshot_size() -> (u32, u32) {
+    std::env::var("FAKE_SCREENSHOT_SIZE")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?))))
+        .unwrap_or(SCREENSHOT_SIZE)
+}
+
 /// A small PNG: written to `path`, or returned as base64 without one.
 fn screenshot(shared: &Shared, params: &Value) -> Result<Value, String> {
-    let (w, h) = SCREENSHOT_SIZE;
+    let (w, h) = screenshot_size();
     let png = tiny_png(w, h, [40, 40, 40, 255]);
     shared.doc().screenshots += 1;
     if shared.config.command_run {

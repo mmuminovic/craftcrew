@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use craftcrew_core::config::{Config, load_config};
 use craftcrew_core::fetch::{FetchArgs, Fetched};
-use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubTask, INSTRUCTIONS, NarrateArgs, Official};
+use craftcrew_core::hub::{ApprovalAsk, Hub, HubBackend, HubLimits, HubTask, INSTRUCTIONS, NarrateArgs, Official, Reduced, ShotView};
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{Task, get_task};
@@ -124,6 +124,11 @@ impl HubBackend for DaemonHub<'_> {
             return self.headless_shot(app, out);
         }
         crate::app_calls::shoot(self.d, app, out, false)
+    }
+
+    fn reduce_png(&mut self, full: &Path, view: &ShotView, limits: &HubLimits) -> Result<Reduced, String> {
+        let png = std::fs::read(full).map_err(|e| format!("{}: {e}", full.display()))?;
+        crate::shrink::reduce(&png, view, limits)
     }
 
     fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {

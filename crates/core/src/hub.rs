@@ -12,7 +12,7 @@
 //! | `app_execute` | `engine.execute {command, params}` |
 //! | `app_call` | any control-channel method |
 //! | `app_inspect` | `ui.inspect` |
-//! | `app_screenshot` | PNG of the window into `<task>/screenshots/NN-<app>.png`, also as image content |
+//! | `app_screenshot` | PNG of the window into `<task>/screenshots/NN-<app>.png`, and a copy scaled to fit ([`HubLimits`]) as image content; `scale` and `region` choose what is shown |
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
@@ -24,6 +24,10 @@
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
 //! to restart it is made. A call the policy wants approved is refused with the reason and an
 //! approval request is made (the approval flow itself comes later).
+//!
+//! An answer never costs more than [`HubLimits`] allows: a long reply is cut and saved whole in
+//! `<task>/replies/`, data sent as base64 goes into a file there, and a picture is scaled down
+//! (the file on disk stays whole).
 
 use std::path::{Path, PathBuf};
 
@@ -79,6 +83,15 @@ pub trait HubBackend {
     fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String>;
     /// The voices of `provider` (default: the task's narrator, then the settings), of `language`.
     fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String>;
+    /// The PNG `full` as an answer carries it: the part and scale `view` asks for, within
+    /// `limits` (the file itself is not changed). Here, where nothing can scale a picture, the
+    /// file as it is.
+    fn reduce_png(&mut self, full: &Path, view: &ShotView, limits: &HubLimits) -> Result<Reduced, String> {
+        let _ = (view, limits);
+        let png = std::fs::read(full).map_err(|e| format!("{}: {e}", full.display()))?;
+        let (width, height) = craftcrew_craft::control::png_size(&png).ok_or_else(|| format!("{} is not a PNG", full.display()))?;
+        Ok(Reduced { png, width, height, full_width: width, full_height: height, x: 0, y: 0, scale: 1.0 })
+    }
     /// Download `req.url` into `out_dir` (made if missing) as `<name>.<ext>`, never over a file,
     /// and note its source in `SOURCES.md` there ([`crate::fetch`]). An error is already what the
     /// agent should be told.
@@ -108,6 +121,67 @@ pub struct NarrateArgs {
 pub const NARRATION_MAX_CHARS: usize = 5000;
 /// Most voices one `narration_voices` answer lists.
 pub const VOICES_MAX: usize = 60;
+
+/// What one answer may cost the agent that reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HubLimits {
+    /// Most characters of an answer's text; a longer reply is cut and saved whole in the task's
+    /// `replies/` folder.
+    pub reply_chars: usize,
+    /// The longest edge, in pixels, of a picture given back (a model scales down what is larger).
+    pub shot_side: u32,
+    /// Most bytes of a picture given back.
+    pub shot_bytes: usize,
+}
+
+impl Default for HubLimits {
+    fn default() -> Self {
+        Self { reply_chars: 30_000, shot_side: 1568, shot_bytes: 400_000 }
+    }
+}
+
+/// The part of a picture an agent wants to see, and how large.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ShotView {
+    /// A factor up to 1 on the picture's own size; `None`: as large as the limits allow.
+    pub scale: Option<f64>,
+    /// `[x, y, width, height]` in the picture's own pixels; `None`: all of it.
+    pub region: Option<[u32; 4]>,
+}
+
+/// A picture as an answer carries it ([`HubBackend::reduce_png`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reduced {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// The size of the picture it was made from.
+    pub full_width: u32,
+    pub full_height: u32,
+    /// Where its top left corner is in that picture.
+    pub x: u32,
+    pub y: u32,
+    /// Its size over the size of the part it shows.
+    pub scale: f64,
+}
+
+impl Reduced {
+    /// What the answer says about the picture it carries, so a point in it can be found in the
+    /// whole one.
+    fn shown(&self) -> Value {
+        let mut shown = json!({"width": self.width, "height": self.height});
+        let part = (self.x, self.y) != (0, 0) || self.scale < 1.0;
+        if part {
+            shown["x"] = json!(self.x);
+            shown["y"] = json!(self.y);
+            shown["scale"] = json!((self.scale * 10_000.0).round() / 10_000.0);
+            shown["note"] = json!(
+                "The image is a scaled-down copy: a point (ix, iy) in it is (x + ix / scale, y + iy / scale) in the saved picture. Pass `region` [x, y, width, height] in the saved picture's pixels to see a part in more detail."
+            );
+        }
+        shown
+    }
+}
 
 /// One approval to ask for.
 #[derive(Debug, Clone, PartialEq)]
@@ -191,7 +265,9 @@ pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft ap
 Before working in an app, call app_commands to learn what its installed version can do (ids; then with a filter for \
 parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
-give file paths: files go in the task's folders (see workspace_info: results, assets, exchange). Risky actions (quitting, \
+give file paths: files go in the task's folders (see workspace_info: results, assets, exchange). A screenshot comes \
+back scaled to fit (pass region to see a part in detail); a reply too long to carry is cut and saved whole in the task's \
+replies folder, and the answer says where. Risky actions (quitting, \
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
@@ -230,8 +306,11 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                "inputSchema": object(json!({"app": app, "method": {"type": "string"}, "params": {"type": "object"}}), &["app", "method"])}),
         json!({"name": "app_inspect", "description": "The app's UI state (ui.inspect): windows, documents, panels, selection.",
                "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved in the task's screenshots folder and returned as an image.",
-               "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved whole in the task's screenshots folder and returned as an image scaled to fit (at most 1568 px on the long edge). For detail, pass region to see a part of it at a larger scale.",
+               "inputSchema": object(json!({"app": app,
+                   "region": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] in the saved screenshot's pixels: show only this part."},
+                   "scale": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "A factor on the screenshot's own size (1 = its own pixels, as far as the limits allow); default: as large as fits."}}), &["app"]),
+               "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_ui", "description": "Real input in the app: click at window coordinates (action click, x, y, count), press a key (action key, key, modifiers) or invoke a menu command as a click on it (action menu, command). Use only when no command does the job.",
                "inputSchema": object(json!({"app": app, "action": {"type": "string", "enum": ["click", "key", "menu"]},
                    "x": {"type": "number"}, "y": {"type": "number"}, "count": {"type": "integer"},
@@ -287,6 +366,7 @@ enum HubCall {
     },
     Screenshot {
         app: CraftApp,
+        view: ShotView,
     },
     /// A transfer between two of the task's apps.
     Transfer(craftcrew_proto::ipc::TransferRequest),
@@ -311,7 +391,7 @@ impl HubCall {
         match self {
             // A transfer makes both of its apps ready itself.
             Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
-            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
+            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app, .. } | Self::Official { app, .. } => Some(*app),
         }
     }
 }
@@ -321,12 +401,23 @@ pub struct Hub {
     policy: Policy,
     /// Most characters of one `narrate` (`narration.max_chars`).
     max_narration_chars: usize,
+    limits: HubLimits,
 }
 
 impl Hub {
     pub fn new(task: HubTask) -> Self {
         let policy = Policy::new(task.workspace.clone());
-        Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS }
+        Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS, limits: HubLimits::default() }
+    }
+
+    /// Other limits on what an answer carries than the defaults.
+    pub fn with_limits(mut self, limits: HubLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    pub fn limits(&self) -> &HubLimits {
+        &self.limits
     }
 
     /// `narration.max_chars` instead of [`NARRATION_MAX_CHARS`].
@@ -368,7 +459,10 @@ impl Hub {
         if let Some((app, path)) = screenshot {
             backend.event(AgentEvent::Screenshot { app, path });
         }
-        result.unwrap_or_else(ToolResult::error)
+        // An error is as bounded as an answer: its beginning says what went wrong.
+        result.unwrap_or_else(|e| {
+            ToolResult::error(if e.len() > self.limits.reply_chars { e.chars().take(self.limits.reply_chars).collect() } else { e })
+        })
     }
 
     fn run(&self, backend: &mut dyn HubBackend, name: &str, args: &Value, shot: &mut Option<(CraftApp, String)>) -> Result<ToolResult, String> {
@@ -457,8 +551,9 @@ impl Hub {
                     None => None,
                 };
                 let read_only = self.allowed(backend, app, &method, &params, class.as_ref())?;
+                let what = AppCall::new(&method, &params).command().map_or(method.clone(), |(id, _)| id.to_owned());
                 let reply = backend.call(app, &method, params, read_only)?;
-                Ok(json_text(&reply))
+                Ok(self.bounded(backend, app, &what, reply))
             }
             HubCall::Official { app, tool, arguments } => {
                 let Official::Tools(tools) = backend.official_tools(app) else {
@@ -488,15 +583,16 @@ impl Hub {
                     (tool.clone(), arguments.clone(), Some(craftcrew_craft::capabilities::classify_tool(definition).into()))
                 };
                 self.allowed(backend, app, &method, &params, class.as_ref())?;
-                backend.official_call(app, &tool, &arguments)
+                let result = backend.official_call(app, &tool, &arguments)?;
+                Ok(self.bounded_result(backend, app, &tool, result))
             }
             HubCall::Transfer(t) => {
                 let done = crate::transfer::run(self, backend, &t).map_err(|e| e.to_string())?;
                 let mut result = json_text(&json!({
                     "file": done.file, "document": done.document, "screenshot": done.screenshot, "summary": done.summary_text(&t),
                 }));
-                if let Some(png) = done.screenshot.as_ref().and_then(|p| std::fs::read(p).ok()) {
-                    result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
+                if let Some(shown) = done.screenshot.as_ref().and_then(|p| backend.reduce_png(p, &ShotView::default(), &self.limits).ok()) {
+                    result.content.push(image_content(&shown.png));
                 }
                 Ok(result)
             }
@@ -553,7 +649,7 @@ impl Hub {
                 }
                 Ok(compact_text(&answer))
             }
-            HubCall::Screenshot { app } => {
+            HubCall::Screenshot { app, view } => {
                 let dir = self.task.workdir.join("screenshots");
                 let out = reserve_numbered(&dir, app)?;
                 let params = json!({"path": out});
@@ -569,11 +665,26 @@ impl Hub {
                     }
                 };
                 let path = shot_result.get("path").and_then(Value::as_str).map_or_else(|| out.display().to_string(), str::to_owned);
-                let png = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
                 *shot = Some((app, path.clone()));
-                let mut result = json_text(&shot_result);
-                result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
-                Ok(result)
+                // The file stays whole; the answer carries a copy that fits.
+                let mut answer = shot_result;
+                match backend.reduce_png(Path::new(&path), &view, &self.limits) {
+                    Ok(shown) => {
+                        if answer.is_object() {
+                            answer["shown"] = shown.shown();
+                        }
+                        let mut result = json_text(&answer);
+                        result.content.push(image_content(&shown.png));
+                        Ok(result)
+                    }
+                    Err(e) if view != ShotView::default() => Err(format!("{e} (the whole screenshot is saved: {path})")),
+                    Err(e) => {
+                        if answer.is_object() {
+                            answer["note"] = json!(format!("The screenshot is saved, but it could not be shown here: {e}"));
+                        }
+                        Ok(json_text(&answer))
+                    }
+                }
             }
         }
     }
@@ -607,7 +718,7 @@ impl Hub {
             },
             "app_call" => HubCall::Channel { app: app()?, method: need("method")?, params: object("params")? },
             "app_inspect" => HubCall::Channel { app: app()?, method: "ui.inspect".into(), params: json!({}) },
-            "app_screenshot" => HubCall::Screenshot { app: app()? },
+            "app_screenshot" => HubCall::Screenshot { app: app()?, view: shot_view(args)? },
             "narrate" => HubCall::Narrate(self.narrate_args(args)?),
             "fetch_file" => {
                 let url = need("url")?.trim().to_owned();
@@ -760,6 +871,147 @@ impl Hub {
         }
     }
 
+    /// An app's reply as the answer's text, within the limits: data it sent as base64 goes into
+    /// files in `<task>/replies/` (a PNG among them is shown, scaled to fit), and a reply longer
+    /// than `reply_chars` is cut, with the whole of it saved there. `what` (the command or
+    /// method) names the files.
+    fn bounded(&self, backend: &mut dyn HubBackend, app: CraftApp, what: &str, mut reply: Value) -> ToolResult {
+        let dir = self.task.workdir.join("replies");
+        let stem = file_stem(app, what);
+        let mut pictures = Vec::new();
+        save_embedded(&mut reply, &dir, &stem, &mut pictures, &mut 0);
+        let mut result = self.cut(&dir, &stem, "json", reply.to_string(), self.limits.reply_chars, || {
+            serde_json::to_string_pretty(&reply).unwrap_or_else(|_| reply.to_string())
+        });
+        for picture in pictures.iter().take(SHOWN_PICTURES) {
+            if let Ok(shown) = backend.reduce_png(picture, &ShotView::default(), &self.limits) {
+                result.content.push(image_content(&shown.png));
+            }
+        }
+        result
+    }
+
+    /// The result of an official tool within the limits: each text as [`Hub::bounded`] does it
+    /// (together at most `reply_chars`), each picture scaled to fit, with the original saved.
+    fn bounded_result(&self, backend: &mut dyn HubBackend, app: CraftApp, tool: &str, result: ToolResult) -> ToolResult {
+        let dir = self.task.workdir.join("replies");
+        let stem = file_stem(app, tool);
+        let mut left = self.limits.reply_chars;
+        let mut content = Vec::new();
+        let mut shown_pictures = 0;
+        for item in result.content {
+            match item.get("type").and_then(Value::as_str) {
+                Some("text") => {
+                    let text = item.get("text").and_then(Value::as_str).unwrap_or_default();
+                    // Most CLIs answer JSON as text: data in it goes into files, as from the channel.
+                    let json = (text.len() >= EMBEDDED_MIN && text.trim_start().starts_with(['{', '[']))
+                        .then(|| serde_json::from_str::<Value>(text).ok())
+                        .flatten();
+                    let mut pictures = Vec::new();
+                    let (text, ext) = match json {
+                        Some(mut value) => {
+                            let mut saved = 0;
+                            save_embedded(&mut value, &dir, &stem, &mut pictures, &mut saved);
+                            (if saved > 0 { value.to_string() } else { text.to_owned() }, "json")
+                        }
+                        None => (text.to_owned(), "txt"),
+                    };
+                    let whole = text.clone();
+                    let cut = self.cut(&dir, &stem, ext, text, left.max(CUT_FLOOR), || whole);
+                    left = left
+                        .saturating_sub(cut.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).map(|t| t.chars().count()).sum());
+                    content.extend(cut.content);
+                    for picture in pictures {
+                        if shown_pictures < SHOWN_PICTURES
+                            && let Ok(shown) = backend.reduce_png(&picture, &ShotView::default(), &self.limits)
+                        {
+                            shown_pictures += 1;
+                            content.push(image_content(&shown.png));
+                        }
+                    }
+                }
+                Some("image") => content.extend(self.bounded_image(backend, &dir, &stem, item)),
+                _ => content.push(item),
+            }
+        }
+        ToolResult { content, is_error: result.is_error }
+    }
+
+    /// A picture an official tool returned: as it is when it fits, else saved whole in `dir` and
+    /// (a PNG) scaled to fit, with a line saying where the whole one is.
+    fn bounded_image(&self, backend: &mut dyn HubBackend, dir: &Path, stem: &str, item: Value) -> Vec<Value> {
+        let data = item.get("data").and_then(Value::as_str).unwrap_or_default();
+        // Four characters of base64 are three bytes.
+        if data.len() / 4 * 3 <= self.limits.shot_bytes {
+            let fits = craftcrew_craft::control::base64_decode(data)
+                .and_then(|bytes| craftcrew_craft::control::png_size(&bytes))
+                .is_none_or(|(w, h)| w.max(h) <= self.limits.shot_side);
+            if fits {
+                return vec![item];
+            }
+        }
+        let Some(bytes) = craftcrew_craft::control::base64_decode(data) else { return vec![item] };
+        let ext = extension_of(&bytes);
+        let saved = match save_new(dir, stem, ext, &bytes) {
+            Ok(path) => path,
+            Err(e) => {
+                return vec![
+                    json!({"type": "text", "text": format!("A picture of {} bytes was left out: it could not be saved ({e}).", bytes.len())}),
+                ];
+            }
+        };
+        match backend.reduce_png(&saved, &ShotView::default(), &self.limits) {
+            Ok(shown) if ext == "png" => {
+                let note =
+                    json!({"picture": saved, "width": shown.full_width, "height": shown.full_height, "bytes": bytes.len(), "shown": shown.shown()});
+                vec![json!({"type": "text", "text": note.to_string()}), image_content(&shown.png)]
+            }
+            _ => vec![json!({"type": "text", "text": json!({"picture": saved, "bytes": bytes.len(),
+                "note": "Too large to show here; the picture is saved in this file."}).to_string()})],
+        }
+    }
+
+    /// `text` as an answer of at most `limit` characters. A longer one is saved whole
+    /// (`whole()`: the text to save) as `<dir>/NN-<stem>.<ext>`, and the answer is where it is,
+    /// what it holds, and its beginning.
+    fn cut(&self, dir: &Path, stem: &str, ext: &str, text: String, limit: usize, whole: impl FnOnce() -> String) -> ToolResult {
+        // Bytes are at least characters: most replies are settled without counting.
+        if text.len() <= limit {
+            return ToolResult::text(text);
+        }
+        let chars = text.chars().count();
+        if chars <= limit {
+            return ToolResult::text(text);
+        }
+        let mut about = json!({"truncated": true, "chars": chars});
+        match save_new(dir, stem, ext, whole().as_bytes()) {
+            Ok(path) => {
+                about["full"] = json!(path);
+                about["note"] = json!(format!(
+                    "The reply has {chars} characters, more than an answer carries ({limit}). Its beginning follows; all of it is in the file `full`. Read the part you need there, or ask for less (a filter, ids, a narrower command)."
+                ));
+            }
+            Err(e) => {
+                about["note"] = json!(format!(
+                    "The reply has {chars} characters, more than an answer carries ({limit}), and it could not be saved ({e}). Its beginning follows; ask for less (a filter, ids, a narrower command)."
+                ));
+            }
+        }
+        if ext == "json"
+            && let Ok(value) = serde_json::from_str::<Value>(&text)
+        {
+            about["holds"] = outline(&value);
+        }
+        let about = about.to_string();
+        let room = limit.saturating_sub(about.chars().count() + 1);
+        let head: String = text.chars().take(room).collect();
+        let mut result = ToolResult::text(about);
+        if !head.is_empty() {
+            result.content.push(json!({"type": "text", "text": format!("{head}…")}));
+        }
+        result
+    }
+
     /// In a session, each app's folder for this message's results (`<app>/v<K>`); none for a
     /// plain task.
     fn results_by_app(&self) -> Value {
@@ -906,6 +1158,144 @@ pub fn commands_answer(app: CraftApp, list: &AppCommands, filter: Option<&str>) 
     answer
 }
 
+/// A base64 string shorter than this stays in the reply (a thumbnail hash, a small icon).
+const EMBEDDED_MIN: usize = 2048;
+/// At most this many files are made from one reply; what is left is cut with the text.
+const EMBEDDED_MAX: usize = 16;
+/// At most this many pictures saved from a reply are also shown.
+const SHOWN_PICTURES: usize = 2;
+/// A text of an official tool's result is never cut below this, however much came before it.
+const CUT_FLOOR: usize = 2000;
+
+/// `scale` and `region` of `app_screenshot`, checked.
+fn shot_view(args: &Value) -> Result<ShotView, String> {
+    let scale = match args.get("scale") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_f64() {
+            Some(scale) if scale > 0.0 && scale <= 1.0 => Some(scale),
+            _ => return Err(format!("`scale` {v} must be a number above 0 and at most 1 (1 = the screenshot's own pixels).")),
+        },
+    };
+    let region = match args.get("region") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let numbers: Option<Vec<u32>> = v.as_array().and_then(|a| a.iter().map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok())).collect());
+            match numbers.as_deref() {
+                Some([x, y, w, h]) if *w > 0 && *h > 0 => Some([*x, *y, *w, *h]),
+                _ => return Err(format!("`region` {v} must be [x, y, width, height] in the screenshot's pixels, with a width and height above 0.")),
+            }
+        }
+    };
+    Ok(ShotView { scale, region })
+}
+
+fn image_content(png: &[u8]) -> Value {
+    json!({"type": "image", "data": base64(png), "mimeType": "image/png"})
+}
+
+/// `<app>-<what>` for a file name: letters, digits, `.`, `-` and `_` of `what`, at most 60.
+fn file_stem(app: CraftApp, what: &str) -> String {
+    let clean: String = what.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' }).take(60).collect();
+    format!("{app}-{}", clean.trim_matches('.'))
+}
+
+/// `bytes` in a new file `<dir>/NN-<stem>.<ext>` (the folder is made).
+fn save_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let path = reserve_file(dir, stem, ext)?;
+    std::fs::write(&path, bytes).map_err(|e| {
+        let _ = std::fs::remove_file(&path);
+        format!("{}: {e}", path.display())
+    })?;
+    Ok(path)
+}
+
+/// What kind of file `bytes` is, by how it begins.
+fn extension_of(bytes: &[u8]) -> &'static str {
+    let starts = |magic: &[u8]| bytes.starts_with(magic);
+    let at = |offset: usize, magic: &[u8]| bytes.get(offset..offset + magic.len()) == Some(magic);
+    if starts(b"\x89PNG\r\n\x1a\n") {
+        "png"
+    } else if starts(b"\xff\xd8\xff") {
+        "jpg"
+    } else if starts(b"GIF8") {
+        "gif"
+    } else if starts(b"%PDF") {
+        "pdf"
+    } else if starts(b"RIFF") && at(8, b"WEBP") {
+        "webp"
+    } else if starts(b"RIFF") && at(8, b"WAVE") {
+        "wav"
+    } else if at(4, b"ftyp") {
+        "mp4"
+    } else if starts(b"PK\x03\x04") {
+        "zip"
+    } else if starts(b"<svg") || starts(b"<?xml") {
+        "svg"
+    } else {
+        "bin"
+    }
+}
+
+/// The base64 a string holds, when it is long and nothing but base64 (or a `data:` address).
+fn embedded(text: &str) -> Option<Vec<u8>> {
+    if text.len() < EMBEDDED_MIN {
+        return None;
+    }
+    let data = match text.strip_prefix("data:") {
+        Some(rest) => rest.split_once(";base64,")?.1,
+        None => text,
+    };
+    let base64 = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'\n' | b'\r');
+    if !data.bytes().all(base64) {
+        return None;
+    }
+    craftcrew_craft::control::base64_decode(data)
+}
+
+/// Every long base64 string in `value` written to a file `<dir>/NN-<stem>-<key>.<ext>` and
+/// replaced by where it is; the PNGs among them are noted in `pictures`. A file that cannot be
+/// written leaves its string where it was.
+fn save_embedded(value: &mut Value, dir: &Path, stem: &str, pictures: &mut Vec<PathBuf>, saved: &mut usize) {
+    fn walk(value: &mut Value, key: &str, dir: &Path, stem: &str, pictures: &mut Vec<PathBuf>, saved: &mut usize) {
+        match value {
+            Value::Object(map) => map.iter_mut().for_each(|(k, v)| walk(v, k, dir, stem, pictures, saved)),
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(v, key, dir, stem, pictures, saved)),
+            Value::String(text) if *saved < EMBEDDED_MAX => {
+                let Some(bytes) = embedded(text) else { return };
+                let ext = extension_of(&bytes);
+                let name: String = key.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(24).collect();
+                let stem = if name.is_empty() { stem.to_owned() } else { format!("{stem}-{name}") };
+                match save_new(dir, &stem, ext, &bytes) {
+                    Ok(path) => {
+                        *saved += 1;
+                        *value = json!(format!("[saved as a file: {} ({} bytes)]", path.display(), bytes.len()));
+                        if ext == "png" {
+                            pictures.push(path);
+                        }
+                    }
+                    Err(e) => log::warn!("hub: data in a reply was not saved: {e}"),
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(value, "", dir, stem, pictures, saved);
+}
+
+/// What a reply too long to show holds: its keys with the size of each value (two levels).
+fn outline(value: &Value) -> Value {
+    fn size(value: &Value, depth: usize) -> Value {
+        match value {
+            Value::Object(map) if depth > 0 && map.len() <= 40 => Value::Object(map.iter().map(|(k, v)| (k.clone(), size(v, depth - 1))).collect()),
+            Value::Object(map) => json!(format!("object with {} keys", map.len())),
+            Value::Array(items) => json!(format!("list of {}", items.len())),
+            Value::String(text) if text.len() > 200 => json!(format!("text of {} characters", text.chars().count())),
+            other => other.clone(),
+        }
+    }
+    size(value, 2)
+}
+
 /// JSON on one line: for long answers, where indentation would only cost the model.
 fn compact_text(v: &Value) -> ToolResult {
     ToolResult::text(v.to_string())
@@ -934,6 +1324,11 @@ pub fn short(text: &str) -> String {
 
 /// A new, empty `<dir>/NN-<app>.png` with the next number (`01-vectorcraft.png`, …).
 pub(crate) fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, String> {
+    reserve_file(dir, app.as_str(), "png")
+}
+
+/// A new, empty `<dir>/NN-<stem>.<ext>` with the next number in the folder (made if missing).
+fn reserve_file(dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let taken = std::fs::read_dir(dir)
         .map_err(|e| format!("{}: {e}", dir.display()))?
@@ -942,14 +1337,14 @@ pub(crate) fn reserve_numbered(dir: &Path, app: CraftApp) -> Result<PathBuf, Str
         .max()
         .unwrap_or(0);
     for n in taken + 1..taken + 1000 {
-        let path = dir.join(format!("{n:02}-{app}.png"));
+        let path = dir.join(format!("{n:02}-{stem}.{ext}"));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(_) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
     }
-    Err(format!("{}: no free number for a screenshot", dir.display()))
+    Err(format!("{}: no free number for a file", dir.display()))
 }
 
 /// Standard base64 with padding.
@@ -1279,11 +1674,16 @@ mod tests {
         sent: Vec<(String, Value)>,
         asked: Vec<String>,
         official: Vec<(String, Value)>,
+        /// What the app answers (default `{"ok": true}`) and what an official tool returns.
+        reply: Option<Value>,
+        official_result: Option<ToolResult>,
+        /// The PNG `ui.screenshot` writes.
+        shot: Option<Vec<u8>>,
     }
 
     impl Recording {
         fn new(mode: PermissionMode) -> Self {
-            Self { mode, sent: vec![], asked: vec![], official: vec![] }
+            Self { mode, sent: vec![], asked: vec![], official: vec![], reply: None, official_result: None, shot: None }
         }
     }
 
@@ -1314,7 +1714,7 @@ mod tests {
         }
         fn call(&mut self, _: CraftApp, method: &str, params: Value, _: bool) -> Result<Value, String> {
             self.sent.push((method.to_owned(), params));
-            Ok(json!({"ok": true}))
+            Ok(self.reply.clone().unwrap_or_else(|| json!({"ok": true})))
         }
         fn commands(&mut self, app: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
             let mut waiting = command("layer.purgeAll", "Purge All", "risky");
@@ -1324,8 +1724,11 @@ mod tests {
                 vec![command("file.new", "New", "modify"), command("layers.list", "Layers", "read"), command("sheet.wipe", "Wipe", "risky"), waiting];
             Ok(AppCommands { app, version: "1.0.0".into(), fetched_at: 0, total: commands.len(), commands })
         }
-        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
-            Err("no window".into())
+        fn screenshot(&mut self, _: CraftApp, out: &Path) -> Result<Value, String> {
+            let png = self.shot.clone().ok_or("no window")?;
+            std::fs::write(out, &png).map_err(|e| e.to_string())?;
+            let (width, height) = craftcrew_craft::control::png_size(&png).ok_or("not a PNG")?;
+            Ok(json!({"path": out, "width": width, "height": height, "bytes": png.len()}))
         }
         fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
             self.asked.push(ask.action.clone());
@@ -1341,7 +1744,7 @@ mod tests {
         }
         fn official_call(&mut self, _: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
             self.official.push((tool.to_owned(), arguments.clone()));
-            Ok(ToolResult::text("done"))
+            Ok(self.official_result.clone().unwrap_or_else(|| ToolResult::text("done")))
         }
         fn headless_app(&self, _: CraftApp) -> bool {
             false
@@ -1352,6 +1755,226 @@ mod tests {
         fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
             Ok(vec![])
         }
+    }
+
+    /// The smallest PNG there is: one pixel (its bytes are only looked at as far as the header).
+    fn png_header(width: u32, height: u32) -> Vec<u8> {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&width.to_be_bytes());
+        png.extend_from_slice(&height.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        png
+    }
+
+    fn texts(r: &ToolResult) -> Vec<&str> {
+        r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect()
+    }
+
+    #[test]
+    fn a_long_reply_is_cut_and_saved_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], tmp.path()));
+        let mut backend = Recording::new(PermissionMode::Standard);
+        // A megabyte of UI state.
+        let layers: Vec<Value> =
+            (0..14_000).map(|n| json!({"id": n, "name": format!("Layer {n} — a rectangle with a long name"), "visible": true})).collect();
+        let reply = json!({"documents": [{"title": "Poster", "layers": layers}], "tool": "select"});
+        assert!(reply.to_string().len() > 1_000_000);
+        backend.reply = Some(reply.clone());
+        let r = hub.call(&mut backend, "app_inspect", &json!({"app": "vectorcraft"}));
+        assert!(!r.is_error);
+        let parts = texts(&r);
+        let chars: usize = parts.iter().map(|t| t.chars().count()).sum();
+        assert!(chars <= 30_000, "{chars}");
+        assert!(chars > 29_000, "the room is used: {chars}");
+        let about: Value = serde_json::from_str(parts[0]).unwrap();
+        assert_eq!(about["truncated"], true);
+        assert_eq!(about["chars"].as_u64(), Some(reply.to_string().chars().count() as u64));
+        assert_eq!(about["holds"], json!({"documents": "list of 1", "tool": "select"}));
+        assert!(about["note"].as_str().unwrap().contains("all of it is in the file `full`"));
+        let full = PathBuf::from(about["full"].as_str().unwrap());
+        assert_eq!(full, tmp.path().join("replies/01-vectorcraft-ui.inspect.json"));
+        assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&full).unwrap()).unwrap(), reply, "the whole reply is in the file");
+        assert!(parts[1].starts_with("{\"documents\":[{") && parts[1].ends_with('…'), "its beginning follows");
+        // The next one gets the next number; a short reply is given as it is, on one line, and saves nothing.
+        let r = hub.call(&mut backend, "app_execute", &json!({"app": "vectorcraft", "command": "layers.list"}));
+        assert!(texts(&r)[0].contains("replies/02-vectorcraft-layers.list.json"), "{}", texts(&r)[0]);
+        backend.reply = Some(json!({"layers": [1, 2, 3]}));
+        let r = hub.call(&mut backend, "app_execute", &json!({"app": "vectorcraft", "command": "layers.list"}));
+        assert_eq!(texts(&r), ["{\"layers\":[1,2,3]}"]);
+        assert_eq!(std::fs::read_dir(tmp.path().join("replies")).unwrap().count(), 2);
+        // Other limits.
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], tmp.path())).with_limits(HubLimits { reply_chars: 2_000, ..HubLimits::default() });
+        backend.reply = Some(reply);
+        let r = hub.call(&mut backend, "app_inspect", &json!({"app": "vectorcraft"}));
+        assert!(texts(&r).iter().map(|t| t.chars().count()).sum::<usize>() <= 2_000);
+    }
+
+    #[test]
+    fn data_in_a_reply_goes_into_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Hub::new(task(&[CraftApp::PhotoCraft], tmp.path()));
+        let mut backend = Recording::new(PermissionMode::Standard);
+        // `ui.screenshot` without a path: the PNG comes back as base64.
+        let mut png = png_header(640, 480);
+        png.extend(std::iter::repeat_n(7u8, 300_000));
+        let pdf: Vec<u8> = b"%PDF-1.7 ".iter().copied().chain(std::iter::repeat_n(b'x', 5000)).collect();
+        backend.reply = Some(json!({"base64": base64(&png), "mime": "image/png", "width": 640, "height": 480,
+            "pages": [{"data": format!("data:application/pdf;base64,{}", base64(&pdf))}], "thumb": base64(b"tiny"), "name": "A".repeat(5000) + " b"}));
+        let r = hub.call(&mut backend, "app_call", &json!({"app": "photocraft", "method": "ui.screenshot"}));
+        assert!(!r.is_error);
+        let answer: Value = serde_json::from_str(texts(&r)[0]).unwrap();
+        let shot = tmp.path().join("replies/01-photocraft-ui.screenshot-base64.png");
+        assert_eq!(answer["base64"], format!("[saved as a file: {} ({} bytes)]", shot.display(), png.len()));
+        assert_eq!(std::fs::read(&shot).unwrap(), png);
+        let page = tmp.path().join("replies/02-photocraft-ui.screenshot-data.pdf");
+        assert_eq!(std::fs::read(&page).unwrap(), pdf);
+        assert!(answer["pages"][0]["data"].as_str().unwrap().contains("02-photocraft-ui.screenshot-data.pdf"));
+        // A short string and a long text that is not base64 stay.
+        assert_eq!(answer["thumb"], base64(b"tiny"));
+        assert_eq!(answer["name"].as_str().unwrap().len(), 5002);
+        assert!(texts(&r)[0].len() < 6000, "{}", texts(&r)[0].len());
+        // The PNG is shown too.
+        let images: Vec<&Value> = r.content.iter().filter(|c| c["type"] == "image").collect();
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["data"], base64(&png));
+    }
+
+    #[test]
+    fn a_screenshot_is_saved_whole_and_shown_as_the_backend_reduces_it() {
+        /// A backend whose pictures come back at half size.
+        struct Halving(Recording, Vec<ShotView>);
+        impl HubBackend for Halving {
+            fn mode(&self, app: CraftApp) -> PermissionMode {
+                self.0.mode(app)
+            }
+            fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
+                self.0.app_status(app)
+            }
+            fn start_app(&mut self, app: CraftApp) -> Result<(), String> {
+                self.0.start_app(app)
+            }
+            fn call(&mut self, app: CraftApp, method: &str, params: Value, read: bool) -> Result<Value, String> {
+                self.0.call(app, method, params, read)
+            }
+            fn commands(&mut self, app: CraftApp, filter: Option<&str>) -> Result<AppCommands, String> {
+                self.0.commands(app, filter)
+            }
+            fn screenshot(&mut self, app: CraftApp, out: &Path) -> Result<Value, String> {
+                self.0.screenshot(app, out)
+            }
+            fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+                self.0.ask_approval(ask)
+            }
+            fn restart_app(&mut self, app: CraftApp) -> Result<(), String> {
+                self.0.restart_app(app)
+            }
+            fn event(&mut self, event: AgentEvent) {
+                self.0.event(event);
+            }
+            fn official_tools(&mut self, app: CraftApp) -> Official {
+                self.0.official_tools(app)
+            }
+            fn official_call(&mut self, app: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+                self.0.official_call(app, tool, arguments)
+            }
+            fn headless_app(&self, _: CraftApp) -> bool {
+                false
+            }
+            fn narrate(&mut self, req: &NarrateArgs, out_dir: &Path) -> Result<Said, String> {
+                self.0.narrate(req, out_dir)
+            }
+            fn narration_voices(&mut self, provider: Option<TtsProvider>, language: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+                self.0.narration_voices(provider, language)
+            }
+            fn reduce_png(&mut self, full: &Path, view: &ShotView, limits: &HubLimits) -> Result<Reduced, String> {
+                self.1.push(*view);
+                let (w, h) = craftcrew_craft::control::png_size(&std::fs::read(full).map_err(|e| e.to_string())?).ok_or("not a PNG")?;
+                if view.region.is_some_and(|[x, ..]| x >= w) {
+                    return Err("`region` is outside the picture".into());
+                }
+                assert_eq!((limits.shot_side, limits.shot_bytes), (1568, 400_000));
+                Ok(Reduced { png: png_header(w / 2, h / 2), width: w / 2, height: h / 2, full_width: w, full_height: h, x: 0, y: 0, scale: 0.5 })
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        // The task folder is in the workspace, as it always is: the screenshot's file is not "outside".
+        let hub = Hub::new(HubTask { workspace: tmp.path().into(), ..task(&[CraftApp::VectorCraft], tmp.path()) });
+        let mut inner = Recording::new(PermissionMode::Read);
+        let full = png_header(3024, 1694);
+        inner.shot = Some(full.clone());
+        let mut backend = Halving(inner, vec![]);
+        let r = hub.call(&mut backend, "app_screenshot", &json!({"app": "vectorcraft"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        let saved = tmp.path().join("screenshots/01-vectorcraft.png");
+        assert_eq!(answer["path"], saved.display().to_string());
+        assert_eq!((answer["width"].as_u64(), answer["height"].as_u64()), (Some(3024), Some(1694)));
+        assert_eq!(std::fs::read(&saved).unwrap(), full, "the file is the whole screenshot");
+        assert_eq!(
+            (answer["shown"]["width"].as_u64(), answer["shown"]["height"].as_u64(), answer["shown"]["scale"].as_f64()),
+            (Some(1512), Some(847), Some(0.5))
+        );
+        assert!(answer["shown"]["note"].as_str().unwrap().contains("ix / scale"));
+        let image = r.content.iter().find(|c| c["type"] == "image").unwrap();
+        assert_eq!(image["data"], base64(&png_header(1512, 847)), "the answer carries the reduced copy");
+        // A part, larger.
+        let r = hub.call(&mut backend, "app_screenshot", &json!({"app": "vectorcraft", "region": [100, 200, 800, 600], "scale": 1}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!(backend.1, [ShotView::default(), ShotView { scale: Some(1.0), region: Some([100, 200, 800, 600]) }]);
+        // A part that is not there: said, with where the whole screenshot is.
+        let r = hub.call(&mut backend, "app_screenshot", &json!({"app": "vectorcraft", "region": [5000, 0, 10, 10]}));
+        assert!(r.is_error && text_of(&r).contains("outside the picture") && text_of(&r).contains("03-vectorcraft.png"), "{}", text_of(&r));
+        // Arguments are checked before the app is asked.
+        for (args, why) in [
+            (json!({"app": "vectorcraft", "scale": 2}), "`scale` 2 must be"),
+            (json!({"app": "vectorcraft", "scale": 0}), "`scale` 0 must be"),
+            (json!({"app": "vectorcraft", "region": [1, 2, 3]}), "`region` [1,2,3] must be"),
+            (json!({"app": "vectorcraft", "region": [0, 0, 0, 5]}), "must be [x, y, width, height]"),
+            (json!({"app": "vectorcraft", "region": "left"}), "must be [x, y, width, height]"),
+        ] {
+            assert!(hub.parse("app_screenshot", &args).unwrap_err().contains(why), "{args}");
+        }
+    }
+
+    #[test]
+    fn an_official_tools_result_is_bounded_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Hub::new(task(&[CraftApp::SoundCraft], tmp.path()));
+        let mut backend = Recording::new(PermissionMode::Standard);
+        let long = "x".repeat(100_000);
+        let mut big = png_header(4000, 3000);
+        big.extend(std::iter::repeat_n(1u8, 600_000));
+        let small = png_header(100, 80);
+        backend.official_result = Some(ToolResult {
+            content: vec![
+                json!({"type": "text", "text": long}),
+                json!({"type": "image", "data": base64(&big), "mimeType": "image/png"}),
+                json!({"type": "image", "data": base64(&small), "mimeType": "image/png"}),
+                json!({"type": "text", "text": "done"}),
+            ],
+            is_error: false,
+        });
+        let r = hub.call(&mut backend, "soundcraft__execute", &json!({"command": "mix.solo"}));
+        assert!(!r.is_error);
+        let parts = texts(&r);
+        assert!(parts.iter().map(|t| t.chars().count()).sum::<usize>() <= 30_000 + 400, "{}", parts.len());
+        let about: Value = serde_json::from_str(parts[0]).unwrap();
+        let saved = tmp.path().join("replies/01-soundcraft-execute.txt");
+        assert_eq!(about["full"], saved.display().to_string());
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), long);
+        // The large picture is saved whole and noted; the small one passes as it is.
+        let picture: Value = serde_json::from_str(parts[2]).unwrap();
+        let png = tmp.path().join("replies/02-soundcraft-execute.png");
+        assert_eq!(
+            (picture["picture"].as_str(), picture["width"].as_u64(), picture["bytes"].as_u64()),
+            (png.to_str(), Some(4000), Some(big.len() as u64))
+        );
+        assert_eq!(std::fs::read(&png).unwrap(), big);
+        let images: Vec<&Value> = r.content.iter().filter(|c| c["type"] == "image").collect();
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[1]["data"], base64(&small));
+        assert_eq!(parts.last(), Some(&"done"));
     }
 
     /// Every spelling of a command through `app_call` is decided as `app_execute` decides it, and

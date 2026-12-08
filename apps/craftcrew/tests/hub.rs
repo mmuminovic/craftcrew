@@ -253,6 +253,51 @@ fn an_alias_of_a_command_goes_through_the_policy_and_is_sent_in_one_form() {
     assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["app.quit", "app.quit"]);
 }
 
+/// A Retina-sized window: the file in the task folder is the whole screenshot, the answer carries
+/// a copy a model can afford.
+#[test]
+fn a_large_screenshot_stays_whole_on_disk_and_comes_back_small() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["daemon", "--stop"]);
+    // The daemon, and so the app it starts, with a 3024 × 1694 window (a 20 MB PNG, stored).
+    let started = s.command(&["daemon"]).env("FAKE_SCREENSHOT_SIZE", "3024x1694").output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Read);
+    let mut c = mcp(&s, &task);
+
+    let picture = |r: &ToolResult| {
+        let image = r.content.iter().find(|c| c["type"] == "image").unwrap();
+        craftcrew_craft::control::base64_decode(image["data"].as_str().unwrap()).unwrap()
+    };
+    let shot = c.call_tool("app_screenshot", json!({"app": "vectorcraft"})).unwrap();
+    let answer = json_of(&shot);
+    let full = std::fs::read(task_dir(&s, &task).join("screenshots/01-vectorcraft.png")).unwrap();
+    assert_eq!(craftcrew_craft::control::png_size(&full), Some((3024, 1694)));
+    assert!(full.len() > 20_000_000, "{}", full.len());
+    assert_eq!((answer["width"].as_u64(), answer["height"].as_u64(), answer["bytes"].as_u64()), (Some(3024), Some(1694), Some(full.len() as u64)));
+    let shown = picture(&shot);
+    assert!(shown.len() < 400_000, "{}", shown.len());
+    assert_eq!(craftcrew_craft::control::png_size(&shown), Some((1568, 878)));
+    assert_eq!((answer["shown"]["width"].as_u64(), answer["shown"]["height"].as_u64()), (Some(1568), Some(878)));
+    assert_eq!(answer["shown"]["scale"].as_f64(), Some(0.5185));
+
+    // A part of it in its own pixels.
+    let part = c.call_tool("app_screenshot", json!({"app": "vectorcraft", "region": [1000, 500, 640, 400], "scale": 1})).unwrap();
+    assert_eq!(craftcrew_craft::control::png_size(&picture(&part)), Some((640, 400)));
+    let answer = json_of(&part);
+    assert_eq!((answer["shown"]["x"].as_u64(), answer["shown"]["y"].as_u64()), (Some(1000), Some(500)));
+    assert!(text(&part).contains("02-vectorcraft.png"), "the whole screenshot is saved again: {}", text(&part));
+
+    // The PNG asked for without a path comes back as a file and a picture, not as base64 text.
+    let raw = c.call_tool("app_call", json!({"app": "vectorcraft", "method": "ui.screenshot", "params": {}})).unwrap();
+    let saved = task_dir(&s, &task).join("replies/01-vectorcraft-ui.screenshot-base64.png");
+    assert!(text(&raw).len() < 2000 && text(&raw).contains(&saved.display().to_string()), "{}", text(&raw).len());
+    assert_eq!(std::fs::read(&saved).unwrap().len(), full.len());
+    assert!(picture(&raw).len() < 400_000);
+    c.close();
+}
+
 #[test]
 fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let (s, apps, _) = sandbox_with_apps();

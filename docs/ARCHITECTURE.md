@@ -127,6 +127,15 @@ You → craftcrew (window) / craftcrew (terminal)
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
   notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
+- **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
+  (`craftcrew_core::hub::HubLimits`: 30 000 characters of text, a picture of at most 1568 px on its
+  long edge and 400 000 bytes). A longer reply of an app (or of an official tool) is cut: the answer
+  says so, what the reply holds and where all of it is, `<task>/replies/NN-<app>-<command>.json`.
+  Data an app sends as base64 (`ui.screenshot` or `ui.render` without a path, FigCraft's exports) is
+  written to a file there instead, and a PNG among it is shown. `app_screenshot` saves the whole
+  window in `<task>/screenshots/` and carries a copy scaled to fit (`craftcrew_daemon::shrink`);
+  `region` and `scale` show a part in more detail, and the answer's `shown` says how the copy maps
+  to the saved picture.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
 

@@ -28,6 +28,7 @@ mod reviews;
 mod runner;
 mod self_update;
 mod sessions;
+mod shrink;
 mod started;
 mod templates;
 mod transfer;
