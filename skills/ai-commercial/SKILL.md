@@ -164,6 +164,8 @@ what comes back and offers them to continue; stop there and wait for the takes.
 8. **Export**: `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true` when there
    are captions, `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the
    file is complete); frames with `file.exportFrame`; the project saved with `file.saveAs`.
+   are captions, `loudnessLufs: -14` (the hub follows the export and answers when the file is
+   there); frames with `file.exportFrame`; the project saved with `file.saveAs`.
 
 ## Phases
 

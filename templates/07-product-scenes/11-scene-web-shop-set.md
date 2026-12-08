@@ -25,7 +25,7 @@ Make the product-page image set for `{{PRODUCT}}` by `{{BRAND}}`: six images in 
   - `photos/` — all product photos, RAW or JPEG: front, three-quarter, back, top-down, and a sharp close-up of the detail for image 05 (required: front and three-quarter).
   - `info.txt` — dimensions, material, package contents, benefits, each with its source.
   - `brand/` — `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`W3_a.png`, `W5_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`W3_a.png`, `W5_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -44,7 +44,7 @@ Make the product-page image set for `{{PRODUCT}}` by `{{BRAND}}`: six images in 
 2. Images 01 and 02 with product-photo: develop and match the photos in LightCraft, the background pure white (RGB 255, 255, 255), the product centered at about 85 % of the frame with the same margin on both, no text.
 3. Image 04: the real front or three-quarter photo on white with three or four callouts set in FigCraft (**Text**); image 06: the real front photo with dimension lines and `{{DIMENSIONS}}` from `info.txt`.
 4. Images 03 and 05: read the product from the photos (product-scenes › Steps, step 2), cut out the angle and the detail in PhotoCraft (step 3), write the shared look once, then the two prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with images 01, 02, 04, 06 and `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with images 01, 02, 04, 06 and `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill): a scene that shows anything the product does not have is rejected.
 7. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the real cut-out (W3) or the real detail (W5) over the generated one, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; contact and cast shadows from the real silhouette; no halo.
 8. Lay out 03 and 05 at the shop size and at 1080 × 1350; export through LightCraft; make the contact sheet.

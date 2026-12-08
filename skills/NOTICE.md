@@ -403,6 +403,30 @@ out. Copyright line:
 Copyright (c) 2026 Daniel Agrici
 ```
 
+The skills `product-demo-video` and `explainer-video`:
+
+- `product-demo-video` adapts **video-shotcraft** by Vincentwei1021
+  (https://github.com/Vincentwei1021/video-shotcraft), Apache License 2.0: real screens rather than
+  a redrawn interface and how private data on them is treated, a look grown from the product's
+  own colors and type, one kind of move per shot, the rests after the name lands and after a group
+  of elements, at most three full-frame hits, and the two finals with and without music.
+  Rewritten for EffectCraft and FilmCraft; its shot cards, templates, renderer and sound tools are
+  left out. The scope of a demo (where it lives, the number of steps, a voice that says what the
+  screen cannot) is common practice, written from scratch.
+- `explainer-video` adapts the explainer reference of **HyperFrames** (Apache License 2.0,
+  Copyright 2026 HeyGen, Inc.): starting where the viewer is, the devices that explain (the
+  object, the diagram that grows, one thing becoming the next, the worked example), the shapes of
+  information, the voice as the clock with about 19 words a scene, labels on their parts, and
+  the tells of the type. Rewritten for EffectCraft and `narrate`. The order of reveals in a
+  diagram and the whiteboard style are common practice, written from scratch.
+
+The skill `data-video` adapts the data reference of **HyperFrames** (Apache License 2.0,
+Copyright 2026 HeyGen, Inc.): one number at a time, the count that runs 1.2–1.6 s and then holds,
+real data with a source line, a chart built in reading order with one note on the point that
+matters, one series highlighted, and the tells of the type. Rewritten for GridCraft and
+EffectCraft. The skills `lower-thirds`, `logo-sting` and `photo-slideshow` were written from
+scratch from common practice; no text was copied from any source without a license.
+
 The video part of `creative-review` (reference › Video: never ship, and the gates) adapts the
 same two sources as `motion-direction`: the list of things never shipped and the numbers checked
 on the render from **motionmaxxing** (Apache License 2.0, Tejas Makwana; its NOTICE is quoted

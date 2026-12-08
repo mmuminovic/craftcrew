@@ -19,7 +19,7 @@ Make two macro frames of `{{PRODUCT}}` by `{{BRAND}}`, each showing one property
 - Material in `{{MATERIAL_FOLDER}}`:
   - `product/closeup/` — one sharp close-up photo per property, in light from the side (required: without it the real texture cannot be brought back).
   - `product/` — the whole product, for orientation.
-  - `takes/` — the takes the user generates from `prompts.md` (`C1_a.png`, `C2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`C1_a.png`, `C2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -36,7 +36,7 @@ Make two macro frames of `{{PRODUCT}}` by `{{BRAND}}`, each showing one property
 1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If a property has no sharp close-up photo, stop here and list it with how to take it (phone in macro mode by a window, light from the side); never let a generated texture stand in.
 2. Develop and match the close-ups with product-photo if they need it; cut out each detail in PhotoCraft (product-scenes › Steps, step 3).
 3. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-4. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+4. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 5. Judge the takes (step 5 of the skill): a take that invents a detail the product does not have (an extra seam, other edging) is rejected, not retouched.
 6. Composite the real detail in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the close-up cut-out over the generated detail, lined up at half opacity or in Difference; the generated detail's remains filled; brightness and the light's direction matched with clipped adjustment layers, never the hue; the take's focus falloff continued on the cut-out's edges.
 7. Lay out both sizes from each master; export the JPEGs through LightCraft.

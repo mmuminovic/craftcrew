@@ -339,6 +339,18 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[("SKILL.md", include_str!("../../../skills/shorts-cutdowns/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
     ("youtube-package", &[("SKILL.md", include_str!("../../../skills/youtube-package/SKILL.md"))]),
+    (
+        "product-demo-video",
+        &[("SKILL.md", include_str!("../../../skills/product-demo-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    (
+        "explainer-video",
+        &[("SKILL.md", include_str!("../../../skills/explainer-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    ("lower-thirds", &[("SKILL.md", include_str!("../../../skills/lower-thirds/SKILL.md"))]),
+    ("logo-sting", &[("SKILL.md", include_str!("../../../skills/logo-sting/SKILL.md"))]),
+    ("data-video", &[("SKILL.md", include_str!("../../../skills/data-video/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
+    ("photo-slideshow", &[("SKILL.md", include_str!("../../../skills/photo-slideshow/SKILL.md"))]),
 ];
 
 /// Skills that go with another one besides those its text names ([`companions`]): kept for a
@@ -374,6 +386,12 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("captions", &["typography"]),
     ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
     ("youtube-package", &["typography"]),
+    ("product-demo-video", &["typography", "motion-direction", "voice-over", "captions"]),
+    ("explainer-video", &["typography", "motion-direction", "voice-over", "captions"]),
+    ("lower-thirds", &["typography", "motion-direction"]),
+    ("logo-sting", &["typography", "motion-direction"]),
+    ("data-video", &["typography", "motion-direction", "data-report"]),
+    ("photo-slideshow", &["typography", "motion-direction"]),
     ("video-editing", &["typography", "social-formats", "motion-direction", "captions"]),
 ];
 
@@ -399,16 +417,22 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("craftcrew-basics", &[]),
     ("creative-review", &[]),
     ("data-report", &[CraftApp::GridCraft, CraftApp::DeckCraft, CraftApp::WordCraft]),
+    ("data-video", &[CraftApp::EffectCraft]),
     ("delivery-handoff", &[]),
+    ("explainer-video", &[CraftApp::EffectCraft]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
+    ("logo-sting", &[CraftApp::EffectCraft]),
+    ("lower-thirds", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("marketing-strategy", &[]),
     ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("music-for-video", &[CraftApp::SoundCraft]),
     ("pdf-delivery", &[CraftApp::PdfCraft]),
     ("photo-batch", &[CraftApp::LightCraft]),
     ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
+    ("photo-slideshow", &[CraftApp::FilmCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),
     ("product-3d", &[CraftApp::SolidCraft, CraftApp::TextureCraft, CraftApp::MaterialCraft]),
+    ("product-demo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("product-photo", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("product-scenes", &[CraftApp::PhotoCraft]),
     ("promo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
@@ -2490,6 +2514,52 @@ mod tests {
         }
     }
 
+    /// A demo is built only from real screens and shows a storyboard and a draft before the finals; an
+    /// explainer takes every scene's length from the narration's files.
+    #[test]
+    fn the_demo_and_the_explainer_keep_their_rules() {
+        let all = builtin();
+        let text = |name: &str| all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+        let part = |text: &str, heading: &str| {
+            text.split(&format!("\n## {heading}\n")).nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default().to_owned()
+        };
+        let demo = text("product-demo-video");
+        assert!(part(&demo, "Checklist").contains("**Only real screens**"), "the checklist");
+        assert!(demo.contains("Never draw an interface that does not exist"));
+        let phases: Vec<String> =
+            part(&demo, "Phases").lines().filter_map(|l| l.strip_prefix("| `")).filter_map(|l| l.split('`').next()).map(str::to_owned).collect();
+        assert_eq!(phases, ["plan", "storyboard", "draft", "finals"]);
+        let explainer = text("explainer-video");
+        assert!(part(&explainer, "Checklist").contains("**Every scene's length comes from its narration clip's files**"), "the checklist");
+        for file in ["`.srt`", "`.words.json`", "`timing.md`"] {
+            assert!(part(&explainer, "Narration first: the voice is the clock").contains(file), "{file}");
+        }
+        for skill in ["product-demo-video", "explainer-video"] {
+            assert!(listed(skill).contains(&"motion-direction") && listed(skill).contains(&"voice-over"), "{skill}");
+        }
+    }
+
+    /// The overlays and the data film keep what makes them usable: a name strap is tested with the
+    /// longest name and is empty on its first and last frame; every number of a data film is in its
+    /// source; a slideshow never moves two neighbours alike.
+    #[test]
+    fn the_overlay_and_data_skills_keep_their_rules() {
+        let all = builtin();
+        let checklist = |name: &str| {
+            let text = all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+            text.split("\n## Checklist\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default().to_owned()
+        };
+        for rule in ["**The longest name was tested**", "**The first frame and the last frame are empty**"] {
+            assert!(checklist("lower-thirds").contains(rule), "{rule}");
+        }
+        assert!(checklist("data-video").contains("**Every number on screen is in the source data**"));
+        assert!(checklist("photo-slideshow").contains("**no two neighbours move the same way**"));
+        assert!(checklist("logo-sting").contains("The landing frame is the frame of the sound's hit"));
+        for skill in ["lower-thirds", "logo-sting", "data-video", "photo-slideshow"] {
+            assert!(listed(skill).contains(&"motion-direction"), "{skill}");
+        }
+    }
+
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
         "spec-ad",
@@ -2520,6 +2590,12 @@ mod tests {
         "captions",
         "shorts-cutdowns",
         "youtube-package",
+        "product-demo-video",
+        "explainer-video",
+        "lower-thirds",
+        "logo-sting",
+        "data-video",
+        "photo-slideshow",
     ];
 
     /// A `## Phases` section, when the skill has one, holds a table with the header

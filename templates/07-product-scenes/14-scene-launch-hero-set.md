@@ -26,7 +26,7 @@ Make a launch set for the new product `{{PRODUCT}}` by `{{BRAND}}`, launching on
   - `product/` — sharp photos of the real product in its true color: side profile (for the silhouette), front, three-quarter, and a close-up of what is new (required).
   - `proof.txt` — the facts the posts may state, each with its source.
   - `brand/` — the logo, `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`L1_a.png` … `L4_d.png`); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`L1_a.png` … `L4_d.png`); empty on the first message.
 
 ## Deliverables
 
@@ -44,7 +44,7 @@ Make a launch set for the new product `{{PRODUCT}}` by `{{BRAND}}`, launching on
 1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. If there is no photo of the real product, or no side profile for the silhouette, stop here and list what is needed: never let a generated, stock or look-alike product or shape stand in for it.
 2. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3).
 3. Write the set's look once, then the four prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`, then `captions.md`.
-4. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md` and the captions; the same steps run when the user adds them.
+4. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md` and the captions; the same steps run when the user adds them.
 5. Judge the takes (step 5 of the skill): the same set and camera across the four; note the chosen ones in `prompts.md`.
 6. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the real cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; contact and cast shadows from the real silhouette. For L1, fill the side-profile cut-out dark and paint the rim along its real edge, matching the take's rim light.
 7. Set the text in FigCraft (**Sequence**); lay out both sizes from each master; export.

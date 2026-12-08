@@ -695,6 +695,20 @@ through CraftCrew's tools in the apps.
     60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
     repeats the title (looked at 320 px wide), chapters from the transcript, the description,
     the end plate and a short sting;
+  - `product-demo-video` — a demo or walkthrough built only from the product's real screens
+    (your screenshots and recordings, or FigCraft frames): a step table, a storyboard, then a
+    device frame, cursor and clicks, zooms, callouts, narration and music;
+  - `explainer-video` — one idea explained in 30–90 s: the script, the narration recorded first,
+    every scene timed from the narration's files, and diagrams that build as they are named;
+  - `lower-thirds` — name straps over footage: one design in EffectCraft, a clip per name with
+    an alpha channel, tested with the longest name, empty on the first and last frame, laid over
+    the cut in FilmCraft;
+  - `logo-sting` — the brand's mark drawn on or built on in 2–5 s, landing on a sound hit; as
+    video, with alpha and as Lottie;
+  - `data-video` — numbers from GridCraft or a CSV as a film: the still chart approved first,
+    then revealed in reading order with counters and honest axes; every figure is in the data;
+  - `photo-slideshow` — your photos as a film in FilmCraft: a planned order, a different slow
+    move on every picture, changes on the beat, portrait and landscape mixed without stretching;
   - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
     its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
     cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
@@ -712,7 +726,9 @@ through CraftCrew's tools in the apps.
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
   Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit`
   ghost-editor by kurbaitaev (MIT) and `captions` the caption reference of HyperFrames
-  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
+  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT);
+  `product-demo-video` video-shotcraft by Vincentwei1021, `explainer-video` and `data-video` the
+  explainer and data references of HyperFrames (Apache 2.0). `copywriting` adapts
   marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
   claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
   listing text marketingskills (MIT). The signs of a generated look in `ux-review`, the polish
@@ -747,8 +763,9 @@ through CraftCrew's tools in the apps.
 A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
 App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
-whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
-them in thirteen categories; you can add your own.
+whole campaign, a photo to fix or a folder of photos to make ready, a recording to edit, a YouTube
+package, a product demo or an explainer, name straps and a logo sting. CraftCrew has about 260 of
+them in seventeen categories; you can add your own.
 
 - **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then

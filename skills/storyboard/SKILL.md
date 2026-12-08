@@ -98,7 +98,7 @@ reference exists. Never a stock face or a stock product standing in for the user
      no other brand, nothing claimed that the user did not give; no mirror or phone showing the
      person in a selfie shot; no lens effects or color grade unless the look asks for them.
    The user generates them in their own tool, with one tool and one model for the whole video, and
-   puts the files in the material folder. Write the next sheet's prompts only once the previous
+   puts the files in `assets/takes/` in the session's folder. Write the next sheet's prompts only once the previous
    sheet's key frames are approved: each sheet is written against the one before.
 
 ## Build the sheets

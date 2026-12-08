@@ -28,7 +28,7 @@ Make two seasonal frames of `{{PRODUCT}}` by `{{BRAND}}` for `{{OCCASION}}` in `
   - `symbols/` — any sacred or cultural symbol, script or text the user wants, as a verified file with its source (optional).
   - `offer.txt` — the real offer, its dates and terms.
   - `brand/` — the logo, `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`S1_a.png`, `S1w_a.png`, `S2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`S1_a.png`, `S1w_a.png`, `S2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -47,7 +47,7 @@ Make two seasonal frames of `{{PRODUCT}}` by `{{BRAND}}` for `{{OCCASION}}` in `
 3. Choose `{{OCCASION_ELEMENT}}` and the season's light; shift the brand colors toward the season instead of taking stock holiday colors.
 4. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3).
 5. Write the look once, then the prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-6. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+6. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 7. Judge the takes (step 5 of the skill): the season's light, no lettering or symbol on any prop; note the chosen ones in `prompts.md`.
 8. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the season's light matched on the product with clipped adjustment layers, never its hue; a contact shadow where it sinks into the soft surface and a cast shadow from the real silhouette. A symbol from `symbols/` is composited as its verified file, never redrawn.
 9. Set the text in FigCraft when the offer is real (**Text**); lay out every size from its master; export.
