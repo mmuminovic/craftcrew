@@ -60,6 +60,25 @@ What each app reads and writes, and the usual way between apps: [reference.md](r
   itself. It works in every permission mode and on the user's material too. A screenshot shows
   how a file looks, not what it is; a shell tool is not needed for this.
 
+## Versions and variants
+
+A version is an earlier state of the same work to go back to; a variant is another take of it to
+choose from. Make a version before every step that cannot be taken back (flattening, resampling,
+a crop that deletes pixels, a removal or a fill, a background cut away, text turned into outlines,
+a color or style replaced everywhere), and name it after the state it holds ("v1 light and
+color"), not after the time. Check the commands with `app_commands` first.
+
+| App | A version | A variant |
+|---|---|---|
+| Every app | a saved copy `…-v<n>.<ext>`; the work goes on in the next one | `…_a.<ext>`, `…_b.<ext>` |
+| LightCraft | `version.create` with `name`; back with `version.restore` with `index` (`history.list` shows them) | `photo.virtualCopy` with `name`: the same file with settings of its own |
+| PhotoCraft | `history.newSnapshot` with `name`, back with `history.selectSnapshot`; a snapshot lives only while the document is open, so save `-v<n>.psd` too | `layerComp.new` with `name`, shown with `layerComp.apply`: which layers show, where and how, kept in the document |
+| FigCraft | `file.saveVersion` with `name`; `version.list`, back with `version.restore` | the frame or page duplicated beside the original |
+
+- Before a risky step both exist: the saved file and the version.
+- Variants go to the user side by side, named; keep the ones not chosen until they say otherwise.
+- Say in the summary which version holds which state.
+
 ## Placing an image into PhotoCraft
 
 With its window, PhotoCraft refuses the Place commands (File › Place Embedded, Place Linked) and

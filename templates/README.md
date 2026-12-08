@@ -144,3 +144,4 @@ What the agent verifies itself before it hands over, with how.
 | `10-storyboard-motion` | Storyboard & motion | 29 |
 | `11-voice-music` | Voice-over & music | 18 |
 | `12-campaigns` | Full campaigns | 10 |
+| `13-photo` | Photo editing | 6 |

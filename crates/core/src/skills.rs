@@ -141,6 +141,8 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/product-photo/reference.md")),
         ],
     ),
+    ("photo-edit", &[("SKILL.md", include_str!("../../../skills/photo-edit/SKILL.md"))]),
+    ("photo-batch", &[("SKILL.md", include_str!("../../../skills/photo-batch/SKILL.md"))]),
     ("campaign-pack", &[("SKILL.md", include_str!("../../../skills/campaign-pack/SKILL.md"))]),
     (
         "ui-design-system",
@@ -731,6 +733,8 @@ mod tests {
         "ui-screens",
         "ui-design-system",
         "product-photo",
+        "photo-edit",
+        "photo-batch",
         "product-3d",
         "carousel",
         "ad-creative",
