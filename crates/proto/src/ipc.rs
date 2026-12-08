@@ -1349,6 +1349,9 @@ pub struct DoctorReport {
     /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
     #[serde(default)]
     pub gemini_user_mcp_servers: Vec<String>,
+    /// The media tools' dependencies, as `deps.list`; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub deps: Vec<crate::deps::DepStatus>,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.

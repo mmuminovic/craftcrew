@@ -14,6 +14,7 @@ mod app_calls;
 mod approvals;
 mod commands;
 mod crew;
+pub mod deps;
 mod doctor;
 mod fetch;
 mod hub;
@@ -152,6 +153,8 @@ pub struct Daemon {
     headless: Mutex<official::Headless>,
     /// The narrator's credits, last Edge call and preview playing (`narration`).
     narration: narration::State,
+    /// What the dependency registry last found on this machine (`deps`).
+    deps: deps::State,
     methods: Vec<String>,
 }
 
@@ -244,6 +247,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         headless: Mutex::new(HashMap::new()),
         runner: runner::Runner::default(),
         narration: narration::State::default(),
+        deps: deps::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.

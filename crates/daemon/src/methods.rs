@@ -378,6 +378,15 @@ struct DoctorParams {
     env: Vec<String>,
 }
 
+/// `deps.check` params: the rows to detect again (all when empty); `deep` also runs the slower checks.
+#[derive(Deserialize, Default)]
+struct DepsParams {
+    #[serde(default)]
+    ids: Vec<craftcrew_proto::deps::DepId>,
+    #[serde(default)]
+    deep: bool,
+}
+
 #[derive(Deserialize)]
 struct RunId {
     id: String,
@@ -521,6 +530,11 @@ pub fn builtin() -> Registry {
     r.add("hub.call", |d, _, p| {
         let HubParams { task_id, name, arguments } = params("hub.call", p)?;
         crate::hub::call(d, &task_id, &name.ok_or("hub.call: missing `name`")?, &arguments)
+    });
+    r.add("deps.list", |d, _, _| to_value(crate::deps::list(d)));
+    r.add("deps.check", |d, _, p| {
+        let DepsParams { ids, deep } = if p.is_null() { DepsParams::default() } else { params("deps.check", p)? };
+        to_value(crate::deps::check(d, &ids, deep))
     });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };

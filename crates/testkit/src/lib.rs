@@ -17,6 +17,7 @@ mod bundle;
 pub mod fake_agent;
 pub mod fake_agent_run;
 pub mod fake_craft;
+pub mod fake_media;
 pub mod fake_tts;
 pub mod png;
 mod releases;

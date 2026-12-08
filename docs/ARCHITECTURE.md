@@ -861,6 +861,51 @@ The agent's instructions (`## Material that makes it better`) and the skill `cra
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
 
+## Media tools: the dependency registry
+
+The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
+need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
+`craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper`. The daemon gives
+`deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
+`deps::media_path(d)`, the `PATH` every media process is started with.
+
+| id | Needed for | Counts as there when |
+|---|---|---|
+| `ffmpeg` (with `ffprobe`), required | every media tool | version 6.1 or newer and every filter and encoder in `REQUIRED_FILTERS` / `REQUIRED_ENCODERS` is in its own `-filters` and `-encoders` listings, with `ffprobe` beside it |
+| `python`, required | running the tool pack | `--version` says 3.10 or newer |
+| `ffmpeg-skill` 4.40.11, required | the tools themselves | `mcp/server.py` in `~/.craftcrew/tools/ffmpeg-skill/<version>/`, or in the folder `CRAFTCREW_FFMPEG_SKILL` names |
+| `whisper`, optional | captions from speech | `whisper-cli` (or `whisper-cpp`) is a program |
+| `whisper-model`, optional | the same | a `ggml-*.bin` in `~/.craftcrew/tools/whisper/` or `~/.cache/whisper.cpp/` |
+| `caption-font`, optional (macOS, Linux) | the default face of captions and titles | `DejaVuSans.ttf` in a fonts folder |
+| `homebrew`, macOS only | installing the rows above | `brew` in a Homebrew prefix |
+
+- **A capability check, not a file check.** Homebrew's plain `ffmpeg` has no `drawtext`, `subtitles`
+  or `vidstab*`, so it reads `incomplete` and the row names what is not in it; only a build with
+  everything (Homebrew's `ffmpeg-full`) reads `ok`. States: `ok`, `missing`, `too_old`, `incomplete`,
+  `unknown` (found, but its answer could not be read: never reported as missing).
+- **Where programs are looked for**, the first usable one winning: the exact program a variable names
+  (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`, `CRAFTCREW_PYTHON`, `CRAFTCREW_WHISPER`,
+  `CRAFTCREW_WHISPER_MODEL`, `CRAFTCREW_CAPTION_FONT`, `CRAFTCREW_FFMPEG_SKILL`, `CRAFTCREW_BREW`);
+  `~/.craftcrew/tools/<tool>/`; `<Homebrew prefix>/opt/ffmpeg-full/bin` (keg-only, never on `PATH`);
+  the daemon's `PATH`; the Homebrew prefixes' `bin`; the usual install folders. A daemon started from
+  the Dock has only `/usr/bin:/bin:/usr/sbin:/sbin`, which is why `PATH` alone is not enough. The login
+  shell is asked for its `PATH` only when a program is not found without it (a slow profile makes that
+  question take seconds), once per daemon. Apple's `/usr/bin/python3` stub is not run unless the
+  command line tools are installed (it would open their install prompt).
+  `CRAFTCREW_DEPS_SEARCH=<folders>` replaces `PATH`, the shell's `PATH` and the usual folders (empty:
+  none); the tests set it so they never find what is really installed.
+- **Kept and refreshed.** What was found is kept for the daemon's life. `deps.check` looks again; a
+  row that was not usable is looked for again when it is asked for 30 s later, and one whose file is
+  gone at once.
+- **IPC and CLI.** `deps.list` (from what is kept), `deps.check {ids?, deep?}` (`deep` also runs the
+  tool pack's own `_contract.py doctor --json`, asks Homebrew its version and whether whisper starts);
+  both give `[DepStatus {id, title, purpose, optional, state, path, version, lacking, problem, recipe,
+  checked_at, deep}]`, where `recipe` is how the row would be installed on this system (a package
+  manager command, a command for a terminal, a checked download, or advice). `craftcrew deps`,
+  `craftcrew deps check [ID…] [--deep] [--json]` (exit code 1 when a required row cannot be used);
+  `craftcrew doctor` has a "Media tools" part (`DoctorReport.deps`).
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
@@ -873,7 +918,7 @@ never watermarked files, other brands' assets or stock passed off as the user's 
   built from, `craftcrew_craft::source`: `git clone`, the release's tag, `cargo build --release
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
   build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
-  `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
+  `prompts/`, `recipes/` and `skills/` (the user's own), `tools/` (what CraftCrew downloads for the media tools: `ffmpeg-skill/<version>/`, `whisper/`; § Media tools). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It

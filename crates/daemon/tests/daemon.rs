@@ -99,6 +99,8 @@ fn hello_status_and_permissions() {
             "config.path",
             "config.set",
             "config.unset",
+            "deps.check",
+            "deps.list",
             "doctor",
             "exchange.clean",
             "hello",

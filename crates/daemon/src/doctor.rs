@@ -11,11 +11,13 @@ use crate::Daemon;
 /// `client_env`: names of the variables in the asking client's environment.
 pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String> {
     // The agents' questions take a moment each; ask them while the apps are scanned.
-    let (agents, apps) = std::thread::scope(|s| {
+    let (agents, apps, deps) = std::thread::scope(|s| {
         let threads: Vec<_> = AgentKind::ALL.iter().map(|agent| (*agent, s.spawn(|| auth::check(*agent)))).collect();
+        // The first look for the media tools' programs may ask the login shell, which can be slow.
+        let deps = s.spawn(|| crate::deps::list(d));
         let apps = crate::methods::scan_apps(d);
         let agents: Vec<AgentStatus> = threads.into_iter().map(|(agent, t)| t.join().unwrap_or_else(|_| failed(agent))).collect();
-        (agents, apps)
+        (agents, apps, deps.join().unwrap_or_default())
     });
     for a in agents.iter().filter(|a| !a.ok()) {
         log::warn!("doctor: {}: {}", a.agent, a.problem.as_deref().unwrap_or("not signed in through the subscription"));
@@ -28,6 +30,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
         narration: crate::narration::health(d),
         gemini_user_mcp_servers: std::env::home_dir().map(|h| craftcrew_agents::gemini::user_mcp_servers(&h)).unwrap_or_default(),
+        deps,
     })
 }
 

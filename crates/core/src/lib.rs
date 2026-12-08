@@ -7,6 +7,7 @@
 
 pub mod config;
 pub mod db;
+pub mod deps;
 pub mod fetch;
 pub mod hub;
 pub mod journal;
