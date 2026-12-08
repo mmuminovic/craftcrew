@@ -354,6 +354,17 @@ The skills `talking-head-edit` and `captions`:
   safe placement in vertical video, the checks of a transcript. Rewritten for FilmCraft's caption
   tracks.
 
+The skill `shorts-cutdowns` adapts **claude-shorts** by Daniel Agrici
+(https://github.com/AgriciDaniel/claude-shorts), MIT License: the five scores of a candidate
+segment and their weights, the candidates shown to the user before anything is rendered, the
+snapping of a clip's start and end to sentence boundaries, and the reframing by kind of picture
+(a person, a screen, two people). Rewritten for FilmCraft; its programs and its renderer are left
+out. Copyright line:
+
+```text
+Copyright (c) 2026 Daniel Agrici
+```
+
 Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
 by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
 method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic

@@ -628,7 +628,10 @@ through CraftCrew's tools in the apps.
     fillers out, jump cuts hidden, graphics and cutaways while the voice runs; the recording
     itself is never changed;
   - `captions` — captions and subtitles from the transcript: page size, placement inside each
-    format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`.
+    format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`;
+  - `shorts-cutdowns` — short vertical clips out of a long video: 8–12 candidates scored from the
+    transcript with their time ranges, you pick, then each is cut on sentence ends, reframed to
+    9:16 and captioned; nothing is posted.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
@@ -640,7 +643,8 @@ through CraftCrew's tools in the apps.
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
   Bang Tutorial (MIT); `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
-  caption reference of HyperFrames (Apache 2.0). The licenses and sources are in
+  caption reference of HyperFrames (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici
+  (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
