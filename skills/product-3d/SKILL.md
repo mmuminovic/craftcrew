@@ -1,6 +1,6 @@
 ---
 name: product-3d
-description: Make a product in 3D and the pictures of it - a model in SolidCraft (from a sketch or the user's STEP/STL), a material in MaterialCraft, labels, logos and paint in TextureCraft, renders (hero, three-quarter, detail, a clean or transparent background), finished in PhotoCraft - and hand over PNG renders, GLB/USDZ for the web and AR, and STEP/STL when it will be made. Use it when the user asks for a 3D product shot, a mockup of a bottle, box, can or device, a packshot without a photo shoot, an AR or web 3D model, or a model to print.
+description: For a 3D product shot, a mockup of a bottle, box, can or device, a packshot without a photo shoot, an AR or web 3D model or a model to print: the model in SolidCraft, its material in MaterialCraft, labels in TextureCraft, renders finished in PhotoCraft; PNG, GLB/USDZ, STEP/STL.
 ---
 
 # Product in 3D

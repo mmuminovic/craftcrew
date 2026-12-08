@@ -520,6 +520,15 @@ through CraftCrew's tools in the apps.
 - A skill for a bigger result (`promo-video`, `brand-kit`, `pitch-deck`, `ui-screens`…) has a
   `## Phases` table (phase, deliverable, what you review, when it is done): when a session works
   in phases, the agent builds its plan from it.
+- **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
+  it is given before it opens one, so a long list hides the right one. A session that chose none
+  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
+  for decks or drawings) and the ones its words fit ("a content calendar" brings
+  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  most eleven built-in ones. A template brings exactly the skills it names, and what they point
+  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
   `.agents/skills/<name>/` for Codex and Gemini), where each agent finds them by itself and picks
@@ -643,7 +652,8 @@ through CraftCrew's tools in the apps.
   link to a skill you keep elsewhere, and a link inside it may point to another file of the same
   skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
   description, a name that is not the folder's, a link that leaves the skill).
-- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
+- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
+  agents may get it by default; off: only a session or a template that names it); per
   session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
   (`none` for none). `craftcrew skills list` shows them all.
 - A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never

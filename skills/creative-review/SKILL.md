@@ -1,6 +1,6 @@
 ---
 name: creative-review
-description: A marketing audit of a finished image, ad or video - hook, message, readability, typography, safe zones, pacing, captions, brand and call to action - or of a finished deck, document, spreadsheet, drawing or 3D render - structure, facts, layout, typography, charts, brand, measures and hand-over - each scored 1-5 with concrete fixes, written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative or a deliverable, or asks what could be done better.
+description: For a review, audit or critique of a finished image, ad, video, deck, document, spreadsheet, drawing or 3D render, or when asked what could be better: hook, message, readability, typography, pacing, brand and hand-over scored 1-5 with concrete fixes, in review-<file>.md.
 ---
 
 # Creative review

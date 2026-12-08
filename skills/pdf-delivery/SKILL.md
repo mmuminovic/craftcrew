@@ -1,6 +1,6 @@
 ---
 name: pdf-delivery
-description: Make the final PDF in PdfCraft (it works without its window, on files in the task folder) - combine exported PDFs and images in order, page numbers and labels, bookmarks, title and author, links, a smaller copy for email, PDF/A when asked, a password only when asked - checked page by page and handed over with a clear name. Use it when the user asks for a final, combined, print or email PDF, a press PDF check, a PDF portfolio or proposal pack, or when another skill hands over a PDF.
+description: For a final, combined, print or email PDF, a press PDF check, a PDF portfolio or proposal pack, or a PDF another skill hands over: made in PdfCraft (no window) from exported PDFs and images in order, with page labels, bookmarks, title, links and a smaller email copy, checked page by page.
 ---
 
 # PDF delivery

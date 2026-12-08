@@ -1,6 +1,6 @@
 ---
 name: technical-drawing
-description: Make a technical drawing in CADCraft - a floor plan of a shop, booth or room, a dimensioned drawing of a part, a packaging dieline with cut and fold lines - in millimetres at 1:1, with layers, line weights, dimensions, text styles, a title block, laid out on a sheet and handed over as PDF plus DXF (and DWG or SVG when asked). Use it when the user asks for a plan, a layout to scale, a dieline, a cut file, a CAD or DXF file, a drawing with measurements or a print-ready template for a printer or a workshop.
+description: For a plan or layout to scale, a floor plan, a dimensioned part drawing, a packaging dieline, a cut file, a CAD or DXF file or a print-ready template in CADCraft: millimetres at 1:1, layers, line weights, dimensions and a title block; PDF plus DXF (DWG or SVG when asked).
 ---
 
 # Technical drawing

@@ -1,6 +1,6 @@
 ---
 name: pitch-deck
-description: Make a presentation in DeckCraft - a pitch or sales deck, a quarterly or KPI review, a case study or a webinar deck - with one message per slide, the brand's theme and fonts, real charts and pictures, speaker notes, checked slide by slide and handed over as .pptx, .pdf (slides and, if asked, notes or handouts) and a PNG per slide. Use it when the user asks for a deck, slides, a presentation, a pitch, a keynote or a sales or investor presentation.
+description: For a deck, slides, a presentation, a pitch, a keynote, a sales or investor presentation, a KPI review or a webinar deck in DeckCraft: one message per slide, the brand's theme and fonts, real charts, speaker notes, checked slide by slide; .pptx, .pdf and a PNG per slide.
 ---
 
 # Pitch deck

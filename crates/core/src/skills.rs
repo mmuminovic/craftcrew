@@ -16,6 +16,8 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
+use craftcrew_proto::CraftApp;
+
 /// Where the skills go in a working folder.
 pub const SKILLS_DIR: &str = ".claude/skills";
 
@@ -276,8 +278,9 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-/// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
-/// given the one gets the other too ([`with_companions`]).
+/// Skills that go with another one besides those its text names ([`companions`]): kept for a
+/// companion a skill needs without saying so. Every one a skill names in its files is its
+/// companion already.
 pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("social-formats", &["typography"]),
     ("ad-variants", &["typography"]),
@@ -306,30 +309,364 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("broll-cutaways", &["typography"]),
 ];
 
-/// The companions of `name` ([`COMPANIONS`]).
-pub fn companions_of(name: &str) -> &'static [&'static str] {
-    COMPANIONS.iter().find(|(n, _)| *n == name).map_or(&[], |(_, c)| c)
+/// The skills every task gets, whatever its apps, when its session chose none.
+pub const CORE: &[&str] = &["craftcrew-basics"];
+
+/// The apps a built-in skill's work is done in. With no choice of its session, a task gets the
+/// skills that share an app with it ([`choose`]). One with no apps is for any app: it comes when
+/// the message's words fit it, or when a chosen skill names it. A built-in skill that is not
+/// listed here is taken as one for any app until it is.
+pub const APPS: &[(&str, &[CraftApp])] = &[
+    ("ad-creative", &[]),
+    ("ad-variants", &[CraftApp::PhotoCraft, CraftApp::FigCraft]),
+    ("ai-commercial", &[CraftApp::PhotoCraft, CraftApp::EffectCraft, CraftApp::FilmCraft]),
+    ("app-store-assets", &[CraftApp::FigCraft]),
+    ("brand-kit", &[CraftApp::VectorCraft, CraftApp::DesignCraft, CraftApp::FigCraft, CraftApp::PhotoCraft]),
+    ("broll-cutaways", &[CraftApp::FilmCraft]),
+    ("business-documents", &[CraftApp::WordCraft]),
+    ("campaign-plan", &[]),
+    ("carousel", &[CraftApp::FigCraft, CraftApp::VectorCraft]),
+    ("craftcrew-basics", &[]),
+    ("creative-review", &[]),
+    ("data-report", &[CraftApp::GridCraft, CraftApp::DeckCraft, CraftApp::WordCraft]),
+    ("delivery-handoff", &[]),
+    ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
+    ("marketing-strategy", &[]),
+    ("music-for-video", &[CraftApp::SoundCraft]),
+    ("pdf-delivery", &[CraftApp::PdfCraft]),
+    ("pitch-deck", &[CraftApp::DeckCraft]),
+    ("product-3d", &[CraftApp::SolidCraft, CraftApp::TextureCraft, CraftApp::MaterialCraft]),
+    ("product-photo", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
+    ("product-scenes", &[CraftApp::PhotoCraft]),
+    ("promo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
+    ("social-formats", &[]),
+    ("spec-ad", &[CraftApp::EffectCraft, CraftApp::SoundCraft]),
+    ("storyboard", &[CraftApp::VectorCraft, CraftApp::FigCraft]),
+    ("technical-drawing", &[CraftApp::CADCraft]),
+    ("typography", &[]),
+    ("ugc-video", &[CraftApp::FilmCraft]),
+    ("ui-design-system", &[CraftApp::FigCraft]),
+    ("ui-screens", &[CraftApp::FigCraft]),
+    ("ux-review", &[CraftApp::FigCraft]),
+    ("video-prompts", &[]),
+    ("voice-over", &[CraftApp::FilmCraft, CraftApp::EffectCraft]),
+];
+
+/// The apps of the skill `name` ([`APPS`]); empty: for any app.
+pub fn apps_of(name: &str) -> &'static [CraftApp] {
+    APPS.iter().find(|(n, _)| *n == name).map_or(&[], |(_, apps)| apps)
 }
 
-/// `chosen` with the companions of each (taken from `all`, so a user's skill of that name is the
-/// one given), each once and after the chosen ones. A companion in `disabled` is not added (the
-/// user turned it off), nor one that does not exist. With it, which skill brought it in.
-pub fn with_companions(chosen: Vec<Skill>, all: &[Skill], disabled: &[String]) -> (Vec<Skill>, Vec<(String, String)>) {
-    let mut out = chosen;
-    let mut added = Vec::new();
-    let names: Vec<String> = out.iter().map(|s| s.name.clone()).collect();
-    for name in &names {
-        for companion in companions_of(name) {
-            if out.iter().any(|s| s.name == *companion) || disabled.iter().any(|d| d == companion) {
-                continue;
-            }
-            if let Some(skill) = all.iter().find(|s| s.name == *companion) {
+/// Longest description of a built-in skill: what it is for comes first, so it is still told apart
+/// in a list of many.
+pub const MAX_BUILTIN_DESCRIPTION: usize = 300;
+
+/// The descriptions one task's skills may add up to, in characters: what the agent reads of every
+/// skill before it opens one. Claude Code shows about 8,000 characters of them and drops the rest.
+pub const LISTING_BUDGET: usize = 6_000;
+
+/// With no choice of the session and no template: the most built-in skills a task gets, and how
+/// many of them are chosen for its apps and words (the rest are the ones those name).
+pub const DEFAULT_MOST: usize = 11;
+const DEFAULT_FITTING: usize = 7;
+
+/// How many skills come along with the ones a session or a template names: the most named.
+const NAMED_COMPANIONS: usize = 4;
+
+/// What a task is, for choosing its skills ([`choose`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Request<'a> {
+    /// The skills its session chose; `None`: the default ones.
+    pub session: Option<&'a [String]>,
+    /// The skills the message's template names.
+    pub template: &'a [String],
+    /// Skills it needs for another reason (`voice-over` in a session with a narrator), when the
+    /// session chose none.
+    pub wanted: &'a [String],
+    /// The apps it may use.
+    pub apps: &'a [CraftApp],
+    /// What it was asked.
+    pub prompt: &'a str,
+    /// `[skills] disabled`.
+    pub disabled: &'a [String],
+}
+
+/// The skills of one task ([`choose`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Chosen {
+    pub skills: Vec<Skill>,
+    /// A skill that came along, and the chosen skill that names it.
+    pub added: Vec<(String, String)>,
+}
+
+/// The skills a task gets, from `all` (so a user's skill named like a built-in is the one given):
+///
+/// - **named**: the session's choice and the template's skills, whole, also ones `disabled` names;
+/// - with no choice of the session: [`CORE`] and `wanted`; the user's own skills; and, without a
+///   template (which names what it needs), up to [`DEFAULT_FITTING`] built-in ones for the task —
+///   those that share an app with it ([`APPS`]) and those for any app that two or more of the
+///   prompt's words fit, the closest fit first;
+/// - **companions**: the skills those name ([`companions`]), the most named first, leaving out
+///   one for apps the task may not use: up to [`DEFAULT_MOST`] built-in skills in all for a
+///   default choice, [`NAMED_COMPANIONS`] more beside a session's or a template's.
+///
+/// Nothing in `disabled` is added on CraftCrew's own account, and everything but the named ones,
+/// the core and the wanted stops at [`LISTING_BUDGET`].
+pub fn choose(all: &[Skill], request: &Request<'_>) -> Chosen {
+    let find = |name: &str| all.iter().find(|s| s.name == name);
+    let enabled = |name: &str| !request.disabled.iter().any(|d| d == name);
+    let fits_apps = |name: &str| {
+        let apps = apps_of(name);
+        apps.is_empty() || apps.iter().any(|a| request.apps.contains(a))
+    };
+    let mut out: Vec<Skill> = Vec::new();
+    if let Some(names) = request.session {
+        out.extend(all.iter().filter(|s| names.contains(&s.name)).cloned());
+    }
+    for name in request.template {
+        if !out.iter().any(|s| &s.name == name)
+            && let Some(skill) = find(name)
+        {
+            out.push(skill.clone());
+        }
+    }
+    let by_default = request.session.is_none();
+    let asked = words(request.prompt);
+    let mut own = 0;
+    if by_default {
+        for name in CORE.iter().copied().chain(request.wanted.iter().map(String::as_str)) {
+            if enabled(name)
+                && !out.iter().any(|s| s.name == name)
+                && let Some(skill) = find(name)
+            {
                 out.push(skill.clone());
-                added.push(((*companion).to_owned(), name.clone()));
+            }
+        }
+        // The user's own: they put them there for their work, whatever the app.
+        let mut theirs: Vec<(&Skill, usize)> = all
+            .iter()
+            .filter(|s| !is_builtin_name(&s.name) && enabled(&s.name) && !out.iter().any(|o| o.name == s.name))
+            .map(|s| (s, hits(&asked, s)))
+            .collect();
+        theirs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
+        for (skill, _) in theirs {
+            if listing(&out) + length(skill) < LISTING_BUDGET {
+                out.push(skill.clone());
+                own += 1;
+            }
+        }
+        if request.template.is_empty() {
+            // The fit of a built-in skill: the prompt's words in its name and description, the
+            // task's apps it is for, and how few apps it is for (the narrower, the closer). One
+            // for any app needs two words to come at all (one is chance: "plan" in "a floor
+            // plan"), and counts one less than a skill of the task's apps.
+            let mut fitting: Vec<(&Skill, usize, usize, usize)> = all
+                .iter()
+                .filter(|s| is_builtin_name(&s.name) && enabled(&s.name) && !out.iter().any(|o| o.name == s.name))
+                .filter_map(|s| {
+                    let apps = apps_of(&s.name);
+                    let shared = apps.iter().filter(|a| request.apps.contains(a)).count();
+                    let hits = hits(&asked, s);
+                    let score = if apps.is_empty() { hits.saturating_sub(1) } else { hits };
+                    (shared > 0 || (apps.is_empty() && hits > 1)).then_some((s, score, shared, apps.len()))
+                })
+                .collect();
+            fitting.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| a.3.cmp(&b.3)).then_with(|| a.0.name.cmp(&b.0.name)));
+            let mut taken = 0;
+            for (skill, ..) in fitting {
+                if taken < DEFAULT_FITTING && listing(&out) + length(skill) < LISTING_BUDGET {
+                    out.push(skill.clone());
+                    taken += 1;
+                }
             }
         }
     }
-    (out, added)
+    // What the chosen ones name: how often, and who names it first.
+    let mut named: Vec<(String, usize, String)> = Vec::new();
+    for skill in &out {
+        for (name, times) in companions(skill, all) {
+            match named.iter_mut().find(|(n, ..)| *n == name) {
+                Some(entry) => entry.1 += times,
+                None => named.push((name, times, skill.name.clone())),
+            }
+        }
+    }
+    named.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let most = if by_default && request.template.is_empty() { (DEFAULT_MOST + own).saturating_sub(out.len()) } else { NAMED_COMPANIONS };
+    let mut added = Vec::new();
+    for (name, _, by) in named {
+        if added.len() >= most {
+            break;
+        }
+        if out.iter().any(|s| s.name == name) || !enabled(&name) || !fits_apps(&name) {
+            continue;
+        }
+        if let Some(skill) = find(&name)
+            && listing(&out) + length(skill) < LISTING_BUDGET
+        {
+            out.push(skill.clone());
+            added.push((name, by));
+        }
+    }
+    Chosen { skills: out, added }
+}
+
+/// The skills `skill` goes with, each with how much: every other skill of `all` whose name stands
+/// in backticks in one of its files (`typography`), by how often, and its [`COMPANIONS`], which
+/// count for more than any number of mentions.
+pub fn companions(skill: &Skill, all: &[Skill]) -> Vec<(String, usize)> {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    // Every second piece of a text is in backticks; the licences name the skills they cover,
+    // which is no pointer from one to another.
+    let named = skill.files.iter().filter(|(path, _)| path != "NOTICE.md").flat_map(|(_, text)| text.split('`').skip(1).step_by(2));
+    for name in named.filter(|name| *name != skill.name && all.iter().any(|s| s.name == *name)) {
+        match found.iter_mut().find(|(n, _)| n == name) {
+            Some(entry) => entry.1 += 1,
+            None => found.push((name.to_owned(), 1)),
+        }
+    }
+    // One from the list goes before any that is only named.
+    for extra in COMPANIONS.iter().filter(|(n, _)| *n == skill.name).flat_map(|(_, c)| c.iter()) {
+        match found.iter_mut().find(|(n, _)| n == extra) {
+            Some(entry) => entry.1 += LISTED,
+            None if *extra != skill.name && all.iter().any(|s| s.name == *extra) => found.push(((*extra).to_owned(), LISTED)),
+            None => {}
+        }
+    }
+    found
+}
+
+/// What a place in [`COMPANIONS`] counts for, beside the times a skill is named.
+const LISTED: usize = 1_000;
+
+/// Whether `name` is a built-in skill's (a user's skill of that name stands in for it).
+fn is_builtin_name(name: &str) -> bool {
+    BUILTIN.iter().any(|(n, _)| *n == name)
+}
+
+/// What a skill adds to the listing: its description, in characters.
+fn length(skill: &Skill) -> usize {
+    skill.description.chars().count()
+}
+
+/// The descriptions of `skills` together, in characters ([`LISTING_BUDGET`]).
+pub fn listing(skills: &[Skill]) -> usize {
+    skills.iter().map(length).sum()
+}
+
+/// Words too common to say what a message is about.
+const COMMON_WORDS: &[&str] = &[
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "into",
+    "that",
+    "this",
+    "these",
+    "those",
+    "are",
+    "was",
+    "its",
+    "not",
+    "one",
+    "two",
+    "any",
+    "all",
+    "per",
+    "also",
+    "make",
+    "made",
+    "making",
+    "new",
+    "can",
+    "you",
+    "your",
+    "our",
+    "out",
+    "how",
+    "what",
+    "which",
+    "when",
+    "where",
+    "each",
+    "every",
+    "more",
+    "most",
+    "than",
+    "then",
+    "has",
+    "have",
+    "will",
+    "should",
+    "must",
+    "use",
+    "used",
+    "using",
+    "user",
+    "ask",
+    "asked",
+    "want",
+    "need",
+    "like",
+    "some",
+    "them",
+    "their",
+    "there",
+    "here",
+    "over",
+    "under",
+    "before",
+    "after",
+    "only",
+    "never",
+    "always",
+    "own",
+    "get",
+    "give",
+    "given",
+    "file",
+    "app",
+    "step",
+    "message",
+    "session",
+    "folder",
+    "craftcrew",
+    "please",
+    "about",
+    "just",
+    "but",
+    "something",
+    "anything",
+    "everything",
+    "work",
+    "task",
+    "other",
+    "another",
+    "same",
+];
+
+/// The words of `text` that say what it is about: lowercase, three letters or more, not one of
+/// [`COMMON_WORDS`], a plural's `s` taken off.
+fn words(text: &str) -> BTreeSet<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .map(|w| match w.strip_suffix('s') {
+            Some(stem) if stem.chars().count() >= 3 && !stem.ends_with('s') => stem.to_owned(),
+            _ => w,
+        })
+        .filter(|w| w.chars().count() >= 3 && !COMMON_WORDS.contains(&w.as_str()))
+        .collect()
+}
+
+/// How many of the words `asked` are in the skill's name or description.
+fn hits(asked: &BTreeSet<String>, skill: &Skill) -> usize {
+    if asked.is_empty() {
+        return 0;
+    }
+    let own = words(&format!("{} {}", skill.name, skill.description));
+    asked.intersection(&own).count()
 }
 
 /// One skill, ready to be copied.
@@ -599,17 +936,33 @@ pub fn install(dir: &Path, skills: &[Skill]) -> std::io::Result<Vec<String>> {
 ///
 /// A skill that cannot be copied is logged and left out of the result; the others still go.
 pub fn install_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Result<Vec<String>> {
+    install_held(dir, skills_dir, skills).map(|held| held.copied.clone())
+}
+
+/// [`install_in`] for a task that now works with these skills, until the returned [`Held`] is
+/// dropped: meanwhile no other task of the folder removes a copy it was given. The tasks of one
+/// session are given different skills (each for its apps) in the one folder they share; while
+/// two of them run, the folder holds both sets, and the last one alone leaves its own.
+pub fn install_held(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Result<Held> {
     let _one_at_a_time = INSTALLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let base = dir.join(skills_dir);
     std::fs::create_dir_all(&base)?;
-    let staging = Staging::beside(&base);
+    // One name for the folder however it was reached.
+    let key = base.canonicalize().unwrap_or_else(|_| base.clone());
+    let mut staging = Staging::beside(&base);
     staging.sweep();
+    staging.share_notice(&base, skills);
     let chosen: BTreeSet<&str> = skills.iter().map(|s| s.name.as_str()).collect();
+    let in_use: BTreeSet<String> = {
+        let held = IN_USE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        held.iter().filter(|(_, folder, _)| *folder == key).flat_map(|(_, _, names)| names.iter().cloned()).collect()
+    };
     for entry in std::fs::read_dir(&base)?.filter_map(Result::ok) {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_ours(&path)
             && !chosen.contains(name.as_str())
+            && !in_use.contains(&name)
             && let Err(e) = staging.discard(&path)
             // Gone already: another task of the folder removed it at the same moment.
             && path.exists()
@@ -628,7 +981,29 @@ pub fn install_in(dir: &Path, skills_dir: &str, skills: &[Skill]) -> std::io::Re
             Err(e) => log::warn!("{}: the skill {} could not be copied: {e}", base.display(), skill.name),
         }
     }
-    Ok(copied)
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    IN_USE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((id, key, copied.clone()));
+    Ok(Held { id, copied })
+}
+
+/// The skills the running tasks of this process were given: a number of its own, the skills
+/// folder, the names ([`install_held`]).
+static IN_USE: std::sync::Mutex<Vec<(u64, PathBuf, Vec<String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// The skills a task was given in its folder, kept there for as long as this lives ([`install_held`]).
+#[derive(Debug)]
+#[must_use = "the skills are only kept in the folder while this is held"]
+pub struct Held {
+    id: u64,
+    /// The skills the folder now holds as CraftCrew's copies, of the ones asked for.
+    pub copied: Vec<String>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        IN_USE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|(id, ..)| *id != self.id);
+    }
 }
 
 /// Held while skills are installed: the tasks of one daemon take turns (an install is a few
@@ -651,14 +1026,59 @@ fn is_ours(path: &Path) -> bool {
     !path.is_symlink() && path.join(MARKER).is_file()
 }
 
-/// [`STAGING`] of one skills folder.
-struct Staging {
+/// The licences of the third-party material in the built-in skills: one text, a file of every
+/// skill that has such material ("NOTICE.md next to this file").
+pub const NOTICE_FILE: &str = "NOTICE.md";
+
+/// [`STAGING`] of one skills folder, and the folder's one copy of [`NOTICE_FILE`].
+struct Staging<'a> {
     dir: PathBuf,
+    /// `<skills folder>/NOTICE.md` and its text: a skill's own `NOTICE.md` with that text is a
+    /// hard link to it, so the folder holds the text once however many skills carry it.
+    notice: Option<(PathBuf, &'a str)>,
 }
 
-impl Staging {
+impl<'a> Staging<'a> {
     fn beside(base: &Path) -> Self {
-        Self { dir: base.parent().unwrap_or(base).join(STAGING) }
+        Self { dir: base.parent().unwrap_or(base).join(STAGING), notice: None }
+    }
+
+    /// Keep the notice of `skills` once in `base`. A file of that name with another text is
+    /// somebody's (or an older CraftCrew's) and stays: every skill then gets its own copy.
+    fn share_notice(&mut self, base: &Path, skills: &'a [Skill]) {
+        let Some(text) =
+            skills.iter().filter(|s| s.builtin).flat_map(|s| s.files.iter()).find(|(path, _)| path == NOTICE_FILE).map(|(_, t)| t.as_str())
+        else {
+            return;
+        };
+        let file = base.join(NOTICE_FILE);
+        let there = match std::fs::symlink_metadata(&file) {
+            Ok(meta) => meta.is_file() && std::fs::read(&file).is_ok_and(|on_disk| on_disk == text.as_bytes()),
+            Err(_) => self.write(&file, text).is_ok(),
+        };
+        self.notice = there.then_some((file, text));
+    }
+
+    /// The file `rel` of a skill with `text`, at `dest`, which does not exist: a link to the
+    /// folder's notice when it is that, else written.
+    fn create(&self, dest: &Path, rel: &Path, text: &str) -> std::io::Result<()> {
+        if let Some((notice, shared)) = &self.notice
+            && rel == Path::new(NOTICE_FILE)
+            && *shared == text
+            && std::fs::hard_link(notice, dest).is_ok()
+        {
+            return Ok(());
+        }
+        std::fs::write(dest, text)
+    }
+
+    /// [`Staging::write`] for the file `rel` of a skill: the notice as a link ([`Staging::create`]).
+    fn replace(&self, file: &Path, rel: &Path, text: &str) -> std::io::Result<()> {
+        let tmp = self.fresh("file")?;
+        self.create(&tmp, rel, text)?;
+        std::fs::rename(&tmp, file).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     }
 
     /// A path in the staging folder nobody else uses: this process, and a number of its own.
@@ -734,14 +1154,14 @@ fn marker_hash(target: &Path) -> Option<String> {
 }
 
 /// Put `skill` at `target`. `false`: what is there is the user's own, and stays.
-fn install_one(target: &Path, skill: &Skill, staging: &Staging) -> std::io::Result<bool> {
+fn install_one(target: &Path, skill: &Skill, staging: &Staging<'_>) -> std::io::Result<bool> {
     let files = copy_files(skill);
     let hash = content_hash(&files);
     let marker = format!("{MARKER_TEXT}{HASH_LINE}{hash}\n");
     if std::fs::symlink_metadata(target).is_err() {
         // Not there: put together beside the folder, moved in whole.
         let staged = staging.fresh(&skill.name)?;
-        let moved = write_new(&staged, &files, &marker).and_then(|()| std::fs::rename(&staged, target));
+        let moved = write_new(&staged, &files, &marker, staging).and_then(|()| std::fs::rename(&staged, target));
         match moved {
             Ok(()) => return Ok(true),
             Err(e) => {
@@ -767,7 +1187,7 @@ fn install_one(target: &Path, skill: &Skill, staging: &Staging) -> std::io::Resu
             continue;
         }
         make_room(target, rel)?;
-        staging.write(&file, text)?;
+        staging.replace(&file, rel, text)?;
     }
     remove_others(target, Path::new(""), &files);
     staging.write(&target.join(MARKER), &marker)?;
@@ -775,7 +1195,7 @@ fn install_one(target: &Path, skill: &Skill, staging: &Staging) -> std::io::Resu
 }
 
 /// A new copy in the folder `staged`: the marker first, then the files.
-fn write_new(staged: &Path, files: &[(&Path, &str)], marker: &str) -> std::io::Result<()> {
+fn write_new(staged: &Path, files: &[(&Path, &str)], marker: &str, staging: &Staging<'_>) -> std::io::Result<()> {
     std::fs::create_dir_all(staged)?;
     std::fs::write(staged.join(MARKER), marker)?;
     for (rel, text) in files {
@@ -783,7 +1203,7 @@ fn write_new(staged: &Path, files: &[(&Path, &str)], marker: &str) -> std::io::R
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&file, text)?;
+        staging.create(&file, rel, text)?;
     }
     Ok(())
 }
@@ -1126,6 +1546,85 @@ mod tests {
         assert_eq!(std::fs::read_to_string(base.join("one/ref/notes.md")).unwrap(), "notes", "a copy that is not whole is checked file by file");
     }
 
+    /// The tasks of a session share the folder and are given different skills: a copy a running
+    /// task was given is not removed by another, and goes once nobody holds it.
+    #[test]
+    fn a_running_tasks_skills_are_not_removed_by_another() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join(SKILLS_DIR);
+        let there = |name: &str| base.join(name).join(SKILL_FILE).is_file();
+        let film = install_held(tmp.path(), SKILLS_DIR, &[skill("basics"), skill("promo")]).unwrap();
+        assert_eq!(film.copied, ["basics", "promo"]);
+        // Another task of the session, for another app, starts while the first still runs.
+        let vector = install_held(tmp.path(), SKILLS_DIR, &[skill("basics"), skill("logo")]).unwrap();
+        assert!(there("basics") && there("promo") && there("logo"), "both sets while both run");
+        // A third in the same folder reached by another path, and one in another folder.
+        let dotted = tmp.path().join("x").join("..");
+        std::fs::create_dir_all(tmp.path().join("x")).unwrap();
+        install_in(&dotted, SKILLS_DIR, &[skill("deck")]).unwrap();
+        assert!(there("promo") && there("logo") && there("deck"));
+        let other = tempfile::tempdir().unwrap();
+        install_in(other.path(), SKILLS_DIR, &[skill("promo")]).unwrap();
+        // The first ends: the next install removes what only it had (and `deck`, held by nobody).
+        drop(film);
+        install_in(tmp.path(), SKILLS_DIR, &[skill("basics")]).unwrap();
+        assert!(there("basics") && there("logo") && !there("promo") && !there("deck"));
+        drop(vector);
+        install_in(tmp.path(), SKILLS_DIR, &[skill("basics")]).unwrap();
+        assert!(there("basics") && !there("logo"));
+        assert!(other.path().join(SKILLS_DIR).join("promo").is_dir(), "another folder is another folder");
+    }
+
+    /// The licences are in the folder once: the `NOTICE.md` of every skill that carries them is
+    /// the same file as the folder's. A notice of the user's, or one with another text, is left
+    /// alone, and the skills then have their own.
+    #[test]
+    fn the_notice_is_in_a_folder_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let with_notice = |name: &str, notice: &str| {
+            let mut s = skill(name);
+            s.builtin = true;
+            s.files.push((NOTICE_FILE.into(), notice.into()));
+            s
+        };
+        let skills = [with_notice("one", "MIT …"), with_notice("two", "MIT …"), skill("three"), with_notice("four", "another text")];
+        let base = tmp.path().join(SKILLS_DIR);
+        assert_eq!(install(tmp.path(), &skills).unwrap(), ["one", "two", "three", "four"]);
+        assert_eq!(std::fs::read_to_string(base.join(NOTICE_FILE)).unwrap(), "MIT …");
+        for name in ["one", "two"] {
+            assert_eq!(std::fs::read_to_string(base.join(name).join(NOTICE_FILE)).unwrap(), "MIT …", "next to its SKILL.md, as the skill says");
+        }
+        assert_eq!(std::fs::read_to_string(base.join("four").join(NOTICE_FILE)).unwrap(), "another text");
+        assert!(!base.join("three").join(NOTICE_FILE).exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let inode = |p: PathBuf| std::fs::metadata(p).unwrap().ino();
+            let shared = inode(base.join(NOTICE_FILE));
+            assert_eq!((inode(base.join("one").join(NOTICE_FILE)), inode(base.join("two").join(NOTICE_FILE))), (shared, shared));
+            assert_ne!(inode(base.join("four").join(NOTICE_FILE)), shared);
+            assert_eq!(std::fs::metadata(base.join(NOTICE_FILE)).unwrap().nlink(), 3);
+        }
+        // Unchanged the next time; a skill that goes takes only its own name for the file with it.
+        install(tmp.path(), &skills[..1]).unwrap();
+        assert!(base.join(NOTICE_FILE).is_file() && base.join("one").join(NOTICE_FILE).is_file() && !base.join("two").exists());
+        // A changed notice of a skill is its own file again.
+        let changed = [with_notice("one", "MIT, second edition")];
+        std::fs::write(base.join("one").join(SKILL_FILE), "edited").unwrap();
+        install(tmp.path(), &changed).unwrap();
+        assert_eq!(std::fs::read_to_string(base.join("one").join(NOTICE_FILE)).unwrap(), "MIT, second edition");
+        assert_eq!(std::fs::read_to_string(base.join(NOTICE_FILE)).unwrap(), "MIT …", "not replaced: it may be someone's");
+
+        // The user's own NOTICE.md in the skills folder stays, and so does a folder of that name.
+        let other = tempfile::tempdir().unwrap();
+        let base = other.path().join(AGENTS_SKILLS_DIR);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join(NOTICE_FILE), "mine").unwrap();
+        install_in(other.path(), AGENTS_SKILLS_DIR, &skills).unwrap();
+        assert_eq!(std::fs::read_to_string(base.join(NOTICE_FILE)).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(base.join("one").join(NOTICE_FILE)).unwrap(), "MIT …");
+    }
+
     /// A link the user made where a skill would go is theirs, whatever it points to.
     #[cfg(unix)]
     #[test]
@@ -1294,42 +1793,252 @@ mod tests {
         assert_eq!(pointer_text_in(Path::new("/w"), AGENTS_SKILLS_DIR, &[]), "");
     }
 
-    /// A visual skill brings `typography` along, once, unless it is turned off; the companion is
-    /// the user's skill of that name when there is one, and nothing when there is none.
+    fn names(list: &[Skill]) -> Vec<&str> {
+        list.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// A skill the session chose brings the ones it names, the most named first: `typography` with
+    /// every visual skill, once, unless it is turned off; the companion is the user's skill of
+    /// that name when there is one, and nothing when there is none.
     #[test]
     fn a_visual_skill_brings_typography() {
         let all = builtin();
-        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
-        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let apps = [CraftApp::VectorCraft];
+        let chosen = |all: &[Skill], session: &[&str], disabled: &[&str]| {
+            let (session, disabled) = (strings(session), strings(disabled));
+            choose(all, &Request { session: Some(&session), apps: &apps, disabled: &disabled, ..Default::default() })
+        };
 
-        let (given, added) = with_companions(pick(&["promo-video"]), &all, &[]);
-        assert_eq!(names(&given), ["promo-video", "typography"]);
-        assert_eq!(added, [("typography".to_owned(), "promo-video".to_owned())]);
-        // Every visual skill.
+        let given = chosen(&all, &["promo-video"], &[]);
+        // The four it names most, the most named first; one for apps the task may not use stays
+        // out (`voice-over`: FilmCraft, EffectCraft; `music-for-video`: SoundCraft).
+        assert_eq!(names(&given.skills), ["promo-video", "typography", "ad-creative", "graphic-design", "social-formats"]);
+        assert_eq!(given.added[0], ("typography".to_owned(), "promo-video".to_owned()));
+        // Every skill of the old hand list still brings it.
         for (visual, _) in COMPANIONS {
-            assert!(names(&with_companions(pick(&[visual]), &all, &[]).0).contains(&"typography".to_owned()), "{visual}");
+            assert!(names(&chosen(&all, &[visual], &[]).skills).contains(&"typography"), "{visual}");
         }
         // Turned off: not added.
-        let (given, added) = with_companions(pick(&["promo-video"]), &all, &["typography".to_owned()]);
-        assert_eq!((names(&given), added.len()), (vec!["promo-video".to_owned()], 0));
-        // Chosen already, or by two skills: once.
-        let (given, added) = with_companions(pick(&["typography", "promo-video", "social-formats"]), &all, &[]);
-        assert_eq!(names(&given).iter().filter(|n| *n == "typography").count(), 1);
-        assert!(added.is_empty());
-        let (given, _) = with_companions(pick(&["promo-video", "social-formats"]), &all, &[]);
-        assert_eq!(names(&given), ["promo-video", "social-formats", "typography"]);
-        // Not a visual skill: nothing added.
-        assert_eq!(names(&with_companions(pick(&["voice-over"]), &all, &[]).0), ["voice-over"]);
+        let given = chosen(&all, &["promo-video"], &["typography"]);
+        assert!(!names(&given.skills).contains(&"typography") && !given.added.iter().any(|(n, _)| n == "typography"));
+        // Chosen already, or named by two skills: once.
+        let given = chosen(&all, &["typography", "promo-video", "social-formats"], &[]);
+        assert_eq!(names(&given.skills).iter().filter(|n| **n == "typography").count(), 1);
+        assert!(!given.added.iter().any(|(n, _)| n == "typography"));
+        // A skill that names nothing brings nothing; none chosen: none given.
+        assert_eq!(names(&chosen(&all, &["pdf-delivery"], &[]).skills), ["pdf-delivery"]);
+        assert!(chosen(&all, &[], &[]).skills.is_empty());
         // The user's own `typography` is the one given; without any, nothing and no error.
         let mine = Skill { name: "typography".into(), description: "mine".into(), builtin: false, files: vec![("SKILL.md".into(), "x".into())] };
         let others: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().chain([mine]).collect();
-        let (given, _) = with_companions(pick(&["promo-video"]), &others, &[]);
-        assert_eq!(given.last().map(|s| s.description.as_str()), Some("mine"));
+        let given = chosen(&others, &["promo-video"], &[]);
+        assert_eq!(given.skills.iter().find(|s| s.name == "typography").map(|s| s.description.as_str()), Some("mine"));
         let none: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().collect();
-        assert_eq!(names(&with_companions(pick(&["promo-video"]), &none, &[]).0), ["promo-video"]);
-        // Codex is told about it too.
-        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
-        assert!(index_text(Path::new("/w"), &given).contains("typography"));
+        assert!(!names(&chosen(&none, &["promo-video"], &[]).skills).contains(&"typography"));
+        // An agent that is told of its skills is told of it too.
+        assert!(index_text(Path::new("/w"), &chosen(&all, &["promo-video"], &[]).skills).contains("typography"));
+    }
+
+    /// With no choice of the session, a task gets the skills of its apps, not all: a FilmCraft
+    /// task fewer than 12, `craftcrew-basics` first, the video skills, and none of another app.
+    #[test]
+    fn a_task_gets_the_skills_of_its_apps_by_default() {
+        let all = builtin();
+        let default = |apps: &[CraftApp], prompt: &str| choose(&all, &Request { apps, prompt, ..Default::default() });
+
+        let film = default(&[CraftApp::FilmCraft], "Cut a 15 second reel from these clips and burn in captions");
+        let given = names(&film.skills);
+        assert!(given.len() < 12, "{given:?}");
+        assert_eq!(given[0], "craftcrew-basics");
+        for wanted in ["promo-video", "broll-cutaways", "ugc-video", "typography"] {
+            assert!(given.contains(&wanted), "{wanted}: {given:?}");
+        }
+        for skill in &film.skills {
+            let apps = apps_of(&skill.name);
+            assert!(apps.is_empty() || apps.contains(&CraftApp::FilmCraft), "{}: {apps:?}", skill.name);
+        }
+        assert!(!given.contains(&"ui-screens") && !given.contains(&"technical-drawing") && !given.contains(&"music-for-video"), "{given:?}");
+        // Every app alone, and all of them: never more than the most, always the basics, each once.
+        let every: Vec<Vec<CraftApp>> = CraftApp::ALL.iter().map(|a| vec![*a]).chain([CraftApp::ALL.to_vec()]).collect();
+        for apps in &every {
+            for prompt in ["", "Make a poster for our spring sale and all formats for Instagram", "Napravi mi logo"] {
+                let given = default(apps, prompt);
+                let list = names(&given.skills);
+                assert!(list.len() <= DEFAULT_MOST && list.contains(&"craftcrew-basics"), "{apps:?}: {list:?}");
+                assert_eq!(list.iter().collect::<BTreeSet<_>>().len(), list.len(), "{list:?}");
+                assert!(listing(&given.skills) < LISTING_BUDGET);
+            }
+        }
+        // The prompt's words bring a skill for any app, and put the closest fit first.
+        let plan = default(CraftApp::ALL, "Plan a launch campaign with a content calendar and a media plan");
+        assert_eq!(names(&plan.skills)[..2], ["craftcrew-basics", "campaign-plan"], "{:?}", names(&plan.skills));
+        let deck = default(&[CraftApp::DeckCraft, CraftApp::GridCraft], "An investor pitch deck");
+        assert_eq!(names(&deck.skills)[1], "pitch-deck");
+        // Without words that fit (another language): the skills of the apps, the narrower first.
+        let logo = names(&default(&[CraftApp::CADCraft], "Nacrtaj tlocrt radnje").skills).join(" ");
+        assert_eq!(logo, "craftcrew-basics technical-drawing typography");
+    }
+
+    /// What the user turned off is not given by default, not even the basics; their own skills
+    /// always are; a template's skills come whole, with what they name, and replace the fit by apps.
+    #[test]
+    fn the_default_choice_keeps_to_the_users_settings_and_the_template() {
+        let mut all = builtin();
+        all.push(Skill {
+            name: "house-rules".into(),
+            description: "Our house rules.".into(),
+            builtin: false,
+            files: vec![("SKILL.md".into(), "x".into())],
+        });
+        let apps = [CraftApp::FilmCraft];
+        let off = strings(&["craftcrew-basics", "promo-video", "typography"]);
+        let given = choose(&all, &Request { apps: &apps, disabled: &off, ..Default::default() });
+        let list = names(&given.skills);
+        assert!(off.iter().all(|o| !list.contains(&o.as_str())), "{list:?}");
+        assert_eq!(list[0], "house-rules", "the user's own, whatever the app");
+
+        // A narrator chosen for the session: `voice-over` whatever the apps, unless it is off.
+        let wanted = strings(&["voice-over"]);
+        let vector = [CraftApp::VectorCraft];
+        assert!(names(&choose(&all, &Request { apps: &vector, wanted: &wanted, ..Default::default() }).skills).contains(&"voice-over"));
+        let no_voice = strings(&["voice-over"]);
+        assert!(
+            !names(&choose(&all, &Request { apps: &vector, wanted: &wanted, disabled: &no_voice, ..Default::default() }).skills)
+                .contains(&"voice-over")
+        );
+
+        // A template: its skills (also one turned off), the basics, the user's own and companions.
+        let template = strings(&["pitch-deck", "promo-video", "no-such-skill"]);
+        let given = choose(&all, &Request { apps: &apps, template: &template, disabled: &off, ..Default::default() });
+        let list = names(&given.skills);
+        assert_eq!(list[..3], ["pitch-deck", "promo-video", "house-rules"], "{list:?}");
+        assert!(!list.contains(&"craftcrew-basics") && !list.contains(&"typography"), "turned off: {list:?}");
+        assert!(!list.contains(&"broll-cutaways") && !list.contains(&"ugc-video"), "a template names what it needs: {list:?}");
+        assert!(list.contains(&"social-formats") && given.added.iter().any(|(n, by)| n == "social-formats" && by == "promo-video"), "{list:?}");
+        // The session's choice with a template: both, and no basics of CraftCrew's own.
+        let session = strings(&["house-rules"]);
+        let both = strings(&["pdf-delivery"]);
+        let given = choose(&all, &Request { apps: &apps, session: Some(&session), template: &both, ..Default::default() });
+        assert_eq!(names(&given.skills), ["house-rules", "pdf-delivery"]);
+    }
+
+    /// The descriptions one task gets stay under the budget: for every app alone, all together,
+    /// and every built-in template with every skill it names (acceptance: under 6,000 characters).
+    #[test]
+    fn the_descriptions_of_one_task_stay_under_the_budget() {
+        let all = builtin();
+        assert_eq!(LISTING_BUDGET, 6_000);
+        let mut most = 0;
+        let every: Vec<Vec<CraftApp>> = CraftApp::ALL.iter().map(|a| vec![*a]).chain([CraftApp::ALL.to_vec()]).collect();
+        for apps in &every {
+            let given = choose(&all, &Request { apps, prompt: "A promo video, a poster, a deck and a report for the launch", ..Default::default() });
+            most = most.max(listing(&given.skills));
+        }
+        let mut checked = 0;
+        for template in crate::templates::builtin() {
+            // A skill that is not in `APPS` yet may still have a long description: it is brought
+            // into line with the rest first.
+            if !template.skills.iter().all(|s| APPS.iter().any(|(n, _)| n == s)) {
+                continue;
+            }
+            for apps in &every {
+                let given = choose(&all, &Request { apps, template: &template.skills, prompt: &template.description, ..Default::default() });
+                for named in &template.skills {
+                    assert!(given.skills.iter().any(|s| &s.name == named), "{}: {named} is missing", template.id);
+                }
+                assert!(
+                    listing(&given.skills) < LISTING_BUDGET,
+                    "{}: {} characters for {:?}",
+                    template.id,
+                    listing(&given.skills),
+                    names(&given.skills)
+                );
+                most = most.max(listing(&given.skills));
+            }
+            checked += 1;
+        }
+        assert!(checked > 100, "{checked} templates checked");
+        assert!(most < LISTING_BUDGET && most > 2_000, "{most}");
+        // A session that chose everything gets everything: the choice is the user's.
+        let everything: Vec<String> = all.iter().map(|s| s.name.clone()).collect();
+        let given = choose(&all, &Request { session: Some(&everything), apps: CraftApp::ALL, ..Default::default() });
+        assert_eq!(given.skills.len(), all.len());
+    }
+
+    /// The independent look for [`companions`]: the names of other skills in backticks in `text`.
+    fn named_in(text: &str, skill: &str, all: &[Skill]) -> Vec<String> {
+        all.iter().filter(|other| other.name != skill && text.contains(&format!("`{}`", other.name))).map(|other| other.name.clone()).collect()
+    }
+
+    /// A skill that names another has it as a companion, so the one never comes without the
+    /// other; and a name it calls a skill is a skill. This fails when a skill's text names another
+    /// that [`companions`] does not give.
+    #[test]
+    fn a_skill_another_names_is_its_companion() {
+        let check = |skill: &Skill, all: &[Skill]| -> Result<(), String> {
+            let found: Vec<String> = companions(skill, all).into_iter().map(|(name, _)| name).collect();
+            for (path, text) in skill.files.iter().filter(|(path, _)| path != "NOTICE.md") {
+                for named in named_in(text, &skill.name, all) {
+                    if !found.contains(&named) {
+                        return Err(format!("{}/{path} names `{named}`, which is not its companion", skill.name));
+                    }
+                }
+                // "the skill `x`", "skills `x`": x is one.
+                for rest in text.split("skill `").chain(text.split("skills `")).skip(1) {
+                    let word = rest.split('`').next().unwrap_or_default();
+                    let like_a_name = !word.is_empty() && word.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                    if like_a_name && !all.iter().any(|s| s.name == word) {
+                        return Err(format!("{}/{path} names the skill `{word}`, which does not exist", skill.name));
+                    }
+                }
+            }
+            Ok(())
+        };
+        let all = builtin();
+        let mut links = 0;
+        for skill in &all {
+            if let Err(e) = check(skill, &all) {
+                panic!("{e}");
+            }
+            links += companions(skill, &all).len();
+        }
+        assert!(links > 100, "{links} links between the built-in skills");
+        // How often, and from every file but the licences.
+        let promo = all.iter().find(|s| s.name == "promo-video").unwrap();
+        let of_promo = companions(promo, &all);
+        assert!(of_promo.iter().any(|(n, times)| n == "typography" && *times > LISTED + 2), "{of_promo:?}");
+        assert!(of_promo.iter().any(|(n, times)| n == "ad-creative" && *times == 3), "{of_promo:?}");
+        assert!(!of_promo.iter().any(|(n, _)| n == "promo-video"), "never itself");
+        // The check does fail: a companion taken away, and a skill that is no skill.
+        let without: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().collect();
+        let mut odd = promo.clone();
+        odd.files.push(("more.md".into(), "See the skill `no-such-skill` and `ugc-video`.".into()));
+        assert!(companions(&odd, &all).iter().any(|(n, _)| n == "ugc-video"));
+        assert_eq!(check(&odd, &all).unwrap_err(), "promo-video/more.md names the skill `no-such-skill`, which does not exist");
+        let fewer = |skill: &Skill| -> Vec<String> { companions(skill, &without).into_iter().map(|(n, _)| n).collect() };
+        assert!(named_in(&promo.files[0].1, "promo-video", &all).iter().any(|n| !fewer(promo).contains(n)), "a name that is no companion is found");
+    }
+
+    /// Every built-in skill in [`APPS`] says what it is for in at most 300 characters, what it is
+    /// for first; and `APPS` names only built-in skills, each once.
+    #[test]
+    fn built_in_descriptions_are_short_and_say_first_what_they_are_for() {
+        let all = builtin();
+        let mut seen = BTreeSet::new();
+        for (name, _) in APPS {
+            assert!(seen.insert(*name), "{name} twice in APPS");
+            let skill = all.iter().find(|s| s.name == *name).unwrap_or_else(|| panic!("APPS: {name} is not a built-in skill"));
+            let length = skill.description.chars().count();
+            assert!(length <= MAX_BUILTIN_DESCRIPTION, "{name}: {length} characters");
+            assert!(skill.description.starts_with("For ") || skill.description.starts_with("Only when "), "{name}: {}", skill.description);
+        }
+        for core in CORE {
+            assert!(apps_of(core).is_empty() && all.iter().any(|s| s.name == *core), "{core}");
+        }
     }
 
     /// The skills for a bigger result: each has a `## Phases` table.

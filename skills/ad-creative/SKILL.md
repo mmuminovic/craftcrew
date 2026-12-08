@@ -1,6 +1,6 @@
 ---
 name: ad-creative
-description: Decide what an ad or social post says and shows before designing it - the strategy in one sentence with a human insight, the obvious ideas set aside, the audience's awareness stage, 3-5 distinct angles, 15-20 headlines, concepts with a key visual that pass a filter, a proven layout template per concept, the hook, the headline and the copy within each platform's limits, every claim taken from real material - written to concepts.md with a recommendation. Use it when the user asks for ads, social media posts, creatives, campaign ideas, hooks, headlines or ad copy, before the skills graphic-design, social-formats, carousel, promo-video or ad-variants make the files.
+description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed: the strategy in one sentence, 3-5 angles, 15-20 headlines, concepts with a key visual and a layout, copy within each platform's limits, in concepts.md with a recommendation.
 ---
 
 # Ad creative

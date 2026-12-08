@@ -1,6 +1,6 @@
 ---
 name: marketing-strategy
-description: Decide what a brand stands for and what to fix first before anything is designed - the position (shelf test and a catalog of positions), a positioning statement, the copy voice, the brand world (characters, sets, events, plot), which of five funnel elements is broken (message, eyeballs, interest, leads, conversion), the unit economics of paid ads, and a pressure test of the plan - written to strategy.md in the session folder. Use it when the user asks how to position or differentiate a brand, what to say, why marketing is not working, where to start, whether an idea is good, or plans a launch or campaign and there is no strategy.md yet; ad-creative and campaign-plan build on it.
+description: For how to position or differentiate a brand, what to say, why marketing is not working, where to start, or a launch with no strategy.md yet: the position, a positioning statement, the copy voice, the brand world, the broken funnel element and paid-ad economics, in strategy.md.
 ---
 
 # Marketing strategy

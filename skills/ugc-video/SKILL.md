@@ -1,6 +1,6 @@
 ---
 name: ugc-video
-description: Make UGC-style ad videos in four modes - review, try-on, tutorial, unboxing - on one of two paths - a real creator (write the creator brief and the shot list, receive their footage and edit it natively in FilmCraft - a hook on frame 1, jump cuts, captions, b-roll, end card) or a fictional AI presenter scripted as a presenter, never passed off as a real customer - no fake testimonials, invented results or ratings, AI content labelled as the platform requires, 2-3 hook variants, every format framed for itself. Use it when the user asks for a UGC video or ad, a creator or influencer video, a TikTok-style review, an unboxing, a try-on, haul or fit check, a tutorial or a talking-head ad; for a produced brand commercial use ai-commercial, for a promo cut from product footage use promo-video.
+description: For a UGC video, a creator or influencer video, a TikTok-style review, unboxing, try-on, haul, tutorial or talking-head ad: a real creator (brief, shot list, edit in FilmCraft) or a labelled fictional AI presenter; no fake testimonials. Brand commercial: ai-commercial; product footage: promo-video.
 ---
 
 # UGC video

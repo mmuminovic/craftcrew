@@ -1,6 +1,6 @@
 ---
 name: carousel
-description: Make a swipeable carousel for Instagram, LinkedIn (a PDF document post) or TikTok photo mode - one of five slide-by-slide structures, a first slide that works alone in the feed, one idea per slide, the same template on every slide, one CTA at the end - exported as numbered PNGs (and a PDF for LinkedIn) with the caption. Use it when the user asks for a carousel, slides, a swipe post, a LinkedIn document or a multi-image post.
+description: For a carousel, swipe post, slides, a LinkedIn document or a multi-image post for Instagram, LinkedIn or TikTok: a slide-by-slide structure, a first slide that works alone, one idea per slide, one CTA at the end, exported as numbered PNGs (a PDF for LinkedIn) with the caption.
 ---
 
 # Carousel

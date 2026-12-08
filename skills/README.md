@@ -9,7 +9,10 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   it points to with a relative path (`reference.md`).
 - `SKILL.md` starts with YAML frontmatter: `name` (lowercase letters, digits and hyphens, at most
   64 characters, the folder's name) and `description` (at most 1024 characters: what it does and
-  **when to use it**). The built-in ones keep each on one line; a description written as a folded
+  **when to use it**). A built-in one is at most 300 characters on one line and says first what
+  the skill is for ("For a promo, teaser, ad, reel … : …"): the agent reads every description it
+  is given before it opens a skill, and a task's descriptions together stay under 6,000
+  characters. A description written as a folded
   or block scalar (`description: >`, `|`) or going on over indented lines is read as one line.
   Only keys at the left edge count: a `description` under `metadata:` is not the skill's.
 - English, short and operational: when to use it, the steps, a quality checklist, how to name the
@@ -37,8 +40,17 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   `app_commands` for the installed version first.
 - Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its
   frontmatter, that it names only CraftCrew tools that exist, and its `## Phases` table.
-- A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
-  `typography`): an agent given the one gets the other too, unless `[skills] disabled` names it.
+- **Its apps:** a line in `APPS` there (`("promo-video", &[CraftApp::EffectCraft,
+  CraftApp::FilmCraft])`) names the apps the skill's work is done in. A task whose session chose
+  no skills gets the ones that share an app with it; a skill with no apps (`&[]`: strategy,
+  typography, review) comes when the message's words fit its name and description, or when a
+  chosen skill names it. A built-in skill without a line counts as one for any app.
+- **Companions:** a skill that relies on another names it in backticks (`typography`) in its
+  text: an agent given the one gets the ones it names most, unless `[skills] disabled` names
+  them or they are for apps the task may not use. A test fails when "the skill `x`" is no skill.
+  `COMPANIONS` is only for a companion the text does not name.
+- `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
+  "NOTICE.md next to this file"; a working folder holds it once.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.

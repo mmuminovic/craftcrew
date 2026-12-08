@@ -81,23 +81,24 @@ pub fn warnings(d: &Daemon, t: &Template) -> Vec<String> {
         .collect()
 }
 
-/// `given` with the skills of the template `task` was sent with: the template's skills are the
-/// message's, whatever the session chose and whatever is turned off by default, and only for the
-/// tasks of that message (the session's own choice stays as it is).
-pub(crate) fn with_skills(
-    d: &Daemon,
-    task: &craftcrew_core::repo::Task,
-    all: &[craftcrew_core::skills::Skill],
-    mut given: Vec<craftcrew_core::skills::Skill>,
-) -> Vec<craftcrew_core::skills::Skill> {
-    let Some(t) = of_task(d, task) else { return given };
-    for name in &t.skills {
-        if !given.iter().any(|s| &s.name == name)
-            && let Some(skill) = all.iter().find(|s| &s.name == name)
-        {
-            log::info!("task {}: skill {name} added for the template {}", task.id, t.id);
-            given.push(skill.clone());
-        }
+/// The skills the template `task` was sent with names: they are the message's, whatever the
+/// session chose and whatever is turned off by default, and only for the tasks of that message
+/// (the session's own choice stays as it is). None without a template.
+pub(crate) fn skills_of(d: &Daemon, task: &craftcrew_core::repo::Task) -> Vec<String> {
+    if let Some(t) = of_task(d, task) {
+        return t.skills;
     }
-    given
+    // A crew's answer goes on in its coordinator's conversation and has no template of its own:
+    // it keeps the skills the coordinator planned with.
+    if task.crew_role.as_deref() != Some(crate::crew::MERGE) {
+        return Vec::new();
+    }
+    let (Some(session), mine) = (task.crew_session.as_deref(), crate::sessions::message_key_of(task)) else { return Vec::new() };
+    let tasks = d.db.with(|c| craftcrew_core::repo::session_tasks(c, session)).unwrap_or_default();
+    tasks
+        .iter()
+        .filter(|o| o.template.is_some() && crate::sessions::message_key_of(o) == mine)
+        .find_map(|o| of_task(d, o))
+        .map(|t| t.skills)
+        .unwrap_or_default()
 }

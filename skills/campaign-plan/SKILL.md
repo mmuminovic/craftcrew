@@ -1,6 +1,6 @@
 ---
 name: campaign-plan
-description: Plan a marketing campaign, launch or ongoing content program before the files are made - the idea, the stages (teaser, campaign, unveil, sustain) across own and external channels, organic social by pillars, paid media (platform order, budget split by funnel stage, Meta ad sets and a weekly test loop with 3-5x CPA test budgets), creators with a modular brief, landing page and email/SMS flows, KPIs, UTMs and the weekly report - written to campaign-plan.md with an asset list that the production skills then make. Use it when the user asks for a campaign, a launch plan, a content calendar or strategy, a media plan or ad budget, content pillars, an influencer or creator program, a creative brief for creators, email flows or a marketing report plan.
+description: For a campaign, launch plan, content calendar, media plan or ad budget, content pillars, a creator program, email flows or a marketing report plan, before the files are made: idea, stages, channels, paid media, KPIs and UTMs in campaign-plan.md with an asset list.
 ---
 
 # Campaign plan

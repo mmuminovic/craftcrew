@@ -1,6 +1,6 @@
 ---
 name: delivery-handoff
-description: Use it when the user asks to package, deliver, hand over, wrap up or export everything, and at the end of a campaign or any job with several deliverables. Finals sorted into deliverables/<platform or use>/, sources kept, a contact sheet and a README of what is where; nothing deleted or overwritten.
+description: For packaging, delivering, handing over, wrapping up or exporting everything, at the end of a campaign or of a job with several deliverables: finals sorted into deliverables/<platform or use>/, sources kept, a contact sheet and a README; nothing deleted or overwritten.
 ---
 
 # Delivery and hand-over

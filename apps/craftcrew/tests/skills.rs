@@ -184,7 +184,11 @@ fn a_visual_skill_brings_typography() {
     assert!(native.join("promo-video/SKILL.md").is_file() && native.join("typography/reference.md").is_file());
     let codex = runs(&s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| x.contains("Shorter, in Codex\n\n---\nCraftCrew's note"))).unwrap();
     let stdin = codex["stdin"].as_str().unwrap();
-    assert!(stdin.contains("2 how-tos for common jobs are in") && !stdin.contains("`typography` — "), "{stdin}");
+    assert!(stdin.contains("5 how-tos for common jobs are in") && !stdin.contains("`typography` — "), "{stdin}");
+    // What promo-video names most, of the ones the task's apps can use.
+    let mut given: Vec<String> = std::fs::read_dir(&native).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    given.sort();
+    assert_eq!(given, ["NOTICE.md", "ad-creative", "graphic-design", "promo-video", "social-formats", "typography"]);
 
     // Turned off by the user: not added.
     s.ok(&["config", "set", "skills.disabled", "typography"]);
@@ -227,4 +231,50 @@ fn a_folder_that_is_no_skill_is_named_with_the_reason() {
     assert!(listed("folded") && !listed("broken") && !listed("renamed"), "{stdout}");
     assert!(stderr.contains("not a skill: ") && stderr.contains("broken") && stderr.contains("the frontmatter has no description"), "{stderr}");
     assert!(stderr.contains("renamed"), "{stderr}");
+}
+
+/// With no choice of the session a task gets the skills of its apps, not all of them: a
+/// FilmCraft task fewer than 12, `craftcrew-basics` among them, none for another app; the task
+/// of another app in the same session then leaves its own.
+#[test]
+fn a_task_gets_the_skills_of_its_apps_by_default() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::FilmCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::CADCraft, "0.9.0").unwrap();
+    let c = daemon(&s, &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())]);
+    let all: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    assert!(all.len() > 30 && all.iter().all(|x| x.enabled), "every one is on, and still not every one is given");
+
+    let sent: SessionSent =
+        c.call("sessions.send", &json!({"prompt": "Cut a 15 second reel from these clips", "agent": "claude", "apps": ["filmcraft"]})).unwrap();
+    done(&c, &sent.task.id);
+    let folder = s.workspace().join("sessions").join(&sent.session.id).join(".claude/skills");
+    let given = |folder: &std::path::Path| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|e| e.unwrap())
+            .filter(|e| e.path().join("SKILL.md").is_file())
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let film = given(&folder);
+    assert!(film.len() < 12, "{film:?}");
+    for name in ["craftcrew-basics", "promo-video", "broll-cutaways", "typography"] {
+        assert!(film.contains(&name.to_owned()), "{name}: {film:?}");
+    }
+    assert!(!film.iter().any(|n| ["ui-screens", "technical-drawing", "pitch-deck", "music-for-video"].contains(&n.as_str())), "{film:?}");
+    let total: usize = all.iter().filter(|x| film.contains(&x.name)).map(|x| x.description.chars().count()).sum();
+    assert!(total < 6_000, "{total} characters of descriptions");
+    // The licences once in the folder, and next to each skill that has them.
+    assert!(folder.join("NOTICE.md").is_file() && folder.join("promo-video/NOTICE.md").is_file());
+
+    // The next message, for another app: its own skills, and the first one's are gone.
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "A floor plan of the shop", "apps": ["cadcraft"]})).unwrap();
+    done(&c, &next.task.id);
+    let plan = given(&folder);
+    assert!(plan.len() < 12 && ["craftcrew-basics", "technical-drawing", "typography"].iter().all(|n| plan.contains(&(*n).to_owned())), "{plan:?}");
+    assert!(!plan.iter().any(|n| ["promo-video", "broll-cutaways", "ugc-video", "voice-over"].contains(&n.as_str())), "{plan:?}");
 }

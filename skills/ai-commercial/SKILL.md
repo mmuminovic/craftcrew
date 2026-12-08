@@ -1,6 +1,6 @@
 ---
 name: ai-commercial
-description: Make a product commercial from generated footage - a product-only showcase, or a story or lifestyle spot where a fictional presenter or actor plays a part - with a look bible, one approved presenter reference reused in every shot, the real product photo as the reference for every shot and labels and logos composited from the real packshot in PhotoCraft or EffectCraft (never generated), stills approved before image-to-video, dialogue fitted to each clip's length, then the edit, grade, music and end card in FilmCraft, with a voice-over only when asked, in 6-60 s cuts per format. Use it when the user asks for an AI commercial, a product ad or TV-style spot, a brand film or a product hero video made from AI-generated stills and clips; for a creator's own take (review, unboxing, try-on, tutorial) use ugc-video, for a promo cut from real footage use promo-video.
+description: For an AI commercial, product ad, TV-style spot or brand film from generated stills and clips: a look bible, one presenter reference, the real product composited in PhotoCraft or EffectCraft, the edit in FilmCraft, 6-60 s cuts. A creator's take is ugc-video; real footage is promo-video.
 ---
 
 # AI commercial

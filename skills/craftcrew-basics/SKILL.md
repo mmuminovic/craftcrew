@@ -1,6 +1,6 @@
 ---
 name: craftcrew-basics
-description: How to work in the ArtCraft apps (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft) through the CraftCrew tools, which app makes which deliverable, and how to get better material (the user's own, a quick question, or a free reference from the web saved with fetch_file). Use it for any task that opens, edits, exports or moves files in these apps.
+description: For any task that opens, edits, exports or moves files in the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, FigCraft and the others): how to work through the CraftCrew tools, which app makes which deliverable, and how to get better material from the user or the web.
 ---
 
 # Working through CraftCrew

@@ -1,6 +1,6 @@
 ---
 name: data-report
-description: Turn data into a report in GridCraft - import CSV or JSON, clean it, add formulas and totals that are checked, format numbers, currencies and dates, make the right chart for the question, set the page up for print - and hand over .xlsx, .csv and .pdf; the same numbers go into a chart in DeckCraft or WordCraft when the report is a deck or a document. Use it when the user asks for a spreadsheet, a KPI or campaign report, a budget, a price list, a dashboard table, a forecast or a chart from data.
+description: For a spreadsheet, KPI or campaign report, budget, price list, dashboard table, forecast or chart from data in GridCraft: CSV or JSON imported and cleaned, checked formulas and totals, formats, the right chart, print setup; .xlsx, .csv and .pdf, and charts for DeckCraft or WordCraft.
 ---
 
 # Data report
