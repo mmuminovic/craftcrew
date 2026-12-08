@@ -2,18 +2,26 @@
 schema_version: 1
 id: 776d3fcf-ac8e-4f61-b695-745079ff6d08
 slug: import-user-skills
-title: "Uvoz korisnikovih Claude skillova (samo tekst, po izboru sesije)"
+title: 'Uvoz korisnikovih Claude skillova (samo tekst, po izboru sesije)'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "S privremenim homeom koji ima oba izvora `skills.discover` navodi svaki skill jednom (linkovan par jednom), nijedan uključen po defaultu"
-  - "Sesija koja izabere `claude:x` dobija kopiju bez `allowed-tools` i `hooks`; uklanjanje izbora uklanja kopiju, izvor ostaje netaknut"
-  - "Skill sa skriptama je naveden kao nedostupan s razlogom; skill koji imenuje `ELEVENLABS_API_KEY` je označen"
-  - "kittest pokriva listu i pretragu"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - >-
+    S privremenim homeom koji ima oba izvora `skills.discover` navodi svaki
+    skill jednom (linkovan par jednom), nijedan uključen po defaultu
+  - >-
+    Sesija koja izabere `claude:x` dobija kopiju bez `allowed-tools` i `hooks`;
+    uklanjanje izbora uklanja kopiju, izvor ostaje netaknut
+  - >-
+    Skill sa skriptama je naveden kao nedostupan s razlogom; skill koji imenuje
+    `ELEVENLABS_API_KEY` je označen
+  - kittest pokriva listu i pretragu
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: high
 tags:
   - skills-engine
@@ -22,6 +30,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-03, SKL-08, SKL-20, XMP-05, XSM-06: korisnik ima 254 skilla u `~/.claude/skills` i 19 u `~/.agents/skills`; CraftCrew čita
 samo `~/.craftcrew/skills` i nema uvoz. 23 korisna skilla su samo tekst i radila bi nepromijenjena. Kopija nazvana `ad-creative`

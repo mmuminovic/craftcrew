@@ -15,5 +15,11 @@ craftcrew-proto = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+# Stopping a server with its process group.
+rustix = { workspace = true }
+
 [dev-dependencies]
 proptest = { workspace = true }
+craftcrew-testkit = { workspace = true }
+tempfile = { workspace = true }
