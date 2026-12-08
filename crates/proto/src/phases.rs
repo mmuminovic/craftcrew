@@ -30,7 +30,10 @@
 //!
 //! An empty `needs` means "after the previous phase" (a straight line), so `material` follows
 //! `brief` and `finals` follows `preview`; an empty `apps` means no app (the phase only writes). Phase
-//! ids are kebab-case because they name the phase's folder (`phases/NN-<id>/`).
+//! ids are kebab-case because they name the folder of the phase's reports (`phases/NN-<id>/`, which
+//! CraftCrew writes; the results are in the apps' version folders, text in `work/`). A `preview` is
+//! what the user looks at first: a picture, a clip, a sound or a document; a clip comes with a
+//! poster frame (a PNG of one frame beside it, `preview.mp4` and `preview-poster.png`).
 //!
 //! Each phase ends with one [`REPORT_FENCE`] block (paths relative to the session's folder):
 //!
@@ -38,7 +41,7 @@
 //! ```craftcrew-phase
 //! {"summary": "Six key frames, one per shot.",
 //!  "done": ["Every shot has a still"], "not_done": ["Shot 4 has no product close-up yet"],
-//!  "files": ["phases/02-material/shot-1.png"], "previews": ["phases/02-material/contact-sheet.png"],
+//!  "files": ["photocraft/v1/shot-1.png"], "previews": ["work/previews/phase-02/contact-sheet.png"],
 //!  "notes": ["Shot 4 needs the real product photo"]}
 //! ```
 //! ````
@@ -93,7 +96,8 @@ pub struct PhaseSpec {
     pub apps: Vec<CraftApp>,
     /// The earlier phases it builds on; empty: the previous phase.
     pub needs: Vec<String>,
-    /// What the user looks at first (a file name), when there is one.
+    /// What the user looks at first (a file name), when there is one: a picture, a clip (the
+    /// phase saves a poster frame beside it), a sound or a document.
     pub preview: String,
 }
 
@@ -106,7 +110,8 @@ pub struct PhaseReport {
     /// What the phase was meant to do and did not.
     pub not_done: Vec<String>,
     pub files: Vec<String>,
-    /// Pictures (or clips) for a quick visual check.
+    /// What the user looks at first: pictures, clips (each with its poster frame, a PNG beside
+    /// it), sounds, or the document they read.
     pub previews: Vec<String>,
     pub notes: Vec<String>,
 }

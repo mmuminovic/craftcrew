@@ -197,6 +197,8 @@ fn a_plan_then_its_phases_one_by_one() {
     assert!(plan_md.starts_with("Here is the plan in 2 phases.") && plan_md.contains("```craftcrew-plan"), "{plan_md}");
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
+    // It is told how much fits in a phase: the turns each phase gets.
+    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 40 turns") && !planner.contains("{max_turns}"), "{planner}");
     // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
     // The plan's task carries what it is, so nothing has to read it off its prompt.

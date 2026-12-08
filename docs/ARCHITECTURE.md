@@ -410,7 +410,10 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   instructions when it starts and take no new ones when it is resumed (Claude Code's system
   prompt snapshot; Codex and Gemini get them at the start of the first prompt). So the
   instructions of a session's conversation hold only what is true for all its messages: the
-  rules (`prompts/agent.md`), how the folder is sorted (`layout::instructions`), the lane's role,
+  rules (`prompts/agent.md`; its `## Long work` says how minutes of export fit in `max_turns`
+  turns: the hub waits for exports and renders — never `wait: true`, `app_wait` instead —, the
+  file is checked when the job has ended, many files are made in few calls, and the work is saved
+  before the turns run out), how the folder is sorted (`layout::instructions`), the lane's role,
   the journal from before it, how talk is told from work and how a quiz is asked — for every kind
   of message the conversation may get (the user's own words today, a step of a crew's plan or a
   phase tomorrow). What holds for one message goes under its prompt, for a new conversation and a
@@ -500,7 +503,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, effort
      `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
      `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
-     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
+     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, a step's
+     budget — the turns each step gets, the message's `max_turns` —, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
      journal entries its conversation does not remember and the files of the session folder; no
      skills. Its conversation goes on from message to message (the last coordinator or answer of
@@ -748,7 +752,11 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   project is; a second project in one session keeps its own cards.
 - **The plan** is written by the planner (`prompts/planner.md`; no app, `read`, lane `plan`): its
   answer ends with a ```craftcrew-plan block, 1 to 12 phases; `apps: []` means no app (a phase
-  that only writes). The last block that parses is the plan. A block that is not valid is sent
+  that only writes). The planner is told a phase's budget (the turns each phase gets, the
+  message's `max_turns`) and what a preview is, as a phase is (`prompts/phase.md`): a picture, a
+  clip with its poster frame (a PNG beside it, `preview.mp4` and `preview-poster.png`), a sound or
+  a document; results go in the app's version folder, text in `work/`, and `plan.md` and
+  `phases/` are CraftCrew's. The last block that parses is the plan. A block that is not valid is sent
   back once, a second fails the project. An answer with no block is the planner talking (a quiz,
   or words): `ProjectInfo.asking`, and the session's next message goes on with it.
 - **A phase's run** (`phases::run_phase`) is a message of the session: in no app or with one

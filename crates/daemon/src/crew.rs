@@ -699,6 +699,14 @@ mod tests {
         assert!(parse_plan(r#"{"steps": [{"id": "a", "app": "vectorcraft", "prompt": "x"}]}"#, BOTH).is_ok());
     }
 
+    /// The example the coordinator is shown is a plan.
+    #[test]
+    fn the_coordinators_example_is_a_plan() {
+        let steps = parse_plan(craftcrew_core::runner::COORDINATOR_PROMPT, BOTH).unwrap();
+        assert_eq!(steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["logo", "poster"]);
+        assert_eq!(steps[1].needs, ["logo"]);
+    }
+
     #[test]
     fn plans_that_are_not_valid_say_why() {
         let plan = |steps: &str| parse_plan(&format!("```json\n{{\"steps\": {steps}}}\n```"), BOTH).unwrap_err();

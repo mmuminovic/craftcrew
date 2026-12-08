@@ -539,13 +539,15 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
     // Work in phases: its plan is written with no app, and only the plan may ask the user.
     let phase_role = crate::phases::role(d, task);
-    let mut text = match &phase_role {
+    let text = match &phase_role {
         _ if coordinating => crate::crew::instructions(d, task),
         Some(crate::phases::Role::Plan { apps, .. }) => {
             craftcrew_core::runner::planner_instructions(task, &workspace, apps, &task.workdir.clone().unwrap_or_else(|| dir.clone()))
         }
         _ => instructions(task, &workspace, max_turns),
     };
+    // A planner and a coordinator are told how much fits in one phase or step: the turns each gets.
+    let mut text = text.replace("{max_turns}", &max_turns.to_string());
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }

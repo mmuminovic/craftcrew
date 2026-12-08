@@ -173,6 +173,8 @@ fn a_plan_whose_steps_need_each_other() {
         system.contains("You are the coordinator of a CraftCrew session") && system.contains("The apps of this message: VectorCraft, PhotoCraft."),
         "{system}"
     );
+    // It is told how much fits in a step: the turns each step gets.
+    assert!(system.contains("**A step has a budget.**") && system.contains("at most 40 turns") && !system.contains("{max_turns}"), "{system}");
     // Each step in its own lane; the poster's prompt has the logo's result.
     let logo_run = run_with(&runs, "This is step `logo` of message 1");
     assert_eq!(after(&logo_run["argv"], "--resume"), None);
