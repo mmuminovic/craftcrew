@@ -46,10 +46,10 @@ pub use started_apps::{StartedApp, delete_started_app, list_started_apps, put_st
 /// The columns of `tasks` a [`Task`] is read from.
 pub use tasks::COLUMNS as TASK_COLUMNS;
 pub use tasks::{
-    ID_LEN, NewTask, OPEN_STATES, Task, TaskFilter, TaskOutcome, claim_task, count_old_app_commands, delete_old_app_commands, delete_task,
-    finish_task, finish_task_from, get_task, insert_task, list_tasks, mark_kept_tasks, material_paths, move_task_state, requeue_task,
-    resolve_task_id, set_task_crew, set_task_folders, set_task_fresh_reason, set_task_headless, set_task_lane, set_task_options, set_task_phase,
-    set_task_session, set_task_state, set_task_template, tasks_in_use,
+    ID_LEN, NewTask, OPEN_STATES, Task, TaskFilter, TaskOutcome, claim_task, continue_task_later, count_old_app_commands, delete_old_app_commands,
+    delete_task, finish_task, finish_task_as, finish_task_from, get_task, insert_task, list_tasks, mark_cancelling, mark_kept_tasks, material_paths,
+    move_task_state, requeue_interrupted, requeue_task, resolve_task_id, set_task_crew, set_task_folders, set_task_fresh_reason, set_task_headless,
+    set_task_lane, set_task_options, set_task_phase, set_task_session, set_task_state, set_task_template, set_task_usage, tasks_in_use,
 };
 pub use updates::{NewUpdate, UpdateRecord, get_update, insert_update, list_updates, set_update_result};
 

@@ -111,6 +111,7 @@ fn hello_status_and_permissions() {
             "history.prune",
             "hub.call",
             "hub.list",
+            "images.batch",
             "media.info",
             "media.poster",
             "permissions.resolve",

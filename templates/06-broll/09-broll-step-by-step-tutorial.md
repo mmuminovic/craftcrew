@@ -66,4 +66,5 @@ Lay the steps over the finished tutorial `{{BASE_VIDEO}}`, in which `{{SPEAKER}}
 - Muted, the steps can be followed from the picture and the labels alone (frames from every step side by side).
 - Every cut between words; the coverage sum inside 45–50 %, or the reason stated.
 - Captions match the speech; no fallback font; labels readable at phone size.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, step, clip, label, and the coverage in %.

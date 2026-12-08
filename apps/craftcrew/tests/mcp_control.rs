@@ -377,3 +377,56 @@ fn the_server_answers_while_a_tool_waits() {
     assert!(c.close().success());
     assert!(closing.elapsed() < Duration::from_secs(10), "{:?}", closing.elapsed());
 }
+
+/// While a session's message works, the tools say how far it is, in the words `craftcrew
+/// session list` prints: the list of sessions, the message, and the status of its task.
+#[test]
+fn a_working_session_says_how_far_it_is() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // The agent prints nothing until the test lets it.
+    let go = s.tmp.path().join("go");
+    s.craftcrew(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).env("FAKE_WAIT_FILE", &go).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let mut c = StdioClient::start(Path::new(BIN), ["mcp"], &s.env(), Duration::from_secs(120)).unwrap();
+
+    let sent =
+        json_of(&c.call_tool("session_send", json!({"prompt": "A logo", "apps": ["vectorcraft"], "agent": "claude", "wait_seconds": 0})).unwrap());
+    let (session, task) = (sent["session"].as_str().unwrap().to_owned(), sent["task"].as_str().unwrap().to_owned());
+    assert_eq!(sent["message"]["open"], true, "{sent}");
+    // The task starts in a moment; then its part is named with what it does.
+    let started = std::time::Instant::now();
+    let message = loop {
+        let message = json_of(&c.call_tool("session_message", json!({"session": session})).unwrap());
+        if message["progress"]["parts"][0]["state"] == "running" {
+            break message;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "{message}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let lines = message["progress"]["lines"].as_array().unwrap();
+    assert_eq!((message["progress"]["done"].as_u64(), message["progress"]["total"].as_u64(), lines.len()), (Some(0), Some(1), 1), "{message}");
+    let printed = s.ok(&["session", "list"]);
+    assert!(printed.contains(lines[0].as_str().unwrap()), "the same words as the terminal's: {printed}\n{message}");
+
+    let listed = json_of(&c.call_tool("list_sessions", json!({})).unwrap());
+    let one = &listed["sessions"][0];
+    assert_eq!((one["session"].as_str(), one["progress"]["total"].as_u64()), (Some(session.as_str()), Some(1)), "{listed}");
+    assert_eq!(one["progress"]["lines"].as_array().map(Vec::len), Some(1), "{listed}");
+    assert!(one["progress"].get("parts").is_none(), "the list stays short: {listed}");
+    let status = json_of(&c.call_tool("task_status", json!({"id": task})).unwrap());
+    assert_eq!((status["state"].as_str(), status["progress"]["parts"][0]["task"].as_str()), (Some("running"), Some(task.as_str())), "{status}");
+    assert_eq!(status["progress"]["lines"].as_array().map(Vec::len), Some(1), "{status}");
+
+    // Done: nothing is in progress any more.
+    std::fs::write(&go, "").unwrap();
+    let done = json_of(&c.call_tool("session_message", json!({"session": session, "wait_seconds": 60})).unwrap());
+    assert_eq!(done["open"], false, "{done}");
+    assert!(done["progress"]["parts"].as_array().is_none_or(Vec::is_empty), "{done}");
+    let status = json_of(&c.call_tool("task_status", json!({"id": task})).unwrap());
+    assert!(status.get("progress").is_none(), "{status}");
+    let listed = json_of(&c.call_tool("list_sessions", json!({})).unwrap());
+    assert!(listed["sessions"][0].get("progress").is_none(), "{listed}");
+    c.close();
+}

@@ -149,6 +149,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] None of: a slide of bullets, icons in circles, three cards in a row, a legend.
 - [ ] Color keeps one meaning; labels sit on their parts.
 - [ ] The checklist of the skill `motion-direction` passes; no fallback font (`typography`).
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

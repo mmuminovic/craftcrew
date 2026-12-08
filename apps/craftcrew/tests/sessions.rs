@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, TaskInfo};
+use craftcrew_proto::ending::EndReason;
+use craftcrew_proto::ipc::{MessageAnswer, Push, SessionInfo, SessionSent, SessionSummary, TaskInfo, TaskSummary};
+use craftcrew_proto::progress::MessageProgress;
 use craftcrew_proto::results::{FileKind, FileRole, SessionResults};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
 use craftcrew_testkit::{agent_fixture, make_fake_app_bundle};
@@ -204,7 +206,11 @@ fn talk_only_starts_nothing_and_a_reply_goes_to_who_asked() {
     assert_eq!((talk.task.apps.len(), talk.task.permission, talk.task.intent.as_deref()), (0, PermissionMode::Read, Some("talk")));
     let hub: Value = c.call("hub.list", &json!({"task_id": talk.task.id})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"], "and the media tools, which need no app");
+    assert_eq!(
+        names,
+        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"],
+        "and the tools that need no app: speech to text, image files and the media tools"
+    );
     done(&c, &talk.task.id);
     let told = runs_of(&s, "What can PhotoCraft export?");
     let stdin = told["stdin"].as_str().unwrap();
@@ -625,6 +631,268 @@ fn a_message_is_resumed_only_while_its_session_is_free() {
     let _: Value = c.call("tasks.resume", &json!({"id": first.task.id})).unwrap();
     done(&c, &first.task.id);
     assert_eq!(runs(&s).len(), before + 1);
+}
+
+/// A message that keeps running out of its turns goes on by itself `sessions.auto_continue` times
+/// (2), then fails and says so; the user's Continue gives it the same again.
+#[test]
+fn a_message_out_of_turns_goes_on_twice_then_fails_and_can_be_resumed() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let fixtures = s.tmp.path().join("answers");
+    std::fs::create_dir_all(&fixtures).unwrap();
+    for n in 1..=4 {
+        std::fs::write(fixtures.join(format!("{n:02}.jsonl")), craftcrew_testkit::claude_out_of_turns("work-1", "Still drawing.", 80)).unwrap();
+    }
+    std::fs::copy(agent_fixture(AgentKind::Claude, "success"), fixtures.join("05.jsonl")).unwrap();
+    let c = daemon(
+        &s,
+        &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string()), ("FAKE_FIXTURE_DIR_CLAUDE", fixtures.display().to_string())],
+    );
+    let sent = send(&c, json!({"prompt": "A very big logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let t = ended(&c, &sent.task.id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::OutOfTurns)), "{:?}", t.error);
+    let why = t.error.as_deref().unwrap();
+    assert!(why.contains("maximum number of turns (80) before finishing. CraftCrew let it go on by itself 2 times, and it ran out again."), "{why}");
+    // Three runs: its own, and two more in the same conversation.
+    let ran = runs(&s);
+    assert_eq!(ran.len(), 3, "{ran:#?}");
+    assert!(asks(ran[0]["stdin"].as_str().unwrap(), "A very big logo"));
+    for again in &ran[1..] {
+        assert_eq!(again["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+        assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("work-1"));
+    }
+    assert_eq!(t.usage.as_ref().map(|u| u["turns"].clone()), Some(json!(240)), "{:?}", t.usage);
+    // It ended once: one entry in the journal.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Message 1 · ").count(), 1, "{journal}");
+    assert!(journal.contains("did not finish: The agent used up its maximum number of turns (80)"), "{journal}");
+
+    // Continue: it may go on by itself again (once here), and ends well.
+    let _: Value = c.call("tasks.resume", &json!({"id": sent.task.id})).unwrap();
+    let t = done(&c, &sent.task.id);
+    assert_eq!((t.summary.end_reason, runs(&s).len()), (None, 5));
+}
+
+/// A conversation keeps the instructions it started with, written for its first message's apps.
+/// A later message that adds an app brings what there is to know about that app in its note, once.
+#[test]
+fn a_message_that_adds_an_app_brings_that_apps_note() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let c = daemon(&s, &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())]);
+    let first = send(&c, json!({"prompt": "Draw a fox logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    done(&c, &first.task.id);
+    let sid = first.session.id.clone();
+    let second = send(&c, json!({"id": sid, "prompt": "Now put it on a poster", "apps": ["vectorcraft", "photocraft"], "agent": "claude"}));
+    done(&c, &second.task.id);
+    let third = send(&c, json!({"id": sid, "prompt": "Make the poster darker", "apps": ["photocraft"], "agent": "claude"}));
+    done(&c, &third.task.id);
+
+    let ran = runs(&s);
+    let run =
+        |prompt: &str| ran.iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, prompt))).unwrap_or_else(|| panic!("{prompt}: {ran:#?}"));
+    let (r1, r2, r3) = (run("Draw a fox logo"), run("Now put it on a poster"), run("Make the poster darker"));
+    let photocraft =
+        "- PhotoCraft is new to this conversation. What to know about it: Under automation PhotoCraft refuses commands that work with paths";
+    // The conversation started without PhotoCraft: neither its instructions nor its first note has it.
+    let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(
+        !system.contains("Under automation PhotoCraft refuses") && !r1["stdin"].as_str().unwrap().contains("new to this conversation"),
+        "{system}"
+    );
+    // The second message goes on in it and adds PhotoCraft: its note says what the instructions could not.
+    assert_eq!(after(&r2["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    let note = r2["stdin"].as_str().unwrap();
+    assert!(note.contains(photocraft) && note.contains("save and export with `app.save {\"path\": …}`"), "{note}");
+    assert!(!note.contains("VectorCraft is new"), "{note}");
+    // Told once: the conversation knows it from then on.
+    assert_eq!(after(&r3["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    assert!(!r3["stdin"].as_str().unwrap().contains("new to this conversation"), "{}", r3["stdin"]);
+}
+
+/// The session's last message as `sessions.answer` gives it, once `ready` says so.
+fn answer_when(c: &Client, session: &str, what: &str, ready: impl Fn(&MessageAnswer) -> bool) -> MessageAnswer {
+    let started = Instant::now();
+    loop {
+        let answer: MessageAnswer = c.call("sessions.answer", &json!({"id": session})).unwrap();
+        if ready(&answer) {
+            return answer;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{what}: {answer:#?}");
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// An agent that makes a tool call and then says nothing: after `sessions.stall_minutes` its part
+/// is marked as stalled — in the session's summary, its answer, a push and the task's events —
+/// with the tool call it made last. It is not stopped: when it goes on, the mark goes too.
+#[test]
+fn a_part_whose_agent_goes_silent_is_marked_as_stalled_with_its_last_tool_call() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // The run says three lines (the third: a call of `app_execute`), is silent for 3 s, goes on.
+    let c = daemon(
+        &s,
+        &[
+            ("FAKE_FIXTURE_CLAUDE", agent_fixture(AgentKind::Claude, "mcp-tools").display().to_string()),
+            ("FAKE_WAIT_AFTER_CLAUDE", "3".into()),
+            ("FAKE_IDLE_MS_CLAUDE", "3000".into()),
+            ("CRAFTCREW_STALL_MS", "700".into()),
+        ],
+    );
+    let listener = Client::connect(&s.socket()).unwrap();
+    let pushes = listener.subscribe().unwrap();
+    let sent = send(&c, json!({"prompt": "A new document", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let sid = sent.session.id.clone();
+
+    let stalled = answer_when(&c, &sid, "marked as stalled", |a| a.progress.as_ref().is_some_and(MessageProgress::stalled));
+    let progress = stalled.progress.unwrap();
+    assert!(stalled.open && (progress.done, progress.total) == (0, 1), "{progress:?}");
+    let [part] = progress.parts.as_slice() else { panic!("{progress:?}") };
+    assert_eq!(
+        (part.task.as_deref(), part.name.as_str(), part.app, part.state),
+        (Some(sent.task.id.as_str()), "message", Some(CraftApp::VectorCraft), TaskState::Running)
+    );
+    assert_eq!((part.tool.as_deref(), part.in_call, part.stalled), (Some("mcp__craftcrew__app_execute"), true, true), "{part:?}");
+    assert!(part.idle_s.is_some() && part.waits.is_none(), "{part:?}");
+    assert!(
+        part.line().starts_with("message (VectorCraft): stalled — no sign for ")
+            && part.line().ends_with(", last tool call mcp__craftcrew__app_execute")
+    );
+    // The session's summary says the same, asked for and pushed.
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": sid})).unwrap();
+    let in_summary = info.summary.progress.unwrap();
+    assert!(in_summary.stalled() && in_summary.parts[0].tool == part.tool, "{in_summary:?}");
+    let pushed = |stalled: bool| {
+        let started = Instant::now();
+        loop {
+            match pushes.recv_timeout(Duration::from_secs(10)) {
+                Ok(Push::Session(summary)) if summary.id == sid && summary.progress.as_ref().is_some_and(|p| p.stalled() == stalled) => {
+                    return summary;
+                }
+                Ok(_) => assert!(started.elapsed() < Duration::from_secs(20), "no push of the session with stalled = {stalled}"),
+                Err(e) => panic!("no push of the session with stalled = {stalled}: {e}"),
+            }
+        }
+    };
+    let summary = pushed(true);
+    assert_eq!(summary.progress.unwrap().parts[0].tool.as_deref(), Some("mcp__craftcrew__app_execute"));
+    // It was only slow: its next line takes the mark off, and it ends as any other.
+    pushed(false);
+    done(&c, &sent.task.id);
+    let ended = answer_when(&c, &sid, "answered", |a| !a.open);
+    assert_eq!(ended.progress, Some(MessageProgress { done: 1, total: 1, parts: Vec::new() }));
+    let info: SessionInfo = c.call("sessions.get", &json!({"id": sid})).unwrap();
+    assert_eq!(info.summary.progress, None, "a message that has answered has no progress to tell");
+    // The task was told, once, in its own events.
+    let events: Vec<Value> = c.call("tasks.events", &json!({"id": sent.task.id})).unwrap();
+    let told: Vec<&str> = events.iter().filter(|e| e["event"]["type"] == "progress").filter_map(|e| e["event"]["text"].as_str()).collect();
+    let [told] = told.as_slice() else { panic!("{told:?}") };
+    assert!(
+        told.starts_with("Stalled: no sign of life from the agent for ") && told.contains("Its last tool call: mcp__craftcrew__app_execute."),
+        "{told}"
+    );
+}
+
+/// `sessions.max_minutes`: a part whose run takes longer is stopped — failed, not cancelled, with
+/// `timed_out` as its reason and how to go on — and Continue goes on in its conversation.
+#[test]
+fn a_part_that_runs_too_long_is_stopped_as_timed_out_and_can_go_on() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let c = daemon(
+        &s,
+        &[
+            ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string()),
+            ("FAKE_WAIT_AFTER_CLAUDE", "1".into()),
+            ("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go").display().to_string()),
+            ("CRAFTCREW_MAX_RUN_MS", "900".into()),
+        ],
+    );
+    let sent = send(&c, json!({"prompt": "Draw for hours", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let t = ended(&c, &sent.task.id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::TimedOut)));
+    let error = t.error.unwrap();
+    assert!(error.starts_with("The run took longer than 0 s (`sessions.max_minutes`) and was stopped."), "{error}");
+    assert!(error.contains(&format!("`craftcrew resume {}`", sent.task.id)), "{error}");
+    assert_eq!(t.session_id.as_deref(), Some(CLAUDE_SESSION), "the conversation it had is kept");
+    let answer = answer_when(&c, &sent.session.id, "answered", |a| !a.open);
+    assert_eq!((answer.state, answer.progress.map(|p| (p.done, p.total, p.parts.len()))), (TaskState::Failed, Some((0, 1, 0))));
+    // Continue: the agent may answer now, and the same task goes on where it was.
+    std::fs::write(s.tmp.path().join("go"), "").unwrap();
+    let _: TaskSummary = c.call("tasks.resume", &json!({"id": sent.task.id})).unwrap();
+    let t = done(&c, &sent.task.id);
+    assert_eq!((t.summary.end_reason, t.error), (None, None));
+    assert_eq!(
+        after(&runs_of(&s, "Continue the task where you left off. At the end write a short summary.")["argv"], "--resume").as_deref(),
+        Some(CLAUDE_SESSION)
+    );
+}
+
+/// What the daemon's start does with a message it finds "working" (the daemon went down under
+/// it): it goes on by itself, once; one the user had asked to stop ends as cancelled; one the
+/// daemon stopped under a second time fails as interrupted, and the user's Continue goes on.
+#[test]
+fn a_message_found_working_at_the_start_goes_on_once_and_a_cancel_is_kept() {
+    use craftcrew_core::repo::{claim_task, mark_cancelling, requeue_interrupted, set_task_state};
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let env = [("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())];
+    let c = daemon(&s, &env);
+    let sent = send(&c, json!({"prompt": "A fox logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let id = sent.task.id.clone();
+    let session = done(&c, &id).session_id.unwrap();
+    drop(c);
+    // The daemon is stopped, and the message left as one it went down under: only working; with
+    // a cancel asked for; or sent on once already and working again.
+    let left = |how: &str| {
+        s.ok(&["daemon", "--stop"]);
+        let db = craftcrew_core::db::Db::open(s.home().join("craftcrew.db")).unwrap();
+        db.with(|c| {
+            set_task_state(c, &id, TaskState::Running)?;
+            match how {
+                "cancelling" => assert!(mark_cancelling(c, &id)?),
+                "sent on" => assert!(requeue_interrupted(c, &id)? && claim_task(c, &id)?),
+                _ => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+
+    // Found working: back in the queue, and it goes on in its conversation.
+    left("working");
+    let c = daemon(&s, &env);
+    let t = done(&c, &id);
+    assert_eq!((t.summary.end_reason, t.session_id.as_deref()), (None, Some(session.as_str())));
+    let ran = runs(&s);
+    assert_eq!(ran.len(), 2, "{ran:#?}");
+    assert_eq!(ran[1]["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+    assert_eq!(after(&ran[1]["argv"], "--resume").as_deref(), Some(session.as_str()));
+    drop(c);
+
+    // The user had asked to stop it, and the daemon went down before its agent had stopped.
+    left("cancelling");
+    let c = daemon(&s, &env);
+    let t = ended(&c, &id);
+    assert_eq!((t.summary.state, t.summary.end_reason, t.error.as_deref()), (TaskState::Cancelled, Some(EndReason::Cancelled), Some("cancelled")));
+    drop(c);
+
+    // Sent on once already, and the daemon went down under it again: it does not go round.
+    left("sent on");
+    let c = daemon(&s, &env);
+    let t = ended(&c, &id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::Interrupted)));
+    assert_eq!(
+        t.error.as_deref(),
+        Some(format!("interrupted: the CraftCrew daemon stopped while the task was running. The agent's session is saved: `craftcrew resume {id}` goes on with it.").as_str())
+    );
+    assert_eq!(runs(&s).len(), 2, "neither ran again by itself");
+    let _: Value = c.call("tasks.resume", &json!({"id": id})).unwrap();
+    assert_eq!(done(&c, &id).summary.end_reason, None);
+    assert_eq!(runs(&s).len(), 3);
 }
 
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {

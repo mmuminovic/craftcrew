@@ -97,8 +97,10 @@ fn every_tool_against_a_fake_app() {
             "narrate",
             "narration_voices",
             "captions_merge",
+            "transcribe",
             "fetch_file",
             "image_info",
+            "images_batch",
             "transfer",
             "media_tools",
             "media_run"
@@ -456,7 +458,7 @@ fn the_bridge_says_when_the_daemon_stopped() {
         let r = c.call_tool("workspace_info", json!({})).unwrap();
         assert!(r.is_error, "{r:?}");
         let said = text(&r);
-        assert!(said.contains(&format!("the CraftCrew daemon stopped, and task {task} ended with it")), "{said}");
+        assert!(said.contains(&format!("the CraftCrew daemon stopped, and this run of task {task} stopped with it")), "{said}");
         assert!(said.contains(&format!("craftcrew resume {task}")), "{said}");
         // A daemon that runs again does not bring the old task's bridge back.
         s.ok(&["daemon"]);

@@ -2,16 +2,20 @@
 schema_version: 1
 id: 68afd4e0-0660-4ca6-92c7-d560a8b1f31d
 slug: background-media-jobs
-title: "Dugi renderi kao pozadinski poslovi"
+title: Dugi renderi kao pozadinski poslovi
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
+git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 acceptance:
-  - "Lažni alat koji traje duže od timeouta poziva završi i rezultat se čita kroz `media_job` (test)"
-  - "Otkazivanje taska ga gasi (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    Lažni alat koji traje duže od timeouta poziva završi i rezultat se čita kroz
+    `media_job` (test)
+  - Otkazivanje taska ga gasi (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: normal
 tags:
   - ffmpeg-deps
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Poziv huba ne može nadživjeti jedanaest minuta; render dužeg videa može.
 

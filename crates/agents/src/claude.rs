@@ -136,6 +136,8 @@ pub struct ClaudeParser {
     tools: HashMap<String, (String, Value)>,
     /// The input of the last request the agent itself made (not a subagent's).
     context_tokens: Option<u64>,
+    /// The CLI ended the run at `--max-turns` (`result` with `error_max_turns`).
+    out_of_turns: bool,
 }
 
 impl LineParser for ClaudeParser {
@@ -155,9 +157,16 @@ impl LineParser for ClaudeParser {
                 let info = &v["rate_limit_info"];
                 vec![AgentEvent::LimitReached { resets_at_ms: info["resetsAt"].as_i64().map(|s| s.saturating_mul(1000)), raw: info.to_string() }]
             }
-            Some("result") => result(&v, self.context_tokens),
+            Some("result") => {
+                self.out_of_turns = v["subtype"] == "error_max_turns";
+                result(&v, self.context_tokens)
+            }
             _ => Vec::new(),
         }
+    }
+
+    fn out_of_turns(&self) -> bool {
+        self.out_of_turns
     }
 }
 

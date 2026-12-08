@@ -28,4 +28,5 @@ pub mod runner;
 pub mod skills;
 pub mod templates;
 pub mod time;
+pub mod transcript;
 pub mod transfer;

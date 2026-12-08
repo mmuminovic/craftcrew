@@ -421,6 +421,14 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   `headless` (in headless sessions of the official `<app>-cli`, on copies in the task folder) and
   `input` (a file copied into the task folder, so the agent works on the copy); app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
+- `kind = "images"` (no AI) is a batch on image files (§ Batch work on image files): `command` is the
+  operation (`convert`, `resize`, `develop`, `actions`) and `params` the batch's other fields
+  (`inputs` and the operation's own; a key that is none of them is an error when the recipe is
+  read). The step is one task (`kind = app_command`, the app whose program does it, no agent) with
+  the step's permission mode; its files are `{{steps.<id>.files}}` and its table
+  `{{steps.<id>.output}}`. A variable left empty is a parameter not given, a number or `true` written
+  as text is taken as what it says, and `inputs` may be the files of an earlier step
+  (`"{{steps.<id>.files}}"`, a file per line). Built in: `convert-folder`, `resize-folder`.
 - `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
@@ -489,7 +497,7 @@ missing here or in the guide):
 |---|---|---|
 | `apps_status` | the apps: installed version, running, control channel | `apps.list` |
 | `run_task` | starts a task: `prompt`, `apps` or `all_apps`, `folders`, `input` (one file copied into the task folder), `mode`, `agent` incl. `both`, `permission`, `max_turns`, `model`/`effort` (`models`/`efforts` per agent), `wait_seconds` | `tasks.enqueue` |
-| `task_status` | state, final text or error, the task's files as full paths with subfolders (at most 300; a session's task: what its message made), screenshots, waiting approvals; waits until it ends or needs an approval, at most 600 s | `tasks.get`, `sessions.results`, `approvals.list` |
+| `task_status` | state, final text or error, the task's files as full paths with subfolders (at most 300; a session's task: what its message made), screenshots, waiting approvals; for a part of a session's message that still works, `progress` (below); waits until it ends or needs an approval, at most 600 s | `tasks.get`, `sessions.results`, `sessions.answer`, `approvals.list` |
 | `task_result` | the same plus images: the newest four result pictures and the last screenshot, each made small (`max_px`) | as `task_status` |
 | `continue_task` | goes on with an ended task in its agent session | `tasks.continue` |
 | `cancel_task` | cancels a queued or running task | `tasks.cancel` |
@@ -497,12 +505,12 @@ missing here or in the guide):
 | `list_recipes`, `run_recipe`, `recipe_status` | recipes, their runs and a judge's decision | `recipes.list`, `recipes.run`, `recipes.get` |
 | `transfer` | a document from one app into another: `from`, `to`, `format`, `as`, `name`, `with_agent`, `agent`, `permission` | `transfer` |
 | `session_send` | a message to a session (none: a new one), answered as one thing | `sessions.send`, `sessions.answer` |
-| `session_message` | a session's message again, waiting for its answer | `sessions.answer` |
+| `session_message` | a session's message again, waiting for its answer; `progress` is `MessageProgress` (`done`, `total`, the `parts` that have not ended) with `lines`, the words `craftcrew session list` prints (`MessageProgress::lines`), and the last line is what a progress notification says | `sessions.answer` |
 | `session_phases` | a session's work in phases: plan, reports, what is to be decided | `phases.get` |
 | `decide_phase` | approve, improve or decline the plan or a phase; `next` | `phases.decide`, `phases.start_next` |
 | `list_approvals` | risky actions waiting for the user | `approvals.list` |
 | `decide_approval` | `approve`, `deny`, `always` (the rest of that task) or `always_command` (that command from now on); the audit says the answer came through `craftcrew-mcp` | `approvals.decide` |
-| `list_sessions` | the sessions, the latest first: id, title, folder, messages, state, where its phases stand | `sessions.list` |
+| `list_sessions` | the sessions, the latest first: id, title, folder, messages, state, where its phases stand, and for one that works `progress {done, total, lines}` | `sessions.list` |
 | `session_files` | what a session's messages made, from the results manifests: per message, grouped by app and version (then by folder), each file with full path, kind, bytes and role | `sessions.results` |
 | `get_file` | one file of the workspace in a form the client's model can look at (below) | `media.info`, `media.poster` |
 | `list_templates` | the prompt templates (`search` narrows) | `templates.list` |
@@ -510,6 +518,11 @@ missing here or in the guide):
 | `narrate` | speaks a text with the narrator: the sound, subtitles, length | `tts.say` |
 | `app_screenshot` | a running app's window, made small | `app.screenshot` |
 | `health` | `doctor` for a model: `ok`, `problems` (the settings, an agent that cannot run, a required media tool that cannot be used, with how to get it), agents, installed apps, `deps` (the media tools' rows: id, title, state, optional, version, path, how to install), and every other part of the report as it is (narration, …) | `doctor` |
+
+Batch work on image files (`images.batch`, `craftcrew images …`) has no tool of its own: the
+method answers only when the whole batch has ended, which can be hours, and a tool would need
+a way to start it and follow it. A client's model reaches it through `run_recipe`
+(`convert-folder`, `resize-folder`), which is followed like any recipe.
 
 **Files and pictures** (`apps/craftcrew/src/mcp_files.rs`). A client's model takes only so much
 in one tool result, and a 4K PNG is far over it, so no file is handed over as it is. `get_file`
@@ -570,7 +583,16 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   it, its version folders (`<app>/v<K>/`), whether it is the user's own words (talk or work), talk
   only, or work nobody waits on (a step, a phase: "do not ask"), what the user attached, the
   template it was sent with, and the journal's entries written since the conversation's last
-  message. The stored prompt (`tasks.prompt`) stays the user's own words.
+  message. The stored prompt (`tasks.prompt`) stays the user's own words. Three more facts are
+  one message's and come in its note, not in the instructions: (1) what to know about an app
+  (`runner::APP_NOTES`) the conversation has not had before — the instructions carry the notes
+  of the apps of the message the conversation started with, and `sessions::note` adds, once,
+  those of an app no earlier message of that conversation had ("PhotoCraft is new to this
+  conversation. What to know about it: …"); (2) a coordinator's apps, each with the id a step's
+  `app` takes, and their version folders — its instructions (`prompts/coordinator.md`) name only
+  the first message's and say that the note on each message names that message's; (3) who speaks
+  the message's voice-overs (`runner::narrator_note`, `narration::note_line`), as the session's
+  narrator is when the message runs, so one changed between two messages is in the next note.
 - **Session settings** (`sessions.settings_json`, migration 20; `SessionSummary.settings`,
   `SessionSettings`): what the session's messages are sent with — agent, model, effort,
   permission, apps, template, talk, plan_first, auto_accept, auto_next. `sessions.send` takes what
@@ -593,7 +615,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   message again with what it was sent with: a crew's with its message's apps and permission (not
   its coordinator's own: no app, `read`), any with its template.
 - **A message as one thing:** `sessions.answer {id, task?}` → `MessageAnswer {open, state, task,
-  text, error, tasks}`: whether the message has answered and its answer, whoever did it (one
+  text, error, tasks, progress}`: whether the message has answered and its answer, whoever did it (one
   agent, or a crew: its answer, or its coordinator's words). `craftcrew session send` follows a
   message to it (every task the daemon adds to the message), and MCP's `session_send` /
   `session_message` return it with what to do next (`questions`, `proposed`).
@@ -619,6 +641,88 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   No approval waits for a task that ended: an ended task asks nobody, a task that ends has its
   waiting requests refused (`approvals::deny_for_ended`), and so have, at the daemon's start,
   those of the tasks it stopped under (`approvals::deny_unowned`).
+- **Out of turns is not a failure yet.** A task says why its last run ended without finishing:
+  `tasks.end_reason` (migration 21; `craftcrew_proto::ending::EndReason`, `TaskSummary.end_reason`)
+  = `out_of_turns` | `limit` | `interrupted` | `cancelled` | `error` | `timed_out`; none on a task
+  that is done. The runner sets it from how the run ended (`AgentResult.out_of_turns`: Claude's
+  `error_max_turns` result, or the Codex / Gemini parser stopping the run at its turns); whoever
+  ends a task without saying gets the state's own (`EndReason::of_state`). A part of a session
+  (a message, a step of a crew, a phase) runs with `sessions.max_turns` (80; the message's own
+  `max_turns` first), and one that runs out goes back in the queue instead of failing
+  (`runner::go_on`, `repo::continue_task_later`: `queued`, the reason on it, `auto_continued` + 1,
+  under the scheduler's claim lock so a cancel in that moment wins): its next run resumes the same
+  conversation with `RESUME_PROMPT` and no note. Nothing is journalled and neither its crew nor
+  its phase moves, because the part has not ended: the steps that need it wait, and the journal
+  gets one entry when it does end. After `sessions.auto_continue` (2; `0`: never) runs of its own
+  it fails as before, with `end_reason = out_of_turns` and an error that says how often it went
+  on and what to raise. `tasks.resume` starts the count again. What a task used
+  (`usage_json`) is the sum over its runs; `context_tokens` is the last request's. A task outside
+  a session fails the first time, with `max_turns` (40). A part that goes on by itself says so in
+  its own events (an `AgentEvent::Progress`: "Out of turns: it goes on by itself … (1 of 2)"; after
+  a restart: "CraftCrew stopped while this was working: it goes on from where it was").
+- **Progress, a stalled part, a run that takes too long** (`craftcrew_proto::progress`,
+  `daemon::watch`). `MessageProgress {done, total, parts}` says how far a message is: the parts
+  done of those it has (a crew's steps — "2 of 3"; a message one agent does: 1; a crew whose plan
+  is not made yet: 0) and a `PartProgress` for every part that has not ended — its `task` (none: a
+  step of the plan that is not made yet), `name` ("message", "plan", "step logo", "answer", "phase
+  2"), `app`, `agent`, `state`, the `tool` call its agent is in or made last (`in_call`), `idle_s`
+  (seconds since its last sign of life), `stalled`, and `waits`: why it has not started — `app`
+  (busy, and `by` which task: `concurrency.per_app`, or another step of the crew in that app),
+  `limit` (the agent's usage limit, `until`), `agent` (`concurrency.<agent>`), `queue`
+  (`concurrency.global`), `steps` (the ones it needs). `sessions::progress` builds it —
+  `crew::progress` from the plan and the message's tasks, `runner::why_waits` /
+  `core::runner::held_by` by the scheduler's own rules — for `MessageAnswer.progress` (always) and
+  `SessionSummary.progress` (while the last message is open; so `Push::Session`, sent whenever a
+  task of the session changes state, carries the count: 1/3, 2/3, 3/3). The seconds are as of
+  when it was built: `sessions.answer` gives them now, and tool calls come live as the task's
+  events. `MessageProgress::lines` words it for the window and the terminal (`craftcrew session
+  list` prints the lines under a session that works).
+  A sign of life is any event of the task (`app_calls::record_event` → `Runner::sign` →
+  `watch::Watch`): the agent's own and the hub's for it, so a job the hub follows, which reports
+  as `AgentEvent::Progress`, is not silence. On every round the scheduler looks at the running
+  parts of sessions (`runner::watch`): one silent for `sessions.stall_minutes` (20; `0`: never) is
+  marked `stalled` — the log, one `Progress` event of the task ("Stalled: no sign of life from the
+  agent for 21 min. Its last tool call: …", stored with `store_event` so that it is no sign
+  itself), a push of the task and the session — and is **not** stopped; its next event takes the
+  mark off. While its last sign is a progress report, or it is in a call that only waits
+  (`app_wait`, `media_job`), the limit is `hub.job_minutes` when that is more. The mark lives in
+  the runner, not in the database: a daemon that restarts runs the part anew. With
+  `sessions.max_minutes` (`0`: no limit) a run that takes longer is stopped the way a cancel
+  stops it and ends `failed` with `end_reason = timed_out` and how to go on (`tasks.resume` goes
+  on in its conversation). Waiting for the user's approval is counted in neither limit. Tests
+  shorten the two with `CRAFTCREW_STALL_MS` and `CRAFTCREW_MAX_RUN_MS`; `fake-agent`'s
+  `FAKE_IDLE_MS` is an agent that goes silent in the middle of its work.
+- **A restart keeps the message.** A daemon that stops takes its agents with it and writes no end
+  for their tasks (`runner::run_task`: the task's thread saves what it used and returns), so a
+  stop cancels nothing and moves no crew and no phase: the tasks stay `running`. The next start
+  (`runner::recover`) decides. A task the user had asked to stop (`cancel_one` writes
+  `end_reason = cancelled` on a running task at once, `repo::mark_cancelling`, before its agent
+  has stopped) ends as cancelled, so a cancel is not forgotten with the daemon. A part of a
+  session whose agent has a conversation, or had not started at all, goes back in the queue
+  (`repo::requeue_interrupted`: `queued`, `end_reason = interrupted`) with no journal entry and no
+  move of its crew or its work in phases, and goes on in its conversation: step 1 of 2 goes on,
+  step 2 runs, the message has one answer; a plan being written leaves its project `planning`.
+  Once: a part found working with `end_reason` still `interrupted` fails as interrupted, as does
+  every task outside a session and a part whose agent worked without a conversation, with
+  `craftcrew resume <id>` in the error. A run that goes on is told to
+  (`runner::resume_prompt`): `RESUME_PROMPT`, and for a part whose answer CraftCrew reads how that
+  answer ends: the plan in its ```` ```craftcrew-plan ```` block for the planner, a plan in a
+  ```` ```json ```` block or an answer for a coordinator, the report in its ```` ```craftcrew-phase ````
+  block for a phase's agent or a crew's answer that closes one.
+- **A task resumed takes its message with it.** `tasks.resume` (`requeue_task`: the count of its
+  own runs and `end_reason` start anew) puts back what the task's end had moved on, under the
+  session's lock, or is refused with an error that names what does it instead. A crew's step
+  (`crew::can_reopen`, `crew::reopen`): only of the session's latest message (an earlier one was
+  answered and built on: "send a new message"); a plan that was made and then cancelled or failed
+  with its message is a plan again, and when the step ends the message goes on. Nothing of it is
+  deleted: a step that was skipped counts as not made once the step it was skipped for works again
+  or is done (`crew::step_task`), and an answer written before a step ended or was made is not the
+  answer any more (`crew::answer_of`), so the skipped steps run and a new answer is written, the
+  latest one being what `sessions.answer` and a phase read. Work in phases (`phases::resumed`): the
+  plan's task takes a failed or cancelled project back to `planning`; a task of a phase's latest
+  run takes the phase and the project back to `running`, and its new end writes the report again.
+  A task of an earlier plan, of a run the phase has left behind or of a phase decided since is
+  refused (`craftcrew session decide <session> <n> improve`).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
@@ -800,7 +904,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   no key: add it in Settings › Narrator"); a voice is not looked up (CraftCrew may be offline), only
   not empty. A change sends `Push::Session` (`SessionSummary.narrator`). The hub of every message (a
   crew's steps too) gets it as `HubTask.narrator` (read when the hub is made), so `narrate` speaks
-  with it; the message's instructions get `## Narrator` (`runner::narrator_section`): the session's
+  with it; the message's note says who speaks ("The narrator of this message is …",
+  `runner::narrator_note`; in the note and not in the conversation's instructions, since the
+  user may change it between two messages): the session's
   narrator, or — when the message has the `voice-over`, `promo-video`, `spec-ad`, `ai-commercial` or `ugc-video` skill — the settings' one;
   otherwise none. It says to narrate only when the user asks for it; the language and voice the
   user chose for the session are kept, the others the agent picks (the language the voice-over is
@@ -901,6 +1007,15 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `media_run`; § Media tools: the media engine): a skill names those tools and their arguments,
   never a command line. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
+- **A measured value has a step that measures it.** No app reads the loudness, the codec or the
+  black frames of a finished file, so a checklist that asks for them names the media tools: one
+  `media_run` with `probe` (size, frame rate, length, codecs) and one with `check` (`platform`,
+  or `custom` with the job's own `lufs`, `tp`, `aspect`; `content: true` for black, frozen and
+  silent stretches), whose rows are PASS, WARN or FAIL. Tests hold the built-ins to it: a skill
+  that gives a loudness target names the three in its checklist, and so does the **Checks**
+  section of a template that exports a video or a sound file and speaks of loudness
+  (`skills::tests::a_skill_with_a_loudness_target_names_the_media_check`,
+  `templates::tests::a_builtin_that_asks_for_measured_sound_names_the_check`).
 - **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
@@ -1008,6 +1123,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **After a restart** (`phases::reconcile`, `crew::reconcile`, from `runner::recover`): a plan
   whose task ended is checked, a phase whose message ended gets its report, a project with
   nothing running waits for the user, and a crew's message between two moves takes the next one.
+  A phase marked as working whose run has no task (the phase is marked before its task is made;
+  the task it names is missing or is the run before's, `phases::has_its_task`) is marked as not
+  finished with a report that says it never started, and waits for the user: Improve with no
+  comment runs it again.
+- The automatic moves (`phases::advance`: the plan sent back, the next phase with Auto-accept)
+  and `phases.cancel` take the session's lock like a decision does, so none of them runs between
+  another sender's check and its new task; `phases::advance_in_session` is for a caller that holds
+  it.
 - `phases.cancel` cancels a crew's message through its coordinator and marks a phase that was
   working as not finished.
 
@@ -1133,8 +1256,10 @@ turns the music down under the voice.
   has no key: ask the user to add it in Settings › Narrator, or use provider edge"). The agent gets
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
-  Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  Edge MP3 converted by the FFmpeg the dependency registry found, `ffmpeg -n -i <mp3> -vn -c:a
+  pcm_s16le -f wav <wav>`, on every system; without an FFmpeg, or when it fails, by the system
+  `afconvert -f WAVE -d LEI16` (macOS); when neither makes it, the `.mp3` stays and the answer
+  says so, with "with FFmpeg installed … it becomes a WAV" when there was none), `<name>.srt` (subtitles from the word timings,
   at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
   word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
   `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
@@ -1166,12 +1291,73 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
   links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
   and the folders given as material").
-- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
-  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
-  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
-  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
-  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
-  dependency registry (`craftcrew_core::deps`) replaces this lookup.
+- **The programs** come from the dependency registry (§ Media tools: the dependency registry):
+  `deps::find(d, DepId::Ffmpeg)` and the `ffprobe` that goes with it (`deps::ffprobe`). This
+  module looks nowhere itself, so what `craftcrew deps` shows is what it runs, and `ffprobe` is
+  found only beside an FFmpeg that can be used. Without one the answer is the registry's own
+  sentence and the way to install: "FFmpeg is not ready: <no ffmpeg was found in …>. Install it
+  in Settings › Media tools, or with `craftcrew deps install ffmpeg`, so CraftCrew can read videos
+  and sound"; an FFmpeg without its `ffprobe` gives "ffprobe was not found beside FFmpeg. …".
+  Tests give the testkit's stand-ins through `CRAFTCREW_FFMPEG` / `CRAFTCREW_FFPROBE`
+  (`fake_media::fake_ffmpeg` / `fake_ffprobe`, which answer the registry's `-version`, `-filters`
+  and `-encoders`), or a path that does not exist for "not installed".
+
+## Speech to text
+
+What is said in a recording, with when each word is heard: the hub tool `transcribe {path,
+language?, name?}` (rules in `craftcrew_core::transcript`, the work in
+`craftcrew_daemon::transcribe`, types in `craftcrew_proto::transcript`). Nothing leaves the
+computer: the speech model is whisper.cpp's, run by `whisper-cli`.
+
+- **Who has it:** every task, also one without apps (a session's coordinator, a talk-only
+  message), like the media tools, and it is decided as they are (`Policy::media`, the strictest
+  mode of the task's apps; without apps the task's own): it is a media tool that writes new files
+  into the task's own folders (`MediaEffect::Write`), so it is refused in `read` and runs without
+  asking in `standard` and `auto`; a recording outside what the media tools may read (the task's
+  folders, its material, the workspace) is `MediaEffect::Fenced`, refused in every mode but
+  Dangerous ("Not allowed in mode … media tool `transcribe`: … is outside this task's folders
+  and its material").
+- **Which file:** `path` is absolute or relative to the task folder, then the assets folder; links
+  are followed before the fence is asked. `language` is two or three
+  letters (`en-US` → `en`; left out or `auto`: the model finds out); `name` is letters, digits,
+  `-`, `_` (default: the recording's own name).
+- **The work** (`transcribe::transcribe`): `ffmpeg -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le`
+  makes the first sound track a WAV in `~/.craftcrew/cache/transcribe/<run>/` (removed afterwards;
+  one left by a daemon that died goes after an hour), then `whisper-cli -m <model> -f <wav> -l
+  <language|auto> -ml 1 -sow -oj -pp` writes one JSON entry a word. Notes of what is no speech
+  (`[BLANK_AUDIO]`, `(music)`, `*laughs*`, `♪`) are left out and a mark standing alone joins the
+  word before it. Both programs together get as long as the hub follows a long job of an app
+  (`[hub] job_minutes`, an hour; `CRAFTCREW_TRANSCRIBE_TIMEOUT_MS` for tests), which the task's
+  bridge outwaits; they are stopped when the task is cancelled. `whisper-cli`'s percent becomes
+  `AgentEvent::Progress` of the task through `official::report_progress`, at most every 3 s
+  ("transcribe: 40% (talk.mp4)").
+- **The files**, beside each other in the assets folder under the first name none of the three
+  has (`talk`, `talk-2`, …), never over a file: `<name>.srt` (`craftcrew_tts::srt`, as the
+  narrator's), `<name>.words.json` (`craftcrew_proto::captions::Words`, the form the narrator
+  writes) and `<name>.txt` (a new paragraph after each pause of 2 s). The answer is `{srt, words,
+  text, language, word_count, duration_s, model, source, note}` (and `filmcraft`: how to hand the
+  words to FilmCraft, in a task that has it); each file is a `FileWritten` event; the audit record
+  is `transcribe {task, source, srt, words, text, language, duration_ms, word_count, model,
+  seconds}`. A recording without a sound track, or one in which nothing was heard, is an error
+  and writes nothing.
+- **What is missing:** the programs and the model come only from the dependency registry
+  (`deps::find` of `ffmpeg`, `whisper`, `whisper-model`). Without one of them the agent gets
+  "Speech to text is not ready on this computer: … Tell the user: Settings › Media tools (or
+  `craftcrew deps install whisper whisper-model`) installs it …" and the user, once per task, an
+  `Error` event of the task with the same command. `transcribe` installs nothing.
+- **Into FilmCraft:** `transcript.set {item, transcript}` whose `transcript` is a string is taken
+  as the path of a `.words.json` of the task (what `transcribe` or `narrate` wrote; relative to
+  the assets folder, then the task folder; at most 16 MiB): the hub decides the call as the agent
+  wrote it and then sends the words in its place, as FilmCraft takes them
+  (`craftcrew_proto::transcript::film_transcript`: `{language?, speakers: [{name: "Speaker 1"}],
+  words: [{text, start, end, speaker: 0}]}`, times in ticks, 254 016 000 per millisecond). An
+  agent could not write them out itself: an hour of speech is some nine thousand words. After it
+  `transcript.inspect`, `transcript.removePauses`, `transcript.removeFillers` and
+  `transcript.createCaptions` work on CraftCrew's transcript, so FilmCraft's own speech model is
+  not needed (tried with `filmcraft-cli` 0.20.1 on a headless project).
+- **Tests** need no model: `craftcrew_testkit::fake_media::fake_whisper` writes what
+  `set_fake_transcript` says (`whisper_transcript` builds it); the registry's variables
+  `CRAFTCREW_WHISPER` and `CRAFTCREW_WHISPER_MODEL` point the daemon at it.
 
 ## References from the web
 
@@ -1294,15 +1480,83 @@ order, subfolders included, hidden names and links left out), at most 500 files 
 must be, after links and `..` are resolved, inside the workspace or one of the task's material folders
 (`HubBackend::material_folders`), otherwise the call is refused and nothing is read. A file that is not
 an image is an entry with `error`. It changes nothing, so it is allowed in every permission mode,
-`read` too, starts no app and asks no approval; like every hub tool it is offered to a task with apps.
+`read` too, starts no app and asks no approval; it needs no app, so a task without apps (a session's
+coordinator) has it too.
+
+## Batch work on image files
+
+One operation on many image files without an agent per file (`craftcrew_proto::images`,
+`craftcrew_daemon::images`): the daemon runs the installed official command line program of an app
+over a list of files and writes new files into the task's folder. It has three doors, all with the
+same parameters (`ImagesBatch`): the hub tool **`images_batch`** (offered to a task without apps
+too, like `image_info`), the IPC method **`images.batch {batch, permission?}`** → `ImagesBatchDone`
+behind `craftcrew images convert|resize|develop|actions <INPUT…>`, and the recipe step
+**`kind = "images"`** (recipes `convert-folder`, `resize-folder`). `magick`, `sips` and other
+programs are not used.
+
+| `op` | program, once per input | its parameters |
+|---|---|---|
+| `convert` | `photocraft-cli convert [--format EXT] [--quality N] <IN> <OUT>` | `format` (needed), `quality` |
+| `resize` | `photocraft-cli run <IN> --cmd <ID> --params <JSON> --out <OUT>` | `long_edge`, or `width` and/or `height` with `fit` (`fit` \| `fill`); `enlarge`; `format`, `quality` |
+| `develop` | `lightcraft-cli render <IN> -o <OUT> [--preset ID] [--settings FILE] [--size N] [--quality N]` | `preset` or `settings`; `long_edge`; `format` (default `jpg`), `quality` |
+| `actions` | once for all: `photocraft-cli batch --actions <FILE> --in <DIR> --out <DIR> --error-log <FILE>` | `actions` (needed), `action`; `format`, `quality` |
+
+Every batch also has `inputs` (files, or folders: the images of a folder itself, hidden names and
+links left out; at most 2000 files) and `out`, a plain folder name. A parameter of another
+operation, an unknown one, or two ways to say one thing are errors (`ImagesBatch::check`), so a
+mistaken call does nothing instead of something else.
+
+- **Resize** is PhotoCraft's Fit Image (`file.automate.fitImage {width, height, dontEnlarge}`): a
+  longer side is a square frame, one side given is a frame whose other side is 30 000 px. `fill` is
+  `image.crop {x, y, width, height, targetWidth, targetHeight}`: the largest area of the frame's
+  proportions, from the middle, worked out from the picture's own size (`image_info`), resampled to
+  the frame. Without `enlarge` nothing is enlarged: a picture smaller than a `fill` frame keeps the
+  frame's proportions at the size it has.
+- **Nothing starts before everything is known** (`images::plan`): the parameters, every input (it
+  exists and, after links and `..` are resolved, is inside the workspace or the task's material
+  folders), the settings or actions file, and the program. The program is the one of the app's
+  installed version (`official::cli`, as for the official MCP servers); without it the error names
+  `craftcrew install-cli <app>` and nothing runs. The user's own batch and a recipe step make no task
+  either while the parameters are wrong or the program is missing.
+- **Where it writes.** Only `<results>/<out>/` of the task (`HubTask::results`: the task folder, in a
+  session the message's results folder). The program writes into a working folder there
+  (`.work-…`, removed afterwards); a finished file is then given its name, `<stem>_<w>x<h>.<ext>` with
+  the size read from the written file (`<stem>.<ext>` when its header does not say it). The name is
+  taken with a new empty file first (`create_new`) and then filled by a rename, so two results never
+  share a name and nothing is replaced: a taken name gets `-2`, `-3`, …
+- **Failures.** An input that fails is a row of the result with the program's last words and a line
+  of `errors.txt` in the results' folder; the others go on. A batch that wrote nothing is an error
+  for the agent and a failed task for the user's own. For `actions` the inputs are linked (or
+  copied) under numbered names into a folder of their own, since the program works on a folder and
+  two inputs may share a name; each result goes back under its input's name, and the program's own
+  error log gives the reasons.
+- **Permissions** (`Hub::images_batch`, decided like a media tool that writes, `Policy::media`):
+  refused in `read`; `convert`, `resize` and `develop` write new files in the task's own folder and
+  pass in `standard` and `auto`; `actions` can run any command of the app, so it asks in `standard`
+  (an approval for PhotoCraft, action `images_batch.actions`), is refused in `auto` and passes in
+  `dangerous`, which also reads outside the task's folders (the results stay in the task's folder in
+  every mode). The user's own batch and a recipe step are tasks with a mode of their own and go
+  the same way.
+- **While it runs.** A few inputs at a time (half the processors, four at most). Each written file
+  is a `FileWritten` event; `AgentEvent::Progress {text: "images resize: 12 of 40 files", done,
+  total}` at most once a second; cancelling the task stops the programs that run and keeps what was
+  written. One audit record per batch (`images_batch`: the operation, the counts, the folder, the
+  program, the time). No app window is started.
+- **The user's own batch** is a task (`kind = app_command`, the app whose program does it, no
+  agent) that ends `done` when a file was written (its text is the table), `failed` otherwise.
+  `craftcrew images` waits for it, prints a row per file, and ends with exit code 5 when a file
+  failed or the batch was cancelled.
+- The argument forms come from the programs' own `--help` and command lists (PhotoCraft 0.23.1,
+  LightCraft 0.21.1). In the tests `fake-craft` stands in for both programs
+  (`craftcrew_testkit::fake_craft::images`).
 
 ## Media tools: the dependency registry
 
 The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
 need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
 `craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
-the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (one lookup from
-before it is still to move over: `media_info`'s own, § Media info and posters). The daemon gives
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (`media.info` and
+`media.poster`, the narrator's MP3 → WAV and `transcribe` all ask it). The daemon gives
 `deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
 `deps::media_path(d)`, the `PATH` every media process is started with.
 
@@ -1506,8 +1760,8 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `rustix` (safe API). `Info.plist` via `plist`.
 - Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases,
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
-  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
-  system `afconvert` (MP3 → WAV).
+  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: MP3 → WAV by
+  FFmpeg when the dependency registry has one, else the system `afconvert` (macOS).
 - IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked for Windows only by building: `cargo xtask check-windows` (clippy for `x86_64-pc-windows-gnu`); nothing has run there. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
@@ -1525,6 +1779,9 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   modifiers `command` (⌘ on a Mac, Ctrl elsewhere), `ctrl`, `shift`, `alt`, as a list or joined
   with `+`) and `ui.text {text}` (typed into whatever has the keyboard; line breaks are dropped,
   Enter is a key); `ui.notify {tone?, text, details?}` shows a notice (`ok`, `info`, `error`).
+  `ui.view {paths, index?, compare?}` opens the picture viewer on those files (`compare`: `side`
+  or `slider`, with the version or picture before the shown one; an empty list closes it), and
+  `ui.state` has `viewer` (`path`, `index`, `count`, `compare`) while it is open.
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.
@@ -1624,7 +1881,8 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
-| Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
+| Voice preview | `afplay` | not there | "not supported on Windows" |
+| Narration as WAV (Edge sends MP3) | FFmpeg when installed, else `afconvert` | FFmpeg when installed, else it stays MP3 | FFmpeg when installed, else it stays MP3 |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
 | The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico`; it carries the CLI and starts its daemon itself. `craftcrew.exe` beside it is the CLI for a Command Prompt. `CraftCrew-windows-x64-setup.exe` (NSIS, `packaging/windows/installer.nsi`) installs both for the user only into `%LOCALAPPDATA%\Programs\CraftCrew`, puts that folder on the user's PATH, adds Start menu and desktop shortcuts and an uninstaller |
 | The daemon's console | the terminal's, until it detaches | same | none when the app runs it (a window program); every program it starts gets a console that is never shown (`CREATE_NO_WINDOW`, `craftcrew_proto::process::command`) |
@@ -1672,7 +1930,8 @@ the daemon only if nothing works (`craftcrew daemon --stop --if-idle` → `shutd
 which answers `{stopping: false, running: [tasks], recipes: [ids]}` and stays while a task is queued,
 running or waiting for an approval or a recipe runs; `apps/craftcrew-app/src/daemon_start.rs`). A task
 that was running when a daemon did stop is failed as "interrupted" at the next start and names
-`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session.
+`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session
+(a part of a session goes on by itself instead, once: "A restart keeps the message" above).
 It does that through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
@@ -1711,7 +1970,7 @@ pub struct Platform { pub os: Os, pub arch: Arch }       // Platform::current():
 // Release::package() and Release::missing_package(app): "no package for linux-riscv64 in VectorCraft v0.9.0"
 
 // ipc.rs: tasks
-// TaskSummary { id, kind, state, apps, agent, permission, title, … }; TaskInfo { summary, …, model, effort, max_turns, … }
+// TaskSummary { id, kind, state, apps, agent, permission, title, …, end_reason }; TaskInfo { summary, …, model, effort, max_turns, … }
 pub enum AgentValue { One(String), PerAgent(BTreeMap<AgentKind, String>) }   // a task's model / effort: "opus" or {"claude": "opus", "codex": "gpt-6-sol"}
 // AgentModels { agent, models: [AgentModel { id, name, efforts, default_effort }], efforts, default_effort, source: Cli | Builtin, cli_version, error }
 

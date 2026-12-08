@@ -183,6 +183,15 @@ pub fn definitions() -> Vec<Value> {
     ]
 }
 
+/// A message's progress (`MessageAnswer.progress`, `SessionSummary.progress`) with `lines`: the
+/// same words `craftcrew session list` prints under a session that works. `None`: no progress.
+fn progress_of(progress: &Value) -> Option<Value> {
+    let read: craftcrew_proto::progress::MessageProgress = serde_json::from_value(progress.clone()).ok()?;
+    let mut out = progress.clone();
+    out["lines"] = json!(read.lines());
+    Some(out)
+}
+
 fn px_prop() -> Value {
     json!({"type": "integer", "minimum": mcp_files::MIN_PX, "maximum": mcp_files::MAX_PX,
         "description": format!("The longer side of a picture in pixels; default {}. A picture still too heavy for one answer is made smaller again.", mcp_files::DEFAULT_PX)})
@@ -273,6 +282,14 @@ impl Control {
                 out[key] = info[key].clone();
             }
         }
+        // A part of a session's message that still works: how far the message is.
+        if let Some(session) = info["session"].as_str()
+            && !matches!(info["state"].as_str(), Some("done" | "failed" | "cancelled"))
+            && let Ok(answer) = self.ask("sessions.answer", json!({"id": session, "task": id}))
+            && let Some(progress) = progress_of(&answer["progress"])
+        {
+            out["progress"] = progress;
+        }
         if !approvals.is_empty() {
             out["waiting_for_approval"] = json!(approvals);
             out["hint"] = json!("Ask the user, then decide_approval with their answer.");
@@ -330,11 +347,18 @@ impl Control {
             if answer["open"] != true || waits_for_approval || started.elapsed() >= wait {
                 break answer;
             }
-            call.progress(format!("session {session}: the agent is working, {} s", started.elapsed().as_secs()));
+            // What it is doing, as `craftcrew session list` says it.
+            let doing = progress_of(&answer["progress"])
+                .and_then(|p| p["lines"].as_array().and_then(|l| l.last().and_then(Value::as_str).map(str::to_owned)));
+            call.progress(format!("session {session}: {}, {} s", doing.as_deref().unwrap_or("the agent is working"), started.elapsed().as_secs()));
             if !call.sleep(POLL) {
                 break answer;
             }
         };
+        // How far it is: the data, and the same in lines.
+        if let Some(progress) = progress_of(&answer["progress"]) {
+            answer["progress"] = progress;
+        }
         let said = answer["text"].as_str().unwrap_or_default().to_owned();
         let next = if answer["open"] == true {
             "Still working: session_message with this session and wait_seconds to follow.".to_owned()
@@ -478,6 +502,10 @@ impl Control {
             .map(|s| {
                 let mut one = json!({"session": s["id"], "title": s["title"], "workdir": s["workdir"], "messages": s["message_count"],
                     "state": s["state"], "agent": s["agent"], "updated_at": s["updated_at"]});
+                // A session that works: how far its last message is (`session_message` has the parts).
+                if let Some(progress) = progress_of(&s["progress"]) {
+                    one["progress"] = json!({"done": progress["done"], "total": progress["total"], "lines": progress["lines"]});
+                }
                 if !s["project"].is_null() {
                     one["phases"] = json!({"state": s["project"]["state"], "current": s["project"]["current"], "count": s["project"]["phases"].as_array().map_or(0, Vec::len)});
                 }

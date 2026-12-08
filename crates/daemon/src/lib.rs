@@ -19,6 +19,7 @@ mod doctor;
 mod fetch;
 mod history;
 mod hub;
+mod images;
 mod install;
 mod media;
 mod media_info;
@@ -38,8 +39,10 @@ mod settings;
 mod shrink;
 mod started;
 mod templates;
+mod transcribe;
 mod transfer;
 mod updates;
+mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
@@ -181,6 +184,8 @@ pub struct Daemon {
     deps: deps::State,
     /// The media engine's server per task (`media`).
     media: media::State,
+    /// Whose user was told that speech to text is not installed (`transcribe`).
+    transcribe: transcribe::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
     /// When the daily cleanup of old history is looked at next (`history`).
@@ -311,6 +316,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         narration: narration::State::default(),
         deps: deps::State::default(),
         media: media::State::default(),
+        transcribe: transcribe::State::default(),
         settings: settings::State::default(),
         history: history::State::default(),
         methods: registry.names(),

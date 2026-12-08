@@ -39,6 +39,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (18, include_str!("migrations/018_auto_phases.sql")),
     (19, include_str!("migrations/019_task_lane.sql")),
     (20, include_str!("migrations/020_session_settings.sql")),
+    (21, include_str!("migrations/021_end_reason.sql")),
     (24, include_str!("migrations/024_audit_chain.sql")),
 ];
 
@@ -270,8 +271,8 @@ mod tests {
             assert!(columns.iter().any(|c| c == column), "{column} missing: {columns:?}");
         }
         assert_eq!(
-            columns.get(columns.len().saturating_sub(4)..),
-            Some(&["lane", "intent", "phase", "template"].map(String::from)[..]),
+            columns.get(columns.len().saturating_sub(6)..),
+            Some(&["lane", "intent", "phase", "template", "end_reason", "auto_continued"].map(String::from)[..]),
             "{columns:?}"
         );
     }

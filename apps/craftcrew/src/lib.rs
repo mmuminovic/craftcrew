@@ -92,6 +92,7 @@ mod daemon_client;
 mod deps_cmd;
 mod exit;
 mod history_cmd;
+mod images_cmd;
 mod mcp_bridge;
 mod mcp_control;
 mod mcp_files;
@@ -372,9 +373,11 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "The same task goes back into the queue and its agent resumes the session it had (Claude with --resume,\n\
-                      Codex with exec resume, Gemini with --conversation). A task is interrupted when the daemon stops while\n\
-                      it runs; `craftcrew show <ID>` says so. To say something new instead, use `craftcrew continue`.\n\
-                      A unique prefix of the ID is enough."
+                      Codex with exec resume, Gemini with --conversation). A task that worked when the daemon stopped has not\n\
+                      ended: at the daemon's next start a part of a session (a message, a crew's step, a plan, a phase)\n\
+                      goes on by itself in its conversation, once; any other task, and a part the daemon stopped under a\n\
+                      second time, is then marked interrupted (`craftcrew show <ID>` says so) and waits for this command.\n\
+                      To say something new instead, use `craftcrew continue`. A unique prefix of the ID is enough."
     )]
     Resume {
         /// ID of the task to resume (a unique prefix is enough)
@@ -417,7 +420,9 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "Without options it starts the daemon in the background if it is not running.\n\
-                      Tasks that run when the daemon stops are interrupted; `craftcrew resume <ID>` goes on with one.\n\
+                      Stopping the daemon stops its agents, and ends no work for good: when it starts again a part of a\n\
+                      session goes on by itself, once, and any other task that worked is marked interrupted\n\
+                      (`craftcrew resume <ID>` goes on with it). To end work, cancel it: `craftcrew cancel <ID>` or `--all`.\n\
                       The CraftCrew window uses `--stop --other-build` when it opens and `--stop --if-idle` when it closes,\n\
                       so work started here or by an MCP client goes on while the window comes and goes."
     )]
@@ -819,6 +824,25 @@ enum Command {
 
         #[command(subcommand)]
         action: Option<DepsCommand>,
+    },
+    /// Batch work on image files without AI: convert, resize, develop, or play an action list
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew images <convert|resize|develop|actions> <INPUT…> [OPTIONS]",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = images_cmd::HELP
+    )]
+    Images {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: images_cmd::ImagesCommand,
     },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
@@ -1951,6 +1975,7 @@ where
         Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
             daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
         }
+        Some(Command::Images { action, .. }) => daemon().and_then(|c| images_cmd::run(c, action)),
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
@@ -2779,7 +2804,8 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
         (None, _) => "not used yet".to_owned(),
     };
     let key = if n.elevenlabs_key_set { "✓ key set" } else { "no key (`craftcrew tts key set`)" };
-    let afconvert = if n.afconvert { "✓ found" } else { "✗ not found: Edge narration stays MP3" };
+    let afconvert =
+        if n.afconvert { "✓ found" } else { "✗ not found: Edge narration becomes a WAV only with FFmpeg (Media tools), otherwise it stays MP3" };
     let afplay = if n.afplay { "✓ found" } else { "✗ not found: voice previews cannot play" };
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }
@@ -3438,7 +3464,9 @@ fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), St
     drop(client);
     if !reply.stopping {
         outln!("daemon left running{which}, still working: {}", reply.working());
-        outln!("  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (they can be resumed)");
+        outln!(
+            "  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (a session's work goes on when it starts again, other tasks can be resumed)"
+        );
         return Ok(());
     }
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it

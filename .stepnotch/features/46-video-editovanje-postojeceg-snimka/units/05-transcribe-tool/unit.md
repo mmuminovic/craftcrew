@@ -4,7 +4,7 @@ id: 9480aec7-0bff-4701-8ab3-70eae5762a6d
 slug: transcribe-tool
 title: 'Hub alat `transcribe`: govor u tekst s whisper.cpp'
 order: 5
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

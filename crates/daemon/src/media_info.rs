@@ -2,21 +2,24 @@
 //! picture of a video (one frame, through `ffmpeg`), for the window to show a result as more
 //! than a tile with its extension.
 //!
+//! `ffprobe` and `ffmpeg` are the ones the dependency registry found (`crate::deps`): this module
+//! has no lookup of its own.
+//!
 //! Only files inside the workspace or a folder (or file) the user gave a task as material are
 //! read. Posters are kept in `~/.craftcrew/cache/posters/`, named after the file's path, time of
 //! change and size, so a changed file gets a new picture and an unchanged one costs nothing.
 
-use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use craftcrew_core::paths::Dir;
+use craftcrew_proto::deps::DepId;
 use craftcrew_proto::media::{MediaInfo, MediaKind, MediaPoster, POSTER_MAX_PX, POSTER_MIN_PX, POSTER_PX};
 use serde_json::Value;
 
-use crate::Daemon;
+use crate::{Daemon, deps};
 
 /// How long `ffprobe` may take to read a file's headers.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -26,9 +29,6 @@ const POSTER_TIMEOUT: Duration = Duration::from_secs(60);
 const POSTER_AT: f64 = 0.1;
 /// Most posters kept; the oldest go when a new one is written.
 const MAX_POSTERS: usize = 500;
-/// Where FFmpeg's programs are looked for, before `PATH`: Homebrew's full build first (it has
-/// every filter), then the usual places.
-const TOOL_DIRS: &[&str] = &["/opt/homebrew/opt/ffmpeg-full/bin", "/opt/homebrew/bin", "/usr/local/bin"];
 
 /// The two programs of FFmpeg this module runs. `None`: not found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,47 +38,47 @@ pub(crate) struct Tools {
 }
 
 impl Tools {
-    /// `CRAFTCREW_FFPROBE` / `CRAFTCREW_FFMPEG` (tests point them at stand-ins, like
-    /// `CRAFTCREW_CURL`), then [`TOOL_DIRS`], then `PATH`.
-    // Wave 2 replaces this lookup with the dependency registry (`craftcrew_core::deps`).
-    pub(crate) fn find() -> Self {
-        let path = std::env::var_os("PATH");
-        let dirs: Vec<PathBuf> = TOOL_DIRS.iter().map(PathBuf::from).collect();
-        Self {
-            ffprobe: find_tool("ffprobe", std::env::var_os("CRAFTCREW_FFPROBE"), &dirs, path.as_ref()),
-            ffmpeg: find_tool("ffmpeg", std::env::var_os("CRAFTCREW_FFMPEG"), &dirs, path.as_ref()),
+    /// Where the dependency registry found FFmpeg (`crate::deps`: `CRAFTCREW_FFMPEG` /
+    /// `CRAFTCREW_FFPROBE`, CraftCrew's tools folder, Homebrew's full build, `PATH`, the usual
+    /// folders), and the `ffprobe` that goes with it. This module looks nowhere itself. Without
+    /// an FFmpeg that can be used the error says why and how to install it.
+    pub(crate) fn find(d: &Daemon) -> Result<Self, String> {
+        match deps::find(d, DepId::Ffmpeg) {
+            Some(found) => Ok(Self { ffprobe: deps::ffprobe(d), ffmpeg: Some(found.path) }),
+            None => Err(not_ready(deps::status(d, DepId::Ffmpeg).and_then(|row| row.problem).as_deref())),
         }
     }
 }
 
-/// Program `name`: `given` (an environment variable) when it is set, and then nothing else, so a
-/// test can also say "not installed"; otherwise the first of `dirs` and of `path` that has it.
-fn find_tool(name: &str, given: Option<OsString>, dirs: &[PathBuf], path: Option<&OsString>) -> Option<PathBuf> {
-    if let Some(given) = given.filter(|g| !g.is_empty()) {
-        let given = PathBuf::from(given);
-        return given.is_file().then_some(given);
+/// How FFmpeg is installed, for every message of this module.
+const HOW_TO_INSTALL: &str = "Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg`, so CraftCrew can read videos and sound";
+
+/// What to tell the user when the registry has no FFmpeg that can be used; `problem` is the
+/// registry's own sentence (nothing found, too old, a wrong path in a variable).
+fn not_ready(problem: Option<&str>) -> String {
+    match problem.map(|p| p.trim().trim_end_matches('.')).filter(|p| !p.is_empty()) {
+        Some(problem) => format!("FFmpeg is not ready: {problem}. {HOW_TO_INSTALL}"),
+        None => format!("FFmpeg is not ready. {HOW_TO_INSTALL}"),
     }
-    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let from_path = path.map(|p| std::env::split_paths(p).collect::<Vec<_>>()).unwrap_or_default();
-    dirs.iter().chain(from_path.iter()).map(|dir| dir.join(&file)).find(|candidate| candidate.is_file())
 }
 
-/// What to tell the user when FFmpeg is not installed.
+/// What to tell the user when one of the two programs is not there (an FFmpeg without its
+/// `ffprobe`).
 fn missing(tool: &str) -> String {
-    format!("{tool} was not found: install FFmpeg (macOS: `brew install ffmpeg`) so CraftCrew can read videos and sound")
+    format!("{tool} was not found beside FFmpeg. {HOW_TO_INSTALL}")
 }
 
 /// `media.info`.
 pub(crate) fn info(d: &Daemon, path: &Path) -> Result<MediaInfo, String> {
     let file = allowed(path, &roots(d)?)?;
-    probe(&Tools::find(), &file)
+    probe(&Tools::find(d)?, &file)
 }
 
 /// `media.poster`.
 pub(crate) fn poster(d: &Daemon, path: &Path, max_px: Option<u32>) -> Result<MediaPoster, String> {
     let file = allowed(path, &roots(d)?)?;
     let max_px = max_px.unwrap_or(POSTER_PX).clamp(POSTER_MIN_PX, POSTER_MAX_PX);
-    let png_path = poster_in(&Tools::find(), &d.paths.dir(Dir::Cache).join("posters"), &file, max_px)?;
+    let png_path = poster_in(&Tools::find(d)?, &d.paths.dir(Dir::Cache).join("posters"), &file, max_px)?;
     Ok(MediaPoster { png_path })
 }
 
@@ -438,26 +438,16 @@ mod tests {
     }
 
     #[test]
-    fn tools_come_from_the_variable_then_the_usual_places_then_the_path() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (brew, on_path) = (tmp.path().join("brew"), tmp.path().join("bin"));
-        let file = format!("ffprobe{}", std::env::consts::EXE_SUFFIX);
-        for dir in [&brew, &on_path] {
-            std::fs::create_dir_all(dir).unwrap();
-            std::fs::write(dir.join(&file), "").unwrap();
-        }
-        let path = std::env::join_paths([&on_path]).unwrap();
-        let dirs = [tmp.path().join("nothing-here"), brew.clone()];
-        assert_eq!(find_tool("ffprobe", None, &dirs, Some(&path)), Some(brew.join(&file)));
-        assert_eq!(find_tool("ffprobe", None, &[], Some(&path)), Some(on_path.join(&file)));
-        assert_eq!(find_tool("ffprobe", Some(OsString::new()), &[], Some(&path)), Some(on_path.join(&file)), "an empty variable is not set");
-        assert_eq!(find_tool("ffmpeg", None, &dirs, Some(&path)), None);
-        assert_eq!(find_tool("ffprobe", None, &[], None), None);
-        // The variable decides alone: a stand-in, or "not installed".
-        let stand_in = tmp.path().join("fake-ffprobe");
-        std::fs::write(&stand_in, "").unwrap();
-        assert_eq!(find_tool("ffprobe", Some(stand_in.clone().into()), &dirs, Some(&path)), Some(stand_in));
-        assert_eq!(find_tool("ffprobe", Some(tmp.path().join("gone").into()), &dirs, Some(&path)), None);
+    fn what_is_said_when_ffmpeg_cannot_be_used() {
+        // The registry's own sentence, then how to install.
+        assert_eq!(
+            not_ready(Some("no ffmpeg was found in CraftCrew's tools folder, Homebrew's ffmpeg-full, PATH or the usual folders")),
+            "FFmpeg is not ready: no ffmpeg was found in CraftCrew's tools folder, Homebrew's ffmpeg-full, PATH or the usual folders. \
+             Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg`, so CraftCrew can read videos and sound"
+        );
+        assert!(not_ready(Some("FFmpeg 4.4 is older than 6.0. ")).starts_with("FFmpeg is not ready: FFmpeg 4.4 is older than 6.0. Install it"));
+        assert!(not_ready(None).starts_with("FFmpeg is not ready. Install it in Settings › Media tools"));
+        assert!(missing("ffprobe").starts_with("ffprobe was not found beside FFmpeg. Install it in Settings › Media tools"));
     }
 
     #[test]
@@ -498,13 +488,15 @@ mod tests {
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 4);
     }
 
-    /// With the real FFmpeg of this computer (`cargo test -p craftcrew-daemon -- --ignored
+    /// With the real FFmpeg of this computer, named by the variables the registry reads too
+    /// (`CRAFTCREW_FFMPEG=… CRAFTCREW_FFPROBE=… cargo test -p craftcrew-daemon -- --ignored
     /// real_ffmpeg`): a test video made by ffmpeg itself, read and pictured. No app is touched.
     #[test]
-    #[ignore = "needs FFmpeg installed"]
+    #[ignore = "needs CRAFTCREW_FFMPEG and CRAFTCREW_FFPROBE set to a real FFmpeg"]
     fn real_ffmpeg_reads_and_pictures_a_video() {
-        let tools = Tools::find();
-        let (ffmpeg, _ffprobe) = (tools.ffmpeg.clone().expect("ffmpeg installed"), tools.ffprobe.clone().expect("ffprobe installed"));
+        let named = |var: &str| std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| panic!("set {var} to the real program"));
+        let tools = Tools { ffprobe: Some(named("CRAFTCREW_FFPROBE")), ffmpeg: Some(named("CRAFTCREW_FFMPEG")) };
+        let ffmpeg = named("CRAFTCREW_FFMPEG");
         let tmp = tempfile::tempdir().unwrap();
         let make = |args: &[&str], out: &Path| {
             let done = Command::new(&ffmpeg).args(["-v", "error", "-y"]).args(args).arg(out).output().unwrap();
@@ -620,12 +612,12 @@ mod tests {
             // FFmpeg is not installed: said plainly, and nothing is run.
             let none = Tools { ffprobe: None, ffmpeg: None };
             let e = probe(&none, &with_sound).unwrap_err();
-            assert!(e.starts_with("ffprobe was not found: install FFmpeg"), "{e}");
+            assert!(e.starts_with("ffprobe was not found beside FFmpeg. Install it in Settings › Media tools"), "{e}");
             let e = poster_in(&none, &lab.cache(), &with_sound, 640).unwrap_err();
             assert!(e.starts_with("ffprobe was not found"), "{e}");
             let only_probe = Tools { ffprobe: lab.tools.ffprobe.clone(), ffmpeg: None };
             let e = poster_in(&only_probe, &lab.cache(), &with_sound, 640).unwrap_err();
-            assert!(e.starts_with("ffmpeg was not found: install FFmpeg"), "{e}");
+            assert!(e.starts_with("ffmpeg was not found beside FFmpeg"), "{e}");
             assert!(lab.log("ffmpeg.log").is_empty());
         }
 

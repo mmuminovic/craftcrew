@@ -19,13 +19,15 @@ struct Bridge {
 
 impl Bridge {
     /// What the agent reads when the daemon is gone. The bridge does not connect again, unlike
-    /// `craftcrew mcp`: its task ended with the daemon (interrupted), and an agent left over from
-    /// it must not go on working in the apps through a new daemon under a task the user sees as
-    /// failed.
+    /// `craftcrew mcp`: this run of its task stopped with the daemon, and an agent left over from
+    /// it must not go on working in the apps through a new daemon beside the run the daemon
+    /// itself starts for the task (a part of a session goes on by itself) or under a task the
+    /// user sees as interrupted.
     fn gone(&self) -> String {
         format!(
-            "the CraftCrew daemon stopped, and task {} ended with it (interrupted). The apps cannot be reached from this task any more: \
-             stop working and say so. The user can go on with `craftcrew resume {}`.",
+            "the CraftCrew daemon stopped, and this run of task {} stopped with it. The apps cannot be reached from this process any more: \
+             stop working now and say so. The task is not lost: CraftCrew goes on with it when it starts again, or the user does with \
+             `craftcrew resume {}`.",
             self.task_id, self.task_id
         )
     }

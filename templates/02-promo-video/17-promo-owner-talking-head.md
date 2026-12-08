@@ -69,4 +69,5 @@ Cut a 30–45 s vertical video in FilmCraft in which `{{SPEAKER}}`, the owner of
 - Captions match the speech word for word; no fallback font; captions readable at phone size.
 - Address and phone compared with `info.txt`.
 - Measured loudness (about −14 LUFS integrated, true peak at most −1 dBTP).
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: file, length, cutaways, coverage %, poster, loudness.

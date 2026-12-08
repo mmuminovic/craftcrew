@@ -54,3 +54,4 @@ Cut the moment `{{MOMENT}}` out of the episode `{{SOURCE_VIDEO}}` of `{{SHOW}}` 
 - Frames at 0.0, 1.0 and 3.0 s: a face on the first frame, the first line readable and inside the safe area.
 - Names spelled as in `{{SPEAKER}}` and `{{SHOW}}`; captions read against the sound.
 - Each final measured: its size, the source's frame rate, a length of 15–60 s, about −14 LUFS, true peak at most −1 dBTP.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

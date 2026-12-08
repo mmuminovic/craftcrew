@@ -137,7 +137,9 @@ Check every command with `app_commands` for the installed version first. In Film
 
 - `file.newProject`, `file.newSequence` per format (`width`, `height`, `fps` of the footage),
   `file.import` with `paths`, `timeline.place` the talking-head take on V1.
-- Tighten speech: `transcript.generate` on the take, then `transcript.removeFillers` and
+- Tighten speech: `transcript.generate` on the take (without a speech model in FilmCraft: the
+  tool `transcribe` with the take's `path`, then `transcript.set` with `item` and `transcript`,
+  the path of the `.words.json` it wrote), then `transcript.removeFillers` and
   `transcript.removePauses` (keep about 0.1–0.2 s): jump cuts that keep the pace up. Read the cut
   through: every cut lands between words, and none changes what was meant. A recording with
   several takes of each line: choose the takes with the skill `talking-head-edit` first.
@@ -193,6 +195,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The AI-content label and the paid-partnership disclosure the platform requires are noted
       for the upload (and on screen where required).
 - [ ] Exact length per cut; MP4 H.264, AAC, the voice clear and about −14 LUFS overall.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

@@ -92,4 +92,5 @@ Transitions: 2 beats each, through the letters of the next phrase; letters close
 - The whooshes within 2 frames of the measured peaks; each voice clip inside its station.
 - The on-screen text matches the approved text or is marked DRAFT in `handoff.md`.
 - Measured loudness and true peak of the mix.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, measured peaks, whoosh offsets, loudness.
