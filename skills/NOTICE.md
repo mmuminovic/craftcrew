@@ -500,3 +500,18 @@ imitation of a phone maker's interface and sounds (the skill asks for a neutral 
 web page for approvals, the pulling of numbers from ad accounts, and three references that are
 not used at all (generative tools, which names outside services; motion video ads and short-form
 video specifications, whose subject belongs to the video skills).
+
+## ffmpeg-skill (MIT)
+
+The hub's media tools (`media_tools`, `media_run`) run **ffmpeg-skill** by kajisho5
+(https://github.com/kajisho5/ffmpeg-skill), version 4.40.11: its MCP server and the Python tools
+behind it, unchanged. CraftCrew does not ship it: it is downloaded from the npm registry at the
+user's request into `~/.craftcrew/tools/` (its SHA-256 checked), or the user names their own copy
+(`[media] skill_dir`). No skill here copies its text.
+
+It is used under the MIT License (the text is above, under marketingskills), with this copyright
+line:
+
+```text
+Copyright (c) 2026 kajisho5
+```

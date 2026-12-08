@@ -1409,6 +1409,9 @@ impl UiState {
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
+            // An install of a media tool goes on (`deps.install`); Settings › Media tools shows it
+            // once that group exists.
+            LinkEvent::Push(Push::Dep(_)) => {}
             LinkEvent::TransferOptions(options) => {
                 self.transfer.options.insert(options.app, options);
             }
@@ -2030,6 +2033,7 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            deps: vec![],
             codex_user: Default::default(),
             capabilities: vec![],
             settings: Default::default(),
@@ -2050,6 +2054,7 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            deps: vec![],
             codex_user: Default::default(),
             capabilities: vec![],
             settings: Default::default(),

@@ -2,17 +2,21 @@
 schema_version: 1
 id: bb2b3ae6-479e-48a6-a7cd-032ed0d39b61
 slug: mcp-tools-for-sessions-and-media
-title: "MCP alati za sesije i medije"
+title: MCP alati za sesije i medije
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "S fake-craftom i lažnim agentom slika rezultata sesije se vraća kroz `get_file` ispod granice veličine (test)"
-  - "`task_status` lista fajlove u podfolderima (test)"
-  - "Dokumentacija navodi svaki MCP alat"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    S fake-craftom i lažnim agentom slika rezultata sesije se vraća kroz
+    `get_file` ispod granice veličine (test)
+  - '`task_status` lista fajlove u podfolderima (test)'
+  - Dokumentacija navodi svaki MCP alat
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: high
 tags:
   - platform
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-17, PLT-18: vanjski klijent (Claude Code, Claude Desktop) vidi samo zadnji screenshot; ne može pregledati sesije, pročitati
 rezultat ni vidjeti gotovu sliku. Od talasa 1 postoje `sessions.results`, `media.info` / `media.poster` i `image_info`.

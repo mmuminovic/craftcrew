@@ -2,17 +2,19 @@
 schema_version: 1
 id: 2fe795b0-cb39-4f4e-a0c7-e582ea9c7948
 slug: mcp-server-for-long-work
-title: "MCP server koji podnosi dug rad"
+title: MCP server koji podnosi dug rad
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Test: `ping` odgovoren tokom `task_status` koji čeka"
-  - "Otkazano čekanje se vraća odmah; poruke napretka nose token (testovi)"
-  - "Dvije ispravke protokola imaju test"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - 'Test: `ping` odgovoren tokom `task_status` koji čeka'
+  - Otkazano čekanje se vraća odmah; poruke napretka nose token (testovi)
+  - Dvije ispravke protokola imaju test
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-16: MCP server je jedna petlja: dok alat čeka (do 600 s) ne odgovara na `ping`, ignoriše `notifications/cancelled` i ne šalje
 napredak. Nepoznat alat je `-32603` umjesto `-32602`; revizija `2025-11-25` se odgovara s `2025-06-18`.
