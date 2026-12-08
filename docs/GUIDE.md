@@ -635,11 +635,14 @@ through CraftCrew's tools in the apps.
   ```markdown
   ---
   name: <name>
-  description: What it does. Use it when … (one line, at most 1024 characters)
+  description: What it does. Use it when … (at most 1024 characters; `description: >` over several lines is fine)
   ---
   ```
 
-  and any other files it points to. One named like a built-in replaces it.
+  and any other files it points to. One named like a built-in replaces it. The folder may be a
+  link to a skill you keep elsewhere, and a link inside it may point to another file of the same
+  skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
+  description, a name that is not the folder's, a link that leaves the skill).
 - **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
   session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
   (`none` for none). `craftcrew skills list` shows them all.

@@ -132,6 +132,7 @@ fn hello_status_and_permissions() {
             "sessions.set_skills",
             "shutdown",
             "skills.list",
+            "skills.problems",
             "status",
             "tasks.cancel",
             "tasks.cancel_all",

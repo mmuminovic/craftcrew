@@ -627,8 +627,11 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **Where they come from:** the built-in ones are in the binary (`skills/<name>/` in the repo,
   `skills::BUILTIN`); the user's own are in `~/.craftcrew/skills/<name>/SKILL.md`, and one named like
   a built-in replaces it. `SKILL.md` starts with frontmatter `name` (the folder's name, lowercase
-  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024, one line); a user's skill that does
-  not parse is left out with a warning.
+  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024; a folded or block scalar and a
+  value going on over indented lines are read as one line; only keys at the left edge count). A
+  link inside a user's skill is followed once when it stays in the skill's folder (the folder
+  itself may be a link); one that leaves it or leads nowhere, like a skill that does not parse,
+  leaves the skill out, named with why by `skills.problems` and `craftcrew skills list`.
 - **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
   `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
   session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own

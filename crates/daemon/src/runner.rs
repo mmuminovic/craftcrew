@@ -737,6 +737,11 @@ pub fn skills_list(d: &Daemon) -> Result<Vec<craftcrew_proto::ipc::SkillInfo>, S
         .collect())
 }
 
+/// `skills.problems`: the folders of `~/.craftcrew/skills` that were left out, each with why.
+pub fn skills_problems(d: &Daemon) -> Vec<String> {
+    craftcrew_core::skills::load(&d.paths.dir(Dir::Skills)).1
+}
+
 fn craftcrew_binary() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("craftcrew"))
 }

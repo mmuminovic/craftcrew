@@ -170,3 +170,39 @@ fn a_visual_skill_brings_typography() {
     done(&c, &third.task.id);
     assert!(skills.join("promo-video/SKILL.md").is_file() && !skills.join("typography").exists());
 }
+
+/// A folder of `~/.craftcrew/skills` that is no skill is named with why (`skills.problems`, and
+/// under `craftcrew skills list`); a description folded over several lines is a skill like any other.
+#[test]
+fn a_folder_that_is_no_skill_is_named_with_the_reason() {
+    let (s, _, _) = sandbox_with_apps();
+    let skills = s.home().join("skills");
+    let write = |name: &str, text: &str| {
+        std::fs::create_dir_all(skills.join(name)).unwrap();
+        std::fs::write(skills.join(name).join("SKILL.md"), text).unwrap();
+    };
+    write("folded", "---\nname: folded\ndescription: >-\n  Our poster rules.\n  Use it for posters.\n---\n# Rules\n");
+    write("broken", "---\nname: broken\n---\n# No description\n");
+    write("renamed", "---\nname: other-name\ndescription: d\n---\n");
+    let c = daemon(&s, &[]);
+
+    let list: Vec<SkillInfo> = c.call("skills.list", &Value::Null).unwrap();
+    let folded = list.iter().find(|x| x.name == "folded").unwrap();
+    assert_eq!(folded.description, "Our poster rules. Use it for posters.");
+    assert!(!list.iter().any(|x| x.name == "broken" || x.name == "renamed" || x.name == "other-name"));
+
+    let problems: Vec<String> = c.call("skills.problems", &Value::Null).unwrap();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    let broken = skills.join("broken").display().to_string();
+    assert!(problems.iter().any(|p| p.starts_with(&broken) && p.ends_with("the frontmatter has no description")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("its name is \"other-name\", but the folder is \"renamed\"")), "{problems:?}");
+
+    // From the terminal: the list on stdout, what was left out on stderr.
+    let out = s.craftcrew(&["skills", "list"]);
+    assert!(out.status.success(), "{out:?}");
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let listed = |name: &str| stdout.lines().any(|l| l.split_whitespace().nth(1) == Some(name));
+    assert!(listed("folded") && !listed("broken") && !listed("renamed"), "{stdout}");
+    assert!(stderr.contains("not a skill: ") && stderr.contains("broken") && stderr.contains("the frontmatter has no description"), "{stderr}");
+    assert!(stderr.contains("renamed"), "{stderr}");
+}

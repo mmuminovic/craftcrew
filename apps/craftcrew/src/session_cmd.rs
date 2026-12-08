@@ -3,7 +3,7 @@
 //! live like `craftcrew run`.
 //! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
 //! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
-//! `craftcrew skills list` (`skills.list`), `craftcrew templates list` / `show` (`templates.list`,
+//! `craftcrew skills list` (`skills.list`, `skills.problems`), `craftcrew templates list` / `show` (`templates.list`,
 //! `templates.get`).
 
 use std::time::{Duration, Instant};
@@ -147,6 +147,11 @@ pub fn skills(client: &Client, json: bool) -> Result<(), String> {
         println!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
     }
     println!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
+    // The user's folders that are not skills: named, with why, instead of silently missing.
+    let problems: Vec<String> = client.call("skills.problems", &Value::Null).unwrap_or_default();
+    for problem in &problems {
+        eprintln!("⚠ not a skill: {problem}");
+    }
     Ok(())
 }
 

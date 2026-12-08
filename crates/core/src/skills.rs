@@ -343,16 +343,17 @@ pub struct Skill {
     pub files: Vec<(String, String)>,
 }
 
-/// `name` and `description` of a `SKILL.md`, checked as Claude Code wants them.
+/// `name` and `description` of a `SKILL.md`, checked as Claude Code wants them. A description
+/// written as a folded (`>`) or block (`|`) scalar, or going on over indented lines, is read as
+/// one line.
 pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let rest = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")).ok_or("SKILL.md does not start with a --- frontmatter line")?;
     let end = rest.lines().position(|l| l.trim_end() == "---").ok_or("the frontmatter has no closing --- line")?;
+    let lines: Vec<&str> = rest.lines().take(end).collect();
     let (mut name, mut description) = (None, None);
-    for line in rest.lines().take(end) {
-        let Some((key, value)) = line.split_once(':') else { continue };
-        let value = unquote(value.trim());
-        match key.trim() {
+    for (key, value) in top_level_keys(&lines) {
+        match key.as_str() {
             "name" => name = Some(value),
             "description" => description = Some(value),
             _ => {}
@@ -364,10 +365,43 @@ pub fn parse_frontmatter(text: &str) -> Result<(String, String), String> {
     if description.chars().count() > MAX_DESCRIPTION {
         return Err(format!("the description has more than {MAX_DESCRIPTION} characters"));
     }
-    if matches!(description.as_str(), ">" | ">-" | "|" | "|-") {
-        return Err("the description must be on one line".into());
-    }
     Ok((name, description))
+}
+
+/// The keys at the left edge of a frontmatter, each with its value as one line. Indented lines
+/// belong to the key above them: the text of a folded (`>`) or block (`|`) scalar, the rest of a
+/// plain or quoted value, or a nested map (`metadata:`), whose keys are therefore never taken for
+/// the skill's own. The pieces are joined with single spaces.
+fn top_level_keys(lines: &[&str]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    // Whether the last key is still open for indented lines.
+    let mut open = false;
+    for line in lines {
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if line.starts_with([' ', '\t']) {
+            if open && let Some((_, value)) = out.last_mut() {
+                if !value.is_empty() {
+                    value.push(' ');
+                }
+                value.push_str(text);
+            }
+            continue;
+        }
+        open = false;
+        if text.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        // `>`, `>-`, `|+`, `|2-` …: the text follows on the indented lines.
+        let block = value.starts_with(['>', '|']) && value.len() <= 3 && value.chars().skip(1).all(|c| matches!(c, '+' | '-' | '0'..='9'));
+        out.push((key.trim().to_owned(), if block { String::new() } else { value.to_owned() }));
+        open = true;
+    }
+    out.into_iter().map(|(key, value)| (key, unquote(value.trim()))).collect()
 }
 
 fn unquote(v: &str) -> String {
@@ -422,9 +456,18 @@ pub fn load(user_dir: &Path) -> (Vec<Skill>, Vec<String>) {
     let mut skills = builtin();
     let mut problems = Vec::new();
     let Ok(entries) = std::fs::read_dir(user_dir) else { return (skills, problems) };
-    let mut dirs: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
-    dirs.sort();
-    for dir in dirs {
+    // A folder whose name starts with a dot (`.trash`, `.git`) is not a skill.
+    let mut paths: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).filter(|p| !hidden(p)).collect();
+    paths.sort();
+    for dir in paths {
+        if !dir.is_dir() {
+            // A link to a skill that is gone would otherwise be missing without a word.
+            if dir.is_symlink() {
+                log::warn!("skill {}: the link leads nowhere", dir.display());
+                problems.push(format!("{}: the link leads nowhere", dir.display()));
+            }
+            continue;
+        }
         match read_user_skill(&dir) {
             Ok(skill) => {
                 skills.retain(|s| s.name != skill.name);
@@ -440,6 +483,11 @@ pub fn load(user_dir: &Path) -> (Vec<Skill>, Vec<String>) {
     (skills, problems)
 }
 
+/// A name that starts with a dot (or is not text).
+fn hidden(path: &Path) -> bool {
+    path.file_name().and_then(|n| n.to_str()).is_none_or(|n| n.starts_with('.'))
+}
+
 fn read_user_skill(dir: &Path) -> Result<Skill, String> {
     let folder = dir.file_name().and_then(|n| n.to_str()).ok_or("the folder name is not text")?.to_owned();
     let text = std::fs::read_to_string(dir.join(SKILL_FILE)).map_err(|e| format!("{SKILL_FILE}: {e}"))?;
@@ -447,38 +495,69 @@ fn read_user_skill(dir: &Path) -> Result<Skill, String> {
     if name != folder {
         return Err(format!("its name is \"{name}\", but the folder is \"{folder}\""));
     }
+    // Where the skill really is: its folder may itself be a link to a skill kept elsewhere, and a
+    // link inside it may point only to something inside it.
+    let real = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files = Vec::new();
-    collect_files(dir, dir, &mut files)?;
+    collect_files(&Roots { shown: dir, real: &real }, dir, false, &mut files)?;
     files.sort();
     Ok(Skill { name, description, builtin: false, files })
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, String)>) -> Result<(), String> {
+/// A skill's folder as the user names it and as it really is (links resolved).
+struct Roots<'a> {
+    shown: &'a Path,
+    real: &'a Path,
+}
+
+/// The text files under `dir`, by their path in the skill. A link is followed when it stays in the
+/// skill's own folder (one that leaves it, or leads nowhere, is an error), and only once: links
+/// inside a linked folder (`linked`) are left out, so a circle of links ends.
+fn collect_files(roots: &Roots<'_>, dir: &Path, linked: bool, out: &mut Vec<(String, String)>) -> Result<(), String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for entry in entries.filter_map(Result::ok) {
         let path = entry.path();
-        let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else { continue };
-        if file_name.starts_with('.') {
+        if hidden(&path) {
             continue;
         }
         let Ok(kind) = entry.file_type() else { continue };
-        if kind.is_dir() {
-            collect_files(root, &path, out)?;
+        if kind.is_symlink() {
+            if linked {
+                continue;
+            }
+            let target = path.canonicalize().map_err(|_| format!("{}: the link leads nowhere", path.display()))?;
+            if !target.starts_with(roots.real) {
+                return Err(format!("{} links to {}, outside the skill's folder", path.display(), target.display()));
+            }
+            if target.is_dir() {
+                collect_files(roots, &path, true, out)?;
+            } else if target.is_file() {
+                read_file(roots, &path, out)?;
+            }
+        } else if kind.is_dir() {
+            collect_files(roots, &path, linked, out)?;
         } else if kind.is_file() {
-            if out.len() >= MAX_FILES {
-                return Err(format!("more than {MAX_FILES} files"));
-            }
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            if size > MAX_FILE_BYTES {
-                return Err(format!("{} is larger than {} KiB", path.display(), MAX_FILE_BYTES / 1024));
-            }
-            let rel = path.strip_prefix(root).map_err(|e| e.to_string())?;
-            let rel = rel.to_str().ok_or_else(|| format!("{}: the name is not text", path.display()))?.replace('\\', "/");
-            // A skill is text; anything else (images…) stays out.
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                out.push((rel, text));
-            }
+            read_file(roots, &path, out)?;
         }
+    }
+    Ok(())
+}
+
+/// One file of a skill into `out`, within the limits.
+fn read_file(roots: &Roots<'_>, path: &Path, out: &mut Vec<(String, String)>) -> Result<(), String> {
+    if out.len() >= MAX_FILES {
+        return Err(format!("more than {MAX_FILES} files"));
+    }
+    // Through a link: the size of what it points to.
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if size > MAX_FILE_BYTES {
+        return Err(format!("{} is larger than {} KiB", path.display(), MAX_FILE_BYTES / 1024));
+    }
+    let rel = path.strip_prefix(roots.shown).map_err(|e| e.to_string())?;
+    let rel = rel.to_str().ok_or_else(|| format!("{}: the name is not text", path.display()))?.replace('\\', "/");
+    // A skill is text; anything else (images…) stays out.
+    if let Ok(text) = std::fs::read_to_string(path) {
+        out.push((rel, text));
     }
     Ok(())
 }
@@ -588,11 +667,36 @@ mod tests {
         assert!(parse_frontmatter("# no frontmatter").unwrap_err().contains("---"));
         assert!(parse_frontmatter("---\nname: a\n---\n").unwrap_err().contains("description"));
         assert!(parse_frontmatter("---\nname: Big Name\ndescription: d\n---\n").unwrap_err().contains("not a skill name"));
-        assert!(parse_frontmatter("---\nname: a\ndescription: >-\n  folded\n---\n").unwrap_err().contains("one line"));
+        assert!(parse_frontmatter("---\nname: a\ndescription: >-\n---\n").unwrap_err().contains("no description"));
         let long = "x".repeat(MAX_DESCRIPTION + 1);
         assert!(parse_frontmatter(&format!("---\nname: a\ndescription: {long}\n---\n")).unwrap_err().contains("1024"));
         assert!(check_name(&"a".repeat(MAX_NAME + 1)).is_err());
         assert!(check_name("-a").is_err() && check_name("a1-b").is_ok());
+    }
+
+    /// A description as people and tools write it: folded, as a block, going on over indented
+    /// lines, quoted over two lines. It is read as one line; a nested key is never the skill's own.
+    #[test]
+    fn a_description_over_several_lines_is_one_line() {
+        let parsed = |frontmatter: &str| parse_frontmatter(&format!("---\n{frontmatter}\n---\n# Body\n"));
+        let want = Ok(("a-b".to_owned(), "Cuts video. Use it for a reel: or a short.".to_owned()));
+        assert_eq!(parsed("name: a-b\ndescription: >\n  Cuts video.\n  Use it for a reel: or a short."), want);
+        assert_eq!(parsed("name: a-b\ndescription: >-\n  Cuts video.\n\n  Use it for a reel: or a short.\nlicense: MIT"), want);
+        assert_eq!(parsed("name: a-b\ndescription: |\n    Cuts video.\n    Use it for a reel: or a short.\n"), want);
+        assert_eq!(parsed("description: |2-\n  Cuts video.\n  Use it for a reel: or a short.\nname: a-b"), want);
+        assert_eq!(parsed("name: a-b\ndescription: Cuts video.\n  Use it for a reel: or a short."), want);
+        assert_eq!(parsed("name: a-b\ndescription:\n  Cuts video.\n  Use it for a reel: or a short."), want);
+        assert_eq!(parsed("name: a-b\ndescription: \"Cuts video.\n  Use it for a reel: or a short.\""), want);
+        assert_eq!(parsed("name: a-b\r\ndescription: >\r\n  Cuts video.\r\n  Use it for a reel: or a short.\r"), want);
+        // A map under another key: its `name` and `description` are its own.
+        let nested =
+            "name: a-b\ndescription: Cuts video. Use it for a reel: or a short.\nmetadata:\n  name: other\n  description: not this\n# name: no";
+        assert_eq!(parsed(nested), want);
+        let listed = "name: a-b\ndescription: Cuts video. Use it for a reel: or a short.\narguments:\n- name: file\n  description: the clip";
+        assert_eq!(parsed(listed), want);
+        // Still within the limit once joined.
+        let long = format!("name: a\ndescription: >\n  {}\n  {}", "x".repeat(600), "y".repeat(600));
+        assert!(parsed(&long).unwrap_err().contains("1024"));
     }
 
     #[test]
@@ -656,6 +760,89 @@ mod tests {
         assert!(on.contains(&"craftcrew-basics".to_owned()) && !on.contains(&"extra".to_owned()), "{on:?}");
         // Without the folder: the built-in ones.
         assert_eq!(load(&dir.join("missing")).0, builtin());
+    }
+
+    /// What is left out is named with why: a folder that is no skill, a link that leads nowhere.
+    /// A folder whose name starts with a dot is nobody's skill and no problem.
+    #[test]
+    fn a_folder_left_out_is_named_with_the_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let write = |name: &str, text: &str| {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+            std::fs::write(dir.join(name).join(SKILL_FILE), text).unwrap();
+        };
+        write("folded", "---\nname: folded\ndescription: >\n  Makes posters.\n  Use it for posters.\n---\n");
+        write("no-description", "---\nname: no-description\n---\n");
+        write("no-frontmatter", "# Just text\n");
+        write(".trash", "not a skill");
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        std::fs::write(dir.join("notes.txt"), "a file beside the skills").unwrap();
+
+        let (skills, problems) = load(dir);
+        let folded = skills.iter().find(|s| s.name == "folded").unwrap();
+        assert_eq!(folded.description, "Makes posters. Use it for posters.");
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        let problem = |folder: &str| {
+            problems.iter().find(|p| p.starts_with(&dir.join(folder).display().to_string())).unwrap_or_else(|| panic!("{folder}: {problems:?}"))
+        };
+        assert!(problem("no-description").ends_with("the frontmatter has no description"));
+        assert!(problem("no-frontmatter").contains("does not start with a --- frontmatter line"));
+        assert!(problem("empty").contains(SKILL_FILE));
+        assert!(!problems.iter().any(|p| p.contains(".trash") || p.contains("notes.txt")), "{problems:?}");
+    }
+
+    /// A link inside a skill is followed when it stays in the skill (a file, a folder, and the
+    /// skill's folder being a link itself); one that leaves it, or leads nowhere, is refused with
+    /// the reason; a circle of links ends.
+    #[cfg(unix)]
+    #[test]
+    fn links_inside_a_skill_are_followed_and_none_leaves_it() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, kept) = (tmp.path().join("skills"), tmp.path().join("kept"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |root: &Path, name: &str| {
+            std::fs::create_dir_all(root.join(name).join("references")).unwrap();
+            std::fs::write(root.join(name).join(SKILL_FILE), format!("---\nname: {name}\ndescription: d\n---\n")).unwrap();
+            std::fs::write(root.join(name).join("references/table.md"), "|a|").unwrap();
+        };
+        let paths = |s: &Skill| s.files.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>();
+
+        // A linked file, a linked folder, and a circle.
+        write(&dir, "linked");
+        symlink("references/table.md", dir.join("linked/table.md")).unwrap();
+        symlink("references", dir.join("linked/docs")).unwrap();
+        symlink("..", dir.join("linked/references/up")).unwrap();
+        // The whole skill kept elsewhere.
+        write(&kept, "elsewhere");
+        symlink(kept.join("elsewhere"), dir.join("elsewhere")).unwrap();
+        // Out of the skill, nowhere, and a skill that is gone.
+        write(&dir, "escapes");
+        std::fs::write(tmp.path().join("secret.md"), "not the skill's").unwrap();
+        symlink(tmp.path().join("secret.md"), dir.join("escapes/secret.md")).unwrap();
+        write(&dir, "dangling");
+        symlink("missing.md", dir.join("dangling/notes.md")).unwrap();
+        symlink(tmp.path().join("gone"), dir.join("gone")).unwrap();
+
+        let (skills, problems) = load(&dir);
+        let linked = skills.iter().find(|s| s.name == "linked").unwrap();
+        assert_eq!(
+            paths(linked),
+            ["SKILL.md", "docs/table.md", "references/table.md", "references/up/SKILL.md", "references/up/references/table.md", "table.md"]
+        );
+        assert_eq!(linked.files.iter().find(|(p, _)| p == "table.md").map(|(_, t)| t.as_str()), Some("|a|"));
+        let elsewhere = skills.iter().find(|s| s.name == "elsewhere").unwrap();
+        assert_eq!(paths(elsewhere), ["SKILL.md", "references/table.md"]);
+        assert!(!skills.iter().any(|s| ["escapes", "dangling", "gone"].contains(&s.name.as_str())));
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("escapes/secret.md links to") && p.ends_with("outside the skill's folder")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("dangling/notes.md: the link leads nowhere")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.ends_with("gone: the link leads nowhere")), "{problems:?}");
+        // What was linked is copied as files.
+        install(&tmp.path().join("w"), std::slice::from_ref(linked)).unwrap();
+        let copy = tmp.path().join("w/.claude/skills/linked/docs/table.md");
+        assert!(copy.is_file() && !copy.is_symlink() && !tmp.path().join("w/.claude/skills/linked/docs").is_symlink());
     }
 
     #[test]

@@ -738,6 +738,7 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::set_narrator(d, &id, narrator)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
+    r.add("skills.problems", |d, _, _| to_value(crate::runner::skills_problems(d)));
     r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
     r.add("templates.problems", |d, _, _| to_value(crate::templates::problems(d)));
     r.add("templates.get", |d, _, p| {

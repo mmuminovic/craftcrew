@@ -9,7 +9,9 @@ path to `SKILL.md`) in its instructions and reads the file itself.
   it points to with a relative path (`reference.md`).
 - `SKILL.md` starts with YAML frontmatter: `name` (lowercase letters, digits and hyphens, at most
   64 characters, the folder's name) and `description` (at most 1024 characters: what it does and
-  **when to use it**), each on one line.
+  **when to use it**). The built-in ones keep each on one line; a description written as a folded
+  or block scalar (`description: >`, `|`) or going on over indented lines is read as one line.
+  Only keys at the left edge count: a `description` under `metadata:` is not the skill's.
 - English, short and operational: when to use it, the steps, a quality checklist, how to name the
   files, what to say in the summary.
 - **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
@@ -40,3 +42,12 @@ path to `SKILL.md`) in its instructions and reads the file itself.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.
+
+- At most 64 text files of 1 MiB each; a file that is not text (an image, a font) is left out,
+  and so is anything whose name starts with a dot.
+- Links: the skill's folder may be a link to a skill kept elsewhere. A link inside a skill is
+  followed when it points to a file or folder of the same skill, once (links inside a linked
+  folder are left out); the agent gets a copy, not the link. A link that leaves the skill's
+  folder, or leads nowhere, makes the whole skill be left out.
+- A folder that is left out is named with the reason by `craftcrew skills list` (on stderr) and
+  `skills.problems`, like `templates.problems` for templates.
