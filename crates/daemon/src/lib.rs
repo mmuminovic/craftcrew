@@ -16,6 +16,7 @@ mod commands;
 mod crew;
 mod doctor;
 mod fetch;
+mod history;
 mod hub;
 mod install;
 mod media_info;
@@ -174,6 +175,8 @@ pub struct Daemon {
     narration: narration::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
+    /// When the daily cleanup of old history is looked at next (`history`).
+    history: history::State,
     methods: Vec<String>,
 }
 
@@ -289,6 +292,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         runner: runner::Runner::default(),
         narration: narration::State::default(),
         settings: settings::State::default(),
+        history: history::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
@@ -358,8 +362,10 @@ fn log_variable(is_set: impl Fn(&str) -> bool) -> &'static str {
 pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     paths.ensure(Dir::Logs)?;
     let path = log_file(paths);
+    rotate_log(&path, LOG_MAX_BYTES);
     let file = OpenOptions::new().create(true).append(true).open(&path).map_err(|source| DaemonError::Io { path: path.clone(), source })?;
-    let tee = Tee { file, stderr: std::io::stderr().is_terminal() };
+    let written = file.metadata().map_or(0, |m| m.len());
+    let tee = Tee { file, stderr: std::io::stderr().is_terminal(), path: path.clone(), written, max: LOG_MAX_BYTES };
     // Already set up in this process (tests): keep the first logger.
     let variable = log_variable(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
     let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or(variable, "info"))
@@ -369,9 +375,33 @@ pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     Ok(path)
 }
 
+/// `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches this size:
+/// the log takes at most twice this on disk.
+pub const LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// The log put aside: `daemon.log.1`.
+pub fn old_log_file(log: &Path) -> PathBuf {
+    let mut name = log.as_os_str().to_owned();
+    name.push(".1");
+    PathBuf::from(name)
+}
+
+/// Put `log` aside when it has reached `max` bytes; `true` when it was. Whoever opens the log to
+/// append (the daemon, and the CLI that starts it and gives it the file as stderr) calls it first.
+pub fn rotate_log(log: &Path, max: u64) -> bool {
+    if std::fs::metadata(log).map_or(0, |m| m.len()) < max {
+        return false;
+    }
+    std::fs::rename(log, old_log_file(log)).is_ok()
+}
+
 struct Tee {
     file: File,
     stderr: bool,
+    path: PathBuf,
+    /// The size of the file as this process knows it (what was there and what it wrote).
+    written: u64,
+    max: u64,
 }
 
 impl Write for Tee {
@@ -379,7 +409,17 @@ impl Write for Tee {
         if self.stderr {
             let _ = std::io::stderr().write_all(buf);
         }
+        // A record is written whole, so a file is put aside between records. What the process
+        // itself prints to stderr (a panic) still goes to the file it was started with.
+        if self.written >= self.max
+            && rotate_log(&self.path, self.max)
+            && let Ok(file) = OpenOptions::new().create(true).append(true).open(&self.path)
+        {
+            self.file = file;
+            self.written = 0;
+        }
         self.file.write_all(buf)?;
+        self.written += buf.len() as u64;
         Ok(buf.len())
     }
 
@@ -390,7 +430,35 @@ impl Write for Tee {
 
 #[cfg(test)]
 mod log_tests {
-    use super::log_variable;
+    use std::io::Write as _;
+
+    use super::{Tee, log_variable, old_log_file, rotate_log};
+
+    #[test]
+    fn a_full_log_is_put_aside_and_a_new_one_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("daemon.log");
+        // Below the size nothing happens; a log that is not there is not put aside either.
+        assert!(!rotate_log(&path, 100));
+        std::fs::write(&path, "x".repeat(99)).unwrap();
+        assert!(!rotate_log(&path, 100));
+        assert!(!old_log_file(&path).exists());
+
+        let file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut tee = Tee { file, stderr: false, path: path.clone(), written: 99, max: 100 };
+        tee.write_all(b"first record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{}first record\n", "x".repeat(99)), "a record is never cut");
+        tee.write_all(b"second record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second record\n");
+        assert_eq!(std::fs::read_to_string(old_log_file(&path)).unwrap(), format!("{}first record\n", "x".repeat(99)));
+        // The next full one replaces the one put aside: two files at most.
+        tee.write_all("y".repeat(120).as_bytes()).unwrap();
+        tee.write_all(b"third record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "third record\n");
+        assert!(std::fs::read_to_string(old_log_file(&path)).unwrap().starts_with("second record\nyyy"));
+        let files: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().collect();
+        assert_eq!(files.len(), 2);
+    }
 
     #[test]
     fn the_log_level_comes_from_craftcrew_log_and_the_old_name_still_works() {

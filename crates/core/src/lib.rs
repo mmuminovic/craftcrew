@@ -21,6 +21,7 @@ pub mod policy;
 pub mod render;
 pub mod repo;
 pub mod results;
+pub mod retention;
 pub mod runner;
 pub mod skills;
 pub mod templates;

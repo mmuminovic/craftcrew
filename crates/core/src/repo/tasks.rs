@@ -109,7 +109,11 @@ pub struct TaskOutcome {
 pub struct TaskFilter {
     pub state: Option<TaskState>,
     pub batch_id: Option<String>,
+    /// The batch id starts with this (what people type of it).
+    pub batch_prefix: Option<String>,
     pub parent_task_id: Option<String>,
+    /// One of the task's apps.
+    pub app: Option<CraftApp>,
     pub limit: Option<u32>,
 }
 
@@ -211,8 +215,16 @@ pub fn get_task(conn: &Connection, id: &str) -> Result<Option<Task>, DbError> {
     Ok(conn.prepare_cached(&format!("SELECT {COLUMNS} FROM tasks WHERE id = ?1"))?.query_row([id], from_row).optional()?)
 }
 
-/// Tasks matching `filter`, newest first.
+/// Tasks matching `filter`, newest first: one query, with every filter and the limit in it, so
+/// a list of a hundred reads a hundred rows however long the history is.
 pub fn list_tasks(conn: &Connection, filter: &TaskFilter) -> Result<Vec<Task>, DbError> {
+    let (sql, args) = list_query(filter);
+    let mut stmt = conn.prepare_cached(&sql)?;
+    Ok(stmt.query_map(params_from_iter(args), from_row)?.collect::<Result<_, _>>()?)
+}
+
+/// The query of [`list_tasks`] and its arguments.
+fn list_query(filter: &TaskFilter) -> (String, Vec<rusqlite::types::Value>) {
     let mut sql = format!("SELECT {COLUMNS} FROM tasks WHERE 1 = 1");
     let mut args: Vec<rusqlite::types::Value> = Vec::new();
     if let Some(state) = filter.state {
@@ -223,14 +235,74 @@ pub fn list_tasks(conn: &Connection, filter: &TaskFilter) -> Result<Vec<Task>, D
         sql.push_str(" AND batch_id = ?");
         args.push(batch.clone().into());
     }
+    if let Some(prefix) = &filter.batch_prefix {
+        // Exactly as typed (LIKE would ignore case and read `%` and `_` as patterns).
+        sql.push_str(" AND substr(batch_id, 1, length(?)) = ?");
+        args.push(prefix.clone().into());
+        args.push(prefix.clone().into());
+    }
     if let Some(parent) = &filter.parent_task_id {
         sql.push_str(" AND parent_task_id = ?");
         args.push(parent.clone().into());
     }
+    if let Some(app) = filter.app {
+        // `apps_json` is a list of names: ["vectorcraft","photocraft"].
+        sql.push_str(" AND apps_json LIKE ?");
+        args.push(format!("%\"{}\"%", app.as_str()).into());
+    }
     sql.push_str(" ORDER BY created_at DESC, rowid DESC LIMIT ?");
     args.push(limit(filter.limit).into());
-    let mut stmt = conn.prepare_cached(&sql)?;
-    Ok(stmt.query_map(params_from_iter(args), from_row)?.collect::<Result<_, _>>()?)
+    (sql, args)
+}
+
+/// The states of a task that is over for good (`limited` waits for the plan's limit and goes on).
+const ENDED: &str = "'done', 'failed', 'cancelled'";
+
+/// Fill `temp.prune_keep` with the tasks whose events a cleanup never removes, and say how many:
+/// every task that has not ended, and the tasks of each session's last message (the session's
+/// newest task; done by a crew: every task of that crew, as `craftcrew_daemon::sessions` tells
+/// messages apart). The table lives with the connection and is filled again by the next call.
+pub fn mark_kept_tasks(conn: &Connection) -> Result<u64, DbError> {
+    conn.execute_batch("CREATE TEMP TABLE IF NOT EXISTS prune_keep (id TEXT PRIMARY KEY) WITHOUT ROWID; DELETE FROM temp.prune_keep;")?;
+    conn.execute(&format!("INSERT OR IGNORE INTO temp.prune_keep SELECT id FROM tasks WHERE state NOT IN ({ENDED})"), [])?;
+    conn.execute(
+        "INSERT OR IGNORE INTO temp.prune_keep
+         WITH last AS (
+             SELECT crew_session_id AS session, id, crew_role, COALESCE(batch_id, id) AS crew,
+                    ROW_NUMBER() OVER (PARTITION BY crew_session_id ORDER BY created_at DESC, rowid DESC) AS n
+             FROM tasks WHERE crew_session_id IS NOT NULL
+         )
+         SELECT t.id FROM tasks t JOIN last l ON l.n = 1 AND t.crew_session_id = l.session
+         WHERE t.id = l.id OR (t.crew_role IS NOT NULL AND l.crew_role IS NOT NULL AND COALESCE(t.batch_id, t.id) = l.crew)",
+        [],
+    )?;
+    let kept: i64 = conn.query_row("SELECT COUNT(*) FROM temp.prune_keep", [], |r| r.get(0))?;
+    Ok(u64::try_from(kept).unwrap_or_default())
+}
+
+/// The condition of an app command old enough to go: ended, made before `?1`, not kept.
+const OLD_APP_COMMAND: &str =
+    "kind = 'app_command' AND created_at < ?1 AND state IN ('done', 'failed', 'cancelled') AND id NOT IN (SELECT id FROM temp.prune_keep)";
+
+/// How many app-command tasks made before `before` a cleanup removes ([`mark_kept_tasks`] first).
+pub fn count_old_app_commands(conn: &Connection, before: i64) -> Result<u64, DbError> {
+    let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM tasks WHERE {OLD_APP_COMMAND}"), [before], |r| r.get(0))?;
+    Ok(u64::try_from(count).unwrap_or_default())
+}
+
+/// Remove at most `max` of them, with their events and approvals; returns how many tasks went
+/// and how many events with them. Call it in a transaction, so both numbers are of the same rows.
+pub fn delete_old_app_commands(conn: &Connection, before: i64, max: u32) -> Result<(usize, u64), DbError> {
+    let step = format!("SELECT id FROM tasks WHERE {OLD_APP_COMMAND} ORDER BY rowid LIMIT ?2");
+    let events: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM events WHERE task_id IN ({step})"), params![before, max], |r| r.get(0))?;
+    let tasks = conn.execute(&format!("DELETE FROM tasks WHERE id IN ({step})"), params![before, max])?;
+    Ok((tasks, u64::try_from(events).unwrap_or_default()))
+}
+
+/// The tasks whose files in `prompts/` are still of use: not ended, or ended at or after `since`.
+pub fn tasks_in_use(conn: &Connection, since: i64) -> Result<std::collections::HashSet<String>, DbError> {
+    let mut stmt = conn.prepare(&format!("SELECT id FROM tasks WHERE state NOT IN ({ENDED}) OR COALESCE(finished_at, created_at) >= ?1"))?;
+    Ok(stmt.query_map([since], |r| r.get::<_, String>(0))?.collect::<Result<_, _>>()?)
 }
 
 /// Move the task to `state`. The first `Running` sets `started_at`; a terminal state sets
@@ -619,6 +691,55 @@ mod tests {
             assert!(finish_task(c, &t.id, &ended(TaskState::Done))?);
             assert!(!requeue_task(c, &t.id)?);
             assert_eq!(state_of(c, &t.id), TaskState::Done);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_list_is_one_query_with_its_filters_and_its_limit() {
+        // The query itself: every filter is a condition of it and the limit its last argument.
+        let filter = TaskFilter {
+            state: Some(TaskState::Done),
+            app: Some(CraftApp::PhotoCraft),
+            batch_prefix: Some("b".into()),
+            parent_task_id: Some("p1".into()),
+            limit: Some(3),
+            ..TaskFilter::default()
+        };
+        let (sql, args) = list_query(&filter);
+        let conditions = sql.split_once(" WHERE ").unwrap().1;
+        assert_eq!(
+            conditions,
+            "1 = 1 AND state = ? AND substr(batch_id, 1, length(?)) = ? AND parent_task_id = ? AND apps_json LIKE ? ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        );
+        assert_eq!(args.last(), Some(&rusqlite::types::Value::Integer(3)));
+        assert_eq!(args.len(), sql.matches('?').count());
+        assert_eq!(sql.matches("SELECT").count(), 1);
+
+        // And what it finds: the newest three of an app, though hundreds of other tasks are newer.
+        let (_tmp, db) = temp_db();
+        db.transaction(|tx| {
+            let photo = NewTask { apps: vec![CraftApp::PhotoCraft], batch_id: Some("photo-1".into()), ..agent_task("p") };
+            let vector = NewTask { apps: vec![CraftApp::VectorCraft], batch_id: Some("Photo_x".into()), ..agent_task("v") };
+            let mut photos = Vec::new();
+            for n in 0..5_i64 {
+                let t = insert_task(tx, &photo)?;
+                tx.execute("UPDATE tasks SET created_at = ?2 WHERE id = ?1", params![t.id, n])?;
+                photos.push(t.id);
+            }
+            for n in 0..300_i64 {
+                let t = insert_task(tx, &vector)?;
+                tx.execute("UPDATE tasks SET created_at = ?2 WHERE id = ?1", params![t.id, 1000 + n])?;
+            }
+            let of_app = TaskFilter { app: Some(CraftApp::PhotoCraft), limit: Some(3), ..TaskFilter::default() };
+            let found: Vec<String> = list_tasks(tx, &of_app)?.into_iter().map(|t| t.id).collect();
+            let newest: Vec<String> = photos.iter().rev().take(3).cloned().collect();
+            assert_eq!(found, newest);
+            // A batch by how it starts, exactly as typed: `_` and capitals mean themselves.
+            let by = |prefix: &str| list_tasks(tx, &TaskFilter { batch_prefix: Some(prefix.into()), ..TaskFilter::default() }).map(|t| t.len());
+            assert_eq!((by("photo")?, by("Photo_")?, by("photo_")?, by("%")?, by("photo-1")?, by("photo-12")?), (5, 300, 0, 0, 5, 0));
+            assert_eq!(list_tasks(tx, &TaskFilter { limit: Some(100), ..TaskFilter::default() })?.len(), 100);
             Ok(())
         })
         .unwrap();

@@ -335,6 +335,7 @@ pub fn spawn_scheduler(d: Arc<Daemon>) -> Option<std::thread::JoinHandle<()>> {
         while !d.server.is_stopping() {
             schedule(&d);
             crate::started::quit_when_idle(&d, since);
+            crate::history::tick(&d);
             d.runner.sleep();
         }
         stop_all(&d);

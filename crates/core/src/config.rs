@@ -54,6 +54,7 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub history: History,
 }
 
 impl Default for Config {
@@ -79,6 +80,7 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            history: History::default(),
         }
     }
 }
@@ -254,6 +256,20 @@ impl Default for AppsLifecycle {
     fn default() -> Self {
         Self { quit_on_daemon_stop: true, idle_quit_minutes: 0 }
     }
+}
+
+/// `[history]`: how long CraftCrew keeps its own past (`crate::retention`). Both `0` (the
+/// default): everything is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Days the tasks that are one app command, the files in `prompts/` and the command lists of
+    /// old app versions are kept; `0`: for good.
+    pub keep_days: u32,
+    /// Days the events of a task (what the agent reported step by step) are kept; `0`: for good.
+    /// A task's prompt, answer and files, the audit and the events of each session's last message
+    /// stay whatever this says.
+    pub keep_events_days: u32,
 }
 
 /// `[sessions]`: conversations in one folder.
@@ -551,6 +567,19 @@ phase_fresh = true
 auto_accept = false
 auto_next = false
 
+# History: how long CraftCrew keeps its own past. 0 keeps it for good (the default). With a number
+# of days the daemon cleans up once a day; `craftcrew history prune --older-than <DAYS> --dry-run`
+# shows what would go. The audit, every task's prompt, answer and files, and the steps of each
+# session's last message are never removed.
+[history]
+# Days the steps of a task are kept (what the agent reported as it worked: the bulk of the
+# database). Older tasks still show their prompt and their answer.
+keep_events_days = 0
+# Days the rest is kept: tasks that are one command sent to an app (a screenshot, `craftcrew app
+# call`), the files in ~/.craftcrew/prompts of tasks that ended, and the command lists of app
+# versions beyond the newest five.
+keep_days = 0
+
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
 [narration]
@@ -681,6 +710,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("history.keep_days", Kind::Int { min: 0, max: 36_500 }),
+    ("history.keep_events_days", Kind::Int { min: 0, max: 36_500 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

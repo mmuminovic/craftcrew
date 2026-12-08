@@ -1028,6 +1028,8 @@ The most useful ones:
 | `sessions.auto_accept` | `false` | work in phases, for new projects: the plan and every phase that ends well are approved by themselves (section 6.7) |
 | `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
+| `history.keep_events_days` | `0` | days the steps of a task are kept (what the agent reported as it worked: most of the database); `0`: for good. Older tasks still show their prompt, answer and files (section 11) |
+| `history.keep_days` | `0` | days app commands (tasks of one command), the prompt files of ended tasks and the command lists of old app versions are kept; `0`: for good |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |
@@ -1046,14 +1048,31 @@ craftcrew config set max_turns 100
 | `~/CraftCrew/sessions/<id>/` | one folder per session: every file of all its messages, `screenshots/` |
 | `~/CraftCrew/exchange/` | files moved between apps (clean old ones with `craftcrew exchange clean --older-than 30`) |
 | `~/.craftcrew/config.toml` | settings |
-| `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |
+| `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs (it only grows until you say how long to keep things: below) |
+| `~/.craftcrew/prompts/` | what each task's agent was started with (`<task>.system.md`, its MCP settings); of no use once the task has ended |
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
 | `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
 | `<task or session folder>/.claude/skills/`, `.agents/skills/` | the skills the agent got (CraftCrew's copies): Claude's, and Codex's and Gemini's |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
-| `~/.craftcrew/logs/` | daemon and app logs |
+| `~/.craftcrew/logs/` | daemon and app logs; `daemon.log` is put aside as `daemon.log.1` at 10 MB, so the two take 20 MB at most |
+
+**Keeping the history small.** CraftCrew keeps everything until you say otherwise. After weeks
+of work most of the database is the steps of old tasks (every tool call an agent made).
+
+```sh
+craftcrew history prune --older-than 30 --dry-run   # what would go, and how much
+craftcrew history prune --older-than 30             # remove it; the database file gets smaller
+craftcrew config set history.keep_events_days 30    # or: the daemon does it once a day
+craftcrew config set history.keep_days 90
+```
+
+What goes: the steps (events) of tasks older than that, tasks that are one command sent to an
+app (a screenshot, `craftcrew app call`), the files in `~/.craftcrew/prompts/` of tasks that
+ended, and the command lists of app versions beyond the newest five. What never goes: the audit,
+a task's prompt, answer and error, every file in `~/CraftCrew`, the steps of each session's last
+message and of tasks that have not ended. `prune` uses one number for both settings.
 
 ## 12. Safety and privacy
 

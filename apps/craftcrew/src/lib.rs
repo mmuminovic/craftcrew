@@ -90,6 +90,7 @@ mod agents_cmd;
 mod approval_prompt;
 mod daemon_client;
 mod exit;
+mod history_cmd;
 mod mcp_bridge;
 mod mcp_control;
 mod mcp_files;
@@ -725,6 +726,25 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// History: remove what CraftCrew keeps of its own past beyond a number of days
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    History {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: HistoryCommand,
+    },
     /// Sessions: conversations whose messages share one folder and the agent's session
     #[command(
         help_template = HELP_TEMPLATE,
@@ -1086,6 +1106,33 @@ enum SkillsCommand {
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [--json]", disable_help_flag = true, next_help_heading = "Options")]
     List {
         /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HistoryCommand {
+    /// Remove the steps of old tasks, old app commands, prompt files and old command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history prune --older-than <DAYS> [--dry-run] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Never removed: the audit, a task's prompt, answer and files, and the steps of each session's last message.\n\
+                      To have it done once a day: craftcrew config set history.keep_events_days <DAYS> (and history.keep_days)."
+    )]
+    Prune {
+        /// What is older than this many days goes
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..=36_500))]
+        older_than: u32,
+        /// Only say what would go; nothing is removed
+        #[arg(long)]
+        dry_run: bool,
+        /// Print as JSON
         #[arg(long)]
         json: bool,
         /// Show help
@@ -1823,6 +1870,9 @@ where
         Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
+        Some(Command::History { action: HistoryCommand::Prune { older_than, dry_run, json, .. }, .. }) => {
+            daemon().and_then(|c| history_cmd::prune(c, older_than, dry_run, json))
+        }
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
         Some(Command::Templates { action: TemplatesCommand::List { search, json, .. }, .. }) => {

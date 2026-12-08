@@ -87,6 +87,13 @@ impl Db {
         let open_err = |source| DbError::Open { path: path.clone(), source };
         let conn = Connection::open(&path).map_err(open_err)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(open_err)?;
+        // A database made now gives freed pages back to the disk when asked
+        // (`crate::retention`). It can only be chosen before the first table; one that exists
+        // is left as it is.
+        let empty: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |row| row.get(0)).map_err(open_err)?;
+        if empty {
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL").map_err(open_err)?;
+        }
         let mode = enable_wal(&conn).map_err(open_err)?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(DbError::Wal { path, mode });
@@ -198,6 +205,9 @@ mod tests {
             assert_eq!(fk, 1);
             let timeout: i64 = c.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
             assert_eq!(timeout, 10_000);
+            // A new database gives freed pages back when asked (2: incremental).
+            let auto_vacuum: i64 = c.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+            assert_eq!(auto_vacuum, 2);
             let mut tables: Vec<String> = c
                 .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
                 .query_map([], |r| r.get(0))?

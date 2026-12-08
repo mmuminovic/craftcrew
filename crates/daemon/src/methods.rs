@@ -281,6 +281,9 @@ struct PhasesAutoParams {
     auto_next: Option<bool>,
 }
 
+/// Most tasks `tasks.list` answers with, whatever `limit` asks for.
+const TASKS_LIST_MAX: u32 = 10_000;
+
 #[derive(Deserialize, Default)]
 struct ListParams {
     state: Option<craftcrew_proto::TaskState>,
@@ -789,16 +792,21 @@ pub fn builtin() -> Registry {
     r.add("tasks.list", |d, _, p| {
         let ListParams { state, app, batch, parent, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
         let parent = parent.map(|p| crate::runner::resolve(d, &p)).transpose()?;
-        let filter = craftcrew_core::repo::TaskFilter { state, parent_task_id: parent, ..Default::default() };
+        // Every filter and the limit are in the one query: the list reads as many rows as it shows.
+        let filter = craftcrew_core::repo::TaskFilter {
+            state,
+            parent_task_id: parent,
+            app,
+            batch_prefix: batch,
+            limit: Some(limit.unwrap_or(100).min(TASKS_LIST_MAX)),
+            ..Default::default()
+        };
         let tasks = d.db.with(|c| craftcrew_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
-        let shown: Vec<_> = tasks
-            .iter()
-            .filter(|t| app.is_none_or(|a| t.apps.contains(&a)))
-            .filter(|t| batch.as_deref().is_none_or(|b| t.batch_id.as_deref().is_some_and(|x| x.starts_with(b))))
-            .take(limit.unwrap_or(100) as usize)
-            .map(crate::runner::summary)
-            .collect();
-        to_value(shown)
+        to_value(tasks.iter().map(crate::runner::summary).collect::<Vec<_>>())
+    });
+    r.add("history.prune", |d, _, p| {
+        let request: craftcrew_proto::history::PruneRequest = params("history.prune", p)?;
+        to_value(crate::history::prune(d, request)?)
     });
     r.add("tasks.history", |d, _, p| {
         let h: HistoryParams = if p.is_null() { HistoryParams::default() } else { params("tasks.history", p)? };

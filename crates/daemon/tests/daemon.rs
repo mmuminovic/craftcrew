@@ -103,6 +103,7 @@ fn hello_status_and_permissions() {
             "doctor",
             "exchange.clean",
             "hello",
+            "history.prune",
             "hub.call",
             "hub.list",
             "media.info",

@@ -236,14 +236,7 @@ pub fn list(d: &Daemon, all: bool, task_id: Option<&str>) -> Result<Vec<Approval
     let approvals = match (all, task_id) {
         (_, Some(task)) => d.db.with(|c| list_approvals(c, task)),
         (false, None) => d.db.with(pending_approvals),
-        (true, None) => d.db.with(|c| {
-            let mut all = Vec::new();
-            for t in craftcrew_core::repo::list_tasks(c, &craftcrew_core::repo::TaskFilter::default())? {
-                all.extend(list_approvals(c, &t.id)?);
-            }
-            all.sort_by_key(|a| a.id);
-            Ok(all)
-        }),
+        (true, None) => d.db.with(craftcrew_core::repo::all_approvals),
     }
     .map_err(|e| e.to_string())?;
     Ok(approvals.into_iter().filter(|a| all || a.decision.is_none()).map(info).collect())

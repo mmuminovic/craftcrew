@@ -177,6 +177,7 @@ fn only_reads(method: &str) -> bool {
 fn start(paths: &Paths) -> Result<std::process::Child, String> {
     paths.ensure(Dir::Logs).map_err(|e| e.to_string())?;
     let log = log_file(paths);
+    craftcrew_daemon::rotate_log(&log, craftcrew_daemon::LOG_MAX_BYTES);
     let stderr = OpenOptions::new().create(true).append(true).open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let exe = std::env::current_exe().map_err(|e| format!("cannot tell where craftcrew is: {e}"))?;
     let mut command = Command::new(exe);

@@ -1259,6 +1259,32 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   file is fixed (the scheduler looks every 500 ms). A task's bridge (`craftcrew mcp --task`)
   waits for one tool call `approval_timeout_s` plus the 11 minutes an app call may take, read
   when the bridge starts.
+- **What is kept, and for how long** (`craftcrew_core::retention`, the daemon's `history`
+  module). By default everything is. `[history] keep_events_days` and `keep_days` (0: for good)
+  make the daemon clean up once a day: the scheduler looks at the settings when it starts and
+  every ten minutes, and `cache/history-pruned` holds when it last ran, across restarts.
+  `history.prune {older_than_days, dry_run}` (`craftcrew history prune --older-than <DAYS>
+  [--dry-run]`) does it once with one number for both and answers `PruneReport`
+  (`craftcrew_proto::history`). What goes: events older than the first number, except those of
+  a task that has not ended (`queued`, `running`, `waiting_approval`, `limited`) and of each
+  session's last message (the session's newest task, or every task of the crew that did it:
+  `repo::mark_kept_tasks`, the same rule as `sessions::message_key`); and, older than the second,
+  `app_command` tasks (their events and approvals go with them), the files `prompts/<id>.*` of
+  tasks that ended or are gone, and stored command lists beyond the newest five of an app
+  (`KEEP_CAPABILITY_VERSIONS`; the installed version's always stays). What never goes: the audit
+  (its triggers refuse a delete), a task's row (prompt, answer, error, usage), anything in the
+  workspace. Rows go in steps of 20 000 so the one connection is free between them. The file
+  shrinks: a database made by this version has `auto_vacuum = INCREMENTAL` (`Db::open` sets it
+  before the first table) and gives pages back on `PRAGMA incremental_vacuum`; an older one is
+  rebuilt once with `VACUUM`, the first time a cleanup removes something, which also turns that
+  on. No migration: the schema is as it was (number 023 is not used).
+- `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches 10 MB
+  (`craftcrew_daemon::rotate_log`, `LOG_MAX_BYTES`): when the daemon or the CLI that starts it
+  opens the log, and between two records while the daemon runs. What the daemon process prints
+  to stderr itself (a panic) goes to the file it was started with.
+- `tasks.list` is one query with its filters (`state`, `app`, `batch` as a prefix, `parent`) and
+  its limit (default 100, at most 10 000) in it (`repo::list_tasks`), and `approvals.list {all}`
+  one join of approvals and tasks (`repo::all_approvals`): neither reads the whole history.
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
