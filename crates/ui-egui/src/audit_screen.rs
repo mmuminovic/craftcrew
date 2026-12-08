@@ -87,6 +87,15 @@ pub struct Event {
     pub kind: String,
 }
 
+/// Who did it: the program that asked (`by`) and, when a task's agent started it, the task.
+fn by(d: &Value) -> String {
+    match (d.get("by").and_then(Value::as_str), d.get("by_task").and_then(Value::as_str)) {
+        (Some(by), Some(task)) => format!("by {by} (task {task})"),
+        (Some(by), None) => format!("by {by}"),
+        _ => String::new(),
+    }
+}
+
 /// What a record says, for people.
 pub fn describe(r: &AuditRecord) -> Event {
     let d = &r.details;
@@ -115,8 +124,14 @@ pub fn describe(r: &AuditRecord) -> Event {
                 "timed_out" => ("Timed out, denied", Tone::Warning, Icon::Clock),
                 other => (other, Tone::Neutral, Icon::Info),
             };
-            let by = d.get("by").and_then(Value::as_str).map(|b| format!("by {b}")).unwrap_or_default();
-            event(icon, tone, format!("{what}: {} {}", app_name(d), s(d, "action")), by, "Approval")
+            event(icon, tone, format!("{what}: {} {}", app_name(d), s(d, "action")), by(d), "Approval")
+        }
+        // A setting that decides what agents may do without asking was changed.
+        "permission_setting" => {
+            let shown = |key: &str| d.get(key).and_then(Value::as_str).unwrap_or("not set");
+            let dangerous = shown("to") == "dangerous" || (s(d, "key") == "confirm_dangerous" && shown("to") == "false");
+            let tone = if dangerous { crate::danger_badge::TONE } else { Tone::Neutral };
+            event(Icon::Lock, tone, format!("{}: {} → {}", s(d, "key"), shown("from"), shown("to")), by(d), "Permission setting")
         }
         "install" | "update" | "install_cli" | "rollback" | "build" => {
             let ok = s(d, "result") == "ok";
@@ -407,6 +422,20 @@ mod tests {
         );
         let e = describe(&r("approval", json!({"app": "photocraft", "action": "file.close", "decision": "denied", "by": "desktop"})));
         assert_eq!((e.title.as_str(), e.detail.as_str()), ("Denied: PhotoCraft file.close", "by desktop"));
+        let e = describe(&r(
+            "approval",
+            json!({"app": "photocraft", "action": "file.close", "decision": "approved", "by": "craftcrew", "by_task": "ab12cd"}),
+        ));
+        assert_eq!((e.title.as_str(), e.detail.as_str()), ("Allowed: PhotoCraft file.close", "by craftcrew (task ab12cd)"));
+        let e =
+            describe(&r("permission_setting", json!({"key": "default_permission", "from": "standard", "to": "dangerous", "by": "craftcrew-app"})));
+        assert_eq!(
+            (e.title.as_str(), e.detail.as_str(), e.kind.as_str(), e.tone),
+            ("default_permission: standard → dangerous", "by craftcrew-app", "Permission setting", Tone::Danger)
+        );
+        let e =
+            describe(&r("permission_setting", json!({"key": "apps.photocraft.default_permission", "from": "read", "to": null, "by": "craftcrew"})));
+        assert_eq!((e.title.as_str(), e.tone), ("apps.photocraft.default_permission: read → not set", Tone::Neutral));
         let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.9.0", "to": "0.10.0", "result": "ok"})));
         assert_eq!((e.title.as_str(), e.detail.as_str(), e.kind.as_str()), ("VectorCraft updated", "0.9.0 → 0.10.0", "Update"));
         let e = describe(&r("update", json!({"app": "vectorcraft", "from": "0.12.0", "to": "0.14.0", "result": "failed"})));

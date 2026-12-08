@@ -9,6 +9,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod audit;
 pub mod captions;
 pub mod deps;
 pub mod history;

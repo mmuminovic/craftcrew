@@ -91,6 +91,11 @@ fn a_task_handed_over_and_followed() {
     // The user said yes.
     let r = c.call_tool("decide_approval", json!({"id": waiting["id"], "decision": "approve"})).unwrap();
     assert_eq!(json_of(&r)["decision"], "approved");
+    // The audit says through what the answer came: this server, not the window or the command.
+    let audit: Vec<Value> = serde_json::from_str(&s.ok(&["audit", "--json"])).unwrap();
+    let decided = audit.iter().find(|r| r["action"] == "approval").unwrap();
+    assert_eq!((decided["details"]["decision"].as_str(), decided["details"]["by"].as_str()), (Some("approved"), Some("craftcrew-mcp")), "{decided}");
+    assert!(s.ok(&["audit"]).contains("vectorcraft file.close → approved · by craftcrew-mcp"));
     let done = json_of(&c.call_tool("task_status", json!({"id": id, "wait_seconds": 60})).unwrap());
     assert_eq!(done["state"], "done", "{done}");
     assert!(done["final_text"].as_str().unwrap().contains("Called 2 MCP tool(s)"), "{done}");

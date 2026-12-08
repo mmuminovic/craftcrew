@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use craftcrew_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage};
+use craftcrew_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage, task_of_env};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -32,6 +32,18 @@ pub struct Client {
     shared: Arc<Shared>,
     next_id: AtomicU64,
     timeout: Duration,
+    /// Whether `hello` was sent on this connection (held while the first one is answered).
+    greeted: Mutex<bool>,
+}
+
+/// The name a client that did not say `hello` itself is introduced with: its program's file name
+/// (`craftcrew`, a test's binary).
+fn program_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.file_stem().map(|name| name.to_string_lossy().into_owned()))
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "client".to_owned())
 }
 
 impl Client {
@@ -43,7 +55,14 @@ impl Client {
         let reader = BufReader::new(stream.try_clone()?);
         let reader_shared = Arc::clone(&shared);
         std::thread::spawn(move || read_loop(reader, &reader_shared));
-        Ok(Self { writer: Mutex::new(stream.try_clone()?), stream, shared, next_id: AtomicU64::new(1), timeout: DEFAULT_TIMEOUT })
+        Ok(Self {
+            writer: Mutex::new(stream.try_clone()?),
+            stream,
+            shared,
+            next_id: AtomicU64::new(1),
+            timeout: DEFAULT_TIMEOUT,
+            greeted: Mutex::new(false),
+        })
     }
 
     /// How long requests wait for a response.
@@ -52,8 +71,26 @@ impl Client {
         self
     }
 
-    /// Send a request and wait for its result.
+    /// Send a request and wait for its result. The daemon answers no method before `hello`, so
+    /// a client that did not introduce itself ([`Client::hello`]) is introduced first, by its
+    /// program's name; what the daemon makes of that (another protocol version) comes with the
+    /// answer to the request itself.
     pub fn request(&self, method: &str, params: Value) -> Result<Value, IpcError> {
+        {
+            // Held until the first `hello` is answered: requests of other threads go after it.
+            let mut greeted = self.greeted.lock().unwrap_or_else(PoisonError::into_inner);
+            if !*greeted {
+                *greeted = true;
+                if method != HELLO {
+                    let hello = serde_json::to_value(Hello { protocol: PROTOCOL_VERSION, client: program_name(), task: task_of_env() })?;
+                    let _ = self.send(HELLO, hello);
+                }
+            }
+        }
+        self.send(method, params)
+    }
+
+    fn send(&self, method: &str, params: Value) -> Result<Value, IpcError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         match self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
@@ -89,7 +126,7 @@ impl Client {
 
     /// [`Client::hello`] saying `protocol` (tests, and tools that speak another version).
     pub fn hello_as(&self, client: &str, protocol: u32) -> Result<HelloReply, IpcError> {
-        let reply: HelloReply = match self.call(HELLO, &Hello { protocol, client: client.to_owned() }) {
+        let reply: HelloReply = match self.call(HELLO, &Hello { protocol, client: client.to_owned(), task: task_of_env() }) {
             Ok(reply) => reply,
             // A daemon from before the reply carried its version refuses another one in words.
             // `status` answers every version and says which one the daemon speaks.

@@ -39,6 +39,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (18, include_str!("migrations/018_auto_phases.sql")),
     (19, include_str!("migrations/019_task_lane.sql")),
     (20, include_str!("migrations/020_session_settings.sql")),
+    (24, include_str!("migrations/024_audit_chain.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -140,7 +141,12 @@ impl Db {
             if current > known {
                 return Err(DbError::TooNew { found: current, known });
             }
-            for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
+            // Every migration this database has not run, in order: not only the ones past its
+            // newest. Numbers are given out to work that is merged one branch at a time, so a
+            // database that ran 24 can meet 21 afterwards.
+            let applied: Vec<u32> =
+                tx.prepare("SELECT version FROM schema_migrations")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            for (version, sql) in not_applied(MIGRATIONS, &applied) {
                 tx.execute_batch(sql)?;
                 tx.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)", params![version, now_ms()])?;
             }
@@ -169,6 +175,12 @@ fn enable_wal(conn: &Connection) -> rusqlite::Result<String> {
     }
 }
 
+/// The migrations of `all` whose number is not in `applied`, in the order of `all`.
+fn not_applied<'a>(all: &'a [(u32, &'a str)], applied: &[u32]) -> impl Iterator<Item = &'a (u32, &'a str)> {
+    let applied = applied.to_vec();
+    all.iter().filter(move |(version, _)| !applied.contains(version))
+}
+
 fn schema_version(conn: &Connection) -> Result<u32, DbError> {
     Ok(conn.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |row| row.get(0))?)
 }
@@ -190,8 +202,14 @@ mod tests {
 
     #[test]
     fn migrations_are_numbered_from_one_without_gaps() {
+        // Numbers given out to work that is merged one branch at a time: one of them may be
+        // missing until its branch is in. Every other number is there, in order.
+        const RESERVED: std::ops::RangeInclusive<u32> = 21..=25;
         let versions: Vec<u32> = MIGRATIONS.iter().map(|(v, _)| *v).collect();
-        assert_eq!(versions, (1..=versions.len() as u32).collect::<Vec<_>>());
+        assert!(versions.windows(2).all(|w| w[0] < w[1]), "in order, none twice: {versions:?}");
+        let last = versions.last().copied().unwrap_or(0);
+        let missing: Vec<u32> = (1..=last).filter(|v| !versions.contains(v)).collect();
+        assert!(missing.iter().all(|v| RESERVED.contains(v)), "missing: {missing:?}");
     }
 
     #[test]
@@ -219,6 +237,7 @@ mod tests {
                     "approvals",
                     "apps",
                     "audit",
+                    "audit_head",
                     "capabilities",
                     "command_reviews",
                     "events",
@@ -279,6 +298,17 @@ mod tests {
     }
 
     #[test]
+    fn a_migration_merged_after_a_later_one_still_runs() {
+        let all = [(1, "a"), (2, "b"), (4, "d"), (5, "e")];
+        let left = |applied: &[u32]| not_applied(&all, applied).map(|(v, _)| *v).collect::<Vec<_>>();
+        assert_eq!(left(&[]), [1, 2, 4, 5]);
+        assert_eq!(left(&[1, 2]), [4, 5]);
+        // The database ran 5 before 4 existed in its build.
+        assert_eq!(left(&[1, 2, 5]), [4]);
+        assert_eq!(left(&[1, 2, 4, 5]), [0u32; 0]);
+    }
+
+    #[test]
     fn migrations_are_idempotent() {
         let (tmp, db) = temp_db();
         db.migrate().unwrap();
@@ -288,7 +318,7 @@ mod tests {
         db.migrate().unwrap();
         assert_eq!(db.schema_version().unwrap(), latest_version());
         let rows: i64 = db.with(|c| Ok(c.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))?)).unwrap();
-        assert_eq!(rows, i64::from(latest_version()));
+        assert_eq!(rows, MIGRATIONS.len() as i64);
     }
 
     #[test]

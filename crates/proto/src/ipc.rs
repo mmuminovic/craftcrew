@@ -740,8 +740,24 @@ impl ApprovalInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
-    /// Who is asking, e.g. `craftcrew 0.1.0`.
+    /// Who is asking: the program's name, then anything (`craftcrew 0.1.0`). The daemon keeps
+    /// the name (`craftcrew`, `craftcrew-app`, `craftcrew-mcp`, `hub:<task>`) for the connection
+    /// and writes it beside what the connection decides.
     pub client: String,
+    /// The task whose agent started this client ([`TASK_VAR`] of the client's environment);
+    /// `None`: a person's terminal or the window. Such a connection decides no approval and
+    /// changes no setting unless that task runs in Dangerous mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+}
+
+/// The environment variable every agent process of a task is started with: the task's id. What
+/// the agent starts inherits it, so `craftcrew` run by an agent says in `hello` whose it is.
+pub const TASK_VAR: &str = "CRAFTCREW_TASK";
+
+/// [`TASK_VAR`] of this process, when it is set to something.
+pub fn task_of_env() -> Option<String> {
+    std::env::var(TASK_VAR).ok().map(|id| id.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
 /// `hello` result.

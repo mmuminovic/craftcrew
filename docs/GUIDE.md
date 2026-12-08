@@ -217,7 +217,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
-| **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
+| **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks, approval decisions and changed permission settings, each with who did it. |
 
 ## 5. A first task, step by step
 
@@ -264,7 +264,11 @@ Risky actions — quitting an app, closing without saving, overwriting an existi
 `~/CraftCrew`, deleting, plug-ins — wait for your answer in Standard mode. Answer in the desktop
 app (task card), in the terminal (`craftcrew approve <id>` / `--deny` / `--always`, or the live
 `y/n/a` question of `craftcrew run`), or from your own Claude via MCP. No answer within
-`approval_timeout_s` (5 minutes) counts as *deny*.
+`approval_timeout_s` (5 minutes) counts as *deny*. The audit says through which of them each
+answer came (`by craftcrew-app`, `by craftcrew`, `by craftcrew-mcp`). The agent that asked cannot
+answer for you: `craftcrew approve`, `craftcrew config set`, `craftcrew permissions` and
+`--dangerously-skip-permissions` run by a task's own agent are refused, unless that task is in
+Dangerously skip permissions mode, where nothing is asked anyway.
 
 ### 6.4 Material folders
 
@@ -1124,8 +1128,12 @@ message and of tasks that have not ended. `prune` uses one number for both setti
 - Apps are never quit by force: they quit normally and ask about unsaved changes.
 - Your material folders and documents are not changed without your approval; results go to
   `~/CraftCrew`.
-- Dangerous mode, installs, updates, rollbacks and approval decisions are in the audit log
-  (`craftcrew audit`, Audit screen), which cannot be edited or deleted.
+- Dangerous mode, installs, updates, rollbacks, approval decisions (with the program the answer
+  came through) and every change of a permission setting (`default_permission`,
+  `apps.<app>.default_permission`, `confirm_dangerous`: from what to what, by whom) are in the
+  audit log (`craftcrew audit`, Audit screen), which cannot be edited or deleted. Each record
+  carries the hash of the one before it: `craftcrew audit --verify` follows them and, if a record
+  was changed or removed around CraftCrew, ends with code 1 and names it.
 
 ## 13. Troubleshooting
 

@@ -445,7 +445,10 @@ struct KeyValue {
     value: String,
 }
 
-/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
+/// What `config.set` and `config.unset` tell a task's own client instead.
+const SETTINGS_ARE_THE_USER_S: &str = "The user changes them, in the window or with `craftcrew config set`.";
+
+/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list|verify`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
     // Never refused over the version: the reply says which protocol the daemon speaks and the
@@ -453,6 +456,11 @@ pub fn builtin() -> Registry {
     // `shutdown` (`Service::handle`).
     r.add(HELLO, |d, ctx, p| {
         let hello: Hello = params(HELLO, p)?;
+        // The server keeps the name (`craftcrew 0.9.0` is `craftcrew`) and the task for the
+        // connection once this is answered: who did something, in the audit.
+        if hello.client.trim().is_empty() {
+            return Err("hello: `client` must say who this is (`craftcrew`, `craftcrew-app`, …)".into());
+        }
         ctx.protocol = Some(hello.protocol);
         if hello.protocol == PROTOCOL_VERSION {
             log::debug!("connection {}: {}", ctx.connection, hello.client);
@@ -487,12 +495,16 @@ pub fn builtin() -> Registry {
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         Ok(json!({"path": path, "config": serde_json::to_value(&config).map_err(|e| e.to_string())?}))
     });
-    r.add("config.unset", |d, _, p| {
+    r.add("config.unset", |d, ctx, p| {
         let Key { key } = params("config.unset", p)?;
+        crate::origin::not_a_task_s_own(d, ctx, "change CraftCrew's settings", SETTINGS_ARE_THE_USER_S)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = config::get(&d.paths, &key).ok().flatten();
         config::unset(&d.paths, &key).map_err(|e| e.to_string())?;
-        log::info!("config.unset {key}");
-        Ok(json!({"value": config::get(&d.paths, &key).map_err(|e| e.to_string())?}))
+        log::info!("config.unset {key} (by {})", crate::origin::who(ctx));
+        let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
+        crate::origin::audit_setting(d, ctx, &key, before.as_deref(), shown.as_deref());
+        Ok(json!({"value": shown}))
     });
     r.add("apps.new_token", |d, _, p| {
         let AppParams { app, .. } = params("apps.new_token", p)?;
@@ -524,16 +536,21 @@ pub fn builtin() -> Registry {
         let AgentParams { agent } = params("agents.sign_in", p)?;
         to_value(crate::agent_install::sign_in(agent)?)
     });
-    r.add("config.set", |d, _, p| {
+    r.add("config.set", |d, ctx, p| {
         let KeyValue { key, value } = params("config.set", p)?;
+        crate::origin::not_a_task_s_own(d, ctx, "change CraftCrew's settings", SETTINGS_ARE_THE_USER_S)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = config::get(&d.paths, &key).ok().flatten();
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
-        log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
+        log::info!("config.set {key} = {} (by {})", shown.as_deref().unwrap_or(""), crate::origin::who(ctx));
+        // A setting that decides what agents may do without asking: who changed it, from what.
+        crate::origin::audit_setting(d, ctx, &key, before.as_deref(), shown.as_deref());
         // What else is in the file: a setting typed wrong by hand is said here too.
         Ok(json!({"value": shown, "unknown": config::unknown_settings(&d.paths).unwrap_or_default()}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("audit.verify", |d, _, _| to_value(d.db.with(craftcrew_core::repo::verify_audit).map_err(|e| e.to_string())?));
     r.add("audit.list", |d, _, p| {
         let AuditParams { action, limit } = if p.is_null() { AuditParams::default() } else { params("audit.list", p)? };
         let entries = d.db.with(|c| list_audit(c, action.as_deref(), limit)).map_err(|e| e.to_string())?;
@@ -541,7 +558,8 @@ pub fn builtin() -> Registry {
             entries.into_iter().map(|e| AuditRecord { id: e.id, ts: e.ts, action: e.action, task_id: e.task_id, details: e.details }).collect();
         to_value(records)
     });
-    r.add("permissions.resolve", |d, _, p| {
+    r.add("permissions.resolve", |d, ctx, p| {
+        crate::origin::not_a_task_s_own(d, ctx, "ask which mode other work would get", "Its own mode is the one named here.")?;
         let ResolveParams { explicit, apps } = if p.is_null() { ResolveParams::default() } else { params("permissions.resolve", p)? };
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let (mode, source) = resolve_permission(explicit, None, &apps, &config);
@@ -625,9 +643,10 @@ pub fn builtin() -> Registry {
         push_app(d, app);
         to_value(news?)
     });
-    r.add("app.review", |d, _, p| {
+    r.add("app.review", |d, ctx, p| {
         let craftcrew_proto::ipc::ReviewParams { app, command, verdict } = params("app.review", p)?;
-        crate::reviews::review(d, app, &command, verdict, "user")?;
+        crate::origin::not_a_task_s_own(d, ctx, "review an app's commands", "The user reviews them, in the window or with `craftcrew app review`.")?;
+        crate::reviews::review(d, app, &command, verdict, crate::origin::who(ctx))?;
         to_value(crate::reviews::whats_new(d, Some(app))?)
     });
     r.add("app.diff", |d, _, p| {
@@ -903,14 +922,15 @@ pub fn builtin() -> Registry {
         let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };
         to_value(crate::approvals::list(d, all, task_id.as_deref())?)
     });
-    r.add("approvals.decide", |d, _, p| {
+    r.add("approvals.decide", |d, ctx, p| {
         let ApprovalsParams { id, decision, always_command, .. } = params("approvals.decide", p)?;
         let id = id.ok_or("approvals.decide: missing `id`")?;
         let decision = decision.ok_or("approvals.decide: missing `decision` (approved, denied, always)")?;
         if always_command && decision != craftcrew_proto::ApprovalDecision::Approved {
             return Err("approvals.decide: `always_command` goes with `approved`".into());
         }
-        to_value(crate::approvals::decide(d, id, decision, always_command)?)
+        crate::origin::not_a_task_s_own(d, ctx, "decide an approval", "The user decides, in the window or with `craftcrew approve`.")?;
+        to_value(crate::approvals::decide(d, id, decision, always_command, ctx)?)
     });
     r.add("apps.always_on", |d, _, p| {
         let AppParams { app, on, .. } = params("apps.always_on", p)?;

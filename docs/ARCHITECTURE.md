@@ -501,7 +501,7 @@ missing here or in the guide):
 | `session_phases` | a session's work in phases: plan, reports, what is to be decided | `phases.get` |
 | `decide_phase` | approve, improve or decline the plan or a phase; `next` | `phases.decide`, `phases.start_next` |
 | `list_approvals` | risky actions waiting for the user | `approvals.list` |
-| `decide_approval` | `approve`, `deny`, `always` (the rest of that task) or `always_command` (that command from now on) | `approvals.decide` |
+| `decide_approval` | `approve`, `deny`, `always` (the rest of that task) or `always_command` (that command from now on); the audit says the answer came through `craftcrew-mcp` | `approvals.decide` |
 | `list_sessions` | the sessions, the latest first: id, title, folder, messages, state, where its phases stand | `sessions.list` |
 | `session_files` | what a session's messages made, from the results manifests: per message, grouped by app and version (then by folder), each file with full path, kind, bytes and role | `sessions.results` |
 | `get_file` | one file of the workspace in a form the client's model can look at (below) | `media.info`, `media.poster` |
@@ -1464,6 +1464,25 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   before the first table) and gives pages back on `PRAGMA incremental_vacuum`; an older one is
   rebuilt once with `VACUUM`, the first time a cleanup removes something, which also turns that
   on. No migration: the schema is as it was (number 023 is not used).
+- **The audit shows when it was tampered with** (migration 024, `repo::audit`). Its two triggers
+  refuse an update and a delete ("the audit is append-only: a row cannot be changed" /
+  "… deleted"), and every row written since carries `prev_hash`, the hash of the row before it,
+  and `hash` = SHA-256 of `prev_hash`, `ts`, `action`, `task_id` and the stored text of the
+  details (each with its length); the one row of `audit_head` holds the newest row's id and
+  hash, and both are written in one transaction (`insert_audit`: the caller's, or its own
+  `BEGIN IMMEDIATE`). `audit.verify` (`craftcrew audit --verify`, exit code 1 when it does not
+  hold; `repo::verify_audit` → `craftcrew_proto::audit::AuditVerify {rows, chained, broken: {row,
+  what}}`) follows the rows from the first to the last and names the first place that breaks: a
+  row whose content does not match its hash, a row that does not follow the one before it (one
+  between them was removed), a row without a hash after chained ones, an end that is not the
+  one `audit_head` names (the newest rows removed, or all of them). Rows from before the
+  migration have no hash: they are read as before, and the first row written after them carries
+  the hash of all of them in order, so one of them changed or removed later shows at that row.
+  It shows a change made around CraftCrew by someone who drops the triggers; it has no secret,
+  so whoever rewrites every hash and `audit_head` afterwards is not caught.
+- **Migration numbers** are given out to work merged one branch at a time (021 to 025 in this
+  round), so one can arrive after a later one: `Db::migrate` runs every migration the database
+  has not run (by its row in `schema_migrations`), in order, not only those past its newest.
 - `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches 10 MB
   (`craftcrew_daemon::rotate_log`, `LOG_MAX_BYTES`): when the daemon or the CLI that starts it
   opens the log, and between two records while the daemon runs. What the daemon process prints
@@ -1533,6 +1552,39 @@ source the daemon is built from, made by `crates/daemon/build.rs`) says which bu
   `version`, `pid`, `build` and `methods` (sorted); the client compares
   (`craftcrew_ipc::Client::hello` → `IpcError::Protocol`). A daemon from before this (it refused in
   words) is recognised through `status`.
+- **Nothing before `hello`.** A connection that has not said `hello {protocol, client, task?}` is
+  answered an error to every other method, `status`, `shutdown` and `subscribe` included
+  (`craftcrew_ipc::server::NO_HELLO`; the server refuses, whatever the handler is). `client` is
+  the program's name, then anything (`craftcrew 0.9.0`); once the handler has accepted the
+  `hello`, the server keeps the first word for the connection (`Ctx::client`; a `hello` without a
+  name is refused by the daemon and counts for nothing): `craftcrew` (the command),
+  `craftcrew-app` (the window),
+  `craftcrew-mcp` (`craftcrew mcp`, the MCP server), `hub:<task>` (`craftcrew mcp --task`, a task's
+  hub bridge). A program built on `craftcrew_ipc::Client` that sends a request without having
+  introduced itself is introduced by the library with its file name, so none of them is
+  anonymous. The name is what the program says of itself, to tell who did what; who may open
+  the socket at all is decided by the socket file's mode (0600, the user's own processes).
+- **Who decided.** An approval's audit row carries `by` (that name) instead of a fixed "user",
+  and so does a command review (`app_review`). A change of `default_permission`,
+  `apps.<app>.default_permission`, `confirm_dangerous` or `apps_lifecycle.ask_before_restart_in_dangerous`
+  through `config.set` / `config.unset` writes the audit row `permission_setting {key, from, to,
+  by}` (`null`: not set; nothing when the value is the same) (`craftcrew_daemon::origin`).
+- **An agent gives itself nothing.** Every agent process of a task is started with
+  `CRAFTCREW_TASK=<task id>` (`craftcrew_proto::ipc::TASK_VAR`; one inherited from wherever
+  CraftCrew was started is dropped, and `craftcrew` starts the daemon without it). Whatever the
+  agent starts inherits it, and `craftcrew_ipc::Client` puts it in `hello` as `task`
+  (`Ctx::task`). For such a connection, unless that task runs in Dangerous mode, the daemon
+  refuses `approvals.decide`, `app.review`, `config.set`, `config.unset`, `permissions.resolve`
+  and any method but `hub.*` whose params ask for Dangerous mode (`permission` or `explicit` is
+  `dangerous`, in the params or in an object of them: `tasks.enqueue`, `sessions.send`,
+  `recipes.run`, `transfer`, …), with a sentence that says who does it instead; so `craftcrew
+  approve`, `craftcrew config set`, `craftcrew permissions` and `--dangerously-skip-permissions`
+  run by the agent of a Standard, Auto or Read only task end with that error (exit code 1), and
+  so do the tools of `craftcrew mcp` started by it. A task in Dangerous mode is not held back: it
+  asks nothing anyway; what its agent decides or sets is in the audit with `by_task`. A task the
+  daemon does not know counts as not Dangerous. This holds for an agent that uses `craftcrew` as
+  it is given: one that removes the variable or writes to the socket by hand is not stopped by
+  it (the agent's own sandbox and the hub's policy are what bound it).
 - **A connection that said another number** is answered only `hello`, `status` and `shutdown`
   (`ANY_VERSION_METHODS`; their params and the fields `pid`, `version`, `protocol` never change), so
   `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every

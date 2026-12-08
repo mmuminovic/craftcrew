@@ -569,7 +569,9 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =
             API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
-        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars});
+        // `task`: whose agent CraftCrew said this is (`CRAFTCREW_TASK`).
+        let line =
+            json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "task": env(craftcrew_proto::ipc::TASK_VAR)});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }

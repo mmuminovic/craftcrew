@@ -25,6 +25,7 @@ mod media_info;
 mod methods;
 mod narration;
 mod official;
+mod origin;
 mod phases;
 mod probe;
 mod recipes;
@@ -247,6 +248,16 @@ impl Handler for Service {
         let Some(m) = self.registry.methods.get(method) else {
             return Err(format!("unknown method \"{method}\""));
         };
+        // An agent does not give itself, or work it starts, the mode that asks nothing. (A hub
+        // tool's params are an app's own: they are not read here.)
+        if ctx.task.is_some() && !method.starts_with("hub.") && origin::asks_for_dangerous(&params) {
+            origin::not_a_task_s_own(
+                &self.daemon,
+                ctx,
+                "ask for Dangerous mode",
+                "The user chooses that mode, in the window or with `--dangerously-skip-permissions` in a terminal.",
+            )?;
+        }
         let result = m(&self.daemon, ctx, params);
         if let Err(e) = &result {
             log::debug!("{method}: {e}");

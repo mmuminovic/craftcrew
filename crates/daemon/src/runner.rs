@@ -725,6 +725,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         opts.codex_user_mcp_servers = user.mcp_servers;
     }
     opts.read_dirs = read_dirs;
+    // Whose the agent is, for what it starts (`craftcrew` run by it says so in `hello`).
+    opts.extra_env.push((craftcrew_agents::spawn::TASK_VAR.to_owned(), task.id.clone()));
     // Room in Claude Code's listing for every skill the task was given.
     opts.extra_env.extend(craftcrew_agents::env::skill_listing_budget(agent, &craftcrew_agents::env::process_env()));
     opts.secret_dirs = secret_dirs;

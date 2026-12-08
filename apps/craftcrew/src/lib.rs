@@ -711,12 +711,21 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// Audit: work in dangerous mode, installs, updates and rollbacks
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Audit: work in dangerous mode, approvals and who decided them, changed permission settings, installs, updates and rollbacks
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]\n       craftcrew audit --verify [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = AUDIT_HELP
+    )]
     Audit {
         /// Only runs in Dangerously skip permissions mode
-        #[arg(long)]
+        #[arg(long, conflicts_with = "verify")]
         dangerous: bool,
+        /// Check that no record was changed or removed: every record carries the hash of the one before it
+        #[arg(long)]
+        verify: bool,
         /// At most this many records, newest first
         #[arg(long, value_name = "N", default_value_t = 50)]
         limit: u32,
@@ -1954,12 +1963,20 @@ where
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| {
+        Some(Command::Mcp { task: Some(task), .. }) => {
+            daemon_client::set_client(&format!("hub:{task}"));
+            daemon()
+        }
+        .and_then(|c| {
             let timeout = bridge_timeout(approval_timeout_s(&c), job_request_timeout());
             mcp_bridge::serve(c.with_timeout(timeout), &task)
         }),
-        Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
+        Some(Command::Mcp { task: None, .. }) => {
+            daemon_client::set_client("craftcrew-mcp");
+            daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve)
+        }
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
+        Some(Command::Audit { verify: true, json, .. }) => cmd_audit_verify(json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::History { action: HistoryCommand::Prune { older_than, dry_run, json, .. }, .. }) => {
             daemon().and_then(|c| history_cmd::prune(c, older_than, dry_run, json))
@@ -3111,6 +3128,43 @@ fn describe_permission(r: &ResolvedPermission, color: bool) -> String {
     text
 }
 
+const AUDIT_HELP: &str = "The audit is only added to. `--verify` follows it from the first record to the last and ends with code 1,\n\
+                          naming the record, when one was changed or removed around CraftCrew. Records from before the check\n\
+                          existed are covered together by the first record written after them.";
+
+/// `craftcrew audit --verify`: exit code 1 when the chain does not hold. With `--json` the
+/// answer is the one document on stdout, whatever it says.
+fn cmd_audit_verify(json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "audit.verify", Value::Null)?;
+    let check: craftcrew_proto::audit::AuditVerify =
+        serde_json::from_value(value.clone()).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return if check.is_whole() { Ok(()) } else { Err(exit::said(exit::Exit::Failure)) };
+    }
+    let older = check.rows.saturating_sub(check.chained);
+    let records = |n: u64| if n == 1 { "1 record".to_owned() } else { format!("{n} records") };
+    match &check.broken {
+        None if check.rows == 0 => outln!("The audit is empty."),
+        None if older == 0 => outln!("The audit is whole: {}, each following the one before it.", records(check.rows)),
+        None if check.chained == 0 => {
+            outln!("The audit has {} from before records were chained: nothing to check yet. The next record covers them.", records(older))
+        }
+        None => outln!(
+            "The audit is whole: {}, each following the one before it; the first of them covers the {} from before records were chained.",
+            records(check.chained),
+            records(older)
+        ),
+        Some(broken) => {
+            return Err(format!(
+                "the audit was changed around CraftCrew: {}. The records that are there can still be read (`craftcrew audit`)",
+                broken.what
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_audit(dangerous: bool, limit: u32, json: bool) -> Result<(), String> {
     let action = dangerous.then_some(craftcrew_core::permissions::DANGEROUS_RUN);
     let value = request(&daemon()?, "audit.list", json!({"action": action, "limit": limit}))?;
@@ -3166,6 +3220,29 @@ fn audit_details(r: &AuditRecord) -> String {
             text("agent").unwrap_or("no agent"),
             if apps.is_empty() { "no apps".to_owned() } else { apps.join(", ") }
         );
+    }
+    // Who did it: the program, and the task whose agent started it.
+    let by = || match (text("by"), text("by_task")) {
+        (Some(by), Some(task)) => format!(" · by {by} (task {task})"),
+        (Some(by), None) => format!(" · by {by}"),
+        _ => String::new(),
+    };
+    if r.action == "approval" {
+        let always = if d.get("always_command").and_then(Value::as_bool) == Some(true) { ", always for this command" } else { "" };
+        return format!(
+            "{} {} → {}{always}{}",
+            text("app").or(text("tool")).unwrap_or("?"),
+            text("action").unwrap_or("?"),
+            text("decision").unwrap_or("?"),
+            by()
+        );
+    }
+    if r.action == "permission_setting" {
+        let shown = |key: &str| text(key).unwrap_or("not set");
+        return format!("{}: {} → {}{}", text("key").unwrap_or("?"), shown("from"), shown("to"), by());
+    }
+    if let (Some(app), Some(command)) = (text("app"), text("command")) {
+        return format!("{app} {command} → {}{}", text("verdict").unwrap_or("review withdrawn"), by());
     }
     if let Some(app) = text("app") {
         return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));

@@ -27,6 +27,10 @@ fn db(s: &Sandbox) -> Db {
 }
 
 fn new_task(s: &Sandbox) -> String {
+    new_task_in(s, PermissionMode::Standard)
+}
+
+fn new_task_in(s: &Sandbox, permission: PermissionMode) -> String {
     db(s)
         .with(|c| {
             let t = insert_task(
@@ -37,7 +41,7 @@ fn new_task(s: &Sandbox) -> String {
                     mode: None,
                     apps: vec![CraftApp::VectorCraft],
                     agent: Some(AgentKind::Claude),
-                    permission: PermissionMode::Standard,
+                    permission,
                     permission_source: Some("explicit".into()),
                     prompt: "x".into(),
                     workdir: None,
@@ -143,10 +147,63 @@ fn allowed_the_call_goes_on() {
     assert!(!r.is_error, "{}", text(&r));
     assert!(executed(&s).contains(&"file.close".to_owned()));
     assert_eq!(db(&s).with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::Running);
-    assert_eq!(audit_decisions(&s), [("approved".to_owned(), "user".to_owned())]);
+    assert_eq!(audit_decisions(&s), [("approved".to_owned(), "craftcrew".to_owned())]);
     // Answered once: a second answer is refused.
     let again = s.craftcrew(&["approve", &a.id.to_string(), "--deny"]);
     assert!(String::from_utf8_lossy(&again.stderr).contains(&format!("approval #{} is already decided (approved)", a.id)), "{again:?}");
+    agent.client.close();
+}
+
+/// `craftcrew` run by a task's agent (it inherits `CRAFTCREW_TASK`) does not answer the task's
+/// own request, change the settings or ask for Dangerous mode; run by the agent of a task in
+/// Dangerous mode it does, and the audit says whose it was.
+#[test]
+fn an_agent_does_not_answer_its_own_request() {
+    let (s, task) = lab();
+    // The agent's bridge carries the variable too, as everything the agent starts.
+    let mut env = s.env();
+    env.push(("CRAFTCREW_TASK".to_owned(), task.clone()));
+    let client = StdioClient::start(Path::new(BIN), ["mcp", "--task", &task], &env, Duration::from_secs(60)).unwrap();
+    let call = Agent { client }.call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));
+    let a = wait_pending(&s);
+    let id = a.id.to_string();
+    let under = |task: &str, args: &[&str]| s.command(args).env("CRAFTCREW_TASK", task).output().unwrap();
+    let refused = |args: &[&str], what: &str| {
+        let out = under(&task, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        assert!(
+            said.contains(&format!(
+                "this was started by the agent of task {task}, which runs in Standard mode: an agent does not {what} for itself."
+            )),
+            "{args:?}: {said}"
+        );
+        said
+    };
+    let said = refused(&["approve", &id], "decide an approval");
+    assert!(said.contains("The user decides, in the window or with `craftcrew approve`."), "{said}");
+    refused(&["approve", &id, "--always"], "decide an approval");
+    refused(&["config", "set", "default_permission", "dangerous"], "change CraftCrew's settings");
+    refused(&["config", "set", "approval_timeout_s", "1"], "change CraftCrew's settings");
+    refused(&["permissions"], "ask which mode other work would get");
+    refused(&["run", "Close it", "--apps", "vectorcraft", "--dangerously-skip-permissions"], "ask for Dangerous mode");
+    assert_eq!(pending(&s).len(), 1, "still waiting for the user");
+    assert_eq!(s.ok(&["config", "get", "default_permission"]), "standard\n");
+    assert_eq!(db(&s).with(|c| craftcrew_core::repo::list_tasks(c, &craftcrew_core::repo::TaskFilter::default())).unwrap().len(), 1, "no new task");
+    assert_eq!(audit_decisions(&s), []);
+    // Reading is not refused.
+    assert!(String::from_utf8_lossy(&under(&task, &["approvals"]).stdout).contains(&format!("#{id}")));
+
+    // The agent of a task in Dangerous mode is not held back.
+    let dangerous = new_task_in(&s, PermissionMode::Dangerous);
+    let out = under(&dangerous, &["approve", &id]);
+    assert!(out.status.success(), "{out:?}");
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let row = db(&s).with(|c| list_audit(c, Some("approval"), None)).unwrap().remove(0);
+    assert_eq!((row.details["by"].as_str(), row.details["by_task"].as_str()), (Some("craftcrew"), Some(dangerous.as_str())));
+    let shown = s.ok(&["audit"]);
+    assert!(shown.contains(&format!("vectorcraft file.close → approved · by craftcrew (task {dangerous})")), "{shown}");
     agent.client.close();
 }
 
@@ -159,7 +216,7 @@ fn denied_the_agent_is_told_and_nothing_happens() {
     let (r, agent) = call.join().unwrap();
     assert!(r.is_error && text(&r).contains("The user did not allow this") && text(&r).contains("NOT done"), "{}", text(&r));
     assert!(!executed(&s).contains(&"file.close".to_owned()));
-    assert_eq!(audit_decisions(&s), [("denied".to_owned(), "user".to_owned())]);
+    assert_eq!(audit_decisions(&s), [("denied".to_owned(), "craftcrew".to_owned())]);
     agent.client.close();
 }
 
@@ -176,7 +233,10 @@ fn always_for_this_task_covers_the_same_action_in_the_same_app() {
     assert!(!again.is_error, "{}", text(&again));
     assert_eq!(executed(&s).iter().filter(|c| *c == "file.close").count(), 2);
     assert_eq!(db(&s).with(|c| list_approvals(c, &task)).unwrap().len(), 1);
-    assert_eq!(audit_decisions(&s), [("always".to_owned(), "user".to_owned()), ("always".to_owned(), "earlier \"always for this task\"".to_owned())]);
+    assert_eq!(
+        audit_decisions(&s),
+        [("always".to_owned(), "craftcrew".to_owned()), ("always".to_owned(), "earlier \"always for this task\"".to_owned())]
+    );
     agent.client.close();
 
     // Only for this task.
