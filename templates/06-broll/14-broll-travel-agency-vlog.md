@@ -66,4 +66,5 @@ Lay cutaways over the finished selfie video `{{BASE_VIDEO}}`, in which `{{SPEAKE
 - Every cutaway traced to a file in `trip/`; every recognizable traveler to `trip/consents.txt`.
 - Price, dates and inclusions compared with `facts.md` and on the face.
 - Every cut between words; the coverage sum inside 40–50 %, or the reason stated; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, place, file, and the coverage in %.

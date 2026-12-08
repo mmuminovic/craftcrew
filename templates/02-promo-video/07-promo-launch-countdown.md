@@ -73,4 +73,5 @@ The frames add up to 240 (60 + 120 + 60).
 - The three first frames side by side: same language, visibly different.
 - Date and time compared with the user's words; no fallback font; text readable at phone size.
 - Measured loudness and true peak of each bounce.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: teaser, file, frames, what is revealed, poster, loudness.

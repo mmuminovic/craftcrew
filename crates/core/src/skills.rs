@@ -2655,6 +2655,33 @@ mod tests {
         assert!(check_phases(&empty_cell).is_err());
     }
 
+    /// A skill that gives a loudness target has a checklist, and the checklist names the step
+    /// that reads the loudness of a finished file: the hub's `media_run` with the media tools
+    /// `probe` and `check`. No app measures an exported file.
+    #[test]
+    fn a_skill_with_a_loudness_target_names_the_media_check() {
+        let mut named = 0;
+        for (name, files) in BUILTIN {
+            let Some((_, body)) = files.iter().find(|(path, _)| *path == "SKILL.md") else { continue };
+            if !body.contains("LUFS") {
+                continue;
+            }
+            // The checklist: `## Checklist`, `## Check before you deliver`, `## 5. Check`.
+            let checklist = body
+                .split("\n## ")
+                .find(|section| {
+                    let title = section.lines().next().unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ');
+                    title == "Checklist" || title == "Check" || title == "Check before you deliver"
+                })
+                .unwrap_or_else(|| panic!("{name} gives a loudness target and has no checklist"));
+            for word in ["`media_run`", "`probe`", "`check`"] {
+                assert!(checklist.contains(word), "{name}: the checklist does not name {word}");
+            }
+            named += 1;
+        }
+        assert!(named >= 8, "{named} skills name the check");
+    }
+
     /// No built-in skill asks a command to wait: the hub follows an export or a render as a job,
     /// and a request that waits answers `timeout` at the channel's deadline while the work goes on.
     #[test]

@@ -69,4 +69,5 @@ Lay calm b-roll cutaways over the finished founder clip `{{BASE_VIDEO}}`, in whi
 - Numbers, values and the last sentence on the face (frames at each).
 - The coverage sum inside 25–35 %, or the reason stated; at least 1 s of face between cutaways.
 - Every cutaway fills its frame in both formats, nothing stretched or letterboxed; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, shot, source, and the coverage in % per format.

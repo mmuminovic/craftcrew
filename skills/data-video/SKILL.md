@@ -120,6 +120,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The source line is on screen; anything that only illustrates is labelled so.
 - [ ] The numbers were read back from the exported frames and compared with `data.md`.
 - [ ] The checklist of the skill `motion-direction` passes; no fallback font.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

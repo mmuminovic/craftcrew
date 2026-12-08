@@ -63,4 +63,5 @@ Compose a calm ambient bed in SoundCraft for the video of `{{PRODUCT}}` (`{{VIDE
 - Each bounce exactly its length; sound on the first frame; silence on the last; the reverse swell ending on the product shot's frame (markers against the video in an Edit window screenshot).
 - With a voice: no motif note under a spoken line (the clips' times against the cue sheet).
 - The bounce readings per version: integrated LUFS, true peak, peak; no clipping.
+- Every bounced or recorded sound file read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (length, sample rate, channels) and with the tool `check` (`platform: "custom"`, `lufs`: this brief's target, `content: true`), which reads the loudness and the true peak and finds silence and dropouts. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, length, tempo, key, file, LUFS, true peak, stems.

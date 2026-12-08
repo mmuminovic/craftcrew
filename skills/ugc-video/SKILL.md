@@ -195,6 +195,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The AI-content label and the paid-partnership disclosure the platform requires are noted
       for the upload (and on screen where required).
 - [ ] Exact length per cut; MP4 H.264, AAC, the voice clear and about −14 LUFS overall.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

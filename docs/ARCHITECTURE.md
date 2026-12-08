@@ -850,6 +850,15 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `media_run`; § Media tools: the media engine): a skill names those tools and their arguments,
   never a command line. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
+- **A measured value has a step that measures it.** No app reads the loudness, the codec or the
+  black frames of a finished file, so a checklist that asks for them names the media tools: one
+  `media_run` with `probe` (size, frame rate, length, codecs) and one with `check` (`platform`,
+  or `custom` with the job's own `lufs`, `tp`, `aspect`; `content: true` for black, frozen and
+  silent stretches), whose rows are PASS, WARN or FAIL. Tests hold the built-ins to it: a skill
+  that gives a loudness target names the three in its checklist, and so does the **Checks**
+  section of a template that exports a video or a sound file and speaks of loudness
+  (`skills::tests::a_skill_with_a_loudness_target_names_the_media_check`,
+  `templates::tests::a_builtin_that_asks_for_measured_sound_names_the_check`).
 - **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
@@ -1082,8 +1091,10 @@ turns the music down under the voice.
   has no key: ask the user to add it in Settings › Narrator, or use provider edge"). The agent gets
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
-  Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  Edge MP3 converted by the FFmpeg the dependency registry found, `ffmpeg -n -i <mp3> -vn -c:a
+  pcm_s16le -f wav <wav>`, on every system; without an FFmpeg, or when it fails, by the system
+  `afconvert -f WAVE -d LEI16` (macOS); when neither makes it, the `.mp3` stays and the answer
+  says so, with "with FFmpeg installed … it becomes a WAV" when there was none), `<name>.srt` (subtitles from the word timings,
   at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
   word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
   `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
@@ -1115,12 +1126,16 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
   links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
   and the folders given as material").
-- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
-  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
-  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
-  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
-  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
-  dependency registry (`craftcrew_core::deps`) replaces this lookup.
+- **The programs** come from the dependency registry (§ Media tools: the dependency registry):
+  `deps::find(d, DepId::Ffmpeg)` and the `ffprobe` that goes with it (`deps::ffprobe`). This
+  module looks nowhere itself, so what `craftcrew deps` shows is what it runs, and `ffprobe` is
+  found only beside an FFmpeg that can be used. Without one the answer is the registry's own
+  sentence and the way to install: "FFmpeg is not ready: <no ffmpeg was found in …>. Install it
+  in Settings › Media tools, or with `craftcrew deps install ffmpeg`, so CraftCrew can read videos
+  and sound"; an FFmpeg without its `ffprobe` gives "ffprobe was not found beside FFmpeg. …".
+  Tests give the testkit's stand-ins through `CRAFTCREW_FFMPEG` / `CRAFTCREW_FFPROBE`
+  (`fake_media::fake_ffmpeg` / `fake_ffprobe`, which answer the registry's `-version`, `-filters`
+  and `-encoders`), or a path that does not exist for "not installed".
 
 ## Speech to text
 
@@ -1307,8 +1322,8 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
 The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
 need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
 `craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
-the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (one lookup from
-before it is still to move over: `media_info`'s own, § Media info and posters). The daemon gives
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (`media.info` and
+`media.poster`, the narrator's MP3 → WAV and `transcribe` all ask it). The daemon gives
 `deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
 `deps::media_path(d)`, the `PATH` every media process is started with.
 
@@ -1467,8 +1482,8 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `rustix` (safe API). `Info.plist` via `plist`.
 - Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases,
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
-  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
-  system `afconvert` (MP3 → WAV).
+  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: MP3 → WAV by
+  FFmpeg when the dependency registry has one, else the system `afconvert` (macOS).
 - IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked for Windows only by building: `cargo xtask check-windows` (clippy for `x86_64-pc-windows-gnu`); nothing has run there. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
@@ -1546,7 +1561,8 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
-| Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
+| Voice preview | `afplay` | not there | "not supported on Windows" |
+| Narration as WAV (Edge sends MP3) | FFmpeg when installed, else `afconvert` | FFmpeg when installed, else it stays MP3 | FFmpeg when installed, else it stays MP3 |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
 | The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico`; it carries the CLI and starts its daemon itself. `craftcrew.exe` beside it is the CLI for a Command Prompt. `CraftCrew-windows-x64-setup.exe` (NSIS, `packaging/windows/installer.nsi`) installs both for the user only into `%LOCALAPPDATA%\Programs\CraftCrew`, puts that folder on the user's PATH, adds Start menu and desktop shortcuts and an uninstaller |
 | The daemon's console | the terminal's, until it detaches | same | none when the app runs it (a window program); every program it starts gets a console that is never shown (`CREATE_NO_WINDOW`, `craftcrew_proto::process::command`) |

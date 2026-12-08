@@ -54,4 +54,5 @@ Turn the long recording `{{SOURCE_VIDEO}}` about `{{TOPIC}}` into a watchable vi
 - `cut-list.md` matches the timeline; the lengths add up: source minus cuts equals the final, to the second.
 - Size, rate, codecs, loudness and true peak of the final against the delivery's row, measured.
 - With per-chapter files: their lengths sum to the master's; each starts on its chapter's first word.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: chapter, start, length, title; and the readings of the master.

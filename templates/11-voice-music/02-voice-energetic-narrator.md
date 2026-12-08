@@ -83,4 +83,5 @@ The windows (13.0 s), four airs of 0.4 s (1.6 s) and the tail (0.4 s) add up to 
 - Every fact and offer term found in `proof.txt`.
 - Captions match the spoken words in the real spelling; with `{{VIDEO}}`, legible in a frame at 360 px wide and clear of the bottom fifth of the 9:16 frame (the platform's controls).
 - With `{{VIDEO}}`: each version exactly 6.0 or 15.0 s; the timeline screenshots show no clip running into the next.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, line, words, budget, duration, window, rate, file.

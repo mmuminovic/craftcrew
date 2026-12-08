@@ -2710,7 +2710,8 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
         (None, _) => "not used yet".to_owned(),
     };
     let key = if n.elevenlabs_key_set { "✓ key set" } else { "no key (`craftcrew tts key set`)" };
-    let afconvert = if n.afconvert { "✓ found" } else { "✗ not found: Edge narration stays MP3" };
+    let afconvert =
+        if n.afconvert { "✓ found" } else { "✗ not found: Edge narration becomes a WAV only with FFmpeg (Media tools), otherwise it stays MP3" };
     let afplay = if n.afplay { "✓ found" } else { "✗ not found: voice previews cannot play" };
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }

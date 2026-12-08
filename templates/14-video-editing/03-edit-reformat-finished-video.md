@@ -50,4 +50,5 @@ Deliver the finished video `{{SOURCE_VIDEO}}` in the formats `{{FORMATS}}`: ever
 - The sound of each final the same as the source's: the same length and the same loudness within 0.5 LU.
 - A frame from the middle of every shot in every format: the subject whole, no black bars that were not planned, no text cut off.
 - Titles and captions inside the safe area of each format.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, file, size, rate, length, loudness, how it was made.

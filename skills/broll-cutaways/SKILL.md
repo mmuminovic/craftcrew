@@ -143,6 +143,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       speaker), matches the base's color, nothing stretched or looped.
 - [ ] People in cutaways are the base's person or nobody; stock has its license in `SOURCES.md`.
 - [ ] Captions (if any) above the cutaways, matching the words, in the planned font.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

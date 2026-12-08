@@ -101,4 +101,5 @@ Ask for two to three takes of each; the takes go to `elements/` as named in `pro
 - No splash, droplet or fruit with an odd shape or fake lettering (every element take looked at zoomed in); no stand-in left in a final.
 - Every fact found in `proof.txt`; text legible at phone size (a 9:16 frame rendered 360 px wide).
 - Measured loudness and true peak of the mix; every downloaded sound with its source and license.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, measured peaks, whoosh offsets, loudness.

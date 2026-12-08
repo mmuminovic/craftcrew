@@ -52,3 +52,4 @@ Animate the logo of `{{BRAND}}` as a sting of `{{STING_LENGTH}}`, in EffectCraft
 - The alpha version over a bright and a dark still: no ground and no fringe.
 - The Lottie file imported again: the same frame of both compared, the differences listed.
 - The sound measured: about −14 LUFS, true peak at most −1 dBTP, ending with the picture.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

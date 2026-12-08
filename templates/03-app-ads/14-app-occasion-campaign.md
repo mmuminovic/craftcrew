@@ -70,3 +70,4 @@ The parts add up to 12 s (3 + 6 + 3) and 360 frames; every cut falls on a beat o
 - Every feature shown is in a recording; any readable time or date is labelled as an example.
 - No generated or imitated script, calligraphy or sacred symbol in any frame (frames every 10 frames, zoomed in); no fallback font or missing letter.
 - Text legible at phone size (a frame rendered 360 px wide); the mix around −14 LUFS.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

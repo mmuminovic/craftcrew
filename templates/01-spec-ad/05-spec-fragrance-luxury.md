@@ -108,4 +108,5 @@ Flowing silk fabric in {{PRIMARY_COLOR}} filling the frame, soft folds catching 
 - The swell ends on f440; no voice between f420 and f460; each voice line inside its station.
 - Measured loudness and true peak of the mix; text legible at phone size (a frame rendered 360 px wide).
 - Every element in the finals is a take from `elements/` or the user's photo; no stand-in left.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, measured peak, swell offset, loudness.

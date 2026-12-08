@@ -197,6 +197,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The picture runs to the end of the sound; the last 0.4 s is not black.
 - [ ] Captions match the words (skill `captions`); the planned fonts, no fallback
       (`graphics.fonts.used`).
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

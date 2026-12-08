@@ -98,3 +98,4 @@ With no fact in `proof.txt` the proof section goes to the product. The price sta
 - Every on-screen fact found on the proof sheet; every link has a row in the UTM table.
 - Every prompt in `prompts.md` names the packshot as its reference and appears in `handoff.md` with its `assets/takes/` folder.
 - Every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

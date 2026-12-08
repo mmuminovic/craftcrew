@@ -89,4 +89,5 @@ At the default 120 BPM and 30 fps; at another tempo, keep the bars and recompute
 - Every whoosh peaks within 2 frames of its cut (listed in `cue-sheet.md`).
 - The bounce readings per version: integrated LUFS, true peak, peak; no clipping.
 - With a voice: the voice muted in the music bounces, ducking visible in the automation.
+- Every bounced or recorded sound file read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (length, sample rate, channels) and with the tool `check` (`platform: "custom"`, `lufs`: this brief's target, `content: true`), which reads the loudness and the true peak and finds silence and dropouts. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, length, tempo, file, LUFS, true peak, stems.

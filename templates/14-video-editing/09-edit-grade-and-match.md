@@ -50,4 +50,5 @@ Grade `{{SOURCE_VIDEO}}` in FilmCraft so it looks like one film: each shot corre
 - The final's length, size, rate and sound equal the source's, measured.
 - The frame from the exported file against the frame from the app: the same, or the difference explained with the file's color tags.
 - Before and after of every shot in `frames/`, same time, same size.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: shot, what was wrong, what was done, black, white, face level.
