@@ -18,6 +18,10 @@ new output lacks a field a hand-written fixture uses, the test says so.
 
 ## Folders
 
+`<cwd>` in a fixture is the folder the run happens in: `fake-agent` fills it in when it prints
+the fixture, so a fixture can name a file of the task's folder by its whole path, as the real
+CLIs do.
+
 - `real/` — the real output for the prompt "Reply only: OK", in a temporary folder, read-only,
   without MCP servers:
   - `claude -p --output-format stream-json --verbose --permission-mode plan --strict-mcp-config --mcp-config '{"mcpServers":{}}'`
@@ -34,6 +38,12 @@ new output lacks a field a hand-written fixture uses, the test says so.
     `user` with `tool_result`, `result/success` (`num_turns` 3);
   - `max-turns` — `tool_result` with `is_error`, `result/error_max_turns` (no `result`, with
     `errors: ["Reached maximum number of turns (2)"]`, as in 2.1.296);
+  - `write-file` — `tool_use` `Write` and `Edit` with their `tool_result`s, and a `Write` that
+    failed (`is_error`): the agent's own file tools, by hand after Claude Code's tool schema;
+  - `denied` — three refused tools (`tool_result` with `is_error` and "Claude requested
+    permissions to use Bash, but you haven't granted it yet.") and `result/success` with
+    `permission_denials: [{tool_name, tool_use_id, tool_input}]` (the real output has the field,
+    empty; its items are written by hand);
   - `limit` — `rate_limit_event` with `status: "rejected"`, a synthetic `assistant` message and
     `result/success` with `is_error: true`, `api_error_status: 429` and the text
     "You've hit your session limit · resets 5pm (Europe/Belgrade)".
@@ -43,6 +53,14 @@ new output lacks a field a hand-written fixture uses, the test says so.
   - `mcp-tools` — `reasoning`, `item.started` / `item.completed` for `mcp_tool_call` (`server`,
     `tool`, `arguments`, `result {content, structured_content}`, `error`, `status`), `agent_message`;
   - `error` — a failed `mcp_tool_call` (`status: "failed"`, `error.message`), `error`, `turn.failed`;
+  - `command` — `command_execution` items (`command`, `aggregated_output`, `exit_code`, `status`
+    `in_progress` / `completed` / `failed` / `declined`): one that worked, one that failed, one
+    that was refused;
+  - `file-change` — `file_change` items (`changes: [{path, kind: add|update|delete}]`, `status`),
+    one applied and one `failed`;
+  - `web-search` — a `web_search` item (`query`, `action`), empty when it starts.
+    These three are **written by hand** after Codex's `exec --json` item schema and the field
+    names in the codex-cli 0.171.0 binary; no real run with them was recorded;
   - `limit` — `error` and `turn.failed` with "You've hit your usage limit. … try again at Oct 14th,
     2026 3:05 PM.".
 - `gemini/` — `agy --output-format stream-json` (Antigravity CLI). **Assembled from the
@@ -62,6 +80,11 @@ new output lacks a field a hand-written fixture uses, the test says so.
     available");
   - `limit` — `result` `ERROR` with "You have exhausted your quota on this model. Your quota will
     reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
+  - `write-file` — `tool` steps of `write_to_file` and `replace_file_content` (`TargetFile`), one
+    failed: the tool and parameter names are the ones in the agy 1.5.25 binary, not from a run;
+  - `denied` — `result` with `denied_actions` (named in agy 1.5's changelog: "report them as
+    `denied_actions` in the JSON output"); the items `{tool_name, args, reason}` follow the
+    binary's `DeniedAction` type, not a real run.
   `agy` has been installed since (the `models/` files below are from agy 1.4.3), but what a run
   prints is still not recorded: `cargo xtask record-fixtures` does not do it yet. When it does,
   compare.
@@ -147,7 +170,7 @@ says `agy 1.2.4`; `agy -p …` or `agy --input-format stream-json …` runs a ta
 | `FAKE_WRITE_FILES` | `{"<path>": "<source>"}`: files the run "generates" before it answers. A path is taken from the folder the run started in (the task's folder) unless it is absolute; folders are made; `{run}` as above. A source is a file of `fixtures/media/` (`image.png`, `clip.mp4`, …), an absolute path to copy, or `text:<content>`. A file that cannot be written: exit 4 |
 | `FAKE_EXIT` | the exit code (default 0) |
 | `FAKE_STDERR` | text on stderr at the end |
-| `FAKE_ARGS_OUT` | appends a JSON line `{agent, argv, cwd, stdin, api_vars: {NAME: present}}` |
+| `FAKE_ARGS_OUT` | appends a JSON line `{agent, argv, cwd, stdin, images, tool_env, api_vars: {NAME: present}}` (`tool_env`: the values of `MCP_TOOL_TIMEOUT`, `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` and `MCP_TIMEOUT` it was started with); `images` are the pictures it was handed with the prompt: Codex's `--image` files as `{path, media_type, bytes}`, the image blocks of Claude's stream-json message as `{media_type, bytes, label}` (the text block before each), nothing for `agy`, which takes none |
 | `FAKE_MCP_CALLS` | `[{"tool", "arguments", "server"?}]`: starts the MCP server from `--mcp-config` (Claude) or `-c mcp_servers.<name>.command/args/env` (Codex), sends `initialize` and `tools/call`, then prints the matching `tool_use`/`tool_result` or `mcp_tool_call` events |
 | `FAKE_AGENT_LOG` | every call: `{agent, args, api_vars}` |
 | `FAKE_AGENT_VERSION` | the version for `--version` |

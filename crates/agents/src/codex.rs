@@ -6,13 +6,20 @@
 //!       [<the user's MCP servers off>]
 //!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
+//!       -c mcp_servers.craftcrew.tool_timeout_sec=3900
 //!       [-c features.plugins=false [-c skills.config=[{path="…/SKILL.md",enabled=false},…]]]
 //!       -c features.image_generation=false [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
+//!       (with pictures: `--image <file>` for each after the mode flags, new and resumed alike,
+//!       and the prompt ends with which file each one is)
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
 //!       <-c sandbox_mode=… | dangerous flag> <the same MCP, plugin and skill settings> [-m <model>]
 //!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! ```
 //!
+//! - `<mode flags>` are [`crate::permissions`]'s: the sandbox for the mode and, outside the
+//!   dangerous mode, the permission profile that keeps the run from CraftCrew's tokens and
+//!   settings (`-c permissions.craftcrew={…} -c default_permissions="craftcrew"`, with `-c
+//!   sandbox_mode=…` in place of `--sandbox …`), for a new and a resumed run alike.
 //! - **The user's own skills, plugins and MCP servers stay out** (`isolate_skills`,
 //!   `isolate_mcp`; both on by default), for a new and a resumed run alike, since a `-c` setting
 //!   holds for one process. Checked on codex-cli 0.171.0 with `codex debug prompt-input` and `codex
@@ -64,7 +71,17 @@
 //!   the runner to stop the process when there are more than `max_turns`.
 //!
 //! Parser: `thread.started` → `SessionStarted`; `agent_message` → `Text`; `mcp_tool_call` →
-//! `ToolCall` / `ToolResult` (+ `Screenshot` for the hub's `app_screenshot`); `turn.completed`
+//! `ToolCall` / `ToolResult` (+ `Screenshot` for the hub's `app_screenshot`). What Codex does
+//! outside the hub is said too: `command_execution` → `ToolCall` [`SHELL_TOOL`] `{command}` when
+//! it starts and `ToolResult` when it ends (`ok` only for `status: "completed"` with exit code 0;
+//! the summary is what it printed); `file_change` → `ToolCall` [`PATCH_TOOL`] `{path, changes}`,
+//! `ToolResult` and a `FileWritten` for every file it added or updated; `web_search` → `ToolCall`
+//! [`SEARCH_TOOL`] `{query}` and `ToolResult`. A command with `status: "declined"` was refused:
+//! the end of the turn names the refused calls in one `Error`
+//! ([`crate::adapter::refused_event`]) and stays `Done { ok: true }` when Codex finished.
+//! `todo_list`, `error` items and anything else are not events (they count as steps). The item
+//! shapes follow Codex's `exec --json` schema and the names in the codex-cli 0.171.0 binary; a
+//! real run with them was not recorded. `turn.completed`
 //! → `Usage` (`input_tokens` includes the cached ones; no context size) + `Done` with the last message; `error` / `turn.failed` → `LimitReached` when it is
 //! the usage limit ([`detect_limit`]), `Error` otherwise, and `turn.failed` → `Done { ok: false }`.
 
@@ -72,7 +89,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
 use crate::claude::{EXCHANGE_DIR, SCREENSHOT_TOOL, summarize};
@@ -82,6 +99,10 @@ use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
 /// Codex's live web search, for `exec` and `exec resume` alike (codex-cli 0.163.0).
 pub const WEB_SEARCH: &str = "web_search=\"live\"";
+
+/// The key of an MCP server's settings for how long one tool call may take, in seconds (60 when
+/// left out: "Override the default 60s per-tool timeout for an MCP server").
+pub const TOOL_TIMEOUT_KEY: &str = "tool_timeout_sec";
 
 /// The CraftCrew hub's name among Codex's MCP servers: never turned off.
 pub const HUB_SERVER: &str = "craftcrew";
@@ -136,6 +157,11 @@ impl AgentAdapter for CodexAdapter {
             }
         }
         args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
+        // The pictures of the prompt, one flag each (`--image` takes every word after it, and
+        // what follows here is always a flag).
+        for image in &opts.images {
+            args.extend(["--image".to_owned(), image.file.display().to_string()]);
+        }
         // Live web search (references, templates, stock pictures; files are saved with the hub's
         // `fetch_file`). A setting rather than `--search`, which `exec resume` does not take.
         args.extend(["-c".to_owned(), WEB_SEARCH.to_owned()]);
@@ -149,6 +175,8 @@ impl AgentAdapter for CodexAdapter {
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.args=[{}]", list.join(","))]);
             let vars: Vec<String> = HUB_ENV_VARS.iter().map(|v| toml_string(v)).collect();
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.env_vars=[{}]", vars.join(","))]);
+            // Codex gives up on a tool after 60 s unless told; the hub follows an export for an hour.
+            args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.{TOOL_TIMEOUT_KEY}={}", opts.mcp_tool_deadline.as_secs())]);
         }
         // The user's plugins and skills off; the CLI's own skills and the folder's stay.
         if opts.isolate_skills {
@@ -169,10 +197,13 @@ impl AgentAdapter for CodexAdapter {
             args.extend(["--output-schema".to_owned(), schema.display().to_string()]);
         }
         args.push("-".to_owned());
-        let prompt = match (&opts.instructions, is_resume) {
+        let mut prompt = match (&opts.instructions, is_resume) {
             (Some(instructions), false) => format!("{}\n\n---\n\n{}", instructions.trim_end(), opts.prompt),
             _ => opts.prompt.clone(),
         };
+        if !opts.images.is_empty() {
+            prompt.push_str(&format!("\n\n---\n{}", crate::adapter::pictures_note(&opts.images, "attached")));
+        }
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("codex")), args, stdin: Some(prompt) }
     }
 
@@ -198,6 +229,10 @@ pub struct ImageRun {
     pub user_skills: Vec<PathBuf>,
     /// The user's own MCP servers, turned off for the run as for a task ([`user_extras`]).
     pub user_mcp_servers: Vec<String>,
+    /// What the run may neither read nor write, as for a task: `~/.craftcrew/tokens`.
+    pub secret_dirs: Vec<PathBuf>,
+    /// The same for single files: `~/.craftcrew/config.toml`.
+    pub secret_files: Vec<PathBuf>,
 }
 
 /// The command for one picture:
@@ -208,11 +243,21 @@ pub struct ImageRun {
 ///       -c features.plugins=false [-c skills.config=[…]] -c features.image_generation=true -
 /// ```
 ///
+/// (With [`ImageRun::secret_dirs`] or [`ImageRun::secret_files`], as the daemon always gives
+/// them: `-c sandbox_mode="workspace-write" -c permissions.craftcrew={extends=":workspace",
+/// filesystem={"<tokens>"="deny","<config.toml>"="deny"}} -c default_permissions="craftcrew"` in
+/// place of `--sandbox workspace-write`, as for a task: the same sandbox, with CraftCrew's secrets
+/// out of reach.)
+///
 /// It is a task's own command ([`CodexAdapter::build_command`], Standard mode) without the hub,
 /// the exchange folder and the web search, and with the image tool on instead of off. That is
 /// the command a real run made a picture with (codex-cli 0.171.0 on a ChatGPT plan, docs/SMOKE.md,
-/// 2026-12-08): 23 s, exit 0, nothing asked. So nothing in it is a guess but these two:
+/// 2026-12-08): 23 s, exit 0, nothing asked. So nothing in it is a guess but these three:
 ///
+/// - The permission profile in place of `--sandbox workspace-write`: the real run was made with
+///   the flag. `codex debug prompt-input` and `codex sandbox` of 0.171.0 show the profile to be
+///   the workspace sandbox with the two bans added (`crate::permissions`), and Codex saves the
+///   picture itself, outside any sandbox; no real run has made a picture with it yet.
 /// - `-i` for a reference (the CLI's own option for attaching pictures; Codex's `imagegen` skill
 ///   says its tool takes pictures "visible in the conversation" as references): no real run with
 ///   a reference has been made.
@@ -238,7 +283,12 @@ pub fn image_command(run: &ImageRun) -> CommandSpec {
     }
     args.extend(["--json", "--skip-git-repo-check", "-C"].map(str::to_owned));
     args.push(run.cwd.display().to_string());
-    args.extend(["--sandbox", "workspace-write"].map(str::to_owned));
+    // The task's own Standard mode: the workspace sandbox, and CraftCrew's secrets out of reach
+    // (with secrets named: `-c sandbox_mode=…` and Codex's permission profile, see
+    // `crate::permissions`).
+    let mut permissions = PermissionArgsOpts::new(&run.cwd, false);
+    permissions.protected = crate::permissions::Protected { read_only: &[], secret_dirs: &run.secret_dirs, secret_files: &run.secret_files };
+    args.extend(crate::permissions::codex_image_run_args(&permissions));
     args.extend(mcp_off_args(&run.user_mcp_servers));
     args.extend(["-c".to_owned(), PLUGINS_OFF.to_owned()]);
     let own: Vec<PathBuf> = run.user_skills.iter().filter(|file| !is_system_skill(file)).cloned().collect();
@@ -339,7 +389,7 @@ pub fn image_output(stdout: &str, codex_home: &Path, home: Option<&Path>) -> Ima
 }
 
 /// A TOML basic string: a JSON string is one (`"`, `\\`, `\n`, `\uXXXX` escapes).
-fn toml_string(s: &str) -> String {
+pub(crate) fn toml_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace(['"', '\\'], "")))
 }
 
@@ -442,6 +492,12 @@ fn skill_files(dir: &Path, skip: Option<&str>, depth: usize, found: &mut Vec<Pat
     }
 }
 
+/// What Codex's own work outside the hub is called in the events: a shell command
+/// (`command_execution`), a patch to files (`file_change`) and a web search (`web_search`).
+pub const SHELL_TOOL: &str = "shell";
+pub const PATCH_TOOL: &str = "apply_patch";
+pub const SEARCH_TOOL: &str = "web_search";
+
 /// `codex exec --json` → events.
 #[derive(Debug, Default)]
 pub struct CodexParser {
@@ -449,6 +505,8 @@ pub struct CodexParser {
     /// Finished items that count as steps.
     steps: u32,
     started: HashSet<String>,
+    /// The tool of each call that was refused (`status: "declined"`), said when the turn ends.
+    refused: Vec<String>,
     last_message: Option<String>,
     last_error: Option<String>,
     turns: u32,
@@ -464,14 +522,72 @@ impl CodexParser {
         format!("mcp__{}__{}", item["server"].as_str().unwrap_or("?"), item["tool"].as_str().unwrap_or("?"))
     }
 
+    /// The call a `command_execution` item is: `shell {command}`.
+    fn shell_call(item: &Value) -> AgentEvent {
+        AgentEvent::ToolCall { name: SHELL_TOOL.to_owned(), input: json!({"command": item["command"].as_str().unwrap_or_default()}) }
+    }
+
     fn item_started(&mut self, item: &Value) -> Vec<AgentEvent> {
-        if item["type"] != "mcp_tool_call" {
-            return Vec::new();
-        }
+        // A patch and a search say what they are only when they finish.
+        let call = match item["type"].as_str() {
+            Some("mcp_tool_call") => AgentEvent::ToolCall { name: Self::tool_name(item), input: item["arguments"].clone() },
+            Some("command_execution") => Self::shell_call(item),
+            _ => return Vec::new(),
+        };
         if let Some(id) = item["id"].as_str() {
             self.started.insert(id.to_owned());
         }
-        vec![AgentEvent::ToolCall { name: Self::tool_name(item), input: item["arguments"].clone() }]
+        vec![call]
+    }
+
+    /// A finished shell command: `{command, aggregated_output, exit_code, status}` with `status`
+    /// `completed`, `failed` or `declined` (refused by the approval policy).
+    fn command_finished(&mut self, item: &Value) -> Vec<AgentEvent> {
+        let mut events = Vec::new();
+        if !self.started.remove(item["id"].as_str().unwrap_or_default()) {
+            events.push(Self::shell_call(item));
+        }
+        let output = item["aggregated_output"].as_str().unwrap_or_default();
+        let code = item["exit_code"].as_i64();
+        let (ok, summary) = match item["status"].as_str() {
+            Some("declined") => {
+                self.refused.push(SHELL_TOOL.to_owned());
+                (false, "refused by the permission mode".to_owned())
+            }
+            status => {
+                let ok = status == Some("completed") && code.is_none_or(|c| c == 0);
+                let said = summarize(output);
+                (ok, if said.is_empty() && !ok { code.map_or_else(|| "failed".to_owned(), |c| format!("exit code {c}")) } else { said })
+            }
+        };
+        events.push(AgentEvent::ToolResult { name: Some(SHELL_TOOL.to_owned()), ok, summary });
+        events
+    }
+
+    /// A finished patch: `{changes: [{path, kind: add|update|delete}], status}`. Every file it
+    /// added or updated is a written file.
+    fn files_changed(item: &Value) -> Vec<AgentEvent> {
+        let changes: Vec<(&str, &str)> = item["changes"]
+            .as_array()
+            .map(|c| c.iter().filter_map(|c| Some((c["path"].as_str()?, c["kind"].as_str().unwrap_or("update")))).collect())
+            .unwrap_or_default();
+        let ok = item["status"] == "completed";
+        let mut input = json!({"changes": item["changes"]});
+        if let Some((path, _)) = changes.first() {
+            input["path"] = json!(path);
+        }
+        // The result names the files; their whole paths are in the call.
+        let file = |path: &str| Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
+        let said: Vec<String> = changes.iter().map(|(path, kind)| format!("{kind} {}", file(path))).collect();
+        let summary = if ok { said.join(", ") } else { format!("the patch was not applied: {}", said.join(", ")) };
+        let mut events = vec![
+            AgentEvent::ToolCall { name: PATCH_TOOL.to_owned(), input },
+            AgentEvent::ToolResult { name: Some(PATCH_TOOL.to_owned()), ok, summary: summarize(&summary) },
+        ];
+        if ok {
+            events.extend(changes.iter().filter(|(_, kind)| *kind != "delete").map(|(path, _)| AgentEvent::FileWritten { path: (*path).to_owned() }));
+        }
+        events
     }
 
     fn item_completed(&mut self, item: &Value) -> Vec<AgentEvent> {
@@ -500,6 +616,16 @@ impl CodexParser {
                     events.extend(screenshot(&item["arguments"], &text));
                 }
                 events
+            }
+            "command_execution" => self.command_finished(item),
+            "file_change" => Self::files_changed(item),
+            "web_search" => {
+                let name = SEARCH_TOOL.to_owned();
+                let input = json!({"query": item["query"].as_str().unwrap_or_default()});
+                vec![
+                    AgentEvent::ToolCall { name: name.clone(), input },
+                    AgentEvent::ToolResult { name: Some(name), ok: true, summary: String::new() },
+                ]
             }
             _ => Vec::new(),
         };
@@ -546,7 +672,8 @@ impl LineParser for CodexParser {
             Some("turn.completed") => {
                 self.turns += 1;
                 let usage = &v["usage"];
-                vec![
+                let mut events: Vec<AgentEvent> = crate::adapter::refused_event(&std::mem::take(&mut self.refused)).into_iter().collect();
+                events.extend([
                     AgentEvent::Usage {
                         input_tokens: usage["input_tokens"].as_u64(),
                         output_tokens: usage["output_tokens"].as_u64(),
@@ -557,12 +684,14 @@ impl LineParser for CodexParser {
                         context_tokens: None,
                     },
                     AgentEvent::Done { ok: true, final_text: self.last_message.clone() },
-                ]
+                ]);
+                events
             }
             Some("error") => self.failure(v["message"].as_str().unwrap_or("error")),
             Some("turn.failed") => {
                 let message = v["error"]["message"].as_str().unwrap_or("Codex did not finish the task").to_owned();
-                let mut events = self.failure(&message);
+                let mut events: Vec<AgentEvent> = crate::adapter::refused_event(&std::mem::take(&mut self.refused)).into_iter().collect();
+                events.extend(self.failure(&message));
                 events.push(AgentEvent::Done { ok: false, final_text: Some(message) });
                 events
             }
@@ -653,7 +782,7 @@ mod tests {
                 [r#"mcp_servers={"chrome.devtools"={enabled=false}}"#, "mcp_servers.node_repl.enabled=false", "mcp_servers.rea.enabled=false"],
                 "resume={resume:?}"
             );
-            assert_eq!(hub(&args), 3, "the hub's own settings follow");
+            assert_eq!(hub(&args), 4, "the hub's own settings follow");
             assert_eq!(args.last().map(String::as_str), Some("-"), "the prompt still comes on stdin");
             assert_eq!(args.iter().any(|a| a == "resume"), resume.is_some());
 
@@ -661,13 +790,13 @@ mod tests {
             (o.isolate_skills, o.isolate_mcp) = (true, false);
             let args = CodexAdapter.build_command(&o).args;
             assert_eq!((settings(&args, "features.plugins").len(), settings(&args, "skills.").len()), (1, 1));
-            assert_eq!(settings(&args, "mcp_servers").len(), 3, "only the hub: {args:?}");
+            assert_eq!(settings(&args, "mcp_servers").len(), 4, "only the hub: {args:?}");
 
             // Only the servers switch.
             (o.isolate_skills, o.isolate_mcp) = (false, true);
             let args = CodexAdapter.build_command(&o).args;
             assert!(settings(&args, "features.plugins").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
-            assert_eq!(settings(&args, "mcp_servers").len(), 6);
+            assert_eq!(settings(&args, "mcp_servers").len(), 7, "three of the user's off, four of the hub");
 
             // Isolation off: not one of the flags, whatever the user has.
             (o.isolate_skills, o.isolate_mcp) = (false, false);
@@ -764,6 +893,8 @@ mod tests {
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-c",
+                "mcp_servers.craftcrew.tool_timeout_sec=3900",
+                "-c",
                 "features.plugins=false",
                 "-c",
                 "features.image_generation=false",
@@ -801,6 +932,8 @@ mod tests {
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-c",
+                "mcp_servers.craftcrew.tool_timeout_sec=3900",
+                "-c",
                 "features.plugins=false",
                 "-c",
                 "features.image_generation=false",
@@ -812,6 +945,53 @@ mod tests {
         assert_eq!(spec.stdin.as_deref(), Some("Draw a logo"), "the session keeps the instructions");
         o.permission = PermissionMode::Dangerous;
         assert!(CodexAdapter.build_command(&o).args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+    }
+
+    /// Items as the stream may also give them: a command that was never announced, one that
+    /// failed without printing, a patch without changes, an item of a kind not known here.
+    #[test]
+    fn commands_patches_and_searches_at_the_edges() {
+        let mut p = CodexParser::new(None);
+        let done = |p: &mut CodexParser, item: Value| p.parse_line(&json!({"type": "item.completed", "item": item}).to_string());
+        assert_eq!(
+            done(
+                &mut p,
+                json!({"id": "a", "type": "command_execution", "command": "false", "aggregated_output": "", "exit_code": 2, "status": "failed"})
+            ),
+            [
+                AgentEvent::ToolCall { name: "shell".into(), input: json!({"command": "false"}) },
+                AgentEvent::ToolResult { name: Some("shell".into()), ok: false, summary: "exit code 2".into() },
+            ]
+        );
+        // `completed` with an exit code that is not 0 is not a success either.
+        let events = done(
+            &mut p,
+            json!({"id": "b", "type": "command_execution", "command": "grep x", "aggregated_output": "", "exit_code": 1, "status": "completed"}),
+        );
+        assert_eq!(events.last(), Some(&AgentEvent::ToolResult { name: Some("shell".into()), ok: false, summary: "exit code 1".into() }));
+        assert_eq!(
+            done(&mut p, json!({"id": "c", "type": "file_change", "status": "completed"})),
+            [
+                AgentEvent::ToolCall { name: "apply_patch".into(), input: json!({"changes": null}) },
+                AgentEvent::ToolResult { name: Some("apply_patch".into()), ok: true, summary: String::new() },
+            ]
+        );
+        assert!(done(&mut p, json!({"id": "d", "type": "todo_list", "items": [{"text": "x", "completed": false}]})).is_empty());
+        // Nothing was refused: the turn ends with its usage and nothing before it.
+        let end = p.parse_line(r#"{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}"#);
+        assert!(matches!(end[..], [AgentEvent::Usage { turns: Some(4), .. }, AgentEvent::Done { ok: true, .. }]), "{end:?}");
+
+        // Refused commands are named when the turn fails too, and only once.
+        let mut p = CodexParser::new(None);
+        for id in ["a", "b"] {
+            done(
+                &mut p,
+                json!({"id": id, "type": "command_execution", "command": "rm -rf x", "aggregated_output": "", "exit_code": null, "status": "declined"}),
+            );
+        }
+        let end = p.parse_line(r#"{"type":"turn.failed","error":{"message":"stopped"}}"#);
+        assert_eq!(end.first(), Some(&AgentEvent::Error { message: "2 tool calls were refused by the permission mode: shell (2)".into() }));
+        assert!(matches!(end.last(), Some(AgentEvent::Done { ok: false, .. })));
     }
 
     /// A task's own run never has Codex's image tool (new, resumed, in every permission mode, with

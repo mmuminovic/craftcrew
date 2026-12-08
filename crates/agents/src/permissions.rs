@@ -7,6 +7,9 @@
 //! | `auto` | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` | `--approve-for-me` (workspace-write sandbox; refuses `--sandbox` beside it) | `-c sandbox_mode="workspace-write" -c approvals_reviewer="auto_review"` | `--mode auto` |
 //! | `dangerous` | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
 //!
+//! (Codex with secrets to keep: `-c sandbox_mode="…"` in place of `--sandbox …`, and its profile
+//! after the mode's settings; see below.)
+//!
 //! `<deny>` is what the run is kept away from ([`Protected`]), as Claude's rules, where a deny
 //! wins over every allow and over the mode:
 //!
@@ -21,9 +24,39 @@
 //!   default permission mode is). Claude applies `Read` rules to `Grep` and `Glob` too.
 //!
 //! The dangerous mode gets none of them, for any agent: it is the user's "no limits". Gemini gets
-//! the same as rules in its workspace settings ([`crate::gemini::workspace_settings_for`]). Codex
-//! has no such rules: its sandbox writes only in its working folder and `--add-dir`s (the material
-//! is never one), and reads everywhere, the tokens included.
+//! the same as rules in its workspace settings ([`crate::gemini::workspace_settings_for`]).
+//!
+//! Codex gets the secrets as a permission profile of its own ([`codex_profile_args`]), for a new
+//! and a resumed run alike, after the mode's own settings:
+//!
+//! ```text
+//! -c permissions.craftcrew={extends=":workspace",filesystem={"<tokens>"="deny","<config.toml>"="deny","<exchange>"="write"}}
+//! -c default_permissions="craftcrew"
+//! ```
+//!
+//! - `"deny"` is "neither read nor written, with everything under it", and it cannot be asked
+//!   away (Codex shows the model the entry as `escalatable="false"`), so the automatic review of
+//!   the Auto mode does not lift it. The profile extends Codex's own `:workspace` (`:read-only`
+//!   in the Read mode), which is what `sandbox_mode` gives: the working folder, the temporary
+//!   folders and nothing else to write in, everything else to read. The folders `--add-dir` names
+//!   are written into it too, since `exec resume` has no `--add-dir`.
+//! - A profile and `--sandbox` do not go together: with the flag Codex takes its older sandbox
+//!   settings and leaves the profile out without a word. So a run with secrets to keep gets
+//!   `-c sandbox_mode="…"` in place of `--sandbox …` (the form `exec resume` always had): a
+//!   `default_permissions` among the `-c` settings wins over every `sandbox_mode` that is not the
+//!   flag, the user's own in `~/.codex/config.toml` included, and a Codex from before profiles
+//!   ignores the two keys it does not know and still has its sandbox. `--approve-for-me` stays:
+//!   it is three `-c` settings itself (`approvals_reviewer`, `approval_policy`, `sandbox_mode`).
+//!   Read in Codex's source for 0.162.1 and 0.171.0 (`resolve_permission_config`,
+//!   `take_auto_review_config_overrides`), and seen on the installed 0.171.0 without a prompt:
+//!   `codex <these settings> debug prompt-input` lists the two `deny` entries, and under `codex
+//!   <these settings> sandbox -- cat <token>` the read fails ("Operation not permitted") while
+//!   the working folder is still written (`tests/codex.rs`).
+//! - The ban holds for what Codex runs in its sandbox, which is how it reads a file at all (it
+//!   has no reading tool of its own). The material needs no rule: it is never a folder Codex
+//!   may write in.
+//! - A path that is not absolute is left out (Codex stops for one: "must be absolute"); a path
+//!   that does not exist does no harm; a link and where it leads are the same to Codex.
 //!
 //! `agy` (flags checked with `agy --help` of agy 1.4.3, which offers `--mode accept-edits|auto|plan`;
 //! no task has run on the real CLI yet): `--mode plan` investigates with read-only tools,
@@ -100,19 +133,23 @@ pub struct PermissionArgsOpts<'a> {
     pub is_resume: bool,
     /// The folder the agent works in (the task's or session's); `None`: not known.
     pub cwd: Option<&'a Path>,
-    /// What gets a deny rule outside the dangerous mode (Claude; Gemini's are in its settings).
+    /// What gets a deny rule outside the dangerous mode (Claude, Codex; Gemini's are in its
+    /// settings).
     pub protected: Protected<'a>,
+    /// More folders the run may write in besides the one it works in and the exchange folder
+    /// (what Codex gets as `--add-dir`); they go in Codex's permission profile too.
+    pub writable: &'a [PathBuf],
 }
 
 impl<'a> PermissionArgsOpts<'a> {
     /// Nothing protected: only the mode's own flags.
     pub fn new(workspace_dir: &'a Path, is_resume: bool) -> Self {
-        Self { workspace_dir, is_resume, cwd: None, protected: Protected::default() }
+        Self { workspace_dir, is_resume, cwd: None, protected: Protected::default(), writable: &[] }
     }
 
     /// For the run `opts` describes.
     pub fn of(opts: &'a AgentRunOptions, is_resume: bool) -> Self {
-        Self { workspace_dir: &opts.workspace_dir, is_resume, cwd: Some(&opts.cwd), protected: Protected::of(opts) }
+        Self { workspace_dir: &opts.workspace_dir, is_resume, cwd: Some(&opts.cwd), protected: Protected::of(opts), writable: &opts.extra_dirs }
     }
 }
 
@@ -135,20 +172,85 @@ pub fn write_denied<'a>(read_only: &'a [PathBuf], working: &[&Path]) -> Vec<&'a 
 pub fn permission_args(agent: AgentKind, mode: PermissionMode, opts: &PermissionArgsOpts<'_>) -> Vec<String> {
     match agent {
         AgentKind::Claude => claude_args(mode, opts),
-        AgentKind::Codex if mode == PermissionMode::Dangerous => vec!["--dangerously-bypass-approvals-and-sandbox".into()],
-        AgentKind::Codex if opts.is_resume => {
-            let mut args = vec!["-c".into(), format!("sandbox_mode=\"{}\"", codex_sandbox(mode))];
-            if mode == PermissionMode::Auto {
-                args.extend(["-c".into(), "approvals_reviewer=\"auto_review\"".into()]);
-            }
-            args
-        }
-        // `--approve-for-me` brings the workspace-write sandbox itself and refuses `--sandbox`
-        // beside it ("cannot be used with", codex-cli 0.162.1).
-        AgentKind::Codex if mode == PermissionMode::Auto => vec!["--approve-for-me".into()],
-        AgentKind::Codex => vec!["--sandbox".into(), codex_sandbox(mode).into()],
+        AgentKind::Codex => codex_args(mode, opts),
         AgentKind::Gemini => gemini_args(mode),
     }
+}
+
+/// Codex's flags and settings for `mode`: the mode's own, then the profile that keeps it from the
+/// secrets ([`codex_profile_args`]; none in the dangerous mode, and none when nothing is named).
+fn codex_args(mode: PermissionMode, opts: &PermissionArgsOpts<'_>) -> Vec<String> {
+    if mode == PermissionMode::Dangerous {
+        return vec!["--dangerously-bypass-approvals-and-sandbox".into()];
+    }
+    let exchange = opts.workspace_dir.join(crate::claude::EXCHANGE_DIR);
+    let writable: Vec<&Path> = match mode {
+        PermissionMode::Read => Vec::new(),
+        _ => std::iter::once(exchange.as_path()).chain(opts.writable.iter().map(PathBuf::as_path)).collect(),
+    };
+    let profile = codex_profile_args(codex_sandbox(mode), &writable, &opts.protected);
+    let setting = || vec!["-c".to_owned(), format!("sandbox_mode=\"{}\"", codex_sandbox(mode))];
+    let mut args = match mode {
+        PermissionMode::Auto if opts.is_resume => [setting(), vec!["-c".into(), "approvals_reviewer=\"auto_review\"".into()]].concat(),
+        // `--approve-for-me` brings the workspace-write sandbox itself and refuses `--sandbox`
+        // beside it ("cannot be used with", codex-cli 0.162.1). It is `-c` settings of Codex's
+        // own, so the profile still counts.
+        PermissionMode::Auto => vec!["--approve-for-me".into()],
+        // `exec resume` has no `--sandbox`; with the flag a profile would not count.
+        _ if opts.is_resume || !profile.is_empty() => setting(),
+        _ => vec!["--sandbox".into(), codex_sandbox(mode).into()],
+    };
+    args.extend(profile);
+    args
+}
+
+/// Codex's sandbox settings for the run that makes a picture ([`crate::codex::image_command`]):
+/// the standard mode's, with only its own folder to write in.
+pub(crate) fn codex_image_run_args(opts: &PermissionArgsOpts<'_>) -> Vec<String> {
+    let profile = codex_profile_args(codex_sandbox(PermissionMode::Standard), &[], &opts.protected);
+    if profile.is_empty() {
+        return vec!["--sandbox".into(), codex_sandbox(PermissionMode::Standard).into()];
+    }
+    [vec!["-c".to_owned(), format!("sandbox_mode=\"{}\"", codex_sandbox(PermissionMode::Standard))], profile].concat()
+}
+
+/// The name of the permission profile CraftCrew gives a Codex run.
+pub const CODEX_PROFILE: &str = "craftcrew";
+
+/// Codex's settings that keep a run from CraftCrew's secrets: a permission profile on top of
+/// Codex's own for `sandbox` (`"read-only"` or `"workspace-write"`) with `writable` to write in and
+/// `"deny"` (neither read nor written) for each secret folder and file of `protected`, and the
+/// setting that selects it. Nothing when no secret is named. A run that gets these must not get
+/// `--sandbox` (see the module).
+pub fn codex_profile_args(sandbox: &str, writable: &[&Path], protected: &Protected<'_>) -> Vec<String> {
+    let absolute = |path: &Path| {
+        if !path.is_absolute() {
+            log::warn!("{} is not an absolute path: Codex's permission profile leaves it out", path.display());
+        }
+        path.is_absolute()
+    };
+    let secrets: Vec<&Path> =
+        protected.secret_dirs.iter().chain(protected.secret_files).map(PathBuf::as_path).filter(|path| absolute(path)).collect();
+    if secrets.is_empty() {
+        return Vec::new();
+    }
+    let parent = if sandbox == "read-only" { ":read-only" } else { ":workspace" };
+    // A TOML table takes a key once: a path named twice is written once (a secret stays one).
+    let mut entries: Vec<(String, &str)> = Vec::new();
+    for (path, access) in secrets.iter().map(|path| (*path, "deny")).chain(writable.iter().filter(|path| absolute(path)).map(|path| (*path, "write")))
+    {
+        let key = crate::codex::toml_string(path.display().to_string().trim_end_matches('/'));
+        if !entries.iter().any(|(k, _)| *k == key) {
+            entries.push((key, access));
+        }
+    }
+    let entries: Vec<String> = entries.iter().map(|(key, access)| format!("{key}=\"{access}\"")).collect();
+    vec![
+        "-c".to_owned(),
+        format!("permissions.{CODEX_PROFILE}={{extends=\"{parent}\",filesystem={{{}}}}}", entries.join(",")),
+        "-c".to_owned(),
+        format!("default_permissions=\"{CODEX_PROFILE}\""),
+    ]
 }
 
 /// Codex's sandbox for every mode but `dangerous` (which has none).
@@ -367,6 +469,7 @@ mod tests {
             is_resume,
             cwd: Some(Path::new("/Users/ana/CraftCrew/tasks/abc123")),
             protected: Protected { read_only: &material, secret_dirs: &tokens, secret_files: &config },
+            writable: &[],
         };
         permission_args(agent, mode, &opts)
     }
@@ -405,6 +508,7 @@ mod tests {
                 is_resume: false,
                 cwd: Some(Path::new("/Users/ana/CraftCrew/sessions/s1")),
                 protected: Protected { read_only, secret_dirs, secret_files },
+                writable: &[],
             };
             let a = permission_args(AgentKind::Claude, PermissionMode::Auto, &opts);
             after(&a, "--disallowedTools").into_iter().map(str::to_owned).collect::<Vec<_>>()
@@ -456,15 +560,94 @@ mod tests {
                 assert!(!with.iter().any(|a| a.contains("disallowed") || a.contains("deny") || a.contains(".craftcrew")), "{with:?}");
             }
         }
-        // Codex has no rules in any mode: what is protected changes none of its flags.
+        // Gemini's flags are the same whatever is protected.
         for mode in PermissionMode::ALL {
-            assert_eq!(protected_args(AgentKind::Codex, *mode, false), args(AgentKind::Codex, *mode, false), "{mode}");
             assert_eq!(
                 protected_args(AgentKind::Gemini, *mode, false),
                 args(AgentKind::Gemini, *mode, false),
                 "{mode}: Gemini's are in its settings"
             );
         }
+    }
+
+    /// The `-c` settings among `args`, in order.
+    fn settings(args: &[String]) -> Vec<&str> {
+        args.windows(2).filter(|w| w[0] == "-c").map(|w| w[1].as_str()).collect()
+    }
+
+    const CODEX_SELECT: &str = r#"default_permissions="craftcrew""#;
+
+    /// Codex may neither read nor write the tokens and `config.toml` in the Read, Standard and Auto
+    /// modes, for a new and a resumed run: a permission profile on top of the mode's own sandbox,
+    /// selected among the `-c` settings, and never beside `--sandbox` (with it the profile would
+    /// not count).
+    #[test]
+    fn codex_may_not_reach_the_secrets() {
+        use PermissionMode::{Auto, Read, Standard};
+        let deny = r#""/Users/ana/.craftcrew/tokens"="deny","/Users/ana/.craftcrew/config.toml"="deny""#;
+        let exchange = r#""/Users/ana/CraftCrew/exchange"="write""#;
+        let read_only = format!(r#"permissions.craftcrew={{extends=":read-only",filesystem={{{deny}}}}}"#);
+        let workspace = format!(r#"permissions.craftcrew={{extends=":workspace",filesystem={{{deny},{exchange}}}}}"#);
+        for resume in [false, true] {
+            let read = protected_args(AgentKind::Codex, Read, resume);
+            assert_eq!(read, ["-c", r#"sandbox_mode="read-only""#, "-c", &read_only, "-c", CODEX_SELECT], "resume={resume}");
+            let standard = protected_args(AgentKind::Codex, Standard, resume);
+            assert_eq!(standard, ["-c", r#"sandbox_mode="workspace-write""#, "-c", &workspace, "-c", CODEX_SELECT], "resume={resume}");
+            for mode in [Read, Standard, Auto] {
+                let a = protected_args(AgentKind::Codex, mode, resume);
+                assert!(!a.iter().any(|x| x == "--sandbox"), "{mode} resume={resume}: {a:?}");
+                assert_eq!(settings(&a).last(), Some(&CODEX_SELECT), "{mode} resume={resume}: the profile is selected");
+                assert_eq!(settings(&a).iter().filter(|s| s.contains(r#""/Users/ana/.craftcrew/tokens"="deny""#)).count(), 1);
+                assert_eq!(settings(&a).iter().filter(|s| s.contains(r#""/Users/ana/.craftcrew/config.toml"="deny""#)).count(), 1);
+            }
+        }
+        // Auto: Codex's own flag for a new run (it is `-c` settings itself), its settings for a resumed one.
+        assert_eq!(protected_args(AgentKind::Codex, Auto, false), ["--approve-for-me", "-c", &workspace, "-c", CODEX_SELECT]);
+        assert_eq!(
+            protected_args(AgentKind::Codex, Auto, true),
+            ["-c", r#"sandbox_mode="workspace-write""#, "-c", r#"approvals_reviewer="auto_review""#, "-c", &workspace, "-c", CODEX_SELECT]
+        );
+        // The material makes no entry: Codex may not write there anyway.
+        assert!(!protected_args(AgentKind::Codex, Standard, false).iter().any(|a| a.contains(MATERIAL)));
+    }
+
+    /// What goes in Codex's profile and what does not.
+    #[test]
+    fn codexs_profile_at_the_edges() {
+        let none: [PathBuf; 0] = [];
+        let profile = |writable: &[&Path], secret_dirs: &[PathBuf], secret_files: &[PathBuf]| {
+            codex_profile_args("workspace-write", writable, &Protected { read_only: &none, secret_dirs, secret_files })
+        };
+        // Nothing to keep away from: no profile, so the mode's own flags stay as they were.
+        assert!(profile(&[Path::new("/w/exchange")], &none, &none).is_empty());
+        assert_eq!(args(AgentKind::Codex, PermissionMode::Standard, false), ["--sandbox", "workspace-write"]);
+        // A path that is not absolute is left out (Codex stops for one), and with it the profile
+        // when nothing else is named.
+        assert!(profile(&[], &["tokens".into()], &["config.toml".into()]).is_empty());
+        let mixed = profile(&[Path::new("exchange"), Path::new("/w/exchange/")], &["tokens".into(), "/h/.craftcrew/tokens/".into()], &none);
+        assert_eq!(
+            mixed,
+            [
+                "-c",
+                r#"permissions.craftcrew={extends=":workspace",filesystem={"/h/.craftcrew/tokens"="deny","/w/exchange"="write"}}"#,
+                "-c",
+                CODEX_SELECT
+            ]
+        );
+        // A path named twice is one key, and a secret stays a secret; a path is a TOML string.
+        let twice = profile(&[Path::new("/h/s"), Path::new("/w/a \"b\"")], &["/h/s".into(), "/h/s/".into()], &["/h/c.toml".into()]);
+        assert_eq!(
+            twice.get(1).map(String::as_str),
+            Some(r#"permissions.craftcrew={extends=":workspace",filesystem={"/h/s"="deny","/h/c.toml"="deny","/w/a \"b\""="write"}}"#)
+        );
+        // More folders to write in (`--add-dir`) are in the profile; the Read mode writes nowhere.
+        let (tokens, extra) = ([PathBuf::from(TOKENS)], [PathBuf::from("/Volumes/Work/out")]);
+        let mut opts = PermissionArgsOpts::new(Path::new(WS), true);
+        (opts.protected.secret_dirs, opts.writable) = (&tokens, &extra);
+        let standard = permission_args(AgentKind::Codex, PermissionMode::Standard, &opts);
+        assert!(standard.iter().any(|a| a.contains(r#""/Users/ana/CraftCrew/exchange"="write","/Volumes/Work/out"="write""#)), "{standard:?}");
+        let read = permission_args(AgentKind::Codex, PermissionMode::Read, &opts);
+        assert!(read.iter().any(|a| a.contains(r#"extends=":read-only""#)) && !read.iter().any(|a| a.contains("\"write\"")), "{read:?}");
     }
 
     #[test]

@@ -211,19 +211,29 @@ pub(crate) fn ask(bin: &Path, args: &[&str], extra: &[(String, String)]) -> Resu
     let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
     let mut extra_env: Vec<(String, String)> = crate::spawn::path_with_bin_dir(bin).into_iter().collect();
     extra_env.extend_from_slice(extra);
-    let shown = format!("{} {}", bin.display(), args.join(" "));
-    let mut process = spawn_agent_process(bin, &args, SpawnOptions { extra_env, ..Default::default() }).map_err(|e| e.to_string())?;
+    ask_with(bin, &args, SpawnOptions { extra_env, ..Default::default() }, QUESTION_TIMEOUT)
+}
+
+/// Runs `bin args` through [`spawn_agent_process`] with `options` (folder, stdin, environment)
+/// and waits up to `timeout`; a process that has not ended by then is killed with its group.
+pub(crate) fn ask_with(bin: &Path, args: &[String], options: SpawnOptions, timeout: Duration) -> Result<Answer, String> {
+    // A task's arguments are long: the start of the command says which it was.
+    let mut shown: String = format!("{} {}", bin.display(), args.join(" ")).chars().take(160).collect();
+    if shown.chars().count() == 160 {
+        shown.push('…');
+    }
+    let mut process = spawn_agent_process(bin, args, options).map_err(|e| e.to_string())?;
     let stdout = read_all(process.child.stdout.take());
     let stderr = read_all(process.child.stderr.take());
     let started = Instant::now();
     let status = loop {
         match process.child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < QUESTION_TIMEOUT => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if started.elapsed() < timeout => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
                 let _ = process.signal_group(crate::spawn::GroupSignal::Kill);
                 let _ = process.child.wait();
-                return Err(format!("`{shown}` did not answer within {} s", QUESTION_TIMEOUT.as_secs()));
+                return Err(format!("`{shown}` did not answer within {} s", timeout.as_secs()));
             }
             Err(e) => return Err(format!("`{shown}`: {e}")),
         }

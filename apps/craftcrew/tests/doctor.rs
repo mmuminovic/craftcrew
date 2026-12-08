@@ -24,7 +24,7 @@ fn everything_on_the_subscription() {
     let s = sandbox_like_this_mac();
     let out = s.ok(&["doctor"]);
     let agents = format!(
-        "Agents (subscription only, no API keys)\n  Claude Code: {CLAUDE_VERSION:<10} ✓ claude.ai (max)  {bin}/claude\n  Codex:       {CODEX_VERSION:<10} ✓ ChatGPT          {bin}/codex\n",
+        "Agents (subscription only, no API keys)\n  Claude Code: {CLAUDE_VERSION:<10} ✓ claude.ai (max)  {bin}/claude\n               · tested with 2.1.296–2.1.339; takes CraftCrew's arguments\n  Codex:       {CODEX_VERSION:<10} ✓ ChatGPT          {bin}/codex\n               · tested with 0.162.1–0.171.0; takes CraftCrew's arguments\n",
         bin = s.tmp.path().join("agents-bin").display()
     );
     assert!(out.starts_with(&agents), "{out}");

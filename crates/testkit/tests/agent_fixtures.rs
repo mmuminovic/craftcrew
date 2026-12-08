@@ -13,13 +13,14 @@ use craftcrew_testkit::agent_fixture;
 use serde_json::Value;
 
 const NAMES: &[(AgentKind, &[&str])] = &[
-    (AgentKind::Claude, &["success", "big-context", "mcp-tools", "max-turns", "limit"]),
-    (AgentKind::Codex, &["success", "mcp-tools", "error", "limit"]),
-    (AgentKind::Gemini, &["ok", "mcp-tools", "error", "limit", "signed-out"]),
+    (AgentKind::Claude, &["success", "big-context", "mcp-tools", "max-turns", "limit", "write-file", "denied"]),
+    (AgentKind::Codex, &["success", "mcp-tools", "error", "limit", "command", "file-change", "web-search"]),
+    (AgentKind::Gemini, &["ok", "mcp-tools", "error", "limit", "signed-out", "write-file", "denied"]),
 ];
 
 /// The fields of each `agy` stream-json event, from its headless docs; `finished_reason` is in the
-/// one real output recorded (`signed-out`, agy 1.5.25).
+/// one real output recorded (`signed-out`, agy 1.5.25), `denied_actions` is named by that
+/// version's changelog (its items are not documented: `denied` follows the binary's own type).
 const GEMINI_FIELDS: &[(&str, &[&str])] = &[
     ("event", &["event", "conversation_id", "init", "step_update", "result"]),
     ("init", &["cwd", "tools", "permission_mode", "model", "agent", "json_schema"]),
@@ -52,6 +53,7 @@ const GEMINI_FIELDS: &[(&str, &[&str])] = &[
             "structured_output",
             "json_schema",
             "finished_reason",
+            "denied_actions",
         ],
     ),
     ("usage", &["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"]),
@@ -120,6 +122,10 @@ fn the_fixtures_cover_the_events_the_adapters_read() {
         "item.completed//mcp_tool_call/",
         "item.completed//agent_message/",
         "item.completed//reasoning/",
+        "item.started//command_execution/",
+        "item.completed//command_execution/",
+        "item.completed//file_change/",
+        "item.completed//web_search/",
         "turn.completed///",
         "turn.failed///",
         "error///",

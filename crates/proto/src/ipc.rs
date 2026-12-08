@@ -1468,6 +1468,10 @@ pub struct DoctorReport {
     /// settings leave them out; absent in answers of a daemon from before it.
     #[serde(default)]
     pub codex_user: crate::isolation::CodexUserExtras,
+    /// Each installed agent CLI against the versions CraftCrew was tested with, and whether it
+    /// still takes CraftCrew's arguments; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub cli_checks: Vec<crate::drift::CliCheck>,
     /// What each agent can make from a prompt (`agents.capabilities`), in `agents`' order; absent in
     /// answers of a daemon from before it.
     #[serde(default)]

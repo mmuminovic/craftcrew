@@ -84,7 +84,12 @@ impl Handler for FakeDaemon {
             "tasks.list" => Ok(json!([])),
             "apps.list" => Ok(json!([app("vectorcraft"), app("photocraft")])),
             "doctor" => Ok(json!({"agents": [agent("claude", "claude.ai", "2.1.296"), agent("codex", "ChatGPT", "0.162.1")], "apps": [],
-                "updates": [], "shell_api_vars": [], "daemon_api_vars": []})),
+            "updates": [], "shell_api_vars": [], "daemon_api_vars": [],
+            // Claude Code within the tested versions; Codex updated itself past them.
+            "cli_checks": [
+                {"agent": "claude", "version": "2.1.296", "tested_from": "2.1.296", "tested_to": "2.1.339", "standing": "tested", "probe": {"state": "ok"}},
+                {"agent": "codex", "version": "0.180.0", "tested_from": "0.162.1", "tested_to": "0.171.0", "standing": "newer", "probe": {"state": "ok"}},
+            ]})),
             "config.get" => Err("none".into()),
             "config.all" => Ok(json!({"path": "/h/config.toml", "config": config.clone()})),
             "agents.limits" => Ok(json!([{"agent": "claude", "limited_until": null}, {"agent": "codex", "limited_until": 4_102_444_800_000_i64}])),
@@ -164,6 +169,11 @@ fn every_setting_is_saved_through_the_daemon() {
     h.get_by_label("subscription through claude.ai (max)");
     h.get_by_label("subscription through ChatGPT (max)");
     h.get_by_label("2.1.296 · /bin/claude");
+    // A CLI outside the tested versions is said under its row; a tested one says nothing.
+    h.get_by_label(
+        "Codex 0.180.0 is newer than the versions CraftCrew was tested with (0.162.1–0.171.0); it still takes the arguments CraftCrew starts it with. If its tasks misbehave, update CraftCrew.",
+    );
+    assert_eq!(h.query_all_by_label_contains("CraftCrew was tested with").count(), 1);
     // Claude and Gemini (its row too, though this daemon does not report it).
     assert_eq!(h.query_all_by_label("Plan limit not reached").count(), 2);
     // Gemini's own concurrency (`concurrency.gemini`).

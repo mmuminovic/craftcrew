@@ -17,7 +17,9 @@ use serde_json::{Value, json};
 fn run(bin: &Path, args: &[&str], env: &[(&str, &str)], stdin: &str, cwd: &Path) -> (Output, Duration) {
     let mut cmd = Command::new(bin);
     cmd.args(args).envs(env.iter().copied()).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    for var in ["FAKE_FIXTURE", "FAKE_MCP_CALLS", "FAKE_EXIT", "FAKE_DELAY_MS", "FAKE_STDERR", "ANTHROPIC_API_KEY"] {
+    for var in
+        ["FAKE_FIXTURE", "FAKE_MCP_CALLS", "FAKE_EXIT", "FAKE_DELAY_MS", "FAKE_STDERR", "FAKE_EMPTY_PROMPT", "FAKE_ARGS_OUT", "ANTHROPIC_API_KEY"]
+    {
         if !env.iter().any(|(k, _)| *k == var) {
             cmd.env_remove(var);
         }
@@ -98,9 +100,49 @@ fn replays_as_codex_and_by_default_the_success_fixture() {
 fn a_missing_fixture_is_an_error() {
     let bins = fake_bin_dir().unwrap();
     let work = tempfile::tempdir().unwrap();
-    let (out, _) = run(&agent_bin(&bins, AgentKind::Claude), &["-p"], &[("FAKE_FIXTURE", "/missing.jsonl")], "", work.path());
+    let (out, _) = run(&agent_bin(&bins, AgentKind::Claude), &["-p"], &[("FAKE_FIXTURE", "/missing.jsonl")], "Draw a logo", work.path());
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("/missing.jsonl"));
+}
+
+/// Started for a task with nothing on stdin, each answers as its real CLI does and runs
+/// nothing; `FAKE_EMPTY_PROMPT` makes it refuse an argument instead.
+#[test]
+fn an_empty_prompt_is_answered_as_the_real_cli_does() {
+    let bins = fake_bin_dir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let args_out = work.path().join("args.jsonl");
+    let recorded = [("FAKE_ARGS_OUT", args_out.to_str().unwrap())];
+    let said = |agent, args: &[&str], env: &[(&str, &str)]| {
+        // The Gemini agent's program is `agy`.
+        let bin = if agent == AgentKind::Gemini { bins.path().join("agy") } else { agent_bin(&bins, agent) };
+        let (out, _) = run(&bin, args, env, "", work.path());
+        (out.status.code(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let (code, out, err) = said(AgentKind::Claude, &["-p", "--output-format", "stream-json"], &recorded);
+    assert_eq!((code, out.as_str()), (Some(1), ""));
+    assert_eq!(err, "Error: Input must be provided either through stdin or as a prompt argument when using --print\n");
+    assert_eq!(said(AgentKind::Claude, &["-p", "--input-format", "stream-json"], &recorded), (Some(0), String::new(), String::new()));
+    let (code, _, err) = said(AgentKind::Codex, &["exec", "--json", "-"], &recorded);
+    assert_eq!((code, err.as_str()), (Some(1), "Reading prompt from stdin...\nNo prompt provided via stdin.\n"));
+    let (code, out, err) = said(AgentKind::Gemini, &["--input-format", "stream-json", "--output-format", "stream-json"], &recorded);
+    let init: Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!((code, init["event"].as_str(), err.as_str()), (Some(0), Some("init"), ""));
+    assert!(!args_out.exists(), "an empty prompt is not a run");
+    // The prompt among the arguments is a run.
+    let (code, out, _) = said(AgentKind::Gemini, &["-p", "Draw a logo", "--output-format", "stream-json"], &[]);
+    assert!(code == Some(0) && out.lines().count() > 1, "{out}");
+    // A CLI that dropped a flag, and an account without the Auto mode.
+    let refusal = [("FAKE_EMPTY_PROMPT", "error: unexpected argument '--json' found")];
+    assert_eq!(
+        said(AgentKind::Codex, &["exec", "--json", "-"], &refusal),
+        (Some(2), String::new(), "error: unexpected argument '--json' found\n".to_owned())
+    );
+    let no_auto = [("FAKE_EMPTY_PROMPT", "auto-unavailable")];
+    let (code, out, err) = said(AgentKind::Gemini, &["--input-format", "stream-json", "--mode", "auto"], &no_auto);
+    assert!(code == Some(0) && out.contains("\"init\""), "{out}");
+    assert_eq!(err, "warning: --mode auto is not available for this account; continuing in the default mode.\n");
+    assert_eq!(said(AgentKind::Gemini, &["--input-format", "stream-json", "--mode", "plan"], &no_auto).2, "");
 }
 
 const CALLS: &str =
@@ -189,7 +231,7 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     let work = tempfile::tempdir().unwrap();
     let agy = bins.path().join("agy");
     let (out, _) = run(&agy, &["--version"], &[], "", work.path());
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), "agy 1.2.4\n");
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "agy 1.4.3\n");
     let (out, _) = run(&agy, &["--version"], &[("FAKE_AGENT_VERSION", "1.3.0")], "", work.path());
     assert_eq!(String::from_utf8(out.stdout).unwrap(), "agy 1.3.0\n");
 
@@ -199,7 +241,11 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     let argv = ["--input-format", "stream-json", "--output-format", "stream-json", "--print-timeout", "24h"];
     let (out, _) = run(&agy, &argv, &[("FAKE_ARGS_OUT", args_out.to_str().unwrap()), ("GEMINI_API_KEY", "AIza-x")], stdin, work.path());
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "ok")).unwrap());
+    // `<cwd>` in a fixture is filled in with the folder the agent runs in.
+    let here = work.path().canonicalize().unwrap().display().to_string();
+    let fixture = std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "ok")).unwrap();
+    assert!(fixture.contains("\"cwd\":\"<cwd>\""));
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), fixture.replace("<cwd>", &here));
     let r = &read_jsonl(&args_out)[0];
     assert_eq!((r["agent"].as_str(), r["stdin"].as_str()), (Some("gemini"), Some(stdin)));
     assert_eq!(r["api_vars"]["GEMINI_API_KEY"], true, "it reports Google's key when it gets one");
@@ -207,7 +253,7 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     // `-p … --output-format stream-json` and a fixture of its own.
     let fixture = agent_fixture(AgentKind::Gemini, "mcp-tools");
     let (out, _) = run(&agy, &["-p", "hi", "--output-format", "stream-json"], &[("FAKE_FIXTURE_GEMINI", fixture.to_str().unwrap())], "", work.path());
-    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap());
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap().replace("<cwd>", &here));
 
     // Not signed in, as agy 1.5.25: exit 1, an `ERROR` result on stdout, the sign-in on stderr.
     for state in [("FAKE_AUTH_GEMINI", "none"), ("FAKE_AGENT_STATE", "gemini=none")] {

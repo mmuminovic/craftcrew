@@ -132,6 +132,25 @@ pub fn skill_listing_budget(agent: craftcrew_proto::AgentKind, base: &[(String, 
     (agent == craftcrew_proto::AgentKind::Claude && !set).then(|| (SKILL_LISTING_VAR.to_owned(), SKILL_LISTING_BUDGET.to_string()))
 }
 
+/// Claude Code's wall-clock limit for one MCP tool call, in milliseconds (about 28 hours when
+/// unset; a value of the user's own may be far shorter).
+pub const CLAUDE_TOOL_TIMEOUT_VAR: &str = "MCP_TOOL_TIMEOUT";
+/// How long Claude Code waits for an MCP server that says nothing, in milliseconds (30 minutes
+/// for a stdio server when unset; capped at [`CLAUDE_TOOL_TIMEOUT_VAR`]).
+pub const CLAUDE_TOOL_IDLE_VAR: &str = "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT";
+
+/// What `agent`'s environment gets so that it waits `deadline` for one answer of the hub
+/// ([`crate::adapter::tool_deadline`]). Claude Code reads both limits from its environment (and
+/// the server's `timeout` in its MCP configuration); Codex and `agy` take theirs with the
+/// server's settings, so they get nothing here. Laid over the user's own values.
+pub fn tool_deadline(agent: craftcrew_proto::AgentKind, deadline: std::time::Duration) -> Vec<(String, String)> {
+    if agent != craftcrew_proto::AgentKind::Claude {
+        return Vec::new();
+    }
+    let ms = deadline.as_millis().to_string();
+    vec![(CLAUDE_TOOL_TIMEOUT_VAR.to_owned(), ms.clone()), (CLAUDE_TOOL_IDLE_VAR.to_owned(), ms)]
+}
+
 /// This process's environment. Variables whose name or value is not UTF-8 are left out (an agent
 /// CLI could not use them sensibly either); `std::env::vars` would panic on them.
 pub fn process_env() -> Vec<(String, String)> {
@@ -156,6 +175,24 @@ mod tests {
 
     fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    /// Claude Code reads its deadlines for MCP tools from the environment; the others take theirs
+    /// with the hub's settings.
+    #[test]
+    fn claude_gets_the_deadline_for_the_hubs_answers() {
+        let deadline = std::time::Duration::from_secs(65 * 60);
+        assert_eq!(
+            tool_deadline(craftcrew_proto::AgentKind::Claude, deadline),
+            vars(&[("MCP_TOOL_TIMEOUT", "3900000"), ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "3900000")])
+        );
+        assert!(tool_deadline(craftcrew_proto::AgentKind::Codex, deadline).is_empty());
+        assert!(tool_deadline(craftcrew_proto::AgentKind::Gemini, deadline).is_empty());
+        // Neither is a variable that is cleaned away, and a value of the user's own is replaced.
+        let base = vars(&[("MCP_TOOL_TIMEOUT", "10000"), ("PATH", "/bin")]);
+        let (env, removed) = build_agent_env(base, &tool_deadline(craftcrew_proto::AgentKind::Claude, deadline));
+        assert_eq!(env, vars(&[("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "3900000"), ("MCP_TOOL_TIMEOUT", "3900000"), ("PATH", "/bin")]));
+        assert!(removed.is_empty());
     }
 
     /// Claude gets room for the skills CraftCrew gives it; the user's own value stays, and the

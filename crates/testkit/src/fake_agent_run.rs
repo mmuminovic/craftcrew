@@ -2,7 +2,10 @@
 //! stream-json …` (see [`crate::fake_agent`]).
 //!
 //! - Reads the prompt from stdin, and with `FAKE_ARGS_OUT` appends one JSON line: `{agent,
-//!   argv, cwd, stdin, api_vars: {NAME: present}}`.
+//!   argv, cwd, stdin, api_vars: {NAME: present}, images}`. `images` are the pictures it got with
+//!   the prompt ([`images_got`]): Codex's `--image <file>` (`{path, media_type, bytes}`; a file
+//!   that is not there has `bytes: null`), the image blocks of Claude's stream-json input
+//!   (`{media_type, bytes}`, with `label`: the text block before it); `agy` takes none.
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
 //!   `success.jsonl`; `agy`: `gemini/ok.jsonl`), waiting `FAKE_DELAY_MS` before each line.
 //! - `FAKE_FIXTURE_DIR` (before `FAKE_FIXTURE`): a different answer for every run, e.g. a
@@ -38,6 +41,10 @@
 //!   file to copy, or `text:<content>` for a text file. A file that cannot be written fails the
 //!   run (exit 4).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
+//! - With nothing on stdin it is no run ([`empty_prompt`]): it answers as the real CLI does to an
+//!   empty prompt, which is how `doctor` checks that a CLI still takes CraftCrew's arguments.
+//!   `FAKE_EMPTY_PROMPT=<words>` makes it refuse an argument in those words instead (exit 2), and
+//!   `FAKE_EMPTY_PROMPT=auto-unavailable` makes `agy` warn that the account has no Auto mode.
 //! - `codex exec` with the image tool on (`-c features.image_generation=true`) is not a task: it
 //!   "makes" one picture, as `FAKE_IMAGE` says ([`crate::fake_image`]); the arguments are still
 //!   written to `FAKE_ARGS_OUT`.
@@ -70,6 +77,9 @@ pub const API_VARS: &[&str] = &[
     "GOOGLE_CLOUD_PROJECT",
 ];
 
+/// The variables `FAKE_ARGS_OUT` gives the values of, as `tool_env` (none of them is a secret).
+pub const TOOL_ENV_VARS: &[&str] = &["MCP_TOOL_TIMEOUT", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT", "MCP_TIMEOUT"];
+
 /// How long a run waits for its `FAKE_WAIT_FILE` before it gives up.
 pub const WAIT_FILE_MAX: Duration = Duration::from_secs(120);
 
@@ -93,6 +103,38 @@ pub fn is_run(agent: &str, args: &[String]) -> bool {
     }
 }
 
+/// What the real CLI answers when it is started for a task with nothing on stdin (stdout,
+/// stderr, exit code), as Claude Code 2.1.339, codex-cli 0.171.0 and agy 1.5.25 do; `None`: the
+/// prompt is among the arguments (`agy -p "<prompt>"`), so this is a run. `refusal`
+/// (`FAKE_EMPTY_PROMPT`): the CLI refuses an argument instead, in these words and with exit 2;
+/// `auto-unavailable` makes `agy` warn that the account has no Auto mode, as it does.
+pub fn empty_prompt(agent: &str, args: &[String], refusal: Option<&str>) -> Option<(String, String, u8)> {
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    if agent == "gemini" && (has("-p") || has("--print") || has("--prompt")) {
+        return None;
+    }
+    let agy_warning = "warning: --mode auto is not available for this account; continuing in the default mode.\n";
+    match refusal {
+        Some("auto-unavailable") if agent == "gemini" && !args.windows(2).any(|w| w[0] == "--mode" && w[1] == "auto") => {}
+        Some("auto-unavailable") if agent != "gemini" => {}
+        Some("auto-unavailable") => return Some((format!("{}\n", gemini_init()), agy_warning.to_owned(), 0)),
+        Some(refusal) => return Some((String::new(), format!("{refusal}\n"), 2)),
+        None => {}
+    }
+    Some(match agent {
+        // With `--input-format stream-json` the end of stdin ends the run, quietly.
+        "claude" if args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json") => (String::new(), String::new(), 0),
+        "claude" => (String::new(), "Error: Input must be provided either through stdin or as a prompt argument when using --print\n".to_owned(), 1),
+        "codex" => (String::new(), "Reading prompt from stdin...\nNo prompt provided via stdin.\n".to_owned(), 1),
+        _ => (format!("{}\n", gemini_init()), String::new(), 0),
+    })
+}
+
+/// `agy`'s first event: the conversation it opened.
+fn gemini_init() -> Value {
+    json!({"event": "init", "conversation_id": FAKE_SESSION_ID, "init": {"cwd": std::env::current_dir().unwrap_or_default(), "tools": [], "permission_mode": "request-review"}})
+}
+
 /// Codex's arguments after the global `-c key=value` options.
 fn skip_globals(args: &[String]) -> &[String] {
     let mut rest = args;
@@ -102,6 +144,69 @@ fn skip_globals(args: &[String]) -> &[String] {
         rest = tail;
     }
     rest
+}
+
+/// `image/png`, `image/jpeg` or `image/webp` by how a file starts.
+fn media_type(start: &[u8]) -> Option<&'static str> {
+    if start.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if start.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if start.starts_with(b"RIFF") && start.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// The pictures a run got with its prompt, as the real CLI would take them: see the module's
+/// documentation.
+pub fn images_got(agent: &str, args: &[String], stdin: &str) -> Vec<Value> {
+    match agent {
+        // `-i, --image <FILE>...`: every word up to the next option.
+        "codex" => {
+            let mut files: Vec<&String> = Vec::new();
+            let mut taking = false;
+            for arg in args {
+                if arg == "-i" || arg == "--image" {
+                    taking = true;
+                } else if arg.starts_with('-') {
+                    taking = false;
+                } else if taking {
+                    files.push(arg);
+                }
+            }
+            files
+                .iter()
+                .map(|file| {
+                    let bytes = std::fs::read(file).ok();
+                    json!({"path": file, "media_type": bytes.as_deref().and_then(media_type), "bytes": bytes.as_ref().map(Vec::len)})
+                })
+                .collect()
+        }
+        // `--input-format stream-json`: `{"type":"user","message":{"content":[{"type":"image",
+        // "source":{"type":"base64","media_type","data"}}…]}}` on each line.
+        "claude" if args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json") => {
+            let mut images = Vec::new();
+            for message in stdin.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+                let mut label = Value::Null;
+                for block in message["message"]["content"].as_array().into_iter().flatten() {
+                    match block["type"].as_str() {
+                        Some("text") => label = block["text"].clone(),
+                        Some("image") => {
+                            let data = block["source"]["data"].as_str().unwrap_or_default();
+                            let padding = data.bytes().rev().take_while(|b| *b == b'=').count();
+                            let bytes = (data.len() / 4 * 3).saturating_sub(padding);
+                            images.push(json!({"media_type": block["source"]["media_type"], "bytes": bytes, "label": std::mem::take(&mut label)}));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            images
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// One MCP server from the agent's configuration.
@@ -575,12 +680,23 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     let stdin = String::from_utf8_lossy(&stdin).into_owned();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
 
+    // No prompt: no run. The answer of the real CLI (what `doctor` checks the arguments with).
+    if stdin.trim().is_empty()
+        && let Some((out, err, code)) = empty_prompt(agent, args, env("FAKE_EMPTY_PROMPT").as_deref())
+    {
+        print!("{out}");
+        eprint!("{err}");
+        return ExitCode::from(code);
+    }
+
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =
             API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
+        // The deadlines for MCP tool calls it was started with (Claude Code reads them there).
+        let tool_env: serde_json::Map<String, Value> =
+            TOOL_ENV_VARS.iter().filter_map(|v| std::env::var(v).ok().map(|value| ((*v).to_owned(), Value::String(value)))).collect();
         // `task`: whose agent CraftCrew said this is (`CRAFTCREW_TASK`).
-        let line =
-            json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "task": env(craftcrew_proto::ipc::TASK_VAR)});
+        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin), "tool_env": tool_env, "task": env(craftcrew_proto::ipc::TASK_VAR)});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }
@@ -644,7 +760,10 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
                 None if agent == "gemini" => GEMINI_OK.to_owned(),
                 None => CLAUDE_SUCCESS.to_owned(),
             };
-            text.lines().map(str::to_owned).collect()
+            // `<cwd>` in a fixture is the folder the agent runs in, so a fixture can name a file
+            // of the task's own folder as the real CLIs do (by its whole path).
+            let here = serde_json::to_string(&cwd).map(|s| s.trim_matches('"').to_owned()).unwrap_or_default();
+            text.lines().map(|l| l.replace("<cwd>", &here)).collect()
         }
     };
 

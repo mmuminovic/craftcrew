@@ -340,6 +340,14 @@ logo variants, a brief:
 - CLI: `craftcrew run "…" --folder ~/Pictures/Concert --folder ~/Documents/brief.pdf`;
 - MCP: `run_task` with `folders`.
 
+**Pictures the agent sees.** A picture you attach as a file (PNG, JPEG or WebP; not one inside an
+attached folder) is shown to the agent together with your message, so "make the sky in this photo
+warmer" starts from the photo itself. Up to 4 pictures per message; a large one is sent as a
+smaller copy (1568 px), your file stays as it is. From the terminal: `craftcrew run "…" --image
+photo.jpg` (also `craftcrew session send`). Claude Code and Codex get the picture; Gemini cannot be
+handed one and is told to open the file. If a picture cannot be shown (another format, too large,
+more than four), the message's stream says which and why.
+
 The agent gets a list of the files in each folder (with sizes) in its instructions, reads them,
 and the apps open files directly from there. **Originals are never changed**: results go to the
 task folder, and overwriting an existing file outside `~/CraftCrew` needs your approval. A

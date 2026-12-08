@@ -914,6 +914,8 @@ pub struct UiState {
     pub connection: Connection,
     /// From `doctor`; empty until it answers.
     pub agents: Vec<AgentStatus>,
+    /// From `doctor`: each agent CLI against the versions CraftCrew was tested with.
+    pub cli_checks: Vec<craftcrew_proto::drift::CliCheck>,
     /// What each agent can make from a prompt, from `doctor` (`DoctorReport.capabilities`); `None`
     /// until it answers (or from a daemon from before it).
     pub capabilities: Option<craftcrew_proto::capabilities::Capabilities>,
@@ -1093,6 +1095,7 @@ impl UiState {
                     self.capabilities = Some(craftcrew_proto::capabilities::Capabilities { agents: report.capabilities.clone(), render: Vec::new() });
                 }
                 self.agents = report.agents;
+                self.cli_checks = report.cli_checks;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
                 // since then are newer.
                 if self.apps.is_empty() {
@@ -2174,6 +2177,7 @@ mod tests {
             gemini_user_mcp_servers: vec![],
             deps: vec![],
             codex_user: Default::default(),
+            cli_checks: vec![],
             capabilities: vec![],
             settings: Default::default(),
         };
@@ -2195,6 +2199,7 @@ mod tests {
             gemini_user_mcp_servers: vec![],
             deps: vec![],
             codex_user: Default::default(),
+            cli_checks: vec![],
             capabilities: vec![],
             settings: Default::default(),
         };

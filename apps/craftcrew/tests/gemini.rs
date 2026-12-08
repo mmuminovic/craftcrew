@@ -54,11 +54,14 @@ fn runs(s: &Sandbox) -> Vec<Value> {
 }
 
 /// The deny rules for CraftCrew's tokens and settings: each path as the daemon has it, and where
-/// it really is when that differs (`/var/…` is `/private/var/…` on macOS).
+/// it really is when that differs (`/var/…` is `/private/var/…` on macOS), whether or not the
+/// path is there yet (the home folder is).
 fn secret_rules(s: &Sandbox) -> Vec<String> {
     let mut rules = Vec::new();
-    for path in [s.home().join("tokens"), s.home().join("config.toml")] {
-        let real = path.canonicalize().ok().filter(|real| *real != path);
+    let real_home = s.home().canonicalize().unwrap();
+    for name in ["tokens", "config.toml"] {
+        let path = s.home().join(name);
+        let real = Some(real_home.join(name)).filter(|real| *real != path);
         for p in std::iter::once(path.clone()).chain(real) {
             rules.extend([format!("read_file({})", p.display()), format!("write_file({})", p.display())]);
         }
