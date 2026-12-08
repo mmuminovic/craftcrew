@@ -90,6 +90,7 @@ fn every_tool_against_a_fake_app() {
             "app_screenshot",
             "app_ui",
             "workspace_info",
+            "render_html",
             "narrate",
             "narration_voices",
             "fetch_file",

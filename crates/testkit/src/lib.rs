@@ -7,6 +7,7 @@
 //! - [`spawn_fake_craft`] starts a fake app on a free port and records every request.
 //! - [`make_fake_app_bundle`] makes a `<App>.app` whose executable is `fake-craft`.
 //! - [`fake_bin_dir`] makes a folder with `claude` and `codex` that are `fake-agent`, for `PATH`.
+//! - [`fake_browser_bin`] is `fake-browser`, a stand-in headless Chromium for `CRAFTCREW_BROWSER`.
 //! - [`limit_fixtures_dir`] holds agent outputs with and without a usage limit
 //!   (`fixtures/limits/`, expected results in `cases.json`).
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
@@ -16,6 +17,7 @@
 mod bundle;
 pub mod fake_agent;
 pub mod fake_agent_run;
+pub mod fake_browser;
 pub mod fake_craft;
 pub mod fake_tts;
 pub mod png;
@@ -42,7 +44,9 @@ pub const LINUX_PLATFORM: craftcrew_proto::ipc::Platform =
 pub use releases::{
     make_fake_portable_release, make_fake_release, make_fake_release_with_broken_cli, release_at, release_fixture, write_releases, write_sums,
 };
-pub use spawn::{FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
+pub use spawn::{
+    FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_browser_bin, fake_craft_bin, link_fake_agents, spawn_fake_craft,
+};
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
 /// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.
@@ -107,6 +111,8 @@ pub enum TestkitError {
     Build(String),
     #[error("cannot build fake-agent: {0}")]
     BuildAgent(String),
+    #[error("cannot build fake-browser: {0}")]
+    BuildBrowser(String),
     #[error("cannot start fake-craft: {0}")]
     Spawn(std::io::Error),
     #[error("fake-craft did not report its port within {timeout_s} s; stderr:\n{stderr}")]

@@ -887,6 +887,29 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
 - `craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]`; `doctor` carries the
   same list (`DoctorReport.capabilities`) and prints a line per agent. Nothing is spent: no prompt
   is sent, only `--version`, the sign-in and `features list` are asked.
+- **Pictures from code** (hub tool `render_html {path, width, height, name?}`;
+  `craftcrew_core::render` has the rules, `craftcrew-daemon`'s `render` runs the browser). What an
+  agent without an image tool can still deliver: it writes an HTML or SVG file and gets a PNG.
+  - The page is a `.html`, `.htm`, `.xhtml` or `.svg` file inside the task's folders (the task or
+    session folder, its results, assets and exchange), checked after symlinks are followed; at
+    most 20 MB. The size is 16–8192 px a side and at most 40 million pixels.
+  - A page that names a network address where a browser would load it (a tag's attribute, a
+    `<style>`, a `<script>`, an `<?xml-stylesheet?>`; `http`, `https`, `ws`, `wss`, `ftp` and
+    `//host`) is refused before a browser starts. Text between tags, comments, the doctype,
+    `xmlns…` and `rdf:…` attributes, `<a href>` and names under `http://www.w3.org/` load nothing
+    and pass.
+  - One render is one headless process of the browser found (`--headless=new --screenshot`), with
+    a profile of its own under `cache/render/<id>/` (removed afterwards; the user's profile is
+    never used), `--window-size=<w>,<h>` at device scale 1, 3 s of virtual time for the page's
+    timers, and the network closed for what the scan cannot see: `--host-resolver-rules="MAP *
+    ~NOTFOUND"`, `--proxy-server=http://127.0.0.1:9` and `--proxy-bypass-list=<-loopback>` (this
+    computer's own ports too, so a page cannot reach an app's control channel).
+  - 45 s at most (`CRAFTCREW_RENDER_TIMEOUT_MS`), then the process is stopped. The picture is
+    written to the scratch folder first and gets its name in the assets folder only when it is a
+    PNG: `<name>.png`, `-2`, … when taken, never over a file. `FileWritten`, an audit entry
+    (`render_html`), and the answer carries the path, the real size and the picture itself (up to
+    3 MB). Refused in the Read only mode. No browser: "No Chromium browser was found on this
+    computer…", and nothing else is tried.
 
 ## Folders
 

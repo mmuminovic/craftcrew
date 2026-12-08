@@ -15,6 +15,7 @@ pub mod legacy;
 pub mod paths;
 pub mod permissions;
 pub mod policy;
+pub mod render;
 pub mod repo;
 pub mod runner;
 pub mod skills;

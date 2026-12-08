@@ -15,6 +15,7 @@
 //! | `app_screenshot` | PNG of the window into `<task>/screenshots/NN-<app>.png`, also as image content |
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
+//! | `render_html` | an HTML or SVG file of the task into a PNG of a given size in the assets folder, with the Chromium browser on this computer and the network closed ([`crate::render`]) |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
 //! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
@@ -34,6 +35,7 @@ use serde_json::{Value, json};
 
 use crate::fetch::{FetchArgs, Fetched};
 use crate::policy::{AppCall, Classification, Decision, Policy};
+use crate::render::{RenderArgs, Rendered};
 
 /// What the daemon does for the hub.
 pub trait HubBackend {
@@ -86,6 +88,13 @@ pub trait HubBackend {
         let _ = (req, out_dir);
         Err("Fetching files is not available here.".into())
     }
+    /// Render the page `req.page` into `<out_dir>/<name>.png` (the folder made if missing) of
+    /// `req.width` × `req.height` pixels, never over a file, with nothing loaded from the network
+    /// ([`crate::render`]). An error is already what the agent should be told.
+    fn render_html(&mut self, req: &RenderArgs, out_dir: &Path) -> Result<Rendered, String> {
+        let _ = (req, out_dir);
+        Err("Rendering pages is not available here.".into())
+    }
 }
 
 /// The arguments of `narrate`, checked.
@@ -106,6 +115,9 @@ pub struct NarrateArgs {
 
 /// Most characters of one `narrate`, when the task does not say (`narration.max_chars`).
 pub const NARRATION_MAX_CHARS: usize = 5000;
+/// The largest picture `render_html` also returns as image content, in bytes.
+const RENDER_INLINE_MAX: u64 = 3 * 1024 * 1024;
+
 /// Most voices one `narration_voices` answer lists.
 pub const VOICES_MAX: usize = 60;
 
@@ -235,6 +247,13 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results go (in a session: one folder per app, results_by_app) and the pieces made in the apps, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "render_html", "description": "Render an HTML or SVG file of this task into a PNG of exactly width × height pixels, with the Chromium browser on this computer, saved in the assets folder (see workspace_info), never over another file. For a picture made from code: a poster, a chart, a card, a typographic layout. The page must stand alone: its images, fonts, styles and scripts are files in the task's folders (relative paths) or inline; nothing is loaded from the network, and a page that names a network address is refused. Size the layout with CSS for the given size (width and height are the viewport, one CSS pixel per pixel), not with window.innerHeight read at load. Returns the PNG's path and size, and the picture itself: look at it before you call it done.",
+               "inputSchema": object(json!({
+                   "path": {"type": "string", "description": "The .html or .svg file, absolute or relative to the task folder; inside the task's folders."},
+                   "width": {"type": "integer", "minimum": crate::render::MIN_SIDE, "maximum": crate::render::MAX_SIDE, "description": "The picture's width in pixels."},
+                   "height": {"type": "integer", "minimum": crate::render::MIN_SIDE, "maximum": crate::render::MAX_SIDE, "description": "The picture's height in pixels."},
+                   "name": {"type": "string", "description": "The picture's file name without extension (letters, digits, - and _); default: the page's name. A taken name gets -2, -3, …"}}), &["path", "width", "height"]),
+               "annotations": {"readOnlyHint": false}}),
         json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
                    "text": {"type": "string", "description": "What to say, as it should be spoken."},
@@ -271,6 +290,8 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
 enum HubCall {
     AppsList,
     WorkspaceInfo,
+    /// Render a page of the task into a PNG in the assets folder.
+    RenderHtml(RenderArgs),
     Commands {
         app: CraftApp,
         filter: Option<String>,
@@ -306,7 +327,13 @@ impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             // A transfer makes both of its apps ready itself.
-            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
+            Self::AppsList
+            | Self::WorkspaceInfo
+            | Self::RenderHtml(_)
+            | Self::Transfer(_)
+            | Self::Narrate(_)
+            | Self::NarrationVoices { .. }
+            | Self::Fetch(_) => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -428,6 +455,27 @@ impl Hub {
                     "workspace": self.task.workspace,
                     "modes": modes,
                 })))
+            }
+            HubCall::RenderHtml(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err("render_html writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
+                }
+                let made = backend.render_html(&args, &self.task.assets)?;
+                backend.event(AgentEvent::FileWritten { path: made.path.display().to_string() });
+                let mut answer = json!({"path": made.path, "width": made.width, "height": made.height, "bytes": made.bytes, "page": args.page});
+                if (made.width, made.height) != (args.width, args.height) {
+                    answer["note"] = json!(format!("The browser made {} × {} instead of {} × {}.", made.width, made.height, args.width, args.height));
+                }
+                let mut result = json_text(&answer);
+                // The picture itself, so the agent sees what it made (a large one is opened from the path).
+                if made.bytes <= RENDER_INLINE_MAX
+                    && let Ok(png) = std::fs::read(&made.path)
+                {
+                    result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
+                }
+                Ok(result)
             }
             HubCall::Commands { app, filter } => {
                 self.allowed(backend, app, "engine.commands", &json!({}), Some(&read()))?;
@@ -576,6 +624,28 @@ impl Hub {
         Ok(match name {
             "apps_list" => HubCall::AppsList,
             "workspace_info" => HubCall::WorkspaceInfo,
+            "render_html" => {
+                let roots = [self.task.workdir.clone(), self.task.results.clone(), self.task.assets.clone(), self.task.exchange.clone()];
+                let page = crate::render::page_path(&need("path")?, &self.task.workdir, &roots)?;
+                let whole = |key: &str| args.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)));
+                let (width, height) = crate::render::size(whole("width"), whole("height"))?;
+                let given = text("name");
+                let name = crate::render::picture_name(given.as_deref(), &page)?;
+                let size = std::fs::metadata(&page).map(|m| m.len()).map_err(|e| format!("{}: {e}", page.display()))?;
+                if size > crate::render::MAX_PAGE_BYTES {
+                    return Err(format!(
+                        "{} is {} MB; a page may be at most {} MB.",
+                        page.display(),
+                        size / 1_048_576,
+                        crate::render::MAX_PAGE_BYTES / 1_048_576
+                    ));
+                }
+                let source = std::fs::read(&page).map_err(|e| format!("{}: {e}", page.display()))?;
+                if let Some(address) = crate::render::network_address(&String::from_utf8_lossy(&source)) {
+                    return Err(crate::render::refused(&address));
+                }
+                HubCall::RenderHtml(RenderArgs { page, width, height, name })
+            }
             "app_commands" => HubCall::Commands { app: app()?, filter: text("filter") },
             "app_execute" => HubCall::Channel {
                 app: app()?,
@@ -1018,16 +1088,18 @@ mod tests {
                 "app_screenshot",
                 "app_ui",
                 "workspace_info",
+                "render_html",
                 "narrate",
                 "narration_voices",
                 "fetch_file",
                 "transfer"
             ]
         );
-        assert_eq!(tools[10]["inputSchema"]["required"], json!(["url"]));
-        assert_eq!(tools[11]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
-        assert_eq!(tools[8]["inputSchema"]["required"], json!(["text"]));
-        assert_eq!(tools[9]["annotations"]["readOnlyHint"], json!(true));
+        assert_eq!(tools[8]["inputSchema"]["required"], json!(["path", "width", "height"]));
+        assert_eq!(tools[11]["inputSchema"]["required"], json!(["url"]));
+        assert_eq!(tools[12]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[9]["inputSchema"]["required"], json!(["text"]));
+        assert_eq!(tools[10]["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert!(tools[1]["description"].as_str().unwrap().contains("Call it before working"));
     }
