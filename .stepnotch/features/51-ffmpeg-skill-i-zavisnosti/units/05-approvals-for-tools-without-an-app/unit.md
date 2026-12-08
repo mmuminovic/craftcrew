@@ -4,7 +4,7 @@ id: ad3167e4-85ab-4c28-b074-e1fd7c16fec4
 slug: approvals-for-tools-without-an-app
 title: Odobrenja i politika za alate bez aplikacije
 order: 5
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d
