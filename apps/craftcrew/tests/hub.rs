@@ -86,6 +86,9 @@ fn every_tool_against_a_fake_app() {
             "app_commands",
             "app_execute",
             "app_call",
+            "app_tools",
+            "app_tool",
+            "app_wait",
             "app_inspect",
             "app_screenshot",
             "app_ui",
@@ -204,6 +207,148 @@ fn every_call_goes_through_the_policy() {
     let mut c = mcp(&s, &yolo);
     let close = c.call_tool("app_execute", json!({"app": "vectorcraft", "command": "file.close"})).unwrap();
     assert!(!close.is_error, "{}", text(&close));
+    c.close();
+}
+
+/// A command in another spelling (`{id}`, the method `command`) is decided as the command it
+/// is, and the app receives the one form.
+#[test]
+fn an_alias_of_a_command_goes_through_the_policy_and_is_sent_in_one_form() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["daemon", "--stop"]); // the next start gets FAKE_CRAFT_LOG
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+
+    // Quitting needs the user's approval however it is spelled; nobody answers.
+    for (method, params) in [("engine.execute", json!({"id": "app.quit"})), ("command", json!({"id": "app.quit"}))] {
+        let quit = c.call_tool("app_call", json!({"app": "vectorcraft", "method": method, "params": params})).unwrap();
+        assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("NOT done"), "{method}: {}", text(&quit));
+    }
+    assert_eq!(json_of(&c.call_tool("apps_list", json!({})).unwrap())["apps"][0]["running"], true, "not quit");
+    // An edit goes through, in every spelling.
+    for (method, params) in [
+        ("engine.execute", json!({"id": "file.new", "params": {"name": "a"}})),
+        ("command", json!({"id": "file.new", "params": {"name": "b"}})),
+        ("command.run", json!({"id": "file.new", "params": {"name": "c"}})),
+    ] {
+        let r = c.call_tool("app_call", json!({"app": "vectorcraft", "method": method, "params": params})).unwrap();
+        assert!(!r.is_error, "{method}: {}", text(&r));
+    }
+    let r = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "menu", "command": "file.new"})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    // A command call that names no command reaches nothing.
+    let none = c.call_tool("app_call", json!({"app": "vectorcraft", "method": "engine.execute", "params": {"params": {}}})).unwrap();
+    assert!(none.is_error && text(&none).contains("needs the command's id in `command`"), "{}", text(&none));
+    c.close();
+
+    let requests: Vec<Value> = s.app_requests().into_iter().map(|r| r["request"].clone()).collect();
+    let commands: Vec<&Value> = requests.iter().filter(|r| r["method"] == "engine.execute").map(|r| &r["params"]).collect();
+    assert_eq!(
+        commands,
+        [
+            &json!({"command": "file.new", "params": {"name": "a"}}),
+            &json!({"command": "file.new", "params": {"name": "b"}}),
+            &json!({"command": "file.new", "params": {"name": "c"}})
+        ]
+    );
+    assert!(!requests.iter().any(|r| matches!(r["method"].as_str(), Some("command" | "command.run" | "app.quit"))), "{requests:?}");
+    let menu: Vec<&Value> = requests.iter().filter(|r| r["method"] == "ui.menu.invoke").map(|r| &r["params"]).collect();
+    assert_eq!(menu, [&json!({"command": "file.new", "id": "file.new"})]);
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["app.quit", "app.quit"]);
+}
+
+/// A Retina-sized window: the file in the task folder is the whole screenshot, the answer carries
+/// a copy a model can afford.
+#[test]
+fn a_large_screenshot_stays_whole_on_disk_and_comes_back_small() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["daemon", "--stop"]);
+    // The daemon, and so the app it starts, with a 3024 × 1694 window (a 20 MB PNG, stored).
+    let started = s.command(&["daemon"]).env("FAKE_SCREENSHOT_SIZE", "3024x1694").output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Read);
+    let mut c = mcp(&s, &task);
+
+    let picture = |r: &ToolResult| {
+        let image = r.content.iter().find(|c| c["type"] == "image").unwrap();
+        craftcrew_craft::control::base64_decode(image["data"].as_str().unwrap()).unwrap()
+    };
+    let shot = c.call_tool("app_screenshot", json!({"app": "vectorcraft"})).unwrap();
+    let answer = json_of(&shot);
+    let full = std::fs::read(task_dir(&s, &task).join("screenshots/01-vectorcraft.png")).unwrap();
+    assert_eq!(craftcrew_craft::control::png_size(&full), Some((3024, 1694)));
+    assert!(full.len() > 20_000_000, "{}", full.len());
+    assert_eq!((answer["width"].as_u64(), answer["height"].as_u64(), answer["bytes"].as_u64()), (Some(3024), Some(1694), Some(full.len() as u64)));
+    let shown = picture(&shot);
+    assert!(shown.len() < 400_000, "{}", shown.len());
+    assert_eq!(craftcrew_craft::control::png_size(&shown), Some((1568, 878)));
+    assert_eq!((answer["shown"]["width"].as_u64(), answer["shown"]["height"].as_u64()), (Some(1568), Some(878)));
+    assert_eq!(answer["shown"]["scale"].as_f64(), Some(0.5185));
+
+    // A part of it in its own pixels.
+    let part = c.call_tool("app_screenshot", json!({"app": "vectorcraft", "region": [1000, 500, 640, 400], "scale": 1})).unwrap();
+    assert_eq!(craftcrew_craft::control::png_size(&picture(&part)), Some((640, 400)));
+    let answer = json_of(&part);
+    assert_eq!((answer["shown"]["x"].as_u64(), answer["shown"]["y"].as_u64()), (Some(1000), Some(500)));
+    assert!(text(&part).contains("02-vectorcraft.png"), "the whole screenshot is saved again: {}", text(&part));
+
+    // The PNG asked for without a path comes back as a file and a picture, not as base64 text.
+    let raw = c.call_tool("app_call", json!({"app": "vectorcraft", "method": "ui.screenshot", "params": {}})).unwrap();
+    let saved = task_dir(&s, &task).join("replies/01-vectorcraft-ui.screenshot-base64.png");
+    assert!(text(&raw).len() < 2000 && text(&raw).contains(&saved.display().to_string()), "{}", text(&raw).len());
+    assert_eq!(std::fs::read(&saved).unwrap().len(), full.len());
+    assert!(picture(&raw).len() < 400_000);
+    c.close();
+}
+
+/// An export into a folder of the task that does not exist yet works: the hub makes the folder
+/// before the app is asked. Outside the workspace nothing is made, as before. And a quit
+/// shortcut is asked about like the quit it is.
+#[test]
+fn an_export_into_a_new_folder_of_the_task_and_a_quit_shortcut() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+    let export = |path: &Path| json!({"app": "vectorcraft", "command": "document.export", "params": {"path": path, "format": "png"}});
+
+    let picture = task_dir(&s, &task).join("a/b/c.png");
+    assert!(!picture.parent().unwrap().exists());
+    let r = c.call_tool("app_execute", export(&picture)).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(craftcrew_craft::control::png_size(&std::fs::read(&picture).unwrap()), Some((8, 6)), "the app wrote the file");
+
+    // Outside the workspace: allowed as a new file, and the app's own error when the folder is missing.
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("new/c.png");
+    let r = c.call_tool("app_execute", export(&elsewhere)).unwrap();
+    assert!(r.is_error && text(&r).contains("cannot write"), "{}", text(&r));
+    assert!(!outside.path().join("new").exists());
+    let r = c.call_tool("app_execute", export(&outside.path().join("c.png"))).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+
+    // Cmd+Q is quitting: asked about, and with no answer not sent.
+    let before = s.app_requests().len();
+    let methods =
+        |from: usize| -> Vec<String> { s.app_requests()[from..].iter().filter_map(|r| r["request"]["method"].as_str().map(str::to_owned)).collect() };
+    let quit = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "key", "key": "q", "modifiers": ["cmd"]})).unwrap();
+    assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("`ui.key` quits the app"), "{}", text(&quit));
+    assert!(methods(before).iter().all(|m| m == "ui.inspect"), "the key did not reach the app: {:?}", methods(before));
+    let approvals = Db::open(s.home().join("craftcrew.db")).unwrap().with(|c| list_approvals(c, &task)).unwrap();
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["ui.key"]);
+    // Another key goes through (the app's state is looked at first: no prompt is open).
+    let enter = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "key", "key": "Enter"})).unwrap();
+    assert!(!enter.is_error, "{}", text(&enter));
+    let sent = methods(before);
+    assert_eq!(sent.iter().filter(|m| *m == "ui.key").count(), 1, "{sent:?}");
+    assert_eq!(sent.last().map(String::as_str), Some("ui.key"), "{sent:?}");
+    assert!(sent[..sent.len() - 1].iter().all(|m| m == "ui.inspect") && sent.len() >= 2, "{sent:?}");
     c.close();
 }
 

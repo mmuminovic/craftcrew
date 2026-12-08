@@ -4,7 +4,7 @@ id: a5a6ed59-cff3-4e4a-98f5-2a53703c7c82
 slug: templates-for-new-formats
 title: Templatei za nove formate
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

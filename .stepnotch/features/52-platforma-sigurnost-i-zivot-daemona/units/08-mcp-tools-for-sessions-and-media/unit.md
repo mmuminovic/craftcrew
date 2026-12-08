@@ -4,7 +4,7 @@ id: bb2b3ae6-479e-48a6-a7cd-032ed0d39b61
 slug: mcp-tools-for-sessions-and-media
 title: MCP alati za sesije i medije
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

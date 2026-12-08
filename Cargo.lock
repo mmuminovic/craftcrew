@@ -990,6 +990,7 @@ dependencies = [
  "env_logger",
  "jiff",
  "log",
+ "png",
  "rustix 1.1.5",
  "serde",
  "serde_json",

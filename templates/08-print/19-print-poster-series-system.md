@@ -29,13 +29,13 @@ Make a series of three posters for the campaign `{{CAMPAIGN}}` by `{{BRAND}}`: o
 3. `{{SLUG}}_series.designcraft` — the master page and three poster pages.
 4. `{{SLUG}}_P1_print.pdf`, `_P2_print.pdf`, `_P3_print.pdf` (bleed and crop marks) and `{{SLUG}}_P1_1080x1350.png` to `_P3_1080x1350.png`.
 5. `{{SLUG}}_contact-sheet.png` — the three side by side.
-6. `review.md` — preflight and the checks below with their results; `handoff.md` — the prompts to run, how many takes, where to save them (`takes/`), what the next message does with them, the printer's proof.
+6. `review.md` — preflight and the checks below with their results; `handoff.md` — the prompts to run, how many takes, where to save them (`assets/takes/`), what the next message does with them, the printer's proof.
 
 ## Phases
 
 1. **Concepts** — delivers `brief.md` and `concepts.md` with three angles, headlines and image ideas; review: the three messages and whether they tell one story.
 2. **System** — delivers the master page and poster 1 built on it (with a real photo or a marked placeholder), and `prompts.md` for all three images; review: grid, type, treatment and the bold move.
-3. **Series** — delivers posters 2 and 3 on the master, the print PDFs, the post versions, the contact sheet, `review.md` and `handoff.md`, with takes from `takes/` placed if they exist and marked placeholders otherwise; review: the family on the contact sheet and every fact.
+3. **Series** — delivers posters 2 and 3 on the master, the print PDFs, the post versions, the contact sheet, `review.md` and `handoff.md`, with takes from `assets/takes/` placed if they exist and marked placeholders otherwise; review: the family on the contact sheet and every fact.
 
 ## System
 

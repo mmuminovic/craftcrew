@@ -143,6 +143,20 @@ fn the_table() {
             RISKY,
             "export into a folder, conflict=overwrite",
         ),
+        // FilmCraft's export queue and quick export write media like file.exportMedia
+        (FilmCraft, command("export.queue.add", json!({"path": out("exists.svg"), "format": "h264"})), RISKY, "queued export over an existing file"),
+        (FilmCraft, command("export.queue.add", json!({"path": out("new.mp4")})), CHANGE, "queued export to a new file"),
+        (FilmCraft, command("export.queue.add", json!({"path": ws("cut.mp4"), "start": true})), CHANGE, "queued export into ~/CraftCrew"),
+        (FilmCraft, command("export.quick", json!({"preset": "h264", "path": out("exists.svg")})), RISKY, "quick export over an existing file"),
+        (FilmCraft, command("export.quick", json!({"path": ws("cut.mp4")})), CHANGE, "quick export into ~/CraftCrew"),
+        (FilmCraft, command("export.quick", json!({})), RISKY, "quick export without a path: where is unknown"),
+        (FilmCraft, command("tts.preview", json!({"text": "Hi", "path": out("exists.svg")})), RISKY, "a preview written over a file"),
+        (FilmCraft, command("tts.preview", json!({"text": "Hi"})), CHANGE, "a preview that is only played"),
+        (FilmCraft, command("graphics.template.thumbnail", json!({"template": "t"})), READ, "a thumbnail returned, nothing written"),
+        (FilmCraft, command("clip.extractAudio", json!({})), CHANGE, "extracting audio beside the media"),
+        (EffectCraft, command("renderQueue.setOutput", json!({"path": out("exists.svg")})), RISKY, "a render output over an existing file"),
+        (EffectCraft, command("renderQueue.setOutput", json!({"path": ws("out.mp4")})), CHANGE, "a render output in ~/CraftCrew"),
+        (EffectCraft, command("renderQueue.add", json!({"comp": "Main", "output": out("exists.svg")})), RISKY, "queued render over an existing file"),
         // Risky: deleting files
         (VectorCraft, command("library.delete", json!({})), RISKY, "deleting the library"),
         (FilmCraft, command("media.makeOffline", json!({"deleteFiles": true})), RISKY, "deletes media"),
@@ -186,6 +200,33 @@ fn the_table() {
             CHANGE,
             "batch, changes only",
         ),
+        // …also a batch inside a batch, and a batch called as a method
+        (
+            VectorCraft,
+            command(
+                "command.batch",
+                json!({"commands": [{"command": "shape.rect"}, {"command": "command.batch", "params": {"commands": [{"command": "file.close"}]}}]}),
+            ),
+            RISKY,
+            "a batch inside a batch with file.close",
+        ),
+        (VectorCraft, method("command.batch", json!({"steps": [{"id": "layers.list"}, {"id": "app.quit"}]})), RISKY, "a batch as a method"),
+        (SoundCraft, method("batch", json!({"calls": [{"command": "transport.record"}]})), RISKY, "SoundCraft's calls"),
+        // A batch whose step names no command cannot be checked: refused, except in Dangerous
+        (
+            VectorCraft,
+            command("command.batch", json!({"commands": [{"command": "shape.rect"}, {"params": {}}]})),
+            ['D', 'D', 'D', 'A'],
+            "a nameless step",
+        ),
+        // A command call that names no command, or two
+        (VectorCraft, ("engine.execute".into(), json!({"params": {}}), false), ['D', 'D', 'D', 'A'], "engine.execute without a command"),
+        (
+            VectorCraft,
+            ("engine.execute".into(), json!({"command": "layers.list", "id": "app.quit"}), false),
+            ['D', 'D', 'D', 'A'],
+            "two commands in one call",
+        ),
     ];
     for (app, call, expect, what) in rows {
         check(&lab, app, call, expect, what);
@@ -222,6 +263,58 @@ fn a_command_waiting_for_review() {
     assert_eq!(policy.decide(PermissionMode::Standard, PhotoCraft, &call, Some(&modify)), Decision::Allow);
 }
 
+/// Every spelling of a command (`{id}`, the method `command`, `command.run`, a menu choice by
+/// `id`) is decided as `engine.execute {command}` in all four modes: a documented risky command,
+/// one waiting for review, an edit, a save over a file and a batch inside a batch.
+#[test]
+fn every_alias_is_decided_as_the_command() {
+    let lab = lab();
+    let policy = Policy::new(&lab.workspace);
+    let waiting = Classification {
+        kind: craftcrew_proto::CommandKind::Risky,
+        risk: Some(craftcrew_proto::Risk::Unreviewed),
+        note: Some("new in 0.15.1 and not reviewed yet".into()),
+    };
+    let nested = json!({"commands": [{"command": "layer.new"}, {"id": "command.batch", "params": {"steps": [{"id": "layer.purgeAll"}]}}]});
+    // (command, its parameters, the classification the app's list gives it, read/standard/auto/dangerous)
+    let cases: Vec<(&str, Value, Option<Classification>, &str)> = vec![
+        ("app.quit", json!({}), Some(classify(PhotoCraft, "app.quit").into()), "DNDA"),
+        ("file.close", json!({}), None, "DNDA"),
+        ("layer.purgeAll", json!({}), Some(waiting.clone()), "DNDA"),
+        ("layer.new", json!({}), Some(classify(PhotoCraft, "layer.new").into()), "DAAA"),
+        ("layers.list", json!({}), Some(classify(PhotoCraft, "layers.list").into()), "AAAA"),
+        ("file.saveAs", json!({"path": lab.outside.join("exists.svg")}), Some(classify(PhotoCraft, "file.saveAs").into()), "DNDA"),
+        ("command.batch", nested, Some(classify(PhotoCraft, "command.batch").into()), "DNDA"),
+    ];
+    let steps = |id: &str| (id == "layer.purgeAll").then(|| waiting.clone());
+    for (id, params, class, expected) in cases {
+        let spellings: Vec<(&str, Value)> = vec![
+            ("engine.execute", json!({"command": id, "params": params})),
+            ("engine.execute", json!({"id": id, "params": params})),
+            ("engine.execute", json!({"command_id": id, "params": params})),
+            ("command", json!({"command": id, "params": params})),
+            ("command", json!({"id": id, "params": params})),
+            ("command.run", json!({"id": id, "params": params})),
+            ("ui.menu.invoke", json!({"command": id, "params": params})),
+            ("ui.menu.invoke", json!({"id": id, "params": params})),
+        ];
+        for (method, call_params) in &spellings {
+            let call = AppCall::new(method, call_params);
+            let got: String =
+                PermissionMode::ALL.iter().map(|m| letter(&policy.decide_with(*m, PhotoCraft, &call, class.as_ref(), &steps))).collect();
+            assert_eq!(got, expected, "{id} as {method} {call_params}");
+            // What the hub sends after `normalize` is decided the same way.
+            let (method, call_params) = craftcrew_core::policy::normalize(PhotoCraft, method, call_params).unwrap();
+            assert_eq!(call_params["command"], id, "{method}");
+            assert!(call_params.get("id").is_none() && call_params.get("command_id").is_none(), "{call_params}");
+            let call = AppCall::new(&method, &call_params);
+            let again: String =
+                PermissionMode::ALL.iter().map(|m| letter(&policy.decide_with(*m, PhotoCraft, &call, class.as_ref(), &steps))).collect();
+            assert_eq!(again, expected, "{id} as {method} {call_params} (normalized)");
+        }
+    }
+}
+
 #[test]
 fn reasons_say_what_and_why() {
     let lab = lab();
@@ -255,6 +348,119 @@ fn reasons_say_what_and_why() {
     let unknown = AppCall::new("engine.execute", &params);
     let Decision::Deny { reason } = policy.decide(PermissionMode::Read, VectorCraft, &unknown, None) else { panic!() };
     assert!(reason.contains("the command `new.command` is not in this version's command list"), "{reason}");
+}
+
+/// A new file is a change wherever it goes, except where it changes how the computer or its
+/// programs behave: there Standard asks, Auto refuses, and Dangerous is as it was.
+#[test]
+fn a_new_file_in_a_sensitive_place_is_risky() {
+    let lab = lab();
+    let home = lab._tmp.path().join("home");
+    let own = lab._tmp.path().join("craftcrew-home");
+    let material = home.join("Desktop/shoot");
+    for dir in [home.join(".ssh"), home.join("Library/LaunchAgents"), home.join("Pictures"), material.clone(), own.clone()] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let policy = Policy::new(&lab.workspace).with_home(&home).with_guarded(&own);
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let at_home = |rest: &str| home.join(rest).display().to_string();
+    let rows: Vec<(String, Expect, &str)> = vec![
+        (at_home(".zshrc"), RISKY, "among the home folder's dot-files (`~/.zshrc`)"),
+        (at_home(".config/autostart/x.desktop"), RISKY, "among the home folder's dot-files (`~/.config`)"),
+        (at_home(".craftcrew/skills/x/SKILL.md"), RISKY, "among the home folder's dot-files (`~/.craftcrew`)"),
+        (at_home(".claude/settings.json"), RISKY, "among the home folder's dot-files (`~/.claude`)"),
+        (at_home(".codex/config.toml"), RISKY, "among the home folder's dot-files (`~/.codex`)"),
+        (at_home(".ssh/authorized_keys"), RISKY, "among the home folder's dot-files (`~/.ssh`)"),
+        (at_home("Library/LaunchAgents/com.example.agent.plist"), RISKY, "in `~/Library/LaunchAgents`, where programs that start at login are kept"),
+        (own.join("skills/x/SKILL.md").display().to_string(), RISKY, "in CraftCrew's own folder"),
+        ("/Applications/Poster.app/Contents/Info.plist".into(), RISKY, "in /Applications, a folder of the system or of its programs"),
+        ("/usr/local/bin/poster".into(), RISKY, "in /usr, a folder of the system or of its programs"),
+        ("/etc/poster.conf".into(), RISKY, "in /etc, a folder of the system or of its programs"),
+        ("/Library/LaunchDaemons/com.example.plist".into(), RISKY, "in /Library, a folder of the system or of its programs"),
+        ("/System/Library/x.plist".into(), RISKY, "in /System, a folder of the system or of its programs"),
+        // Places for files stay a plain change.
+        (at_home("Pictures/poster.png"), CHANGE, ""),
+        (material.join("poster-edit.png").display().to_string(), CHANGE, ""),
+        (at_home("Library/Mobile Documents/poster.pdf"), CHANGE, ""),
+        (lab.outside.join("new.svg").display().to_string(), CHANGE, ""),
+        (lab.workspace.join(".drafts/new.svg").display().to_string(), CHANGE, "a dot-folder inside the workspace"),
+    ];
+    for (path, expect, why) in rows {
+        for (app, id) in [(DesignCraft, "file.saveAs"), (VectorCraft, "document.export"), (FilmCraft, "file.exportMedia")] {
+            let params = json!({"command": id, "params": {"path": path}});
+            let call = AppCall::new("engine.execute", &params);
+            let class: Classification = classify(app, id).into();
+            for (mode, expected) in PermissionMode::ALL.iter().zip(expect) {
+                let d = policy.decide(*mode, app, &call, Some(&class));
+                assert_eq!(letter(&d), expected, "{app} {id} to {path} in mode {mode}: {d:?}");
+                if let Decision::NeedsApproval { reason, risk } = &d {
+                    assert!(reason.contains(why) && reason.contains(&path), "{reason}");
+                    assert_eq!(*risk, Some(craftcrew_proto::Risk::Profile));
+                }
+            }
+        }
+        // A screenshot to a path reads the app, and still writes a file there.
+        let params = json!({"path": path});
+        let shot = AppCall::new("ui.screenshot", &params);
+        let class: Classification = classify(PhotoCraft, "ui.screenshot").into();
+        let d = policy.decide(PermissionMode::Auto, PhotoCraft, &shot, Some(&class));
+        assert_eq!(letter(&d) == 'D', expect == RISKY, "a screenshot to {path}: {d:?}");
+    }
+    // A link in a material folder that leads into such a place is that place.
+    std::os::unix::fs::symlink(home.join(".ssh"), material.join("keys")).unwrap();
+    let params = json!({"command": "file.saveAs", "params": {"path": material.join("keys/authorized_keys")}});
+    let call = AppCall::new("engine.execute", &params);
+    let class: Classification = classify(DesignCraft, "file.saveAs").into();
+    assert!(matches!(policy.decide(PermissionMode::Auto, DesignCraft, &call, Some(&class)), Decision::Deny { .. }));
+    // The dot-files are those of the user's home folder, not of any folder.
+    assert_eq!(policy.sensitive(&home.join("Pictures/a.png")), None);
+    assert_eq!(Policy::new(&lab.workspace).sensitive(&home.join(".zshrc")), None, "another folder's dot-file");
+}
+
+/// Real input that quits or closes is risky as the command it stands for.
+#[test]
+fn quit_and_close_keys_and_the_button_that_drops_changes() {
+    let lab = lab();
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let rows: Vec<(CraftApp, Call, Expect, &str)> = vec![
+        (VectorCraft, method("ui.key", json!({"key": "q", "modifiers": ["cmd"]})), RISKY, "Cmd+Q"),
+        (FilmCraft, method("ui.key", json!({"key": "Cmd+Q"})), RISKY, "Cmd+Q as one chord"),
+        (SoundCraft, method("ui.key", json!({"key": "q", "ctrl": true})), RISKY, "Ctrl+Q with flags"),
+        (VectorCraft, method("ui.key", json!({"key": "F4", "modifiers": ["alt"]})), RISKY, "Alt+F4"),
+        (VectorCraft, method("ui.key", json!({"key": "w", "modifiers": ["cmd"]})), RISKY, "Cmd+W"),
+        (VectorCraft, method("ui.key", json!({"key": "w", "modifiers": ["cmd", "shift"]})), RISKY, "Cmd+Shift+W"),
+        (VectorCraft, method("ui.key", json!({"key": "s", "modifiers": ["cmd"]})), CHANGE, "Cmd+S"),
+        (VectorCraft, method("ui.key", json!({"key": "q"})), CHANGE, "typing q"),
+        (VectorCraft, method("ui.key", json!({"key": "Enter"})), CHANGE, "Enter"),
+        // The official servers' tools for the same.
+        (LightCraft, method("press_key", json!({"key": "q", "cmd": true})), RISKY, "press_key Cmd+Q"),
+        (VectorCraft, method("press_key", json!({"key": "W", "mods": {"cmd": true}})), RISKY, "press_key Cmd+W"),
+        (FilmCraft, method("ui_key", json!({"key": "Cmd+Q"})), RISKY, "ui_key Cmd+Q"),
+        (SoundCraft, method("key", json!({"key": "a", "cmd": true})), CHANGE, "key Cmd+A"),
+        // A click that names the button.
+        (LightCraft, method("click", json!({"widget": "button:quitAnyway"})), RISKY, "the official click tool on Quit Anyway"),
+        (FigCraft, method("ui.click", json!({"id": "button:dontSave"})), RISKY, "a click on Don't Save by id"),
+        (FigCraft, method("ui.click", json!({"id": "button:save"})), CHANGE, "a click on Save"),
+        (FigCraft, method("ui.click", json!({"x": 10, "y": 20})), CHANGE, "a click by coordinates (the hub looks at the screen first)"),
+    ];
+    for (app, call, expect, what) in rows {
+        check(&lab, app, call, expect, what);
+    }
+    let params = json!({"key": "q", "modifiers": ["cmd"]});
+    let call = AppCall::new("ui.key", &params);
+    let policy = Policy::new(&lab.workspace);
+    assert_eq!(
+        policy.decide(PermissionMode::Standard, VectorCraft, &call, None),
+        Decision::NeedsApproval {
+            reason: "VectorCraft: `ui.key` quits the app (the shortcut quits the app)".into(),
+            risk: Some(craftcrew_proto::Risk::Quit)
+        }
+    );
+    // While the prompt about unsaved work is open, any click or key may answer it.
+    let over = |mode| letter(&policy.input_over_dialog(mode, VectorCraft, "saveChanges"));
+    assert_eq!(PermissionMode::ALL.iter().map(|mode| over(*mode)).collect::<Vec<_>>(), ['D', 'N', 'D', 'A']);
 }
 
 #[test]

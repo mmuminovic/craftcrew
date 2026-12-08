@@ -23,7 +23,7 @@ use craftcrew_craft::capabilities::classify_tool;
 use craftcrew_craft::catalog::{McpMode, TokenStyle, entry};
 use craftcrew_mcp::{CallOptions, McpError, McpProcess, Progress, ServerSpec, ToolResult};
 use craftcrew_proto::ipc::AppState;
-use craftcrew_proto::{CraftApp, TaskState};
+use craftcrew_proto::{AgentEvent, CraftApp, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
@@ -48,12 +48,28 @@ pub(crate) fn task_cancelled(d: &Daemon, task_id: &str, asked: &std::cell::Cell<
 }
 
 /// What a server says about how far a long call is (`notifications/progress`), for `task_id`.
-pub(crate) fn report_progress(_d: &Daemon, task_id: &str, what: &str, progress: &Progress) {
-    // Follow-up (apps-core, wave 1): `AgentEvent::Progress {text, done, total}` is not in this
-    // branch. Once it is, this becomes `crate::app_calls::record_event(d, task_id,
-    // AgentEvent::Progress {..})`, so the task's row shows it; until then it is only logged.
-    let of = progress.total.map(|t| format!(" of {t}")).unwrap_or_default();
-    log::info!("task {task_id}: {what}: {}{of} {}", progress.progress, progress.message.as_deref().unwrap_or_default());
+/// It becomes an [`AgentEvent::Progress`] of the task, so the task's row shows it.
+pub(crate) fn report_progress(d: &Daemon, task_id: &str, what: &str, progress: &Progress) {
+    crate::app_calls::record_event(d, task_id, progress_event(what, progress));
+}
+
+/// A server's progress as the task's event: "media cut: 42% (encoding)" with `done` of `total`
+/// when the server says how much there is, "media cut: encoding" when it does not.
+fn progress_event(what: &str, progress: &Progress) -> AgentEvent {
+    // Whole steps only; a server may count in anything (frames, seconds, percent).
+    let whole = |v: f64| (v.is_finite() && v >= 0.0).then(|| v.round() as u64);
+    let message = progress.message.as_deref().map(str::trim).filter(|m| !m.is_empty());
+    let (done, total) = match (whole(progress.progress), progress.total.and_then(whole).filter(|t| *t > 0)) {
+        (Some(done), Some(total)) => (Some(done.min(total)), Some(total)),
+        _ => (None, None),
+    };
+    let text = match (done.zip(total), message) {
+        (Some((done, total)), Some(message)) => format!("{what}: {}% ({message})", done.saturating_mul(100) / total),
+        (Some((done, total)), None) => format!("{what}: {}%", done.saturating_mul(100) / total),
+        (None, Some(message)) => format!("{what}: {message}"),
+        (None, None) => format!("{what}: working"),
+    };
+    AgentEvent::Progress { text, done, total }
 }
 
 /// `tool` on `process` for `task_id`: given up when the task is cancelled (the server is told,
@@ -332,6 +348,22 @@ pub fn call(d: &Daemon, task_id: &str, app: CraftApp, tool: &str, arguments: &Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server's progress becomes the task's event: a share when the server says how much
+    /// there is, its message otherwise.
+    #[test]
+    fn a_servers_progress_as_the_tasks_event() {
+        let event = |progress: f64, total: Option<f64>, message: Option<&str>| {
+            progress_event("media cut", &Progress { progress, total, message: message.map(str::to_owned) })
+        };
+        let progress = |text: &str, done, total| AgentEvent::Progress { text: text.into(), done, total };
+        assert_eq!(event(120.4, Some(300.0), Some("encoding")), progress("media cut: 40% (encoding)", Some(120), Some(300)));
+        assert_eq!(event(50.0, Some(100.0), None), progress("media cut: 50%", Some(50), Some(100)));
+        assert_eq!(event(7.0, Some(5.0), Some(" ")), progress("media cut: 100%", Some(5), Some(5)), "never more than all of it");
+        assert_eq!(event(3.0, None, Some("pass 2")), progress("media cut: pass 2", None, None));
+        assert_eq!(event(3.0, Some(0.0), None), progress("media cut: working", None, None));
+        assert_eq!(event(f64::NAN, Some(10.0), None), progress("media cut: working", None, None));
+    }
 
     #[test]
     fn mcp_arguments_per_app() {

@@ -87,7 +87,9 @@ Everything goes into `ugc.md`.
    words). Spoken, not read: contractions, short sentences, one specific detail beats a general
    claim, each point made once. Real creator: talking points and the hook lines word for word,
    the rest in their words. AI presenter: the full script, split per clip at a natural break,
-   each segment inside its clip's seconds; no experience claims (above).
+   each segment inside its clip's seconds; no experience claims (above). The hook lines, the
+   script and the on-screen text are written and edited with the skill `copywriting`; a real
+   creator's own sentences are never rewritten.
 6. **Claims check.** Every claim in `ugc.md` with its source (the user's facts, a page, a test);
    anything without one is cut.
 
@@ -161,8 +163,8 @@ Check every command with `app_commands` for the installed version first. In Film
   (position and scale, the face and the product whole), the captions and text moved into its safe
   band; never stretched.
 - **Export:** `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true`,
-  `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project with
-  `file.saveAs`.
+  `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the file is
+  complete); frames with `file.exportFrame`; the project with `file.saveAs`.
 
 ## Phases
 
