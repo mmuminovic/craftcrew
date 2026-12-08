@@ -8,11 +8,16 @@
 //! `approvals.*`, `apps.list`); stdout is the protocol stream, nothing else is written there.
 //! The server outlives daemons: after a restart of the daemon the next tool call connects again
 //! (`daemon_client::Link`), starting the daemon when none runs.
+//!
+//! A tool that waits (`wait_seconds`, up to ten minutes) does not hold the server: each call runs
+//! on its own thread (`craftcrew_mcp::Server`), `ping` and other tools are answered meanwhile, a
+//! request the client cancels ends its wait at once (the work itself goes on), and a request with
+//! a progress token is told every few seconds what the work is doing.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use craftcrew_mcp::{Server, ToolResult, Tools};
+use craftcrew_mcp::{Call, CallError, Server, ToolResult, Tools};
 use serde_json::{Map, Value, json};
 
 use crate::daemon_client::Link;
@@ -44,7 +49,11 @@ pub struct Control {
 /// Serve until stdin closes.
 pub fn serve(link: Link) -> Result<(), String> {
     let mut server = Server::new(Control { link });
-    server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| format!("mcp: {e}"))
+    // Tests do not wait five seconds for a progress notification.
+    if let Some(ms) = std::env::var("CRAFTCREW_MCP_PROGRESS_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|ms| *ms > 0) {
+        server = server.with_progress_every(Duration::from_millis(ms));
+    }
+    server.serve(std::io::stdin().lock(), std::io::stdout()).map_err(|e| format!("mcp: {e}"))
 }
 
 fn object(props: Value, required: &[&str]) -> Value {
@@ -223,8 +232,9 @@ impl Control {
         Ok((out, shots))
     }
 
-    /// Until the task ends or waits for an approval, at most `wait`.
-    fn wait_task(&self, id: &str, wait: Duration) -> Result<(Value, Vec<PathBuf>), String> {
+    /// Until the task ends or waits for an approval, at most `wait`, or until the client cancels
+    /// the request (then with the task as it stands: the task itself goes on).
+    fn wait_task(&self, id: &str, wait: Duration, call: &Call) -> Result<(Value, Vec<PathBuf>), String> {
         let started = Instant::now();
         loop {
             let (status, shots) = self.status(id)?;
@@ -233,14 +243,17 @@ impl Control {
             if settled || started.elapsed() >= wait {
                 return Ok((status, shots));
             }
-            std::thread::sleep(POLL);
+            call.progress(format!("task {}: {state}, {} s", status["id"].as_str().unwrap_or(id), started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                return Ok((status, shots));
+            }
         }
     }
 
     /// A session's message as one thing, after waiting up to `wait` for its answer: a crew's plan,
     /// steps and answer are one message. With what to do next: answer its questions, say yes to
     /// what it offered, or send the next message.
-    fn message(&self, session: &str, task: &str, wait: Duration) -> Result<Value, String> {
+    fn message(&self, session: &str, task: &str, wait: Duration, call: &Call) -> Result<Value, String> {
         let started = Instant::now();
         let mut answer = loop {
             let answer = self.ask("sessions.answer", json!({"id": session, "task": task}))?;
@@ -248,7 +261,10 @@ impl Control {
             if answer["open"] != true || waits_for_approval || started.elapsed() >= wait {
                 break answer;
             }
-            std::thread::sleep(POLL);
+            call.progress(format!("session {session}: the agent is working, {} s", started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                break answer;
+            }
         };
         let said = answer["text"].as_str().unwrap_or_default().to_owned();
         let next = if answer["open"] == true {
@@ -272,13 +288,13 @@ impl Control {
         Ok(answer)
     }
 
-    fn tasks_answer(&self, tasks: &Value, wait: Duration) -> Result<ToolResult, String> {
+    fn tasks_answer(&self, tasks: &Value, wait: Duration, call: &Call) -> Result<ToolResult, String> {
         let ids: Vec<String> = tasks.as_array().into_iter().flatten().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
         let started = Instant::now();
         let mut out = Vec::new();
         for id in &ids {
             let left = wait.saturating_sub(started.elapsed());
-            out.push(self.wait_task(id, left)?.0);
+            out.push(self.wait_task(id, left, call)?.0);
         }
         let mut answer = json!({"tasks": out});
         if out.iter().any(|t| !matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))) {
@@ -287,7 +303,7 @@ impl Control {
         Ok(text(&answer))
     }
 
-    fn run_task(&self, args: &Value) -> Result<ToolResult, String> {
+    fn run_task(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let prompt = need(args, "prompt")?;
         let apps: Vec<Value> = if args.get("all_apps").and_then(Value::as_bool).unwrap_or(false) {
             self.ask("apps.list", json!(null))?
@@ -333,7 +349,7 @@ impl Control {
         }
         match self.ask("tasks.enqueue", spec) {
             Ok(enqueued) => {
-                let mut answer = self.tasks_answer(&enqueued["tasks"], wait_of(args))?;
+                let mut answer = self.tasks_answer(&enqueued["tasks"], wait_of(args), call)?;
                 if let Some(warnings) = enqueued["warnings"].as_array().filter(|w| !w.is_empty()) {
                     answer.content.push(json!({"type": "text", "text": format!("warnings: {}", Value::Array(warnings.clone()))}));
                 }
@@ -369,7 +385,7 @@ impl Control {
         Ok(text(&json!(out)))
     }
 
-    fn run_recipe(&self, args: &Value) -> Result<ToolResult, String> {
+    fn run_recipe(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let key = need(args, "recipe")?;
         let list = self.ask("recipes.list", json!(null))?;
         let Some(entry) = list.as_array().into_iter().flatten().find(|r| r["key"] == key || r["name"] == key) else {
@@ -386,12 +402,12 @@ impl Control {
             req["permission"] = json!(p);
         }
         match self.ask("recipes.run", req) {
-            Ok(run) => self.recipe_answer(run["id"].as_str().unwrap_or_default(), wait_of(args)),
+            Ok(run) => self.recipe_answer(run["id"].as_str().unwrap_or_default(), wait_of(args), call),
             Err(e) => Ok(ToolResult::error(e)),
         }
     }
 
-    fn recipe_answer(&self, id: &str, wait: Duration) -> Result<ToolResult, String> {
+    fn recipe_answer(&self, id: &str, wait: Duration, call: &Call) -> Result<ToolResult, String> {
         let started = Instant::now();
         let run = loop {
             let run = self.ask("recipes.get", json!({"id": id}))?;
@@ -399,7 +415,16 @@ impl Control {
             if matches!(state, "done" | "failed" | "cancelled" | "waiting_approval") || started.elapsed() >= wait {
                 break run;
             }
-            std::thread::sleep(POLL);
+            let done = run["steps"].as_array().map_or(0, |steps| steps.iter().filter(|s| s["state"] == "done").count());
+            let all = run["steps"].as_array().map_or(0, Vec::len);
+            call.progress(format!(
+                "recipe {}: {state}, {done} of {all} steps done, {} s",
+                run["name"].as_str().unwrap_or(id),
+                started.elapsed().as_secs()
+            ));
+            if !call.sleep(POLL) {
+                break run;
+            }
         };
         let steps: Vec<Value> = run["steps"]
             .as_array()
@@ -437,7 +462,7 @@ impl Control {
 
     /// A session's work in phases, after waiting up to `wait` for it to stop at a decision or end;
     /// reports' files and previews as full paths.
-    fn project(&self, session: &str, wait: Duration) -> Result<Value, String> {
+    fn project(&self, session: &str, wait: Duration, call: &Call) -> Result<Value, String> {
         let started = Instant::now();
         let p = loop {
             let p = self.ask("phases.get", json!({"session": session}))?;
@@ -448,7 +473,11 @@ impl Control {
             if crate::session_cmd::stopped(&info) || started.elapsed() >= wait {
                 break p;
             }
-            std::thread::sleep(POLL);
+            let at = info.current.map(|n| format!("phase {n} of {}", info.phases.len())).unwrap_or_else(|| "the plan".to_owned());
+            call.progress(format!("session {session}: {at}, {} s", started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                break p;
+            }
         };
         let workdir = self
             .ask("sessions.list", json!(null))?
@@ -490,7 +519,7 @@ impl Control {
         Ok(out)
     }
 
-    fn session_send(&self, args: &Value) -> Result<ToolResult, String> {
+    fn session_send(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let prompt = need(args, "prompt")?;
         let folders: Vec<String> = args
             .get("folders")
@@ -545,14 +574,14 @@ impl Control {
         }
         // Work in phases: asked for, or because the template is made for it.
         if plan_first || sent["task"]["phase"]["kind"] == "plan" {
-            out["project"] = self.project(&session, wait)?;
+            out["project"] = self.project(&session, wait, call)?;
         } else {
-            out["message"] = self.message(&session, &task, wait)?;
+            out["message"] = self.message(&session, &task, wait, call)?;
         }
         Ok(text(&out))
     }
 
-    fn decide_phase(&self, args: &Value) -> Result<ToolResult, String> {
+    fn decide_phase(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let session = need(args, "session")?;
         let decision = need(args, "decision")?;
         let wait = wait_of(args);
@@ -581,7 +610,7 @@ impl Control {
         if let Err(e) = asked {
             return Ok(ToolResult::error(e));
         }
-        Ok(text(&self.project(session, wait)?))
+        Ok(text(&self.project(session, wait, call)?))
     }
 
     fn approvals(&self) -> Result<ToolResult, String> {
@@ -607,11 +636,15 @@ impl Tools for Control {
         INSTRUCTIONS.into()
     }
 
-    fn list(&mut self) -> Result<Vec<Value>, String> {
+    fn list(&self) -> Result<Vec<Value>, String> {
         Ok(definitions())
     }
 
-    fn call(&mut self, name: &str, args: &Value) -> Result<ToolResult, String> {
+    /// Calls come from several threads at once (the server runs each on its own): everything
+    /// here goes through `&self` and the daemon's connection, which is shared safely. A tool that
+    /// waits (`wait_seconds`) ends at once when the client cancels the request, and says what it
+    /// waits for through `call`.
+    fn call(&self, name: &str, args: &Value, call: &Call) -> Result<ToolResult, CallError> {
         let args = if args.is_object() { args.clone() } else { Value::Object(Map::new()) };
         let answer = match name {
             "apps_status" => self.ask("apps.list", json!(null)).map(|list| {
@@ -623,15 +656,15 @@ impl Tools for Control {
                     .collect();
                 text(&json!(apps))
             }),
-            "run_task" => self.run_task(&args),
-            "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args))).map(|(s, _)| text(&s)),
+            "run_task" => self.run_task(&args, call),
+            "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args), call)).map(|(s, _)| text(&s)),
             "task_result" => self.task_result(&args),
             "continue_task" => (|| {
                 let task = self.ask(
                     "tasks.continue",
                     json!({"id": need(&args, "id")?, "prompt": need(&args, "prompt")?, "model": str_arg(&args, "model"), "effort": str_arg(&args, "effort")}),
                 )?;
-                self.tasks_answer(&json!([task]), wait_of(&args))
+                self.tasks_answer(&json!([task]), wait_of(&args), call)
             })(),
             "cancel_task" => need(&args, "id").and_then(|id| self.ask("tasks.cancel", json!({"id": id}))).map(|t| text(&json!({"id": t["id"], "state": t["state"]}))),
             "list_tasks" => {
@@ -642,15 +675,15 @@ impl Tools for Control {
                 self.ask("tasks.list", p).map(|list| text(&list))
             }
             "list_recipes" => self.list_recipes(),
-            "run_recipe" => self.run_recipe(&args),
-            "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args))),
+            "run_recipe" => self.run_recipe(&args, call),
+            "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args), call)),
             "transfer" => self.transfer(&args),
-            "session_send" => self.session_send(&args),
+            "session_send" => self.session_send(&args, call),
             "session_message" => {
-                need(&args, "session").and_then(|id| self.message(id, str_arg(&args, "task").unwrap_or_default(), wait_of(&args))).map(|m| text(&m))
+                need(&args, "session").and_then(|id| self.message(id, str_arg(&args, "task").unwrap_or_default(), wait_of(&args), call)).map(|m| text(&m))
             }
-            "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args))).map(|p| text(&p)),
-            "decide_phase" => self.decide_phase(&args),
+            "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args), call)).map(|p| text(&p)),
+            "decide_phase" => self.decide_phase(&args, call),
             "list_approvals" => self.approvals(),
             "decide_approval" => (|| {
                 let id = args.get("id").and_then(Value::as_i64).ok_or("missing `id`")?;
@@ -662,7 +695,7 @@ impl Tools for Control {
                 };
                 self.ask("approvals.decide", json!({"id": id, "decision": decision})).map(|_| text(&json!({"id": id, "decision": decision})))
             })(),
-            other => return Err(format!("unknown tool `{other}`")),
+            other => return Err(CallError::UnknownTool(format!("unknown tool `{other}` (tools/list names them)"))),
         };
         // What went wrong goes to the model, as text it can act on.
         Ok(answer.unwrap_or_else(ToolResult::error))

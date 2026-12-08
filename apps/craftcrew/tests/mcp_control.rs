@@ -6,8 +6,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod common;
 
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::time::{Duration, Instant};
 
 use common::{BIN, Sandbox, sandbox_with_apps};
 use craftcrew_mcp::{StdioClient, ToolResult};
@@ -233,4 +235,140 @@ fn the_server_connects_again_after_the_daemon_restarts() {
     assert_eq!(tasks.as_array().unwrap().len(), 1, "started once: {tasks}");
     let ended = json_of(&c.call_tool("task_status", json!({"id": id, "wait_seconds": 60})).unwrap());
     assert_eq!(ended["state"], "done", "{ended}");
+}
+
+/// `craftcrew mcp` as a process with its two pipes: messages can be sent while an answer is
+/// still awaited, which `StdioClient` (one request at a time) cannot do.
+struct Raw {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl Raw {
+    fn start(s: &Sandbox) -> Self {
+        let mut child = s.command(&["mcp"]).env("CRAFTCREW_MCP_PROGRESS_MS", "100").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let stdin = child.stdin.take();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut raw = Self { child, stdin, stdout };
+        raw.send(&json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"}}}));
+        let init = raw.next();
+        assert_eq!(init["result"]["protocolVersion"], "2025-11-25", "{init}");
+        raw.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+        raw
+    }
+
+    fn send(&mut self, message: &Value) {
+        let stdin = self.stdin.as_mut().unwrap();
+        stdin.write_all(format!("{message}\n").as_bytes()).unwrap();
+        stdin.flush().unwrap();
+    }
+
+    fn next(&mut self) -> Value {
+        let mut line = String::new();
+        assert!(self.stdout.read_line(&mut line).unwrap() > 0, "the server closed its output");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// The messages up to and including the response to `id`.
+    fn until(&mut self, id: u64) -> Vec<Value> {
+        let mut seen = Vec::new();
+        loop {
+            let message = self.next();
+            let found = message["id"] == json!(id);
+            seen.push(message);
+            if found {
+                return seen;
+            }
+        }
+    }
+
+    fn call(&mut self, id: u64, tool: &str, arguments: Value, token: Option<&str>) {
+        let mut params = json!({"name": tool, "arguments": arguments});
+        if let Some(token) = token {
+            params["_meta"] = json!({"progressToken": token});
+        }
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}));
+    }
+
+    /// Close its input; the process ends by itself.
+    fn close(mut self) -> std::process::ExitStatus {
+        drop(self.stdin.take());
+        self.child.wait().unwrap()
+    }
+}
+
+fn result_json(message: &Value) -> Value {
+    assert_eq!(message["result"]["isError"], false, "{message}");
+    serde_json::from_str(message["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn the_server_answers_while_a_tool_waits() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // The agent prints nothing until the test lets it: the task stays `running`.
+    let go = s.tmp.path().join("go");
+    s.craftcrew(&["daemon", "--stop"]);
+    let out = s.command(&["daemon"]).env("FAKE_WAIT_FILE", &go).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let mut c = Raw::start(&s);
+
+    c.call(1, "run_task", json!({"prompt": "Draw a logo", "apps": ["vectorcraft"], "agent": "claude"}), None);
+    let started = c.until(1);
+    let id = result_json(started.last().unwrap())["tasks"][0]["id"].as_str().unwrap().to_owned();
+
+    // A wait of ten minutes: `ping` and another tool are answered meanwhile, and the request,
+    // which carries a progress token, is told what the task is doing.
+    let asked = Instant::now();
+    c.call(2, "task_status", json!({"id": id, "wait_seconds": 600}), Some("follow-1"));
+    c.send(&json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}));
+    let seen = c.until(3);
+    assert!(seen.iter().all(|m| m["id"] != 2), "the wait has not ended: {seen:?}");
+    assert_eq!(seen.last().unwrap(), &json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
+    c.call(4, "list_tasks", json!({"limit": 5}), None);
+    let seen = c.until(4);
+    assert!(seen.iter().all(|m| m["id"] != 2), "{seen:?}");
+    assert!(result_json(seen.last().unwrap()).as_array().unwrap().iter().any(|t| t["id"] == json!(id)));
+    let mut progress = Vec::new();
+    while progress.len() < 2 {
+        let message = c.next();
+        assert_eq!(message["method"], "notifications/progress", "{message}");
+        assert_eq!(message["params"]["progressToken"], "follow-1");
+        let said = message["params"]["message"].as_str().unwrap().to_owned();
+        assert!(said.starts_with(&format!("task {id}: ")) && said.ends_with(" s"), "{said}");
+        progress.push(message["params"]["progress"].as_u64().unwrap());
+    }
+    assert!(progress[1] > progress[0], "{progress:?}");
+
+    // Cancelled: the wait ends at once and sends no response; the task itself goes on.
+    c.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2, "reason": "the user moved on"}}));
+    c.call(5, "task_status", json!({"id": id}), None);
+    let seen = c.until(5);
+    assert!(seen.iter().all(|m| m["id"] != 2), "a cancelled request gets no response: {seen:?}");
+    assert_eq!(result_json(seen.last().unwrap())["state"], "running");
+    assert!(asked.elapsed() < Duration::from_secs(60), "nothing waited the ten minutes: {:?}", asked.elapsed());
+
+    // A wait without a token gets no notifications, and ends when the task does.
+    c.call(6, "task_status", json!({"id": id, "wait_seconds": 600}), None);
+    std::thread::sleep(Duration::from_millis(400));
+    std::fs::write(&go, "").unwrap();
+    let seen = c.until(6);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(result_json(&seen[0])["state"], "done");
+
+    // The two corrections: a tool that does not exist is the client's mistake (-32602), and the
+    // revision of November 2025 is answered with itself (checked when the session started).
+    c.call(7, "no_such_tool", json!({}), None);
+    let unknown = c.until(7).pop().unwrap();
+    assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
+    assert!(unknown["error"]["message"].as_str().unwrap().contains("unknown tool `no_such_tool`"), "{unknown}");
+
+    // The client goes away while a tool waits: the server ends by itself.
+    c.call(8, "task_status", json!({"id": id, "wait_seconds": 0}), None);
+    c.until(8);
+    let closing = Instant::now();
+    assert!(c.close().success());
+    assert!(closing.elapsed() < Duration::from_secs(10), "{:?}", closing.elapsed());
 }

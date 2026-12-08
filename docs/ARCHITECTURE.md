@@ -431,6 +431,19 @@ a judge's decision), `transfer`, `list_approvals`, `decide_approval`. Everything
 daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_control.rs`. With
 `--task <id>` it is the hub of that task's agent instead (`mcp_bridge.rs`).
 
+The server (`craftcrew_mcp::Server`, both forms) reads on one thread and runs every `tools/call`
+on its own, so a tool that waits does not hold it: `ping` and other tools are answered meanwhile;
+`notifications/cancelled` ends the wait at once and that request gets no response (the task or
+recipe itself goes on: only `cancel_task` stops work); a request that carries
+`_meta.progressToken` gets `notifications/progress` every 5 s with a growing number and what the
+work is doing ("task ab12cd: running, 40 s"). A tool waits with `Call::sleep` and says what it
+does with `Call::progress`. When the client closes the input, the calls that wait end and the
+process exits. A tool that does not exist is error `-32602`; the revisions answered with
+themselves are `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28` (any other:
+`2025-06-18`); a line over 32 MiB is skipped and answered with an error. The bridge of a task
+still sends its calls to the daemon one at a time: the daemon does the waiting there (for the app,
+for an approval), so a cancelled call ends when the daemon answers.
+
 ## Sessions
 
 A session (`sessions` table, `tasks.crew_session_id`; `craftcrew_daemon::sessions`) is a
