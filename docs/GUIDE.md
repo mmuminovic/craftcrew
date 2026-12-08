@@ -623,6 +623,12 @@ through CraftCrew's tools in the apps.
   - `motion-direction` — how things move, for every video skill (it comes along with them): one
     motion character, easing by role, durations, stagger, reading time, transitions with a cause,
     depth and camera, and the moves that make a film look generated.
+  - `talking-head-edit` — a raw recording of someone talking, edited in FilmCraft: the best take
+    of each sentence chosen from the transcript, the cut list approved before any cut, pauses and
+    fillers out, jump cuts hidden, graphics and cutaways while the voice runs; the recording
+    itself is never changed;
+  - `captions` — captions and subtitles from the transcript: page size, placement inside each
+    format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
@@ -633,7 +639,8 @@ through CraftCrew's tools in the apps.
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
-  Bang Tutorial (MIT). The licenses and sources are in
+  Bang Tutorial (MIT); `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
+  caption reference of HyperFrames (Apache 2.0). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

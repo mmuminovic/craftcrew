@@ -14,8 +14,9 @@ the voice goes silent under the b-roll.
 ## Before you start
 
 - **A finished, approved base.** The user has watched it and the cut is locked: b-roll is a polish
-  pass. No base yet: say so and stop (skills `promo-video`, `voice-over` make one); never shoot,
-  generate or re-cut the base here.
+  pass. No base yet: say so and stop (skills `promo-video`, `voice-over` make one; a raw
+  recording of someone talking is cut with `talking-head-edit` first); never shoot, generate or
+  re-cut the base here.
 - **Its words with timings:** FilmCraft's transcript of the base (step 2), or an `.srt` the user
   gives (or the voice-over's `.srt` from `narrate`). Every cutaway is placed from these timings,
   never by ear or by guess.
@@ -74,6 +75,7 @@ are examples; they change between versions), and run them with `app_execute`.
 6. **Captions**, when the video gets them: `transcript.createCaptions` (or `captions.import` of
    the user's `.srt`), styled with `captions.setStyle` as the skill `promo-video` does (Build ›
    FilmCraft), the font from the skill `typography`. They run across the cutaways unchanged.
+   Page sizes, placement per format and side files: skill `captions`.
 7. **Check** (› Checklist), then a half-resolution preview: `file.exportMedia` with `path`,
    `format: "h264"`, `scale: 0.5`, `wait: true` (and `burnCaptions: true` with captions), and a
    frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).

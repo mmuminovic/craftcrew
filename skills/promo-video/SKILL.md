@@ -125,6 +125,7 @@ the summary what material would make the next cut better. Never fake the product
    Captions): one or two lines, white with a dark outline or the brand's text color on a band,
    above the bottom safe area, no animation in or out, each as long as its sentence. Captions are
    not the kinetic text: the hook lines are designed type, the captions transcribe the voice.
+   Page sizes, placement per format, side files and the active-word style: skill `captions`.
 
 ## Edit grammar: how it stops looking like a slideshow
 

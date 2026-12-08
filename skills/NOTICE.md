@@ -332,6 +332,29 @@ Copyright (c) 2026 Leonxlnx
 Copyright (c) 2026 Bang Tutorial
 ```
 
+The skills `talking-head-edit` and `captions`:
+
+- `talking-head-edit` adapts **ghost-editor** by kurbaitaev
+  (https://github.com/kurbaitaev/ghost-editor), MIT License, whose take selection comes from
+  talking-head-reel by mariagorskikh (MIT): one take per sentence chosen from the transcript
+  (fluent, later over earlier, a run kept whole), cut points from word times with a breath left,
+  which pauses stay, the audit of the rough cut by transcribing it again, mostly hard cuts with a
+  change of shot size, the share of b-roll and the held last frame. Rewritten for FilmCraft;
+  its programs, its speech and video services and its keys are left out. Copyright lines:
+
+  ```text
+  Copyright (c) 2026 kurbaitaev
+  Copyright (c) 2026 mariagorskikh
+  ```
+
+  The choice between a cutaway, a panel and nothing follows the `motion-broll` skill (MIT by its
+  README, which names no copyright holder).
+- `captions` adapts the caption reference of **HyperFrames** (Apache License 2.0, Copyright 2026
+  HeyGen, Inc.): words per group by energy, breaks at pauses, a caption never on frame 0, the
+  safe placement in vertical video, the checks of a transcript. Rewritten for FilmCraft's caption
+  tracks.
+
 Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
-by the size of a move, the stagger cap, motion characters, parallax speeds by depth) were written
-from scratch; no text was copied from any source without a license.
+by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
+method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic
+to a word, were written from scratch; no text was copied from any source without a license.

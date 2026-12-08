@@ -137,7 +137,8 @@ Check every command with `app_commands` for the installed version first. In Film
   `file.import` with `paths`, `timeline.place` the talking-head take on V1.
 - Tighten speech: `transcript.generate` on the take, then `transcript.removeFillers` and
   `transcript.removePauses` (keep about 0.1–0.2 s): jump cuts that keep the pace up. Read the cut
-  through: every cut lands between words, and none changes what was meant.
+  through: every cut lands between words, and none changes what was meant. A recording with
+  several takes of each line: choose the takes with the skill `talking-head-edit` first.
 - **Hook on frame 1:** the face mid-line, the hook text on screen (`graphics.newText`, the
   creator-style font from the skill `typography`, inside the safe band). A punch-in (scale 110–
   120 % keyframed with `effects.setKeyframe`) on the key word every few cuts, so a single take
@@ -146,7 +147,8 @@ Check every command with `app_commands` for the installed version first. In Film
   result, the package, under the voice; a cutaway every 3–5 s covers jump cuts and re-hooks.
 - **Captions** for every spoken word: `transcript.createCaptions` (1–2 lines, short phrases), then
   `captions.setStyle` (font, size, `outline`, `anchor: "bottom"`, `margin` clear of the platform's
-  buttons); the same style in every format (skill `promo-video`, step 8).
+  buttons); the same style in every format (skill `promo-video`, step 8; page sizes and
+  placement per format: skill `captions`).
 - **Look and sound:** match the shots to each other (`lumetri.applyMatch`) but keep it phone-real,
   no cinematic grade; the voice normalized (`clip.audioGain`), music low or none, ducked under the
   voice (`essentialSound.generateDucking`; music from the skill `music-for-video` or the user).
