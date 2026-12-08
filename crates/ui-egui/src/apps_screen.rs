@@ -61,11 +61,37 @@ pub const fn mark(app: CraftApp) -> &'static str {
     }
 }
 
+/// A CLI that is not from the app's release (`AppStatus::cli_matches`): the words for it and
+/// what it means, for the Apps card and the Updates row. `None` when the CLI matches, is
+/// missing, or cannot be told.
+pub fn cli_mismatch(a: &AppStatus) -> Option<(String, String)> {
+    if a.cli_matches != Some(false) || !a.installed {
+        return None;
+    }
+    let (cli, version) = (a.cli_version.as_deref()?, a.version.as_deref()?);
+    let name = a.app.display_name();
+    Some((
+        format!("CLI {cli}, app {version}"),
+        format!(
+            "{app}-cli {cli} is from another release than {name} {version}, so CraftCrew does not use it: agents get the app's commands \
+             without its official tools until the matching CLI is installed.",
+            app = a.app
+        ),
+    ))
+}
+
+/// The label of the button that installs the CLI of the installed app's release.
+pub const INSTALL_MATCHING_CLI: &str = "Install matching CLI";
+
 /// The state badge of a card: its tone, text, and what it means on hover.
 pub fn state_badge(a: &AppStatus) -> (Tone, String, String) {
     let name = a.app.display_name();
     if a.installed && a.app.works_headless() {
         let cli = format!("{}-cli", a.app);
+        // Only the CLI works in such an app: one from another release is not used at all.
+        if let Some((_, hint)) = cli_mismatch(a) {
+            return (Tone::Warning, "CLI from another release".into(), hint);
+        }
         return match &a.cli_version {
             Some(v) => (
                 Tone::Success,
@@ -308,6 +334,19 @@ fn card(
         head(ui, state, a);
         if let Some(problem) = &a.problem {
             ui.add(egui::Label::new(kit::text(problem, font::small(), t.warn)).wrap());
+        }
+        // A CLI from another release: said here, with the install of the matching one.
+        if let Some((label, hint)) = cli_mismatch(a) {
+            let enabled = state.connection.shows_content() && !state.busy.contains_key(&a.app);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                kit::badge(ui, Tone::Warning, Mark::Icon(Icon::Alert), label).on_hover_text(hint);
+                let install = Button::new(Kind::Ghost, INSTALL_MATCHING_CLI).icon(Icon::Download).small();
+                let hover = format!("Downloads {}-cli of the installed version and checks its SHA256; installs only after you confirm.", a.app);
+                if ui.add_enabled(enabled, install).on_hover_text(hover).clicked() {
+                    actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::InstallCli)));
+                }
+            });
         }
         if a.installed {
             preview(ui, state, thumbs, a.app);
@@ -585,9 +624,11 @@ fn more_menu(ui: &mut egui::Ui, state: &mut UiState, a: &AppStatus, update: &App
                 ui.close();
             }
         }
-        if a.cli_version.is_none() {
+        if a.cli_version.is_none() || a.cli_matches == Some(false) {
             any = true;
-            if crate::updates_screen::menu_item(ui, Icon::Terminal, &format!("Install {}-cli", a.app.as_str()), enabled).clicked() {
+            let label =
+                if a.cli_version.is_none() { format!("Install {}-cli", a.app.as_str()) } else { format!("Install matching {}-cli", a.app.as_str()) };
+            if crate::updates_screen::menu_item(ui, Icon::Terminal, &label, enabled).clicked() {
                 actions.push(Action::App(a.app, AppOp::Prepare(InstallAction::InstallCli)));
                 ui.close();
             }
@@ -966,6 +1007,7 @@ mod tests {
             control_port: Some(7979),
             channel: ChannelState::Responds,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,

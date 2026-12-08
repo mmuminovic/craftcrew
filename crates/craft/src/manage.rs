@@ -748,6 +748,7 @@ mod tests {
             control_port: Some(7878),
             channel: ChannelState::Responds,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,

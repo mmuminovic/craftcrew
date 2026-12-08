@@ -174,6 +174,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
                 control_port: None,
                 channel: ChannelState::NoAnswer,
                 cli_version,
+                cli_matches: None,
                 problem,
                 started_by_craftcrew: false,
                 source: craftcrew_proto::AppSource::Release,
@@ -208,6 +209,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
             app.display_name()
         ));
     }
+    let cli_matches = craftcrew_proto::ipc::cli_matches(installed.version.as_deref(), cli_version.as_deref());
     AppStatus {
         app,
         state,
@@ -218,6 +220,7 @@ fn status(config: &ScanConfig, app: CraftApp, processes: &[Process], ps_problem:
         pid: running.map(|p| p.pid),
         control_port: Some(port),
         channel,
+        cli_matches,
         cli_version,
         problem: (!problems.is_empty()).then(|| problems.join("; ")),
         started_by_craftcrew: false,

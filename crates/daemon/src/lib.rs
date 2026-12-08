@@ -168,6 +168,9 @@ pub struct Daemon {
     /// Each app's status as it was last read, for the calls of the next moment
     /// (`app_calls::status`): one hub call asks for it several times.
     statuses: Mutex<HashMap<CraftApp, (std::time::Instant, craftcrew_proto::ipc::AppStatus)>>,
+    /// The CLIs already said to be from another release than their app (`official::cli`):
+    /// `(app, app version, CLI version)`, so the log says it once, not on every call.
+    stale_clis: Mutex<std::collections::HashSet<(CraftApp, String, String)>>,
     /// Wakes calls waiting for an approval when one is decided.
     approvals: (Mutex<()>, std::sync::Condvar),
     /// The task queue.
@@ -294,6 +297,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
         statuses: Mutex::new(HashMap::new()),
+        stale_clis: Mutex::new(std::collections::HashSet::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
         headless: Mutex::new(HashMap::new()),

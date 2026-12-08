@@ -117,11 +117,15 @@ pub(crate) fn cli(d: &Daemon, app: CraftApp) -> Result<(PathBuf, String, String)
     // A configured CLI without a version folder may still be the right one.
     let cli_version = if cli_version == "unknown" { "?".to_owned() } else { cli_version };
     if cli_version != app_version {
-        log::warn!(
-            "{}: {}-cli {cli_version} is not from the app's release {app_version}; the official MCP is not used (`craftcrew install-cli {app}`)",
-            app.display_name(),
-            app
-        );
+        // Said once for this pair of versions: the tool list asks on every call.
+        let first = d.stale_clis.lock().unwrap_or_else(PoisonError::into_inner).insert((app, app_version.clone(), cli_version.clone()));
+        if first {
+            log::warn!(
+                "{}: {}-cli {cli_version} is not from the app's release {app_version}; the official MCP is not used (`craftcrew install-cli {app}`)",
+                app.display_name(),
+                app
+            );
+        }
         return Err(Official::VersionMismatch { app_version, cli_version });
     }
     Ok((path, cli_version, app_version))

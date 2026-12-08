@@ -286,6 +286,20 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
         });
         // The CLI.
         cell(ui, w(3), ROW_HEIGHT, |ui| match (&status.cli_version, status.installed) {
+            // From another release than the app: not used, so the matching one is offered.
+            (Some(v), _) if status.cli_matches == Some(false) => {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (label, hint) = crate::apps_screen::cli_mismatch(&status).unwrap_or_default();
+                warning_mark(ui, &label, &hint);
+                if ui
+                    .add_enabled(enabled, Button::secondary("Install matching").small())
+                    .on_hover_text(format!("{}-cli from the release of the installed version", app.as_str()))
+                    .clicked()
+                {
+                    actions.push(Action::App(app, AppOp::Prepare(InstallAction::InstallCli)));
+                }
+                ui.add(egui::Label::new(kit::text(format!("{}-cli {v}", app.as_str()), font::mono(), t.warn)).truncate()).on_hover_text(hint);
+            }
             (Some(v), _) => {
                 ui.add(egui::Label::new(kit::text(format!("{}-cli {v}", app.as_str()), font::mono(), t.muted)).truncate());
             }

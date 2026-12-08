@@ -1108,6 +1108,7 @@ craftcrew config set max_turns 100
 | A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |
 | "VectorCraft reads files only below …" | The material folder is outside the app's read root; add it to `apps.vectorcraft.automation_read_roots` or move the material. |
 | `craftcrew run --agent both`: "needs <app>-cli" | Install the app's official CLI: `craftcrew install-cli <app>`. |
+| An app's card says "CLI 0.20.1, app 0.22.0" | The app was updated outside CraftCrew and its CLI stayed behind, so agents miss the app's official tools. Press **Install matching CLI** on the card (or **Install matching** on the Updates screen), or run `craftcrew install-cli <app>`. |
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
