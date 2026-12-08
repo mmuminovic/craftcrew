@@ -530,6 +530,37 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   on and what to raise. `tasks.resume` starts the count again. What a task used
   (`usage_json`) is the sum over its runs; `context_tokens` is the last request's. A task outside
   a session fails the first time, with `max_turns` (40).
+- **A restart keeps the message.** A daemon that stops takes its agents with it and writes no end
+  for their tasks (`runner::run_task`: the task's thread saves what it used and returns), so a
+  stop cancels nothing and moves no crew and no phase: the tasks stay `running`. The next start
+  (`runner::recover`) decides. A task the user had asked to stop (`cancel_one` writes
+  `end_reason = cancelled` on a running task at once, `repo::mark_cancelling`, before its agent
+  has stopped) ends as cancelled, so a cancel is not forgotten with the daemon. A part of a
+  session whose agent has a conversation, or had not started at all, goes back in the queue
+  (`repo::requeue_interrupted`: `queued`, `end_reason = interrupted`) with no journal entry and no
+  move of its crew or its work in phases, and goes on in its conversation: step 1 of 2 goes on,
+  step 2 runs, the message has one answer; a plan being written leaves its project `planning`.
+  Once: a part found working with `end_reason` still `interrupted` fails as interrupted, as does
+  every task outside a session and a part whose agent worked without a conversation, with
+  `craftcrew resume <id>` in the error. A run that goes on is told to
+  (`runner::resume_prompt`): `RESUME_PROMPT`, and for a part whose answer CraftCrew reads how that
+  answer ends: the plan in its ```` ```craftcrew-plan ```` block for the planner, a plan in a
+  ```` ```json ```` block or an answer for a coordinator, the report in its ```` ```craftcrew-phase ````
+  block for a phase's agent or a crew's answer that closes one.
+- **A task resumed takes its message with it.** `tasks.resume` (`requeue_task`: the count of its
+  own runs and `end_reason` start anew) puts back what the task's end had moved on, under the
+  session's lock, or is refused with an error that names what does it instead. A crew's step
+  (`crew::can_reopen`, `crew::reopen`): only of the session's latest message (an earlier one was
+  answered and built on: "send a new message"); a plan that was made and then cancelled or failed
+  with its message is a plan again, and when the step ends the message goes on. Nothing of it is
+  deleted: a step that was skipped counts as not made once the step it was skipped for works again
+  or is done (`crew::step_task`), and an answer written before a step ended or was made is not the
+  answer any more (`crew::answer_of`), so the skipped steps run and a new answer is written, the
+  latest one being what `sessions.answer` and a phase read. Work in phases (`phases::resumed`): the
+  plan's task takes a failed or cancelled project back to `planning`; a task of a phase's latest
+  run takes the phase and the project back to `running`, and its new end writes the report again.
+  A task of an earlier plan, of a run the phase has left behind or of a phase decided since is
+  refused (`craftcrew session decide <session> <n> improve`).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
@@ -914,6 +945,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **After a restart** (`phases::reconcile`, `crew::reconcile`, from `runner::recover`): a plan
   whose task ended is checked, a phase whose message ended gets its report, a project with
   nothing running waits for the user, and a crew's message between two moves takes the next one.
+  A phase marked as working whose run has no task (the phase is marked before its task is made;
+  the task it names is missing or is the run before's, `phases::has_its_task`) is marked as not
+  finished with a report that says it never started, and waits for the user: Improve with no
+  comment runs it again.
+- The automatic moves (`phases::advance`: the plan sent back, the next phase with Auto-accept)
+  and `phases.cancel` take the session's lock like a decision does, so none of them runs between
+  another sender's check and its new task; `phases::advance_in_session` is for a caller that holds
+  it.
 - `phases.cancel` cancels a crew's message through its coordinator and marks a phase that was
   working as not finished.
 
@@ -1368,7 +1407,8 @@ the daemon only if nothing works (`craftcrew daemon --stop --if-idle` → `shutd
 which answers `{stopping: false, running: [tasks], recipes: [ids]}` and stays while a task is queued,
 running or waiting for an approval or a recipe runs; `apps/craftcrew-app/src/daemon_start.rs`). A task
 that was running when a daemon did stop is failed as "interrupted" at the next start and names
-`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session.
+`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session
+(a part of a session goes on by itself instead, once: "A restart keeps the message" above).
 It does that through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of

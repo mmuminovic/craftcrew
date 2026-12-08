@@ -297,6 +297,17 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
   one go: `craftcrew config set sessions.max_turns 120`. `sessions.auto_continue 0` turns it off.
 - **Plan limits:** when your subscription's usage limit is reached, the task waits ("waiting for
   plan limit") and continues by itself after the reset; the other agent keeps working.
+- **When CraftCrew stops in the middle:** a message, a step or a phase of a session that was
+  working goes on by itself the next time CraftCrew starts, in the same conversation, and the
+  rest of its message follows (the next steps, the answer, the phase's report). If CraftCrew
+  stops under the same one a second time it is marked as interrupted, and **Continue** (or
+  `craftcrew resume <id>`) goes on. A task outside a session is marked as interrupted the first
+  time.
+- **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
+  that were skipped for it run, and the message gets a new answer (the old one stays in the
+  history). A phase's task takes its phase back to work and its report is written again. What has
+  been built on since is not reopened: a step of an earlier message asks for a new message, a
+  task of an earlier run of a phase for **Improve**.
 
 ### 6.6 Transfers
 

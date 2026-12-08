@@ -17,8 +17,11 @@
 //!    entry in the session's journal, `crew.md`, first). A `Limited` task goes on by itself
 //!    (resuming its session) once its agent's limit resets; the other agents work meanwhile.
 //!
-//! At start, tasks found running (the daemon went down under them) become `Failed`
-//! ("interrupted"); `tasks.resume` puts one back in the queue, to resume its session.
+//! A daemon that stops takes its agents with it and writes no end for their tasks: they stay
+//! `running`. At the next start ([`recover`]) a part of a session found so goes back in the queue
+//! and goes on in its conversation, once (`end_reason = interrupted`); any other task becomes
+//! `Failed` ("interrupted"), and `tasks.resume` puts it back in the queue, to resume its session.
+//! A task the user had asked to stop ends as cancelled.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,7 +38,8 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::record_dangerous_run;
 use craftcrew_core::repo::{
     NewTask, OPEN_STATES, Task, TaskFilter, TaskOutcome, claim_task, continue_task_later, finish_task, finish_task_as, get_task, insert_task,
-    list_events, list_tasks, requeue_task, resolve_task_id, session_tasks, set_task_folders, set_task_options, set_task_session,
+    list_events, list_tasks, mark_cancelling, requeue_interrupted, requeue_task, resolve_task_id, session_tasks, set_task_folders, set_task_options,
+    set_task_session, set_task_usage,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
 use craftcrew_proto::ending::EndReason;
@@ -288,22 +292,49 @@ fn interrupted(id: &str, has_session: bool) -> String {
     format!("interrupted: the CraftCrew daemon stopped while the task was running.{resumable}")
 }
 
-/// Tasks found running when the daemon starts: the daemon went down under them.
+/// Whether a task found working at the daemon's start goes on by itself: a part of a session (a
+/// message, a step of a crew, a plan, a phase) whose agent has a conversation to go on with, or
+/// had not started at all (it starts with its prompt, as if it had waited). One whose agent worked
+/// without a conversation of its own is not run a second time over what it did.
+fn goes_on_after_a_restart(d: &Daemon, t: &Task) -> bool {
+    t.crew_session.is_some() && (t.session_id.is_some() || d.db.with(|c| list_events(c, &t.id, 0, Some(1))).is_ok_and(|events| events.is_empty()))
+}
+
+/// Tasks found running when the daemon starts: the daemon went down under them (it writes no end
+/// for a task when it stops, `run_task`). The user had asked to stop it: cancelled. A part of a
+/// session goes back in the queue, once, and goes on in its conversation; its message, its crew
+/// and its work in phases stay as they are, since it has not ended. Any other task, and a part
+/// the daemon stopped under a second time, fails as interrupted.
 pub fn recover(d: &Daemon) {
     let mut found = Vec::new();
     for state in [TaskState::Running, TaskState::WaitingApproval] {
         found.extend(d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(state), ..TaskFilter::default() })).unwrap_or_default());
     }
     for t in found {
-        let outcome = TaskOutcome {
-            state: TaskState::Failed,
-            final_text: None,
-            error: Some(interrupted(&t.id, t.session_id.is_some())),
-            usage: t.usage.clone(),
+        let stopped_by_user = t.end_reason == Some(EndReason::Cancelled);
+        if !stopped_by_user && goes_on_after_a_restart(d, &t) {
+            match d.db.with(|c| requeue_interrupted(c, &t.id)) {
+                Ok(true) => {
+                    log::warn!("task {} was running when the daemon stopped: back in the queue, it goes on", t.id);
+                    continue;
+                }
+                // Sent on once already: it fails now.
+                Ok(false) => {}
+                Err(e) => log::warn!("task {}: {e}", t.id),
+            }
+        }
+        let (outcome, reason) = if stopped_by_user {
+            (
+                TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: t.usage.clone() },
+                EndReason::Cancelled,
+            )
+        } else {
+            let error = Some(interrupted(&t.id, t.session_id.is_some()));
+            (TaskOutcome { state: TaskState::Failed, final_text: None, error, usage: t.usage.clone() }, EndReason::Interrupted)
         };
         crate::sessions::journal(d, &t.id, &outcome);
-        match d.db.with(|c| finish_task_as(c, &t.id, &OPEN_STATES, &outcome, Some(EndReason::Interrupted))) {
-            Ok(_) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
+        match d.db.with(|c| finish_task_as(c, &t.id, &OPEN_STATES, &outcome, Some(reason))) {
+            Ok(_) => log::warn!("task {} was running when the daemon stopped: {}", t.id, reason.as_str()),
             Err(e) => log::warn!("task {}: {e}", t.id),
         }
         // A part of a crew's message: the steps that need it are skipped, the answer comes.
@@ -536,6 +567,23 @@ fn run_task(d: &Daemon, id: &str) {
         | Ended::OutOfTurns { usage, .. } => usage,
     };
     *usage = total_usage(task.usage.as_ref(), usage.take());
+    // The daemon stops and takes its agents with it (`stop_all`): nobody cancelled the task, so
+    // no end is written for it and nothing moves on (its crew, its phase). It stays `running`, and
+    // the next start decides (`recover`): a part of a session goes on, any other is interrupted.
+    if let Ended::Cancelled(usage) = &ended
+        && d.server.is_stopping()
+        && !cancelled(d, id)
+    {
+        if let Some(usage) = usage
+            && let Err(e) = d.db.with(|c| set_task_usage(c, id, usage))
+        {
+            log::warn!("task {id}: what it used was not kept: {e}");
+        }
+        d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+        crate::official::end_headless(d, id);
+        log::info!("task {id}: stopped with the daemon; the next start goes on with it");
+        return;
+    }
     // Out of turns is not a failure yet for a part of a session: it goes on by itself.
     let mut went_on = 0;
     if let Ended::OutOfTurns { usage, .. } = &ended {
@@ -550,13 +598,6 @@ fn run_task(d: &Daemon, id: &str) {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
-        // The daemon stops and takes its agents with it (`stop_all`): nobody cancelled the task, so
-        // it ends as interrupted, the same as one found running at the next start (`recover`).
-        Ended::Cancelled(usage) if d.server.is_stopping() && !cancelled(d, id) => {
-            let has_session = d.db.with(|c| get_task(c, id)).ok().flatten().is_some_and(|t| t.session_id.is_some());
-            reason = Some(EndReason::Interrupted);
-            (TaskState::Failed, None, Some(interrupted(id, has_session)), usage)
-        }
         Ended::Cancelled(usage) => (TaskState::Cancelled, None, Some("cancelled".into()), usage),
         // It does not go on by itself (any more): it fails, and says how to go on.
         Ended::OutOfTurns { max, usage } => {
@@ -593,7 +634,7 @@ fn go_on(d: &Daemon, task: &Task, usage: Option<&Value>) -> GoOn {
     let allowed = load_config(&d.paths).map_or(0, |c| c.sessions.auto_continue);
     // The conversation to go on with: the run that just ended wrote it.
     let conversation = d.db.with(|c| get_task(c, &task.id)).ok().flatten().and_then(|t| t.session_id);
-    if task.crew_session.is_none() || times >= allowed || conversation.is_none() || d.server.is_stopping() {
+    if task.crew_session.is_none() || times >= allowed || conversation.is_none() {
         return GoOn::No(times);
     }
     // Under the lock a cancel takes: one that came in this moment is not lost, and none comes
@@ -638,6 +679,29 @@ fn out_of_turns(id: &str, part_of_session: bool, max: Option<u32>, times: u32) -
          goes on in the same conversation. For bigger work in one go, raise `sessions.max_turns` (`craftcrew config set sessions.max_turns 120`) or \
          `sessions.auto_continue`, or ask for less in one message."
     )
+}
+
+/// What a task whose agent already got its prompt is told when it goes on (the limit passed, it
+/// ran out of turns, the daemon stopped under it, the user resumed it). A part whose answer
+/// CraftCrew reads is reminded how that answer ends: the conversation was cut in the middle, and
+/// "a short summary" is not a plan or a report.
+fn resume_prompt(task: &Task, phase_role: Option<&crate::phases::Role>) -> String {
+    use craftcrew_proto::phases::{PLAN_FENCE, REPORT_FENCE};
+
+    use crate::phases::Role;
+    let crew = task.crew_role.as_deref();
+    let ends = match (crew, phase_role) {
+        (_, Some(Role::Plan { .. })) => {
+            format!("the plan in its ```{PLAN_FENCE} block (or your questions for the user), as your instructions say")
+        }
+        (Some(crate::crew::COORDINATOR), _) => "the plan in one ```json block, or your answer to the user, as your instructions say".to_owned(),
+        // One agent does the phase, or a crew's answer closes it: the report is theirs.
+        (None | Some(crate::crew::MERGE), Some(Role::Phase)) => {
+            format!("the phase's report in its ```{REPORT_FENCE} block, as you were told when it started")
+        }
+        _ => return RESUME_PROMPT.to_owned(),
+    };
+    format!("Continue where you left off. End with {ends}.")
 }
 
 enum Ended {
@@ -798,7 +862,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     // missing) still has its prompt to say. A continuation (`craftcrew continue`: a new task with
     // its parent's session) brings its own prompt.
     let ran_before = d.db.with(|c| list_events(c, &task.id, 0, Some(40))).is_ok_and(|events| events.iter().any(|e| e.kind == "session_started"));
-    let prompt = if task.session_id.is_some() && ran_before { RESUME_PROMPT.to_owned() } else { task.prompt.clone() };
+    let prompt = if task.session_id.is_some() && ran_before { resume_prompt(task, phase_role.as_ref()) } else { task.prompt.clone() };
     // What holds for this message only goes under its prompt (`sessions::note`): its number, apps,
     // mode and folders, the material, what was done meanwhile, and whether it is the user's own
     // words (talk or work), talk only, or work nobody waits on. Not for a crew's retry or answer,
@@ -1068,6 +1132,11 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
         // does not is ended here and never starts.
         let _claim = d.runner.claim.lock().unwrap_or_else(PoisonError::into_inner);
         let flagged = flag_cancel(d, id);
+        // Kept with the task at once: a daemon that goes down before its agent has stopped ends
+        // it as cancelled at the next start (`recover`) instead of sending it on.
+        if flagged && let Err(e) = d.db.with(|c| mark_cancelling(c, id)) {
+            log::warn!("task {id}: the cancel was not kept: {e}");
+        }
         if !flagged {
             let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
             crate::sessions::journal(d, id, &outcome);
@@ -1153,7 +1222,10 @@ pub fn working(d: &Daemon) -> craftcrew_proto::ipc::ShutdownReply {
 }
 
 /// `tasks.resume`: back in the queue, to resume its session. A message of a session goes back
-/// only while the session works on nothing else: its conversations go one message at a time.
+/// only while the session works on nothing else: its conversations go one message at a time. What
+/// had moved on when the task ended goes back with it: a crew's message is open again from its
+/// step (`crew::reopen`), work in phases is planning or working again (`phases::resumed`). A task
+/// whose message cannot go on any more is refused, and the error names what does it instead.
 pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     let read = || d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""));
     let lock = read()?.crew_session.as_deref().map(|session| d.session_lock(session));
@@ -1176,8 +1248,26 @@ pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
             ));
         }
     }
-    if !d.db.with(|c| requeue_task(c, id)).map_err(|e| e.to_string())? {
-        return Err(refused(read()?.state));
+    // A part of a message that has moved on since: the message goes back to where this task's end
+    // took it from (a crew's step, a plan, a phase), or the resume is refused with what works.
+    let mut reopened = false;
+    if let Some(session) = &task.crew_session {
+        let tasks = d.db.with(|c| session_tasks(c, session)).map_err(|e| e.to_string())?;
+        crate::crew::can_reopen(&tasks, &task)?;
+        crate::phases::resumed(d, &task)?;
+        reopened = true;
+    }
+    let requeued = if task.crew_role.as_deref() == Some(crate::crew::STEP) {
+        crate::crew::reopen(d, &task)
+    } else {
+        d.db.with(|c| requeue_task(c, id)).map_err(|e| e.to_string())
+    };
+    if !matches!(requeued, Ok(true)) {
+        // The task stays ended: its work in phases is told so again.
+        if reopened {
+            crate::phases::advance_in_session(d, id);
+        }
+        return Err(requeued.err().unwrap_or_else(|| refused(read().map_or(task.state, |t| t.state))));
     }
     crate::crew::resumed(d, &task);
     push_task(d, id);
@@ -1185,8 +1275,8 @@ pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     Ok(summary(&read()?))
 }
 
-/// The daemon is stopping: its agents stop too. Each task is ended as interrupted by its own
-/// thread (`run_task`); one whose thread does not get that far is marked at the next start (`recover`).
+/// The daemon is stopping: its agents stop too. Their tasks are not ended (`run_task`): they stay
+/// `running` for the next start (`recover`).
 fn stop_all(d: &Daemon) {
     let cancellers: Vec<Canceller> =
         d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).values().filter_map(|r| r.canceller.clone()).collect();

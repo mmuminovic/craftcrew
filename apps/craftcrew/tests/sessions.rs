@@ -669,6 +669,70 @@ fn a_message_out_of_turns_goes_on_twice_then_fails_and_can_be_resumed() {
     assert_eq!((t.summary.end_reason, runs(&s).len()), (None, 5));
 }
 
+/// What the daemon's start does with a message it finds "working" (the daemon went down under
+/// it): it goes on by itself, once; one the user had asked to stop ends as cancelled; one the
+/// daemon stopped under a second time fails as interrupted, and the user's Continue goes on.
+#[test]
+fn a_message_found_working_at_the_start_goes_on_once_and_a_cancel_is_kept() {
+    use craftcrew_core::repo::{claim_task, mark_cancelling, requeue_interrupted, set_task_state};
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let env = [("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())];
+    let c = daemon(&s, &env);
+    let sent = send(&c, json!({"prompt": "A fox logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let id = sent.task.id.clone();
+    let session = done(&c, &id).session_id.unwrap();
+    drop(c);
+    // The daemon is stopped, and the message left as one it went down under: only working; with
+    // a cancel asked for; or sent on once already and working again.
+    let left = |how: &str| {
+        s.ok(&["daemon", "--stop"]);
+        let db = craftcrew_core::db::Db::open(s.home().join("craftcrew.db")).unwrap();
+        db.with(|c| {
+            set_task_state(c, &id, TaskState::Running)?;
+            match how {
+                "cancelling" => assert!(mark_cancelling(c, &id)?),
+                "sent on" => assert!(requeue_interrupted(c, &id)? && claim_task(c, &id)?),
+                _ => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+
+    // Found working: back in the queue, and it goes on in its conversation.
+    left("working");
+    let c = daemon(&s, &env);
+    let t = done(&c, &id);
+    assert_eq!((t.summary.end_reason, t.session_id.as_deref()), (None, Some(session.as_str())));
+    let ran = runs(&s);
+    assert_eq!(ran.len(), 2, "{ran:#?}");
+    assert_eq!(ran[1]["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+    assert_eq!(after(&ran[1]["argv"], "--resume").as_deref(), Some(session.as_str()));
+    drop(c);
+
+    // The user had asked to stop it, and the daemon went down before its agent had stopped.
+    left("cancelling");
+    let c = daemon(&s, &env);
+    let t = ended(&c, &id);
+    assert_eq!((t.summary.state, t.summary.end_reason, t.error.as_deref()), (TaskState::Cancelled, Some(EndReason::Cancelled), Some("cancelled")));
+    drop(c);
+
+    // Sent on once already, and the daemon went down under it again: it does not go round.
+    left("sent on");
+    let c = daemon(&s, &env);
+    let t = ended(&c, &id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::Interrupted)));
+    assert_eq!(
+        t.error.as_deref(),
+        Some(format!("interrupted: the CraftCrew daemon stopped while the task was running. The agent's session is saved: `craftcrew resume {id}` goes on with it.").as_str())
+    );
+    assert_eq!(runs(&s).len(), 2, "neither ran again by itself");
+    let _: Value = c.call("tasks.resume", &json!({"id": id})).unwrap();
+    assert_eq!(done(&c, &id).summary.end_reason, None);
+    assert_eq!(runs(&s).len(), 3);
+}
+
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {
     runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}"))
 }

@@ -353,14 +353,47 @@ pub fn set_task_template(conn: &Connection, id: &str, template: &str) -> Result<
 
 /// Back in the queue: started anew by the runner, resuming its session if it has one. Only a
 /// task that failed, was cancelled or is limited; `false`: it is in another state (it works, or it
-/// is in the queue already), and nothing changed.
+/// is in the queue already), and nothing changed. The user's own restart counts anew: why its
+/// last run ended and how often it went on by itself are forgotten.
 pub fn requeue_task(conn: &Connection, id: &str) -> Result<bool, DbError> {
     let changed = conn
         .prepare_cached(
-            "UPDATE tasks SET state = 'queued', finished_at = NULL, error = NULL, auto_continued = 0
+            "UPDATE tasks SET state = 'queued', finished_at = NULL, error = NULL, auto_continued = 0, end_reason = NULL
              WHERE id = ?1 AND state IN ('failed', 'cancelled', 'limited')",
         )?
         .execute([id])?;
+    changed_or_missing(conn, changed, id)
+}
+
+/// A task found working when the daemon starts (it stopped under it) goes back in the queue to go
+/// on by itself, with `end_reason = interrupted` on it: once, so a task the daemon keeps stopping
+/// under does not go round for ever. `false`: it does not work, or it was sent on like this
+/// already (its `end_reason` is still `interrupted`), and nothing changed.
+pub fn requeue_interrupted(conn: &Connection, id: &str) -> Result<bool, DbError> {
+    let changed = conn
+        .prepare_cached(
+            "UPDATE tasks SET state = 'queued', end_reason = 'interrupted'
+             WHERE id = ?1 AND state IN ('running', 'waiting_approval') AND COALESCE(end_reason, '') != 'interrupted'",
+        )?
+        .execute([id])?;
+    changed_or_missing(conn, changed, id)
+}
+
+/// The user asked to stop a task that works: `end_reason = cancelled` on it at once, before its
+/// agent has stopped, so a daemon that goes down in between ends it as cancelled at its next
+/// start instead of sending it on. `false`: it does not work (any more), and nothing changed.
+pub fn mark_cancelling(conn: &Connection, id: &str) -> Result<bool, DbError> {
+    let changed =
+        conn.prepare_cached("UPDATE tasks SET end_reason = 'cancelled' WHERE id = ?1 AND state IN ('running', 'waiting_approval')")?.execute([id])?;
+    changed_or_missing(conn, changed, id)
+}
+
+/// What a task that still works used so far (its run was stopped with the daemon; how it ends is
+/// written at the next start). `false`: it does not work, and nothing changed.
+pub fn set_task_usage(conn: &Connection, id: &str, usage: &Value) -> Result<bool, DbError> {
+    let changed = conn
+        .prepare_cached("UPDATE tasks SET usage_json = ?2 WHERE id = ?1 AND state IN ('running', 'waiting_approval')")?
+        .execute(params![id, to_json(usage)?])?;
     changed_or_missing(conn, changed, id)
 }
 
@@ -665,6 +698,41 @@ mod tests {
     }
 
     #[test]
+    fn a_task_the_daemon_stopped_under_goes_on_once_and_a_cancel_is_kept() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let t = insert_task(c, &agent_task("a"))?;
+            assert!(!requeue_interrupted(c, &t.id)?, "it does not work yet");
+            assert!(!set_task_usage(c, &t.id, &json!({"turns": 1}))?);
+            assert!(!mark_cancelling(c, &t.id)?);
+            // Found working: back in the queue, with what it used, once.
+            assert!(claim_task(c, &t.id)?);
+            let used = json!({"input_tokens": 3, "turns": 2});
+            assert!(set_task_usage(c, &t.id, &used)?);
+            assert!(requeue_interrupted(c, &t.id)?);
+            let now = get_task(c, &t.id)?.unwrap();
+            assert_eq!((now.state, now.end_reason, now.usage, now.finished_at), (TaskState::Queued, Some(EndReason::Interrupted), Some(used), None));
+            assert!(claim_task(c, &t.id)?);
+            assert!(!requeue_interrupted(c, &t.id)?, "the second time it is not sent on");
+            assert_eq!(get_task(c, &t.id)?.unwrap().state, TaskState::Running);
+            // After the user's own restart it may go on once again.
+            assert!(finish_task_as(c, &t.id, &OPEN_STATES, &ended(TaskState::Failed), Some(EndReason::Interrupted))?);
+            assert!(requeue_task(c, &t.id)?);
+            assert!(claim_task(c, &t.id)?);
+            assert!(requeue_interrupted(c, &t.id)?);
+            // A cancel that was asked for is on the task while it still works.
+            assert!(claim_task(c, &t.id)?);
+            assert!(mark_cancelling(c, &t.id)?);
+            let now = get_task(c, &t.id)?.unwrap();
+            assert_eq!((now.state, now.end_reason), (TaskState::Running, Some(EndReason::Cancelled)));
+            assert!(finish_task(c, &t.id, &ended(TaskState::Cancelled))?);
+            assert!(!mark_cancelling(c, &t.id)?, "it has ended");
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn why_a_run_ended_and_a_task_that_goes_on_by_itself() {
         let (_tmp, db) = temp_db();
         db.with(|c| {
@@ -706,7 +774,7 @@ mod tests {
             assert!(!continue_task_later(c, &t.id, EndReason::OutOfTurns, None)?, "it has ended");
             assert!(requeue_task(c, &t.id)?);
             let now = get_task(c, &t.id)?.unwrap();
-            assert_eq!((now.state, now.auto_continued, now.end_reason), (TaskState::Queued, 0, Some(EndReason::OutOfTurns)));
+            assert_eq!((now.state, now.auto_continued, now.end_reason), (TaskState::Queued, 0, None));
             // Done in the end: no reason is left on it.
             assert!(claim_task(c, &t.id)?);
             assert!(finish_task(c, &t.id, &ended(TaskState::Done))?);

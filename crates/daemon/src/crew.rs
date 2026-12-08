@@ -19,6 +19,11 @@
 //! stays busy until the answer has ended ([`open_message`]). Cancelling the coordinator cancels the
 //! whole message ([`cancel_message`]).
 //!
+//! A step that failed or was cancelled can be resumed (`tasks.resume`, [`reopen`]): its message is
+//! open again. Nothing of it is deleted: the steps skipped for it count as not made while it works
+//! or once it is done ([`step_task`]), and an answer written before a step went on is not the
+//! answer any more ([`answer_of`]), so the steps run and a new answer is written.
+//!
 //! The coordinator may instead answer with a quick quiz for the user (a ```craftcrew-questions
 //! block, `craftcrew_proto::questions`): the message then ends there, with no step, and the user's
 //! answers come as the next message, which the coordinator plans in the same conversation.
@@ -197,7 +202,16 @@ fn is_open(tasks: &[&Task]) -> bool {
     let Some(plan) = tasks.iter().rev().find(|t| role(t) == Some(COORDINATOR)) else { return false };
     // A coordinator that asked the user instead of planning ended the message: the answers come
     // as the next one.
-    plan.state == TaskState::Done && !asks(plan) && !tasks.iter().any(|t| role(t) == Some(MERGE) && t.state.is_terminal())
+    plan.state == TaskState::Done && !asks(plan) && !answer_of(tasks).is_some_and(|answer| answer.state.is_terminal())
+}
+
+/// The answer of the message `tasks` (oldest first): its latest, unless a step went on after it
+/// was written (the user resumed a step: that one ended later, or a step skipped then was made
+/// since) — that answer was written over what is no longer so, and a new one comes.
+fn answer_of<'a>(tasks: &[&'a Task]) -> Option<&'a Task> {
+    let answer = tasks.iter().rev().find(|t| role(t) == Some(MERGE)).copied()?;
+    let since = |t: &&Task| t.created_at > answer.created_at || t.finished_at.is_some_and(|at| at > answer.created_at);
+    (!tasks.iter().filter(|t| role(t) == Some(STEP)).any(since)).then_some(answer)
 }
 
 /// The coordinator answered the user itself instead of planning, so the message ended there with
@@ -301,7 +315,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
     let Some(plan_task) = coordinators.last() else { return Ok(()) };
     // Planning, failed or cancelled (a cancelled message has its coordinators cancelled), or it
     // asked the user (the answers come as the next message): nothing to do.
-    if plan_task.state != TaskState::Done || tasks.iter().any(|t| role(t) == Some(MERGE)) || asks(plan_task) {
+    if plan_task.state != TaskState::Done || answer_of(&tasks.iter().collect::<Vec<_>>()).is_some() || asks(plan_task) {
         return Ok(());
     }
     let brief = brief(d, batch_id).ok_or("the coordinator has no brief")?;
@@ -399,9 +413,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
     }
     // Every step ended: the answer, in the coordinator's conversation.
     let tasks = batch(d, batch_id);
-    let ended = steps.iter().all(|step| {
-        tasks.iter().any(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(step.id.as_str()) && t.state.is_terminal() && !busy(t.state))
-    });
+    let ended = steps.iter().all(|step| step_task(&tasks, &step.id).is_some_and(|t| !busy(t.state)));
     if ended {
         let mut prompt = merge_prompt(&s, &steps, n, first, &tasks);
         // A phase of work in phases ends with its report.
@@ -475,10 +487,26 @@ fn new_part(
     )
 }
 
+/// Why a step that was skipped ended: the step it needed, `failed`, did not finish.
+fn skipped(failed: &str) -> String {
+    format!("{SKIPPED}{failed}{SKIPPED_END}")
+}
+
+const SKIPPED: &str = "skipped: step ";
+const SKIPPED_END: &str = " failed";
+
+/// The step `t` was skipped for ([`skip`]): it never ran, and says which step it needed.
+fn skipped_for(t: &Task) -> Option<&str> {
+    if t.state != TaskState::Cancelled || t.started_at.is_some() {
+        return None;
+    }
+    t.error.as_deref()?.strip_prefix(SKIPPED)?.strip_suffix(SKIPPED_END)
+}
+
 /// A step whose needed step did not finish: ended at once, `cancelled`, with why.
 fn skip(d: &Daemon, s: &Session, plan_task: &Task, step: &Step, failed: &str) -> Result<(), String> {
     let batch_id = plan_task.batch_id.clone().unwrap_or_else(|| plan_task.id.clone());
-    let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some(format!("skipped: step {failed} failed")), usage: None };
+    let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some(skipped(failed)), usage: None };
     // Inserted ended, in one go: the scheduler never sees it waiting.
     let task =
         d.db.transaction(|tx| {
@@ -537,8 +565,21 @@ fn result_of(s: &Session, n: usize, t: &Task) -> String {
     format!("{text}\n\nFiles it made or changed: {files}")
 }
 
+/// The task that stands for step `id` of the message `tasks`: its latest. One that only says the
+/// step was skipped stands for it while the step it was skipped for is still not done; once that
+/// step works again or is done (the user resumed it), the skipped step counts as not made yet, so
+/// it is made when its turn comes.
 fn step_task<'a>(tasks: &'a [Task], id: &str) -> Option<&'a Task> {
-    tasks.iter().rfind(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(id))
+    step_task_within(tasks, id, MAX_STEPS)
+}
+
+/// [`step_task`]; `depth`: how many skipped steps in a row are followed (a plan has no circle, but
+/// what the tasks say is read from the database).
+fn step_task_within<'a>(tasks: &'a [Task], id: &str, depth: usize) -> Option<&'a Task> {
+    let latest = tasks.iter().rfind(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(id))?;
+    let Some(needed) = skipped_for(latest).filter(|needed| *needed != id && depth > 0) else { return Some(latest) };
+    let still_failed = step_task_within(tasks, needed, depth - 1).is_some_and(|t| !busy(t.state) && t.state != TaskState::Done);
+    still_failed.then_some(latest)
 }
 
 /// The characters of the user's message every step is shown.
@@ -658,6 +699,66 @@ pub(crate) fn resumed(d: &Daemon, task: &Task) {
     if let (Some(_), Some(batch_id)) = (role(task), task.batch_id.as_deref()) {
         d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(batch_id);
     }
+}
+
+/// Whether the step `task` of a session's `tasks` (oldest first) may be resumed: only a step of
+/// the session's latest message. Its message goes on from it and gets a new answer; an earlier
+/// message was answered and built on, and a new answer to it would be the session's last word.
+pub(crate) fn can_reopen(tasks: &[Task], task: &Task) -> Result<(), String> {
+    if role(task) != Some(STEP) {
+        return Ok(());
+    }
+    let key = crate::sessions::message_key_of(task);
+    let Some(last) = tasks.last().filter(|last| crate::sessions::message_key_of(last) != key) else { return Ok(()) };
+    let session = task.crew_session.as_deref().unwrap_or("<SESSION>");
+    Err(format!(
+        "task {} is a step of message {} of its session, and the session has gone on since (message {}), so it cannot go on; send a new message \
+         that says what to do again (`craftcrew session send --id {session} \"…\"`)",
+        task.id,
+        message_number(tasks, task),
+        message_number(tasks, last),
+    ))
+}
+
+/// `tasks.resume` of the step `task` (ended; [`can_reopen`] allowed it; the session's lock is
+/// held): the step goes back in the queue and its message is open again. A plan that was made and
+/// then cancelled or failed with its message is a plan again, so the message goes on when the step
+/// ends: the steps skipped for it are made, and a new answer is written ([`step_task`],
+/// [`answer_of`]). `false`: the step was not in a state to go back in the queue.
+pub(crate) fn reopen(d: &Daemon, task: &Task) -> Result<bool, String> {
+    let Some(batch_id) = task.batch_id.clone() else {
+        return d.db.with(|c| craftcrew_core::repo::requeue_task(c, &task.id)).map_err(|e| e.to_string());
+    };
+    let _guard = d.crew_lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let tasks = batch(d, &batch_id);
+    let apps = brief(d, &batch_id).map(|b| b.apps).unwrap_or_default();
+    // The plan the message goes on with: its latest, if that is one.
+    let plan = tasks
+        .iter()
+        .rev()
+        .find(|t| role(t) == Some(COORDINATOR))
+        .filter(|t| matches!(t.state, TaskState::Cancelled | TaskState::Failed))
+        .filter(|t| t.final_text.as_deref().is_some_and(|text| parse_plan(text, &apps).is_ok()));
+    let requeued =
+        d.db.transaction(|tx| {
+            if !craftcrew_core::repo::requeue_task(tx, &task.id)? {
+                return Ok(false);
+            }
+            if let Some(plan) = plan {
+                let outcome = TaskOutcome { state: TaskState::Done, final_text: plan.final_text.clone(), error: None, usage: plan.usage.clone() };
+                finish_task_from(tx, &plan.id, &[TaskState::Cancelled, TaskState::Failed], &outcome)?;
+            }
+            Ok(true)
+        })
+        .map_err(|e| e.to_string())?;
+    if requeued {
+        d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(&batch_id);
+        if let Some(plan) = plan {
+            crate::runner::push_task(d, &plan.id);
+        }
+        log::info!("message {batch_id}: step {} goes on; the message is open again", task.crew_step.as_deref().unwrap_or("?"));
+    }
+    Ok(requeued)
 }
 
 /// The finished plans among a cancelled message's `tasks` are cancelled with it.
