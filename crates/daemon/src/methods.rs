@@ -156,6 +156,10 @@ struct EnqueueParams {
     /// Files and folders with the material to work from.
     #[serde(default)]
     folders: Vec<std::path::PathBuf>,
+    /// Pictures to show the agent with the prompt (PNG, JPEG, WebP): checked, then material like
+    /// any attached file (`crate::attachments`).
+    #[serde(default)]
+    images: Vec<std::path::PathBuf>,
 }
 
 /// `agents.install` / `agents.sign_in`: one agent.
@@ -164,7 +168,7 @@ struct AgentParams {
     agent: craftcrew_proto::AgentKind,
 }
 
-/// `agents.models`: one agent (or all), read anew with `refresh`.
+/// `agents.models` / `agents.capabilities`: one agent (or all), read anew with `refresh`.
 #[derive(Deserialize, Default)]
 struct ModelsParams {
     agent: Option<craftcrew_proto::AgentKind>,
@@ -209,6 +213,14 @@ struct TemplateParams {
     id: String,
 }
 
+#[derive(Deserialize)]
+struct SkillImportParams {
+    id: String,
+    /// The name of the copy, when the skill's own is taken.
+    #[serde(default)]
+    name: Option<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct SessionParams {
     id: Option<String>,
@@ -221,6 +233,15 @@ struct SessionAnswerParams {
     id: String,
     #[serde(default)]
     task: Option<String>,
+}
+
+/// `sessions.results {id, message}`: `message` (its number, or the id of one of its tasks) missing
+/// for every message of the session.
+#[derive(Deserialize)]
+struct SessionResultsParams {
+    id: String,
+    #[serde(default)]
+    message: Option<crate::sessions::MessageRef>,
 }
 
 /// `sessions.set_mode {id, mode}`.
@@ -271,6 +292,9 @@ struct PhasesAutoParams {
     #[serde(default)]
     auto_next: Option<bool>,
 }
+
+/// Most tasks `tasks.list` answers with, whatever `limit` asks for.
+const TASKS_LIST_MAX: u32 = 10_000;
 
 #[derive(Deserialize, Default)]
 struct ListParams {
@@ -378,6 +402,16 @@ struct DoctorParams {
     env: Vec<String>,
 }
 
+/// `deps.check` params: the rows to detect again (all when empty); `deep` also runs the slower checks.
+/// `deps.prepare` and `deps.install` take `ids` only.
+#[derive(Deserialize, Default)]
+struct DepsParams {
+    #[serde(default)]
+    ids: Vec<craftcrew_proto::deps::DepId>,
+    #[serde(default)]
+    deep: bool,
+}
+
 #[derive(Deserialize)]
 struct RunId {
     id: String,
@@ -423,19 +457,40 @@ struct KeyValue {
     value: String,
 }
 
-/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
+/// What `config.set` and `config.unset` tell a task's own client instead.
+const SETTINGS_ARE_THE_USER_S: &str = "The user changes them, in the window or with `craftcrew config set`.";
+
+/// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list|verify`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
-    r.add(HELLO, |_, ctx, p| {
+    // Never refused over the version: the reply says which protocol the daemon speaks and the
+    // client compares. A connection that said another one is then answered only `status` and
+    // `shutdown` (`Service::handle`).
+    r.add(HELLO, |d, ctx, p| {
         let hello: Hello = params(HELLO, p)?;
-        if hello.protocol != PROTOCOL_VERSION {
-            return Err(format!(
-                "client \"{}\" speaks protocol {}, but the daemon speaks {PROTOCOL_VERSION}; stop the daemon with `craftcrew daemon --stop`",
-                hello.client, hello.protocol
-            ));
+        // The server keeps the name (`craftcrew 0.9.0` is `craftcrew`) and the task for the
+        // connection once this is answered: who did something, in the audit.
+        if hello.client.trim().is_empty() {
+            return Err("hello: `client` must say who this is (`craftcrew`, `craftcrew-app`, …)".into());
         }
-        log::debug!("connection {}: {}", ctx.connection, hello.client);
-        to_value(HelloReply { protocol: PROTOCOL_VERSION, version: VERSION.to_owned(), pid: std::process::id() })
+        ctx.protocol = Some(hello.protocol);
+        if hello.protocol == PROTOCOL_VERSION {
+            log::debug!("connection {}: {}", ctx.connection, hello.client);
+        } else {
+            log::warn!(
+                "connection {}: \"{}\" speaks protocol {}, the daemon {PROTOCOL_VERSION}; it may only ask for `status` and `shutdown`",
+                ctx.connection,
+                hello.client,
+                hello.protocol
+            );
+        }
+        to_value(HelloReply {
+            protocol: PROTOCOL_VERSION,
+            version: VERSION.to_owned(),
+            pid: std::process::id(),
+            build: crate::build_id(),
+            methods: d.methods().to_vec(),
+        })
     });
     r.add("status", |d, _, _| status(d));
     r.add("config.path", |d, _, _| {
@@ -452,12 +507,16 @@ pub fn builtin() -> Registry {
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         Ok(json!({"path": path, "config": serde_json::to_value(&config).map_err(|e| e.to_string())?}))
     });
-    r.add("config.unset", |d, _, p| {
+    r.add("config.unset", |d, ctx, p| {
         let Key { key } = params("config.unset", p)?;
+        crate::origin::not_a_task_s_own(d, ctx, "change CraftCrew's settings", SETTINGS_ARE_THE_USER_S)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = config::get(&d.paths, &key).ok().flatten();
         config::unset(&d.paths, &key).map_err(|e| e.to_string())?;
-        log::info!("config.unset {key}");
-        Ok(json!({"value": config::get(&d.paths, &key).map_err(|e| e.to_string())?}))
+        log::info!("config.unset {key} (by {})", crate::origin::who(ctx));
+        let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
+        crate::origin::audit_setting(d, ctx, &key, before.as_deref(), shown.as_deref());
+        Ok(json!({"value": shown}))
     });
     r.add("apps.new_token", |d, _, p| {
         let AppParams { app, .. } = params("apps.new_token", p)?;
@@ -477,6 +536,10 @@ pub fn builtin() -> Registry {
         let ModelsParams { agent, refresh } = params("agents.models", p)?;
         to_value(crate::agent_models::models(d, agent, refresh))
     });
+    r.add("agents.capabilities", |d, _, p| {
+        let ModelsParams { agent, refresh } = params("agents.capabilities", p)?;
+        to_value(crate::agent_models::capabilities(d, agent, refresh))
+    });
     r.add("agents.install", |d, _, p| {
         let AgentParams { agent } = params("agents.install", p)?;
         to_value(crate::agent_install::install(d, agent)?)
@@ -485,15 +548,23 @@ pub fn builtin() -> Registry {
         let AgentParams { agent } = params("agents.sign_in", p)?;
         to_value(crate::agent_install::sign_in(agent)?)
     });
-    r.add("config.set", |d, _, p| {
+    r.add("config.set", |d, ctx, p| {
         let KeyValue { key, value } = params("config.set", p)?;
+        crate::origin::not_a_task_s_own(d, ctx, "change CraftCrew's settings", SETTINGS_ARE_THE_USER_S)?;
         let _guard = d.config_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = config::get(&d.paths, &key).ok().flatten();
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
+        // A port, a path or a token file may have changed: the apps are looked at anew.
+        crate::app_calls::forget_status(d, None);
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
-        log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
-        Ok(json!({"value": shown}))
+        log::info!("config.set {key} = {} (by {})", shown.as_deref().unwrap_or(""), crate::origin::who(ctx));
+        // A setting that decides what agents may do without asking: who changed it, from what.
+        crate::origin::audit_setting(d, ctx, &key, before.as_deref(), shown.as_deref());
+        // What else is in the file: a setting typed wrong by hand is said here too.
+        Ok(json!({"value": shown, "unknown": config::unknown_settings(&d.paths).unwrap_or_default()}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
+    r.add("audit.verify", |d, _, _| to_value(d.db.with(craftcrew_core::repo::verify_audit).map_err(|e| e.to_string())?));
     r.add("audit.list", |d, _, p| {
         let AuditParams { action, limit } = if p.is_null() { AuditParams::default() } else { params("audit.list", p)? };
         let entries = d.db.with(|c| list_audit(c, action.as_deref(), limit)).map_err(|e| e.to_string())?;
@@ -501,7 +572,8 @@ pub fn builtin() -> Registry {
             entries.into_iter().map(|e| AuditRecord { id: e.id, ts: e.ts, action: e.action, task_id: e.task_id, details: e.details }).collect();
         to_value(records)
     });
-    r.add("permissions.resolve", |d, _, p| {
+    r.add("permissions.resolve", |d, ctx, p| {
+        crate::origin::not_a_task_s_own(d, ctx, "ask which mode other work would get", "Its own mode is the one named here.")?;
         let ResolveParams { explicit, apps } = if p.is_null() { ResolveParams::default() } else { params("permissions.resolve", p)? };
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let (mode, source) = resolve_permission(explicit, None, &apps, &config);
@@ -521,6 +593,19 @@ pub fn builtin() -> Registry {
     r.add("hub.call", |d, _, p| {
         let HubParams { task_id, name, arguments } = params("hub.call", p)?;
         crate::hub::call(d, &task_id, &name.ok_or("hub.call: missing `name`")?, &arguments)
+    });
+    r.add("deps.list", |d, _, _| to_value(crate::deps::list(d)));
+    r.add("deps.check", |d, _, p| {
+        let DepsParams { ids, deep } = if p.is_null() { DepsParams::default() } else { params("deps.check", p)? };
+        to_value(crate::deps::check(d, &ids, deep))
+    });
+    r.add("deps.prepare", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.prepare", p)?;
+        to_value(crate::deps::prepare(d, &ids))
+    });
+    r.add("deps.install", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.install", p)?;
+        to_value(crate::deps::install(d, &ids)?)
     });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
@@ -572,9 +657,10 @@ pub fn builtin() -> Registry {
         push_app(d, app);
         to_value(news?)
     });
-    r.add("app.review", |d, _, p| {
+    r.add("app.review", |d, ctx, p| {
         let craftcrew_proto::ipc::ReviewParams { app, command, verdict } = params("app.review", p)?;
-        crate::reviews::review(d, app, &command, verdict, "user")?;
+        crate::origin::not_a_task_s_own(d, ctx, "review an app's commands", "The user reviews them, in the window or with `craftcrew app review`.")?;
+        crate::reviews::review(d, app, &command, verdict, crate::origin::who(ctx))?;
         to_value(crate::reviews::whats_new(d, Some(app))?)
     });
     r.add("app.diff", |d, _, p| {
@@ -597,6 +683,7 @@ pub fn builtin() -> Registry {
         let AppParams { app, force, .. } = params("apps.stop", p)?;
         let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let stopped = manage::stop(&manage_config(d)?, app, force).map_err(|e| e.to_string());
+        crate::app_calls::forget_status(d, Some(app));
         if stopped.is_ok() {
             crate::started::forget(d, app);
         }
@@ -619,8 +706,24 @@ pub fn builtin() -> Registry {
         to_value(restart(d, app, confirmed, force)?)
     });
     r.add("tasks.enqueue", |d, _, p| {
-        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, effort, batch_id, parent, both, headless, input, folders } =
-            params("tasks.enqueue", p)?;
+        let EnqueueParams {
+            mode,
+            apps,
+            agent,
+            prompt,
+            permission,
+            max_turns,
+            model,
+            effort,
+            batch_id,
+            parent,
+            both,
+            headless,
+            input,
+            mut folders,
+            images,
+        } = params("tasks.enqueue", p)?;
+        crate::attachments::into_material(&images, &mut folders)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let spec = craftcrew_core::runner::TaskSpec {
             mode: mode.unwrap_or(config.default_mode),
@@ -691,7 +794,15 @@ pub fn builtin() -> Registry {
         let SessionParams { id, .. } = params("sessions.get", p)?;
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
+    r.add("sessions.handoff", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.handoff", p)?;
+        to_value(crate::sessions::handoff(d, &id.ok_or("sessions.handoff: missing `id`")?)?)
+    });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("sessions.results", |d, _, p| {
+        let SessionResultsParams { id, message } = params("sessions.results", p)?;
+        to_value(crate::sessions::results(d, &id, message)?)
+    });
     r.add("sessions.answer", |d, _, p| {
         let SessionAnswerParams { id, task } = params("sessions.answer", p)?;
         to_value(crate::sessions::answer(d, &id, task.as_deref())?)
@@ -738,6 +849,25 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::set_narrator(d, &id, narrator)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
+    r.add("skills.problems", |d, _, _| to_value(crate::runner::skills_problems(d)));
+    r.add("skills.discover", |d, _, _| to_value(crate::skills::discover(d)?));
+    r.add("skills.import", |d, _, p| {
+        let SkillImportParams { id, name } = params("skills.import", p)?;
+        to_value(crate::skills::import(d, &id, name.as_deref())?)
+    });
+    r.add("skills.check", |d, _, p| {
+        #[derive(Default, Deserialize)]
+        struct Params {
+            #[serde(default)]
+            only: Vec<String>,
+        }
+        let Params { only } = if p.is_null() { Params::default() } else { params("skills.check", p)? };
+        to_value(crate::skills::check(d, &only)?)
+    });
+    r.add("skills.preview", |d, _, p| {
+        let p: crate::skills::PreviewParams = if p.is_null() { Default::default() } else { params("skills.preview", p)? };
+        to_value(crate::skills::preview(d, &p)?)
+    });
     r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
     r.add("templates.problems", |d, _, _| to_value(crate::templates::problems(d)));
     r.add("templates.get", |d, _, p| {
@@ -753,16 +883,21 @@ pub fn builtin() -> Registry {
     r.add("tasks.list", |d, _, p| {
         let ListParams { state, app, batch, parent, limit } = if p.is_null() { ListParams::default() } else { params("tasks.list", p)? };
         let parent = parent.map(|p| crate::runner::resolve(d, &p)).transpose()?;
-        let filter = craftcrew_core::repo::TaskFilter { state, parent_task_id: parent, ..Default::default() };
+        // Every filter and the limit are in the one query: the list reads as many rows as it shows.
+        let filter = craftcrew_core::repo::TaskFilter {
+            state,
+            parent_task_id: parent,
+            app,
+            batch_prefix: batch,
+            limit: Some(limit.unwrap_or(100).min(TASKS_LIST_MAX)),
+            ..Default::default()
+        };
         let tasks = d.db.with(|c| craftcrew_core::repo::list_tasks(c, &filter)).map_err(|e| e.to_string())?;
-        let shown: Vec<_> = tasks
-            .iter()
-            .filter(|t| app.is_none_or(|a| t.apps.contains(&a)))
-            .filter(|t| batch.as_deref().is_none_or(|b| t.batch_id.as_deref().is_some_and(|x| x.starts_with(b))))
-            .take(limit.unwrap_or(100) as usize)
-            .map(crate::runner::summary)
-            .collect();
-        to_value(shown)
+        to_value(tasks.iter().map(crate::runner::summary).collect::<Vec<_>>())
+    });
+    r.add("history.prune", |d, _, p| {
+        let request: craftcrew_proto::history::PruneRequest = params("history.prune", p)?;
+        to_value(crate::history::prune(d, request)?)
     });
     r.add("tasks.history", |d, _, p| {
         let h: HistoryParams = if p.is_null() { HistoryParams::default() } else { params("tasks.history", p)? };
@@ -836,14 +971,15 @@ pub fn builtin() -> Registry {
         let ApprovalsParams { all, task_id, .. } = if p.is_null() { ApprovalsParams::default() } else { params("approvals.list", p)? };
         to_value(crate::approvals::list(d, all, task_id.as_deref())?)
     });
-    r.add("approvals.decide", |d, _, p| {
+    r.add("approvals.decide", |d, ctx, p| {
         let ApprovalsParams { id, decision, always_command, .. } = params("approvals.decide", p)?;
         let id = id.ok_or("approvals.decide: missing `id`")?;
         let decision = decision.ok_or("approvals.decide: missing `decision` (approved, denied, always)")?;
         if always_command && decision != craftcrew_proto::ApprovalDecision::Approved {
             return Err("approvals.decide: `always_command` goes with `approved`".into());
         }
-        to_value(crate::approvals::decide(d, id, decision, always_command)?)
+        crate::origin::not_a_task_s_own(d, ctx, "decide an approval", "The user decides, in the window or with `craftcrew approve`.")?;
+        to_value(crate::approvals::decide(d, id, decision, always_command, ctx)?)
     });
     r.add("apps.always_on", |d, _, p| {
         let AppParams { app, on, .. } = params("apps.always_on", p)?;
@@ -886,10 +1022,37 @@ pub fn builtin() -> Registry {
         to_value(crate::narration::preview(d, provider, voice, language, text)?)
     });
     r.add("tts.preview_stop", |d, _, _| Ok(json!({"stopped": crate::narration::stop_preview(d)})));
-    r.add("shutdown", |_, ctx, _| {
+    r.add("media.info", |d, _, p| {
+        let craftcrew_proto::media::MediaInfoRequest { path } = params("media.info", p)?;
+        to_value(crate::media_info::info(d, &path)?)
+    });
+    r.add("media.poster", |d, _, p| {
+        let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
+        to_value(crate::media_info::poster(d, &path, max_px)?)
+    });
+    r.add("media.play", |d, _, p| {
+        let craftcrew_proto::playback::MediaPlayRequest { path } = params("media.play", p)?;
+        to_value(crate::media_play::play(d, &path)?)
+    });
+    r.add("media.playing", |d, _, _| to_value(crate::media_play::playing(d)));
+    r.add("media.stop", |d, _, _| to_value(crate::media_play::stop(d)));
+    r.add("images.batch", |d, _, p| {
+        let req: craftcrew_proto::images::ImagesBatchRequest = params("images.batch", p)?;
+        to_value(crate::images::start(d, &req)?)
+    });
+    r.add("shutdown", |d, ctx, p| {
+        // Any client of any version may send it without params: then the daemon stops.
+        let asked: craftcrew_proto::ipc::ShutdownParams = if p.is_object() { params("shutdown", p)? } else { Default::default() };
+        if asked.if_idle {
+            let reply = crate::runner::working(d);
+            if !reply.stopping {
+                log::info!("asked to stop if idle (connection {}): staying, still working: {}", ctx.connection, reply.working());
+                return to_value(reply);
+            }
+        }
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();
-        Ok(json!({"stopping": true}))
+        to_value(craftcrew_proto::ipc::ShutdownReply { stopping: true, ..Default::default() })
     });
     r
 }
@@ -899,6 +1062,7 @@ fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<cr
     // An app CraftCrew started stays its own after a restart; one the user opened stays the user's.
     let ours = crate::started::recorded(d, app);
     let started = manage::restart(&manage_config(d)?, app, confirmed, force).map_err(|e| e.to_string());
+    crate::app_calls::forget_status(d, Some(app));
     if let (Ok(s), true) = (&started, ours) {
         crate::started::remember(d, &s.status);
     }
@@ -912,7 +1076,9 @@ fn restart(d: &Daemon, app: CraftApp, confirmed: bool, force: bool) -> Result<cr
     Ok(started)
 }
 
-/// Quit `app` regularly and start it with its channel, the user having approved it.
+/// Quit `app` regularly and start it with its channel: the user approved it, or the task runs
+/// in Dangerous mode (`Hub::ready`). Never by force: an app that asks about unsaved changes stays
+/// open, and this is an error.
 pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     restart(d, app, true, false)
 }
@@ -922,6 +1088,7 @@ pub(crate) fn restart_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::
 pub(crate) fn start_app(d: &Daemon, app: CraftApp) -> Result<craftcrew_proto::ipc::AppStarted, String> {
     let _busy = d.apps_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let started = manage::start(&manage_config(d)?, app).map_err(|e| e.to_string());
+    crate::app_calls::forget_status(d, Some(app));
     if let Ok(s) = &started
         && !s.attached
     {
@@ -1098,6 +1265,7 @@ fn status(d: &Daemon) -> Result<Value, String> {
         pid: std::process::id(),
         version: VERSION.to_owned(),
         protocol: PROTOCOL_VERSION,
+        build: crate::build_id(),
         started_at: d.started_at,
         uptime_ms: now_ms() - d.started_at,
         socket: d.paths.socket().display().to_string(),

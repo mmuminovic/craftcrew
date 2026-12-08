@@ -80,3 +80,43 @@ Each opens a small loop the next shot closes:
 - **YouTube skippable:** the hook and the brand (the product in use, the logo small) before 5 s.
 - **Feed (1:1, 4:5):** the hook must work muted: the text carries it.
 - **Bumper (6 s):** the hook is half the video; the remembered moment and the end card are the rest.
+
+## The price move (was → now)
+
+For a sale, a discount or a promo code. One offer per video: two deals are two videos.
+
+- **The numbers are computed, never typed twice.** The new price and the percentage come from
+  the old price and the discount in the user's material; write all three into `script.md` and
+  check that they agree (was 79.00, 40 % off, now 47.40). A wrong price is worse than no video.
+- **The order:** the discount lands big (inside the first 1.5–4 s) → the old price is shown and
+  a line strikes through it, drawn left to right in about 0.4 s (12 frames) → **then**, never
+  at the same instant, the new price arrives: it counts down from the old value in 0.5–0.8 s,
+  or lands in one move, with a small settle. Striking and counting together reads as a glitch.
+- Figures in a font whose numerals all have the same width, so a counting price does not
+  jitter sideways.
+- A percentage for a higher price ("40 % off" beats "$32 off"), an amount for a low one ("$5
+  off" beats "8 % off").
+- **The code and the deadline stand completely still** for their reading time, large enough to
+  screenshot. Urgency is only what is true: the user's real end date or stock, never an
+  invented countdown.
+- In EffectCraft the strike is a shape path (`shape.newPath`) with a trim on it
+  (`layer.addShapeItem` with `kind: "trim"`) keyed from 0 to 100 %; the counting price is three
+  or four keys of the text, or an expression on the text's source (`prop.setExpression`) when
+  the installed version takes one. Check each with `app_commands` first.
+
+## The loop seam
+
+Reels, TikTok, Shorts, a website's hero video and a screen in a public place play again by
+themselves; a video whose end runs into its start is watched past its length. An ad keeps its
+end card: then the card's last frame is what leads into the hook.
+
+- **Picture:** the last frame and frame 0 share the framing, the place of the main object and
+  the ground's color; a move under way at the end continues at the start (the cut falls
+  mid-move on both sides). Never a fade to black at the end or from black at the start.
+- **Words:** the last line is finished by the first ("…and that is why" → the hook), or the
+  hook's question comes back as the last thing on screen.
+- **Sound:** the last bar of the music leads into the first (the same key and tempo, no
+  fade-out, no tail cut off while it rings); the last hit is not on the very last frame.
+- **Check:** export the last frame and frame 0 and look at them side by side; then place the
+  export twice in a row in a FilmCraft sequence and export the two seconds around the join for
+  the user to watch.

@@ -41,7 +41,7 @@ Make a series of three 6 s AI bumpers for `{{PRODUCT}}` by `{{BRAND}}` for `{{OC
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with the occasion's dates from an official source the user gives and its terms as the market uses them, and `storyboard.md`; without the product photos the phase stops there and lists them; review: the three ideas, the board and every end card word for word.
-2. **Still prompts** — one key-frame prompt per generated shot of all three bumpers, and `handoff.md` with the takes and their names (`takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
+2. **Still prompts** — one key-frame prompt per generated shot of all three bumpers, and `handoff.md` with the takes and their names (`assets/takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
 3. **Stills** — the best take per shot judged zoomed in against the photos, the pack composited from the packshot in PhotoCraft, the stills and one contact sheet of all three bumpers, the motion prompts and the clips in `handoff.md`; review: the contact sheet (one look across all three), then the user generates the clips.
 4. **Edit and finals** — the chosen clips with the rejected takes and why, the packshot animated in EffectCraft, the three bumpers cut in FilmCraft, the motif scored in SoundCraft in three variants with the same final chord, every bumper composed per format and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: the three bumpers played in a row and `review.md`.
 
@@ -97,4 +97,5 @@ Macro: <the product's sensory moment> already under way, warm side light from <s
 - The final chord identical in all three mixes, landing on each end card.
 - No generated letters or symbols, zoomed in; the end cards legible in a frame rendered 360 px wide.
 - Every offer and date found in `facts.md`; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: bumper, idea, format, file, poster, generated shots, AI-content labels.

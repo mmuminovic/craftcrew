@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server};
 use craftcrew_proto::ipc::{HelloReply, PROTOCOL_VERSION};
@@ -21,6 +21,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1280.0, 860.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -29,19 +32,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.prompt);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn send_label() -> String {
@@ -104,7 +94,7 @@ fn apps() -> Value {
 /// A connected window on the Sessions screen without a link (nothing reaches a daemon).
 fn offline() -> UiState {
     let mut s = UiState { screen: Screen::Sessions, ..UiState::default() };
-    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
     s.apply(LinkEvent::Apps(serde_json::from_value(apps()).unwrap()));
     // One agent for every app (`sessions.default_mode = "single"`): no app chosen is fine.
     s.defaults.session_mode = craftcrew_proto::SessionMode::Single;
@@ -131,6 +121,7 @@ fn only_the_sessions_screen_has_a_prompt() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn choices_and_reasons_not_to_send() {
     let mut h = harness(CraftCrewApp::new(offline()));
     h.run_steps(3);
@@ -165,7 +156,7 @@ fn choices_and_reasons_not_to_send() {
     open_model(&mut h);
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    h.get_by_role_and_label(Role::Button, "Gemini");
+    h.get_by_role_and_label(Role::Button, "Antigravity");
     h.key_press(Key::Escape);
     h.run_steps(2);
     // The permission mode of this message is in Options.
@@ -316,6 +307,7 @@ fn session_ready(a: &CraftCrewApp, messages: usize) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn sending_standard_then_dangerous_with_its_question() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("craftcrew.sock");
@@ -328,7 +320,7 @@ fn sending_standard_then_dangerous_with_its_question() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 14);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 16);
 
     // The defaults of config.toml; the permission is left to the daemon (per app) until picked.
     // No session open: the first message starts one.
@@ -395,7 +387,7 @@ fn sending_standard_then_dangerous_with_its_question() {
 
     // Not asked any more; to Gemini this time.
     open_model_loaded(&mut h);
-    h.get_by_role_and_label(Role::Button, "Gemini").click();
+    h.get_by_role_and_label(Role::Button, "Antigravity").click();
     h.run_steps(1);
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -426,7 +418,7 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
         DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
     let state = UiState { screen: Screen::Sessions, ..UiState::default() };
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
-    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 14);
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.prompt.seeded && count(&daemon, "config.get") == 16);
     assert_eq!(count(&daemon, "agents.models"), 0, "nothing asked before a list is opened");
 
     // Codex: its models once the chip is opened (asked once).
@@ -467,7 +459,7 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
 
     // Gemini is not installed: the list says so and offers only Default.
     open_model_loaded(&mut h);
-    click(&mut h, "Gemini");
+    click(&mut h, "Antigravity");
     assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (None, None));
     until(&mut h, "gemini's catalog", |a| a.state.catalog(craftcrew_proto::AgentKind::Gemini).is_some());
     h.run_steps(2);

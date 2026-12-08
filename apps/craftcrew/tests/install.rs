@@ -118,6 +118,7 @@ fn failure(out: &std::process::Output) -> (String, String) {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_update_and_roll_back() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -290,7 +291,90 @@ fn a_cli_that_cannot_be_read_headless_is_only_a_warning() {
     s.ok(&["apps", "stop", "vectorcraft"]);
 }
 
+/// An app updated outside CraftCrew leaves its CLI behind: the status says the CLI is not the
+/// app's, the hub has no official tools for it, and installing the matching CLI brings them back.
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
+fn the_matching_cli_brings_the_official_tools_back() {
+    use craftcrew_mcp::StdioClient;
+    let shop = Shop::new();
+    let s = &shop.s;
+    let app = CraftApp::VectorCraft;
+    make_fake_app_bundle(&shop.apps, app, "0.9.0").unwrap();
+    // The CLI CraftCrew installed for the release before.
+    let old = s.home().join("bin/vectorcraft/0.8.0");
+    std::fs::create_dir_all(&old).unwrap();
+    std::os::unix::fs::symlink(craftcrew_testkit::fake_craft_bin().unwrap(), old.join("vectorcraft-cli")).unwrap();
+    shop.publish(app, "0.9.0", true);
+    let status = || -> Value {
+        let all: Vec<Value> = serde_json::from_str(&s.ok(&["apps", "--json"])).unwrap();
+        all.into_iter().find(|a| a["app"] == "vectorcraft").unwrap()
+    };
+    let before = status();
+    assert_eq!(
+        (before["version"].as_str(), before["cli_version"].as_str(), before["cli_matches"].as_bool()),
+        (Some("0.9.0"), Some("0.8.0"), Some(false))
+    );
+
+    // A task with the app, its hub: no official tools, and why.
+    s.ok(&["apps", "start", "vectorcraft"]);
+    let task = shop
+        .db()
+        .with(|c| {
+            let t = craftcrew_core::repo::insert_task(
+                c,
+                &craftcrew_core::repo::NewTask {
+                    batch_id: None,
+                    kind: craftcrew_proto::TaskKind::Agent,
+                    mode: None,
+                    apps: vec![app],
+                    agent: Some(craftcrew_proto::AgentKind::Codex),
+                    permission: craftcrew_proto::PermissionMode::Standard,
+                    permission_source: Some("explicit".into()),
+                    prompt: "x".into(),
+                    workdir: None,
+                    parent_task_id: None,
+                },
+            )?;
+            craftcrew_core::repo::set_task_state(c, &t.id, craftcrew_proto::TaskState::Running)?;
+            Ok(t.id)
+        })
+        .unwrap();
+    let hub =
+        || StdioClient::start(std::path::Path::new(common::BIN), ["mcp", "--task", &task], &s.env(), std::time::Duration::from_secs(60)).unwrap();
+    let official = |c: &mut StdioClient| -> (Vec<String>, String) {
+        let names: Vec<String> = c.list_tools().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        let r = c.call_tool("apps_list", serde_json::json!({})).unwrap();
+        let listed: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+        (names.into_iter().filter(|n| n.starts_with("vectorcraft__")).collect(), listed["apps"][0]["official_mcp"].as_str().unwrap().to_owned())
+    };
+    let mut c = hub();
+    let (tools, note) = official(&mut c);
+    assert!(tools.is_empty(), "{tools:?}");
+    assert!(note.contains("not used: vectorcraft-cli 0.8.0 is not from the release of VectorCraft 0.9.0"), "{note}");
+    // Asked again and again: the log says it once.
+    for _ in 0..3 {
+        official(&mut c);
+    }
+    c.close();
+    let log = std::fs::read_to_string(s.home().join("logs/daemon.log")).unwrap_or_default();
+    assert_eq!(log.matches("vectorcraft-cli 0.8.0 is not from the app's release 0.9.0").count(), 1, "{log}");
+
+    // The matching CLI, from the release of the installed version.
+    let out = s.ok(&["install-cli", "vectorcraft", "--yes"]);
+    assert!(out.contains("vectorcraft-cli 0.9.0 is installed\n"), "{out}");
+    let after = status();
+    assert_eq!((after["cli_version"].as_str(), after["cli_matches"].as_bool()), (Some("0.9.0"), Some(true)), "{after}");
+    assert_eq!(shop.version(app).as_deref(), Some("0.9.0"), "the app is not touched");
+    let mut c = hub();
+    let (tools, note) = official(&mut c);
+    assert!(tools.iter().any(|n| n == "vectorcraft__ui_inspect"), "{tools:?}");
+    assert!(note.contains("tools as vectorcraft__<tool>"), "{note}");
+    c.close();
+}
+
+#[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_cli_takes_the_installed_versions_release() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -314,6 +398,7 @@ fn install_cli_takes_the_installed_versions_release() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn a_wrong_checksum_changes_nothing() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -330,6 +415,7 @@ fn a_wrong_checksum_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn update_all() {
     let shop = Shop::new();
     let s = &shop.s;

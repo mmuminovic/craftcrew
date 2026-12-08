@@ -3,7 +3,13 @@
 //! - No package in the resolved dependency graph may have `anthropic`, `openai`, `gemini`, `genai`
 //!   or `generativeai` in its name (Google's Gemini API clients: `google-generativeai`,
 //!   `google-genai`, `gemini-rs`, …).
-//! - No source file may mention the API hosts (see [`forbidden_hosts`]).
+//! - No package in it may be an HTTP client ([`HTTP_CLIENT_CRATES`]): CraftCrew reaches the network
+//!   with the system's `curl` and, for Edge TTS, `tungstenite`; a client crate is how a service's
+//!   API would be called from the code.
+//! - No code file, tests included, may mention the API hosts (see [`forbidden_hosts`]): the model
+//!   providers', and those of the services that make pictures, video and speech. Generating goes
+//!   only through the apps and the agents' own subscriptions. The narrator's two services
+//!   (ElevenLabs with the user's own key, Edge TTS) are the documented exception and are not listed.
 //! - Agent processes start only through `craftcrew_agents::spawn::spawn_agent_process`: no other
 //!   file in `crates/agents/src` creates a `Command`, and no Rust file anywhere else creates one
 //!   for the `claude`, `codex` or `agy` binary by name.
@@ -29,15 +35,99 @@ const SPAWN_FILE: &str = "crates/agents/src/spawn.rs";
 const AGENTS_SRC: &str = "crates/agents/src/";
 const AGENT_BINARIES: &[&str] = &["claude", "codex", "agy"];
 
-/// The API hosts: Anthropic's, OpenAI's, the Gemini API's and Vertex AI's. Assembled from pieces
-/// so this file does not trip its own check.
-pub fn forbidden_hosts() -> [String; 4] {
-    [
-        ["api", "anthropic", "com"].join("."),
-        ["api", "openai", "com"].join("."),
-        ["generativelanguage", "googleapis", "com"].join("."),
-        ["aiplatform", "googleapis", "com"].join("."),
-    ]
+/// Crates that are HTTP clients, by their exact name (`http` and `httparse`, which `tungstenite`
+/// uses, are types and a parser, not clients).
+pub const HTTP_CLIENT_CRATES: &[&str] = &[
+    "reqwest",
+    "reqwest-middleware",
+    "ureq",
+    "hyper",
+    "hyper-util",
+    "hyper-tls",
+    "hyper-rustls",
+    "isahc",
+    "surf",
+    "attohttpc",
+    "curl",
+    "curl-sys",
+    "minreq",
+    "awc",
+    "ehttp",
+    "tonic",
+];
+
+/// Why a model provider's host is forbidden.
+const NO_MODEL_API: &str = "agents work only through the subscription, no API";
+/// Why a generation service's host is forbidden.
+const NO_GENERATION_API: &str = "pictures, video and speech are made only by the apps and the agents' subscriptions, no service API";
+
+/// The hosts of the model providers' APIs, in pieces so this file does not trip its own check:
+/// Anthropic, OpenAI, the Gemini API, Vertex AI, then other providers and routers.
+const MODEL_HOSTS: &[&[&str]] = &[
+    &["api", "anthropic", "com"],
+    &["api", "openai", "com"],
+    &["generativelanguage", "googleapis", "com"],
+    &["aiplatform", "googleapis", "com"],
+    &["openai", "azure", "com"],
+    &["api", "mistral", "ai"],
+    &["api", "groq", "com"],
+    &["api", "deepseek", "com"],
+    &["api", "x", "ai"],
+    &["api", "cohere", "com"],
+    &["api", "together", "xyz"],
+    &["openrouter", "ai"],
+    &["api-inference", "huggingface", "co"],
+];
+
+/// The hosts of services that make pictures and video (Replicate, fal, Stability, Runway, Luma,
+/// Kling, Black Forest Labs, Ideogram, Leonardo, MiniMax) and speech or transcripts (Deepgram,
+/// AssemblyAI, PlayHT, Cartesia, Google's and Azure's speech APIs).
+const GENERATION_HOSTS: &[&[&str]] = &[
+    &["api", "replicate", "com"],
+    &["fal", "run"],
+    &["fal", "ai"],
+    &["api", "stability", "ai"],
+    &["api", "runwayml", "com"],
+    &["api", "dev", "runwayml", "com"],
+    &["api", "lumalabs", "ai"],
+    &["api", "klingai", "com"],
+    &["api", "bfl", "ai"],
+    &["api", "bfl", "ml"],
+    &["api", "ideogram", "ai"],
+    &["cloud", "leonardo", "ai"],
+    &["api", "minimax", "io"],
+    &["api", "deepgram", "com"],
+    &["api", "assemblyai", "com"],
+    &["api", "play", "ht"],
+    &["api", "cartesia", "ai"],
+    &["texttospeech", "googleapis", "com"],
+    &["speech", "googleapis", "com"],
+    &["tts", "speech", "microsoft", "com"],
+];
+
+/// Every forbidden API host with why it is forbidden: the model providers' first (Anthropic,
+/// OpenAI, the Gemini API and Vertex AI lead), then the generation services'.
+pub fn forbidden_hosts() -> Vec<(String, &'static str)> {
+    let hosts = |list: &[&[&str]], why: &'static str| -> Vec<(String, &'static str)> { list.iter().map(|parts| (parts.join("."), why)).collect() };
+    let mut all = hosts(MODEL_HOSTS, NO_MODEL_API);
+    all.extend(hosts(GENERATION_HOSTS, NO_GENERATION_API));
+    all
+}
+
+/// `name version` of every package that is an HTTP client ([`HTTP_CLIENT_CRATES`], exact names).
+pub fn http_client_violations<'a>(packages: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<String> {
+    let mut out: Vec<String> = packages
+        .into_iter()
+        .filter(|(name, _)| HTTP_CLIENT_CRATES.iter().any(|c| name.eq_ignore_ascii_case(c)))
+        .map(|(name, version)| {
+            format!(
+                "package {name} {version} is an HTTP client: CraftCrew reaches the network only with the system's curl (and tungstenite for Edge TTS)"
+            )
+        })
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// `name version` of every package whose name contains a forbidden part (case-insensitive).
@@ -68,9 +158,9 @@ pub fn scan_source(rel_path: &str, text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate() {
         let at = format!("{rel_path}:{}", i + 1);
-        for host in &hosts {
+        for (host, why) in &hosts {
             if line.contains(host.as_str()) {
-                out.push(format!("{at}: mentions {host} (agents work only through the subscription, no API)"));
+                out.push(format!("{at}: mentions {host} ({why})"));
             }
         }
         if !is_rust || rel_path == SPAWN_FILE {
@@ -152,7 +242,8 @@ mod tests {
 
     #[test]
     fn api_hosts_are_found_in_any_code_file() {
-        let [anthropic, openai, gemini, vertex] = forbidden_hosts();
+        let hosts = forbidden_hosts();
+        let [anthropic, openai, gemini, vertex] = [0, 1, 2, 3].map(|i| hosts[i].0.clone());
         let rs = format!("fn main() {{\n    let url = \"https://{anthropic}/v1/messages\";\n}}\n");
         assert_eq!(
             scan_source("crates/core/src/x.rs", &rs),
@@ -163,6 +254,58 @@ mod tests {
         assert_eq!(scan_source("crates/agents/src/gemini.rs", &format!("// https://{gemini}/v1beta/models")).len(), 1);
         assert_eq!(scan_source("scripts/x.sh", &format!("curl https://us-central1-{vertex}/v1")).len(), 1);
         assert!(scan_source("crates/agents/src/gemini.rs", "// https://antigravity.google/docs/cli/headless/").is_empty());
+    }
+
+    /// A test that calls a generation service is as forbidden as shipped code that does.
+    #[test]
+    fn a_generation_service_host_fails_also_in_a_test_file() {
+        let replicate = ["api", "replicate", "com"].join(".");
+        let test = format!("#[test]\nfn makes_a_picture() {{\n    let url = \"https://{replicate}/v1/predictions\";\n}}\n");
+        assert_eq!(
+            scan_source("crates/daemon/tests/generate.rs", &test),
+            [format!(
+                "crates/daemon/tests/generate.rs:3: mentions {replicate} (pictures, video and speech are made only by the apps and the agents' subscriptions, no service API)"
+            )]
+        );
+        // Every listed host is found, in any kind of code file; the reason tells the two groups apart.
+        let hosts = forbidden_hosts();
+        assert!(hosts.len() > 30, "{}", hosts.len());
+        for (host, why) in &hosts {
+            let found = scan_source("scripts/make.sh", &format!("curl -s https://{host}/v1/x"));
+            assert!(found.iter().any(|v| v.contains(host.as_str()) && v.ends_with(&format!("({why})"))), "{host}: {found:?}");
+        }
+        for name in [
+            ["fal", "run"].join("."),
+            ["api", "stability", "ai"].join("."),
+            ["api", "runwayml", "com"].join("."),
+            ["api", "deepgram", "com"].join("."),
+        ] {
+            assert!(hosts.iter().any(|(host, why)| *host == name && why.starts_with("pictures, video and speech")), "{name}");
+        }
+        assert!(hosts.iter().any(|(host, why)| *host == ["openrouter", "ai"].join(".") && why.starts_with("agents work only")));
+        // The narrator's own services are the documented exception.
+        assert!(scan_source("crates/tts/src/elevenlabs.rs", &format!("// https://api.{}.io", "elevenlabs")).is_empty());
+        assert!(scan_source("crates/core/src/config.rs", &format!("wss://speech.platform.{}.com/x", "bing")).is_empty());
+    }
+
+    #[test]
+    fn http_client_crates_are_found_by_their_exact_name() {
+        let found = http_client_violations([
+            ("reqwest", "0.12.0"),
+            ("http", "1.3.0"),
+            ("httparse", "1.10.0"),
+            ("Ureq", "3.0.0"),
+            ("hyperlink", "0.1.0"),
+            ("tungstenite", "0.27.0"),
+        ]);
+        assert_eq!(
+            found,
+            [
+                "package Ureq 3.0.0 is an HTTP client: CraftCrew reaches the network only with the system's curl (and tungstenite for Edge TTS)",
+                "package reqwest 0.12.0 is an HTTP client: CraftCrew reaches the network only with the system's curl (and tungstenite for Edge TTS)",
+            ]
+        );
+        assert!(http_client_violations([("serde", "1"), ("native-tls", "0.2")]).is_empty());
     }
 
     #[test]

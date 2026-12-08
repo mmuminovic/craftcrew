@@ -2,10 +2,10 @@
 name: Mobile app launch campaign
 category: Full campaigns
 description: A launch campaign for a mobile app or a major new version, planned first and made phase by phase with a review after each: strategy and measurement plan, store assets, 6/15/30 s videos from real screen recordings, statics, carousel, variants, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, app-store-assets, promo-video, music-for-video, voice-over, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, app-store-assets, promo-video, music-for-video, voice-over, graphic-design, social-formats, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the launch campaign for the app `{{PRODUCT}}` by `{{BRAND}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through the store listings, short videos, statics and a carousel, all built from the app's real screens. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; app-store-assets in FigCraft for the stores; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft (and voice-over only when narration is asked) for the videos; graphic-design, social-formats and carousel for the statics; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for the app `{{PRODUCT}}` by `{{BRAND}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through the store listings, short videos, statics and a carousel, all built from the app's real screens. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; app-store-assets in FigCraft for the stores; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft (and voice-over only when narration is asked) for the videos; graphic-design, social-formats and carousel for the statics; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
@@ -95,3 +95,4 @@ With no fact in `proof.txt` the proof section goes to the middle. The end card h
 - The app's missing-fonts check on every project: no fallback font.
 - Every on-screen fact found on the proof sheet; every link in the asset list has a row in the UTM table.
 - Every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

@@ -14,6 +14,8 @@ pub mod key;
 mod private;
 pub mod srt;
 
+use std::time::{Duration, Instant};
+
 pub use craftcrew_proto::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 
 /// The spoken text, as a provider returned it.
@@ -60,9 +62,70 @@ pub enum TtsError {
     Io(String),
 }
 
+impl TtsError {
+    /// The service was not reached or did not answer: trying again may work.
+    pub const fn is_network(&self) -> bool {
+        matches!(self, Self::Network(_))
+    }
+}
+
+/// A network error is tried again only when it came this soon: after a long wait (a timeout)
+/// the caller is told at once.
+pub const RETRY_WITHIN: Duration = Duration::from_secs(20);
+/// The pause before the second try.
+pub const RETRY_PAUSE: Duration = Duration::from_millis(400);
+
+/// `turn`, and once more after `pause` when it failed with a network error within `within`.
+/// Every other error, and the second try's, is returned as it is.
+pub fn retry_network<T>(within: Duration, pause: Duration, mut turn: impl FnMut() -> Result<T, TtsError>) -> Result<T, TtsError> {
+    let started = Instant::now();
+    match turn() {
+        Err(e) if e.is_network() && started.elapsed() <= within => {
+            log::info!("narrator: {e}; trying once more");
+            std::thread::sleep(pause);
+            turn()
+        }
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_network_error_is_tried_once_more() {
+        let none = Duration::ZERO;
+        let run = |answers: &[Result<u8, TtsError>], within: Duration| {
+            let mut left = answers.iter().cloned();
+            let mut calls = 0;
+            let got = retry_network(within, none, || {
+                calls += 1;
+                left.next().unwrap()
+            });
+            (got, calls)
+        };
+        let network = || Err(TtsError::Network("no connection".into()));
+        // The second try's answer is the answer.
+        assert_eq!(run(&[network(), Ok(7)], RETRY_WITHIN), (Ok(7), 2));
+        // Only one more try.
+        assert_eq!(
+            run(&[network(), Err(TtsError::Network("still none".into())), Ok(7)], RETRY_WITHIN),
+            (Err(TtsError::Network("still none".into())), 2)
+        );
+        // Nothing else is tried again.
+        assert_eq!(run(&[Ok(1), Ok(2)], RETRY_WITHIN), (Ok(1), 1));
+        assert_eq!(run(&[Err(TtsError::Refused("403".into())), Ok(2)], RETRY_WITHIN), (Err(TtsError::Refused("403".into())), 1));
+        assert_eq!(run(&[Err(TtsError::RateLimited), Ok(2)], RETRY_WITHIN), (Err(TtsError::RateLimited), 1));
+        // A network error that took longer than the limit (a timeout) is final.
+        let mut calls = 0;
+        let got: Result<u8, _> = retry_network(Duration::from_millis(5), none, || {
+            calls += 1;
+            std::thread::sleep(Duration::from_millis(30));
+            Err(TtsError::Network("did not answer".into()))
+        });
+        assert_eq!((got, calls), (Err(TtsError::Network("did not answer".into())), 1));
+    }
 
     #[test]
     fn errors_read_for_people() {

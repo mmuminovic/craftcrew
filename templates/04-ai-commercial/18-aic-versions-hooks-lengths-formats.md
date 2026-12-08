@@ -58,3 +58,4 @@ Make new versions of the approved AI commercial `{{TITLE}}` in `{{PROJECT_FOLDER
 - Exported lengths measured: 15.0 s and 6.0 s; loudness and true peak measured against the approved spot.
 - The creative-review result on hook A in 9:16, with what was fixed.
 - `versions.md` matches the files on disk: every built version exists, every waiting one is in `handoff.md`.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

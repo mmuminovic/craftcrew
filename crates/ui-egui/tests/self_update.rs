@@ -19,6 +19,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1280.0, 800.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -29,20 +32,9 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     )
 }
 
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", h.state().state.self_update);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
-const NEW_APP: &str = "/tmp/craftcrew-test/CraftCrew.app";
+/// Where the daemon says the new app is. Nothing is made there: the stand-in for `open` only
+/// records the path.
+const NEW_APP: &str = "/nonexistent-craftcrew-test/CraftCrew.app";
 
 /// 0.2.0 is out (this is 0.1.0); once asked, the update is done.
 #[derive(Clone, Default)]

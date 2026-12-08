@@ -26,6 +26,9 @@ not cover the CTA on mobile.
 - One page first; variants per audience only when the ads spend a lot (a creator campaign's page
   with their videos, photos that match the age group).
 
+**Images for the built site** (the hero and content pictures at the shown size and 2x, the link
+preview, the favicon and icons, alt text): the skill `web-images`.
+
 **Common mistakes:** several competing CTAs; text over busy images; tiny gray body text; mobile
 as a squeezed desktop (re-lay out: stacked sections, 16 px+ body, 44 px tap targets); stock
 photos instead of the product.

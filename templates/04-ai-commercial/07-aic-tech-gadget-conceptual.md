@@ -43,7 +43,7 @@ Make a conceptual AI commercial for `{{PRODUCT}}` by `{{BRAND}}`: the device flo
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with both cuts planned together so the 15 s stills are framed for the 30 s too, and `storyboard.md`; without the device photos the phase stops there and lists them; review: the concept, the board and every super.
-2. **Still prompts** — one key-frame prompt per generated shot of both cuts and the prompt for the user reference, the takes and their names in `handoff.md` (`takes/stills/shotNN_a.png`, …; 3 takes of shot 4); review: the prompts, then the user generates the reference first and the takes.
+2. **Still prompts** — one key-frame prompt per generated shot of both cuts and the prompt for the user reference, the takes and their names in `handoff.md` (`assets/takes/stills/shotNN_a.png`, …; 3 takes of shot 4); review: the prompts, then the user generates the reference first and the takes.
 3. **Stills** — the best take per shot judged zoomed in against the photos, the label composited from the packshot in PhotoCraft, the stills and contact sheet, the motion prompts and the clips in `handoff.md`; review: the contact sheet beside the photos and the reference, then the user generates the clips.
 4. **Edit preview** — the chosen clips with the rejected takes and why, any screen composited and tracked in EffectCraft, the packshot animated in EffectCraft, the 15 s assembled and graded in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_15s_preview_960x540.mp4`; review: the preview and a frame per shot.
 5. **Finals** — the score in SoundCraft for both lengths, the 30 s assembled from the same grade, every cut composed per format and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: both cuts' posters, one frame per format and `review.md`.
@@ -121,4 +121,5 @@ The device floats in the center of a near-black space, <its parts in the open st
 - The 30 s new shots counted: five (9, 10, 11, 14, 15).
 - The same user as the reference in shots 9–11.
 - Exported lengths measured: 15.0 s and 30.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, length, format, file, poster, generated shots, composites, AI-content labels.

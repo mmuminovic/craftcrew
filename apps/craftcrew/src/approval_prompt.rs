@@ -16,7 +16,7 @@ use serde_json::json;
 /// The question for one request.
 pub fn question(a: &ApprovalInfo) -> String {
     let what = a.reason.clone().unwrap_or_else(|| format!("`{}`", a.action));
-    format!("{} wants to: {what}. Allow? [y/n/a]", a.app.display_name())
+    format!("{} wants to: {what}. Allow? [y/n/a]", a.subject.label())
 }
 
 /// `y`/`yes` allow, `n`/`no` refuse, `a`/`always` allow for the rest of the task.
@@ -43,7 +43,7 @@ fn from_request(r: ApprovalRequest) -> ApprovalInfo {
     ApprovalInfo {
         id: r.id,
         task_id: r.task_id,
-        app: r.app,
+        subject: r.subject,
         action: r.action,
         params: r.params,
         reason: r.reason,
@@ -61,7 +61,7 @@ pub fn decide(client: &Client, id: i64, decision: ApprovalDecision) -> Result<Ap
 /// Ask about one request in the terminal; `false` when stdin closed.
 fn ask(client: &Client, a: &ApprovalInfo, input: &mut impl BufRead) -> bool {
     loop {
-        print!("#{} {} ", a.id, question(a));
+        out!("#{} {} ", a.id, question(a));
         let _ = std::io::stdout().flush();
         let mut line = String::new();
         match input.read_line(&mut line) {
@@ -69,12 +69,12 @@ fn ask(client: &Client, a: &ApprovalInfo, input: &mut impl BufRead) -> bool {
             Ok(_) => {}
         }
         let Some(decision) = parse_answer(&line) else {
-            println!("Answer y (allow), n (deny) or a (always for this task).");
+            outln!("Answer y (allow), n (deny) or a (always for this task).");
             continue;
         };
         match decide(client, a.id, decision) {
-            Ok(done) => println!("#{}: {}", done.id, done.decision.map_or("?", decision_label)),
-            Err(e) => println!("#{}: {e}", a.id),
+            Ok(done) => outln!("#{}: {}", done.id, done.decision.map_or("?", decision_label)),
+            Err(e) => outln!("#{}: {e}", a.id),
         }
         return true;
     }
@@ -96,7 +96,7 @@ pub fn watch(client: &Client, tasks: Option<&[String]>) -> Result<(), String> {
         if interactive {
             ask(client, &a, &mut input)
         } else {
-            println!("#{} waiting for approval — {} (`craftcrew approve {}`, `--deny` or `--always`)", a.id, question(&a), a.id);
+            outln!("#{} waiting for approval — {} (`craftcrew approve {}`, `--deny` or `--always`)", a.id, question(&a), a.id);
             true
         }
     };
@@ -106,7 +106,7 @@ pub fn watch(client: &Client, tasks: Option<&[String]>) -> Result<(), String> {
         }
     }
     if !interactive {
-        println!("Waiting for new approval requests (Ctrl-C to stop)…");
+        outln!("Waiting for new approval requests (Ctrl-C to stop)…");
     }
     for push in pushes {
         if let Push::Approval(request) = push
@@ -129,7 +129,7 @@ mod tests {
         let a = ApprovalInfo {
             id: 3,
             task_id: "abc123".into(),
-            app: CraftApp::PhotoCraft,
+            subject: CraftApp::PhotoCraft.into(),
             action: "file.close".into(),
             params: json!({}),
             reason: Some("close the document without saving (`file.close`)".into()),

@@ -72,21 +72,17 @@ Hashtags count toward the limits.
 
 ## Words that read as generated
 
-Copy that sounds machine-written looks like every other ad in the feed. Never write:
+Copy that sounds machine-written looks like every other ad in the feed. The full list of
+patterns, with what to write instead and a self-check, is tells.md of the skill `copywriting`
+(it comes with this one): run that self-check on every line. The worst offenders, never written
+in an ad: staged contrasts ("It's not X, it's Y"), negation lists ("No setup. No fees."), a
+question answered by the copy itself ("The result? 3x faster."), a finished claim with more
+clauses piled on after a comma, and stock phrases ("Say goodbye to", "X, reimagined", "Unlock the
+power of", "Game-changer"). Three more belong to ads alone:
 
-- **Staged reveals:** "It's not X, it's Y." "Not because X. Because Y." "Less X, more Y." State Y
-  with its reason.
-- **Negation lists:** "No setup. No fees. No contracts." Keep the one that matters, once, next to
-  the CTA ("Free to start. No card required."), and use the space for a fact.
-- **Question, then answer:** "The result? 3x faster." "The best part: it learns." (An FAQ question
-  in the customer's own words is fine.)
-- **Trailing pile-ons:** a full claim, then a comma and more restating clauses ("…, ensuring
-  nothing slips through the cracks"). End the sentence at the claim.
-- **Stock phrases:** "Say goodbye to", "X, reimagined", "Unlock the power of", "Take it to the next
-  level", "Here's the thing", "Game-changer", "Seamless", "Elevate", "Supercharge".
 - **Hook filler:** a generic "POV:", "Stop scrolling", "Here's what nobody tells you about X". A POV
   is fine when the moment is specific ("POV: it's 3 pm and you're on your fourth coffee").
-- **Em dashes** in headlines, ad text and on images.
+- **Dashes** in headlines, ad text and on images.
 - **The same opening** in every variation of a batch: vary the sentence shapes.
 
 ## Test hypotheses

@@ -9,11 +9,22 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod audit;
+pub mod captions;
+pub mod deps;
+pub mod drift;
+pub mod history;
 pub mod ipc;
+pub mod isolation;
 pub mod phases;
+pub mod playback;
 pub mod process;
 pub mod proposal;
 pub mod questions;
+pub mod results;
+pub mod settings;
+pub mod skills;
+pub mod subject;
 pub mod text;
 
 /// A value that is not one of an enum's names.
@@ -87,8 +98,16 @@ macro_rules! named_enum {
 }
 
 // After `named_enum!`, which it uses.
+pub mod media;
+pub mod transcript;
 pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
+
+pub mod capabilities;
+pub mod ending;
+pub mod handoff;
+pub mod images;
+pub mod progress;
 
 named_enum! {
     /// Which coding agent runs a task (a local CLI on the user's subscription, never an API).
@@ -202,6 +221,7 @@ named_enum! {
         SolidCraft = "solidcraft",
         TextureCraft = "texturecraft",
         MaterialCraft = "materialcraft",
+        AniCraft = "anicraft",
     }
 }
 
@@ -226,12 +246,15 @@ impl CraftApp {
             Self::SolidCraft => "SolidCraft",
             Self::TextureCraft => "TextureCraft",
             Self::MaterialCraft => "MaterialCraft",
+            Self::AniCraft => "AniCraft",
         }
     }
 
     /// Agents work in this app only through its official `<app>-cli mcp`, headless and confined
     /// to the task's folder, never in its window: the window's channel has nothing an agent can
-    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel).
+    /// use (PdfCraft: only `ui.*`, and every save or export opens the system's file panel), or
+    /// there is no channel at all (AniCraft: its window takes no requests; `anicraft-cli` is its
+    /// whole engine, in the app's bundle).
     pub const fn works_headless(self) -> bool {
         match self {
             Self::VectorCraft
@@ -249,7 +272,7 @@ impl CraftApp {
             | Self::SolidCraft
             | Self::TextureCraft
             | Self::MaterialCraft => false,
-            Self::PdfCraft => true,
+            Self::PdfCraft | Self::AniCraft => true,
         }
     }
 
@@ -257,7 +280,7 @@ impl CraftApp {
     pub const fn group(self) -> AppGroup {
         match self {
             Self::VectorCraft | Self::PhotoCraft | Self::LightCraft | Self::FigCraft => AppGroup::Images,
-            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft => AppGroup::VideoAudio,
+            Self::EffectCraft | Self::FilmCraft | Self::SoundCraft | Self::AniCraft => AppGroup::VideoAudio,
             Self::DesignCraft | Self::DeckCraft | Self::GridCraft | Self::WordCraft | Self::PdfCraft => AppGroup::Documents,
             Self::CADCraft | Self::SolidCraft | Self::TextureCraft | Self::MaterialCraft => AppGroup::ThreeD,
         }
@@ -630,6 +653,37 @@ pub enum AgentEvent {
     FileWritten {
         path: String,
     },
+    /// A picture made from a prompt by an agent CLI's own image tool (the hub's `generate_image`),
+    /// on that agent's subscription. A `FileWritten` for the same file follows.
+    Generated {
+        path: String,
+        /// What was asked for, as the agent wrote it.
+        prompt: String,
+        /// Whose image tool made it.
+        generator: AgentKind,
+        #[serde(default)]
+        width: u32,
+        #[serde(default)]
+        height: u32,
+        /// Which picture of its message this is (from 1), and how many a message may make before
+        /// the user is asked (`images.max_per_message`, or the session's).
+        #[serde(default)]
+        n: u32,
+        #[serde(default)]
+        max: u32,
+        /// How long the generator took.
+        #[serde(default)]
+        seconds: u32,
+    },
+    /// Long work that is still running (an export, a render the hub follows): `text` says what
+    /// and how far, as a line; `done` of `total` when it can be counted (a percentage: of 100).
+    Progress {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        done: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u64>,
+    },
     /// What the CLI reported at the end of a run. `input_tokens` is everything read, cached or
     /// not; `cache_read_tokens` / `cache_write_tokens` are the parts of it read from / written to
     /// the prompt cache; `context_tokens` is the size of the last request (Claude only). The last
@@ -649,9 +703,12 @@ pub enum AgentEvent {
         resets_at_ms: Option<i64>,
         raw: String,
     },
+    /// A risky action waits for the user. The subject is one key: `app`, or `tool` for a hub tool
+    /// that works without an app.
     ApprovalNeeded {
         request_id: String,
-        app: CraftApp,
+        #[serde(flatten)]
+        subject: subject::Subject,
         action: String,
     },
     Error {
@@ -692,6 +749,19 @@ mod tests {
         round_trips(TaskState::ALL, &["queued", "running", "waiting_approval", "done", "failed", "limited", "cancelled"]);
         round_trips(TaskKind::ALL, &["agent", "app_command", "transfer", "recipe_step"]);
         round_trips(ApprovalDecision::ALL, &["approved", "denied", "always", "timed_out"]);
+    }
+
+    #[test]
+    fn progress_events() {
+        let e = AgentEvent::Progress { text: "FilmCraft: file.exportMedia 42% (job 3, 35 s)".into(), done: Some(42), total: Some(100) };
+        let json = serde_json::to_string(&e).unwrap();
+        assert_eq!(json, r#"{"type":"progress","text":"FilmCraft: file.exportMedia 42% (job 3, 35 s)","done":42,"total":100}"#);
+        assert_eq!(serde_json::from_str::<AgentEvent>(&json).unwrap(), e);
+        // Without a count: only the text.
+        let e: AgentEvent = serde_json::from_str(r#"{"type":"progress","text":"SoundCraft: file.bounce_mix (95 s)"}"#).unwrap();
+        assert_eq!(e, AgentEvent::Progress { text: "SoundCraft: file.bounce_mix (95 s)".into(), done: None, total: None });
+        assert_eq!(serde_json::to_string(&e).unwrap(), r#"{"type":"progress","text":"SoundCraft: file.bounce_mix (95 s)"}"#);
+        assert_eq!(text::progress_line("FilmCraft: file.exportMedia 42% (job 3, 35 s)"), "… FilmCraft: file.exportMedia 42% (job 3, 35 s)");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 name: spec-ad
-description: Make a premium spec ad, brand film or product reveal in EffectCraft as ONE continuous camera move through a 2.5D world (flat layers placed at real depths) - stations timed on a beat grid that picture and sound share, a camera that glides and whips without ever stopping dead, depth of field on the station plane, motion blur that only streaks the fast moves, music and sound effects from SoundCraft whose whooshes peak on the camera's speed peaks - then 16:9, 9:16, 1:1 and 4:5 from the same scene, with a half-resolution preview before the finals. Use it when the user asks for a spec ad, brand film, launch spot, product reveal, a "one-take" commercial with a continuous camera, or something that should look like a big-brand TV spot rather than a social cut.
+description: For a spec ad, brand film, launch spot, product reveal or a "one-take" commercial that should look like a big-brand TV spot - one continuous camera move through a 2.5D world in EffectCraft on a beat grid shared with SoundCraft's music, then 16:9, 9:16, 1:1 and 4:5 from the same scene.
 ---
 
 # Spec ad (one-take commercial)
@@ -15,9 +15,11 @@ with slide animations), it **stops dead** at each place, the world is **flat** (
 frame, no depth), or the sound is **near** the picture instead of on it. Every rule below fights
 one of these.
 
-Hooks, captions, edit grammar and generated clips are in the skill `promo-video`; sizes and safe
-zones in `social-formats`; fonts in `typography`; the end card in `graphic-design`; music in
-`music-for-video`; a narrator in `voice-over`. This skill adds the one-take method on top.
+Hooks, captions, edit grammar and generated clips are in the skill `promo-video`; easing,
+durations, reading time, text entrances and the tempo table of the beat grid in
+`motion-direction`; sizes and safe zones in `social-formats`; fonts in `typography`; the end card
+in `graphic-design`; music in `music-for-video`; a narrator in `voice-over`. This skill adds the
+one-take method on top.
 
 ## The mindset
 
@@ -60,11 +62,16 @@ Everything in this section goes into `spot.md` in the session's folder before an
    mandatories (legal line, CTA wording, URL). Mark every line that is your guess `ASSUMPTION`.
 2. **Stations.** Write the spot as 4–7 stations: hook, tension, turn or reveal, proof, end card.
    One idea and 3–7 words of copy each (a 15 s spot carries about 20 words). Each station names
-   its near, mid and far content. A station without depth is a slide; go back and add it.
-3. **The beat grid.** Pick a tempo that gives whole frames per beat at 30 fps: 120 BPM = 15
-   frames, 112.5 = 16, 100 = 18, 90 = 20. Give each station a length in beats; frames are
-   **computed** (start frame = beats before it × frames per beat), never typed by eye. Check that
-   the beats add up to the length exactly.
+   its near, mid and far content. A station without depth is a slide; go back and add it. A
+   shape from the brand's own mark can carry the path from station to station
+   ([reference.md](reference.md) › The mark as the motif). The copy of every station, the end
+   card and the voice-over is written and edited with the skill `copywriting`.
+3. **The beat grid.** Pick a tempo that gives whole frames per beat (the table is in the skill
+   `motion-direction` › Beat grid; 120 BPM is 15 frames at 30 fps). Give each station a length in
+   beats; frames are **computed** (start frame = beats before it × frames per beat), never typed
+   by eye. Check that
+   the beats add up to the length exactly. With a voice-over, record it first and fit the grid
+   to it (reference › With a voice-over: the voice first).
 4. **The world.** Give each station a position, so the transits mean something: a sideways move
    for "meanwhile", a push into depth for "inside, deeper", a pull back for "the bigger picture".
    Station spacing and camera speeds: [reference.md](reference.md) › Camera grammar.
@@ -121,7 +128,8 @@ rig step by step, with parameters, is in [reference.md](reference.md) › The Ef
 8. **Voice-over** only when the user asked for one: `narrate` line by line with the skill
    `voice-over`, recorded before the music, one line per station at most, never over the biggest
    hit. Captions for it as in `promo-video`.
-9. **Preview**: half resolution, motion blur off, draft 3D, with the rough mix.
+9. **Preview**: half resolution (`resolution: "half"` on `renderQueue.add`), motion blur off,
+   draft 3D, with the rough mix.
 10. **Formats.** After the preview is approved, duplicate the master per format and lay out each
     one for itself: [reference.md](reference.md) › Per-format layout.
 11. **Finals**: full resolution, best quality, motion blur on, draft 3D off, the final mix.
@@ -135,8 +143,8 @@ brief and its own list — not at your notes about what you meant:
 | Pass | Looks at | Fails on |
 |---|---|---|
 | Design | hierarchy, alignment, near, mid and far depth in every frame, the brand's exact colors, at most two font families | clutter, an off-palette color, a flat frame |
-| Readability | every line readable at phone size for its time on screen (about 0.3 s per word plus 0.5 s), contrast, safe zones per format | text under the platform's buttons, text too small in 9:16 |
-| Pacing and motion | the hook in under 1.5 s, the product by 3 s, no dead stop, whips that streak without stepped copies, hits on beats, the end card at least 2 s | a slideshow feel, a static hold, stepped motion blur |
+| Readability | every line readable at phone size for its reading time (`motion-direction`: words ÷ 3 + 0.5 s), contrast, safe zones per format | text under the platform's buttons, text too small in 9:16 |
+| Pacing and motion | the hook in under 1.5 s, the product by 3 s, no dead stop, whips that streak without stepped copies, hits on beats, the end card at least 2 s, nothing from the "looks generated" list of `motion-direction` | a slideshow feel, a static hold, stepped motion blur |
 | Brand and claims | the supplied logo file, the name spelled right, CTA and URL exact, every claim in the proof list | an invented claim, a redrawn logo, a wrong URL |
 
 Write the findings to `review.md` as frame → issue → fix, fix them, render what changed, and only
@@ -174,6 +182,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] About −14 LUFS integrated, true peak at most −1 dBTP; the music ends on the last frame, no
       hard stop and no fade running past it.
 - [ ] Exact length and size per format; MP4 H.264, 30 fps, AAC audio.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Deliver
 

@@ -1,11 +1,11 @@
 ---
 name: YouTube thumbnail (three test variants)
 category: Static social ads
-description: Three 1280×720 thumbnails for one video, each differing in one thing, with a real face or object and 3–5 words that open a question the title does not answer, plus notes on what each variant tests. Built in PhotoCraft and FigCraft from real photos or video frames.
-skills: graphic-design, typography, ad-creative, social-formats
+description: Three 1280×720 thumbnails for one video, each differing in one thing, with a real face or object and at most three words that open a question the title does not answer, plus notes on what each variant tests. Built in PhotoCraft and FigCraft from real photos or video frames.
+skills: youtube-package, graphic-design, typography, ad-creative, social-formats
 plan_first: false
 ---
-Make three 1280×720 thumbnails for the video `{{VIDEO_TITLE}}` on the `{{BRAND}}` channel. The thumbnail and the title work together: the thumbnail does not repeat the title, it opens a question the video answers. Cut out the face or object in PhotoCraft and lay out the thumbnails in FigCraft. Use the skills graphic-design, typography, ad-creative and social-formats.
+Make three 1280×720 thumbnails for the video `{{VIDEO_TITLE}}` on the `{{BRAND}}` channel. The thumbnail and the title work together: the thumbnail does not repeat the title, it opens a question the video answers. Cut out the face or object in PhotoCraft and lay out the thumbnails in FigCraft. Use the skills youtube-package (the title and thumbnail rules), graphic-design, typography, ad-creative and social-formats.
 
 ## Inputs
 
@@ -32,7 +32,7 @@ Make three 1280×720 thumbnails for the video `{{VIDEO_TITLE}}` on the `{{BRAND}
 ## Work plan
 
 1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for each choice, MISSING for each gap. With no real face, frame or object, stop and list what is needed: never a generated face or a face of someone who did not agree.
-2. Write 8–10 word options (3–5 words each) that open the question without repeating the title; pick the variable the three variants will differ in (the words, or the expression or object).
+2. Write 8–10 word options (at most three words each, none of them a word of the title) that open the question; pick the variable the three variants will differ in (the words, or the expression or object).
 3. Cut out the face or object in PhotoCraft (select subject, refine the edge, a mask), save the PSD and a PNG.
 4. Build variant a in FigCraft (layout below), then b and c from it, changing only the chosen variable.
 5. Review against **Checks**, fix, export the JPGs, write `thumb-notes.md` and `review.md`.
@@ -41,7 +41,7 @@ Make three 1280×720 thumbnails for the video `{{VIDEO_TITLE}}` on the `{{BRAND}
 
 - 1280×720, margins 48 px.
 - Face or object on one side, 40–50 % of the frame height; a face from chin to the top of the head, a thin light edge to separate it from the background.
-- The other side: 3–5 words, 110–180 px, at most two lines, a heavy weight, high contrast (light on dark or the reverse).
+- The other side: at most three words, 110–180 px, at most two lines, a heavy weight, high contrast (light on dark or the reverse).
 - Background: one color, or a blurred frame from the video, with no detail competing with the face.
 - Keep the bottom-right corner (about 200×80 px) empty: the duration badge covers it.
 - At most one element in `{{ACCENT_COLOR}}` (an arrow, a ring around an object).
@@ -56,7 +56,7 @@ Make three 1280×720 thumbnails for the video `{{VIDEO_TITLE}}` on the `{{BRAND}
 
 ## Checks
 
-- An export at 168×94 px: face or object and the words still clear.
+- Exports at 320 px wide (next to the title, as in a feed) and at 168×94 px: face or object and the words still clear.
 - A grayscale copy: the contrast holds without color.
 - The bottom-right corner empty in all three.
 - Each file under 2 MB (write the size) and exactly 1280×720.

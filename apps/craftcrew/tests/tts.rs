@@ -92,12 +92,19 @@ fn edge_speaks_into_a_wav_with_subtitles_and_never_over_a_file() {
     // The stand-in afconvert copies its input: the WAV holds the MP3's bytes.
     assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
     assert!(!folder.join("narration.mp3").exists(), "the MP3 goes once it is a WAV");
-    assert_eq!(fs::read_to_string(said.srt.as_ref().unwrap()).unwrap(), "1\n00:00:00,100 --> 00:00:01,050\nHello world\n\n");
+    // The subtitle stays 0.2 s after the last word (heard until 1.05 s).
+    assert_eq!(fs::read_to_string(said.srt.as_ref().unwrap()).unwrap(), "1\n00:00:00,100 --> 00:00:01,250\nHello world\n\n");
+    // The words as Edge timed them, beside the subtitles.
+    assert_eq!(said.words.as_deref(), Some(folder.join("narration.words.json").as_path()));
+    let words: Value = serde_json::from_str(&fs::read_to_string(said.words.as_ref().unwrap()).unwrap()).unwrap();
+    assert_eq!(words["language"], "en-US");
+    assert_eq!(words["words"], json!([{"text": "Hello", "start_ms": 100, "end_ms": 500}, {"text": "world", "start_ms": 550, "end_ms": 1050}]));
     assert!(lab.file("afconvert.log").contains("-f WAVE -d LEI16 "), "{}", lab.file("afconvert.log"));
 
     let out = lab.s.ok(&["tts", "say", "Hello world", "--voice", "bs-BA-VesnaNeural"]);
     assert!(out.starts_with(&format!("{} (", folder.join("narration-2.wav").display())), "{out}");
     assert!(out.contains(&folder.join("narration-2.srt").display().to_string()), "{out}");
+    assert!(out.contains(&folder.join("narration-2.words.json").display().to_string()), "{out}");
     assert_eq!(fs::read(folder.join("narration.wav")).unwrap(), EDGE_HELLO_MP3, "the first stays");
     let ssml = lab.edge.connections()[1].ssml().unwrap().to_owned();
     assert!(ssml.contains("xml:lang='bs-BA'"), "{ssml}");
@@ -125,8 +132,70 @@ fn without_afconvert_the_mp3_stays_with_a_note() {
     assert_eq!(said.audio, lab.s.workspace().join("narration/narration.mp3"));
     assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
     assert!(!lab.s.workspace().join("narration/narration.wav").exists());
-    assert!(said.note.as_deref().unwrap().contains("MP3"), "{:?}", said.note);
+    let note = said.note.as_deref().unwrap();
+    assert!(note.contains("MP3") && note.ends_with("(with FFmpeg installed, Settings › Media tools, it becomes a WAV)"), "{note}");
     assert_eq!(said.duration_ms, 100, "600 bytes at 48 kbit/s");
+}
+
+/// A lab whose daemon finds an FFmpeg through the dependency registry: the testkit's stand-in
+/// that answers the registry's questions (the sandbox's default one does not, so the other tests
+/// here go through `afconvert`).
+fn lab_with_ffmpeg() -> (Lab, std::path::PathBuf) {
+    let lab = lab();
+    let tools = lab.s.tmp.path().join("media-tools");
+    fs::create_dir_all(&tools).unwrap();
+    let ffmpeg = craftcrew_testkit::fake_media::fake_ffmpeg(&tools).unwrap();
+    let ffprobe = craftcrew_testkit::fake_media::fake_ffprobe(&tools).unwrap();
+    lab.s.craftcrew(&["daemon", "--stop"]);
+    let out = lab.s.command(&["daemon"]).env("CRAFTCREW_FFMPEG", ffmpeg).env("CRAFTCREW_FFPROBE", ffprobe).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    (lab, tools)
+}
+
+#[test]
+fn with_ffmpeg_the_mp3_becomes_a_wav_without_afconvert() {
+    let (lab, tools) = lab_with_ffmpeg();
+    // afconvert is not there at all (as on Windows and Linux): FFmpeg makes the WAV.
+    fs::remove_file(lab.s.tmp.path().join("fake-afconvert")).unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    let folder = lab.s.workspace().join("narration");
+    assert_eq!((said.audio.clone(), said.note.clone()), (folder.join("narration.wav"), None));
+    assert!(!folder.join("narration.mp3").exists(), "the MP3 goes once it is a WAV");
+    // The stand-in writes half a second of 16 kHz mono sound: a real WAV, its length read from it.
+    assert_eq!(&fs::read(&said.audio).unwrap()[..4], b"RIFF");
+    assert_eq!(said.duration_ms, 500);
+    let log = fs::read_to_string(tools.join("ffmpeg.log")).unwrap();
+    assert_eq!(
+        log.trim(),
+        format!(
+            "-nostdin -hide_banner -loglevel error -n -i {} -vn -c:a pcm_s16le -f wav {}",
+            folder.join("narration.mp3").display(),
+            folder.join("narration.wav").display()
+        )
+    );
+    assert_eq!(lab.file("afconvert.log"), "");
+    // The words' file carries the length of the WAV.
+    let words: Value = serde_json::from_str(&fs::read_to_string(said.words.as_ref().unwrap()).unwrap()).unwrap();
+    assert_eq!(words["duration_ms"], 500);
+}
+
+#[test]
+fn when_ffmpeg_fails_afconvert_makes_the_wav() {
+    let (lab, tools) = lab_with_ffmpeg();
+    fs::write(tools.join("ffmpeg-fails"), "").unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    assert_eq!((said.audio.clone(), said.note), (lab.s.workspace().join("narration/narration.wav"), None));
+    // The stand-in afconvert copies its input.
+    assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
+    assert!(fs::read_to_string(tools.join("ffmpeg.log")).unwrap().contains("-c:a pcm_s16le -f wav"));
+    assert!(lab.file("afconvert.log").contains("-f WAVE -d LEI16 "));
+
+    // Neither can: the MP3 stays, and since there is an FFmpeg the note does not ask to install one.
+    fs::remove_file(lab.s.tmp.path().join("fake-afconvert")).unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    assert_eq!(said.audio, lab.s.workspace().join("narration/narration-2.mp3"));
+    let note = said.note.unwrap();
+    assert!(note.contains("the narration is an MP3") && !note.contains("FFmpeg installed"), "{note}");
 }
 
 #[test]
@@ -273,6 +342,21 @@ fn previews_play_samples_and_stop_the_one_before() {
     let ssml = lab.edge.connections().last().unwrap().ssml().unwrap().to_owned();
     assert!(ssml.contains(">Zdravo, ja ću biti narator vašeg videa.<"), "{ssml}");
     let _: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+
+    // A player that plays to its end is forgotten: stopping afterwards signals nothing (its
+    // process id may be another process's by then).
+    let script = lab.s.tmp.path().join("fake-afplay");
+    let log = lab.s.tmp.path().join("afplay.log");
+    fs::write(&script, format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\nexit 0\n", log.display())).unwrap();
+    // The preview stopped just above may not have written its line before it was stopped.
+    std::thread::sleep(Duration::from_millis(300));
+    let before = lab.file("afplay.log").lines().count();
+    let _: TtsPreview = c.call("tts.preview", &json!({"provider": "edge"})).unwrap();
+    let played = lab.played(before + 1);
+    let ended = played.lines().last().unwrap().split(' ').next().unwrap().to_owned();
+    assert!(gone(&ended), "the daemon reaped the player that ended");
+    let stopped: Value = c.call("tts.preview_stop", &Value::Null).unwrap();
+    assert_eq!(stopped["stopped"], false);
 }
 
 #[test]
@@ -339,17 +423,32 @@ fn the_hub_narrates_into_the_task_folder() {
     let answer: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(answer["audio"], json!(folder.join("intro.wav")));
     assert_eq!(answer["srt"], json!(folder.join("intro.srt")));
+    assert_eq!(answer["words"], json!(folder.join("intro.words.json")));
     assert_eq!(
         (answer["provider"].as_str(), answer["voice"].as_str(), answer["duration_s"].as_f64()),
         (Some("edge"), Some("en-US-AriaNeural"), Some(0.1))
     );
     assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
     assert!(folder.join("intro.srt").is_file());
+    assert!(fs::read_to_string(folder.join("intro.words.json")).unwrap().contains("\"start_ms\": 550"));
 
     // The same name again: a new file next to it.
     let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Hello world", "name": "intro"}));
-    assert!(text.contains("intro-2.wav"), "{text}");
+    assert!(text.contains("intro-2.wav") && text.contains("intro-2.words.json"), "{text}");
     assert_eq!(fs::read(folder.join("intro.wav")).unwrap(), EDGE_HELLO_MP3);
+
+    // The two clips' subtitles as one file for the cut, through the real hub.
+    let clips = json!([{"srt": "intro.srt", "at_s": 0}, {"srt": folder.join("intro-2.srt"), "at_s": 4}]);
+    let (text, error) = hub(&lab, &task, "captions_merge", json!({"clips": clips, "name": "cut"}));
+    assert!(!error, "{text}");
+    let merged: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(merged, json!({"srt": folder.join("cut.srt"), "subtitles": 2, "clips": 2, "end_s": 5.3}));
+    assert_eq!(
+        fs::read_to_string(folder.join("cut.srt")).unwrap(),
+        "1\n00:00:00,100 --> 00:00:01,250\nHello world\n\n2\n00:00:04,100 --> 00:00:05,250\nHello world\n\n"
+    );
+    let (text, error) = hub(&lab, &task, "captions_merge", json!({"clips": [{"srt": "/etc/hosts.srt", "at_s": 0}]}));
+    assert!(error && text.contains("clip 1:"), "{text}");
 
     // A voice by its exact name; the settings' voice otherwise.
     let (text, _) = hub(&lab, &task, "narrate", json!({"text": "Zdravo", "voice": "vesna"}));
@@ -369,7 +468,10 @@ fn the_hub_narrates_into_the_task_folder() {
     let events: Vec<Value> = db.with(|c| list_events(c, &task, 0, None)).unwrap().into_iter().map(|e| e.payload).collect();
     let written: Vec<&str> = events.iter().filter(|e| e["type"] == "file_written").filter_map(|e| e["path"].as_str()).collect();
     assert!(
-        written.contains(&folder.join("intro.wav").to_str().unwrap()) && written.contains(&folder.join("intro.srt").to_str().unwrap()),
+        written.contains(&folder.join("intro.wav").to_str().unwrap())
+            && written.contains(&folder.join("intro.srt").to_str().unwrap())
+            && written.contains(&folder.join("intro.words.json").to_str().unwrap())
+            && written.contains(&folder.join("cut.srt").to_str().unwrap()),
         "{written:?}"
     );
     let audit = lab.audit("narrate");
@@ -399,6 +501,6 @@ fn the_hub_narrates_into_the_task_folder() {
     // A read-only task may list voices but not narrate.
     let read = new_task(&lab, &[CraftApp::FilmCraft], PermissionMode::Read);
     let (text, error) = hub(&lab, &read, "narrate", json!({"text": "Hi"}));
-    assert!(error && text.contains("this task is read only"), "{text}");
+    assert!(error && text.contains("Narration writes a file, and the Read only mode allows only reading"), "{text}");
     assert!(!hub(&lab, &read, "narration_voices", json!({})).1);
 }

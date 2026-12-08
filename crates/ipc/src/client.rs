@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use craftcrew_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage};
+use craftcrew_proto::ipc::{HELLO, Hello, HelloReply, PROTOCOL_VERSION, Push, Request, Response, SUBSCRIBE, ServerMessage, task_of_env};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -32,6 +32,18 @@ pub struct Client {
     shared: Arc<Shared>,
     next_id: AtomicU64,
     timeout: Duration,
+    /// Whether `hello` was sent on this connection (held while the first one is answered).
+    greeted: Mutex<bool>,
+}
+
+/// The name a client that did not say `hello` itself is introduced with: its program's file name
+/// (`craftcrew`, a test's binary).
+fn program_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.file_stem().map(|name| name.to_string_lossy().into_owned()))
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| "client".to_owned())
 }
 
 impl Client {
@@ -43,7 +55,14 @@ impl Client {
         let reader = BufReader::new(stream.try_clone()?);
         let reader_shared = Arc::clone(&shared);
         std::thread::spawn(move || read_loop(reader, &reader_shared));
-        Ok(Self { writer: Mutex::new(stream.try_clone()?), stream, shared, next_id: AtomicU64::new(1), timeout: DEFAULT_TIMEOUT })
+        Ok(Self {
+            writer: Mutex::new(stream.try_clone()?),
+            stream,
+            shared,
+            next_id: AtomicU64::new(1),
+            timeout: DEFAULT_TIMEOUT,
+            greeted: Mutex::new(false),
+        })
     }
 
     /// How long requests wait for a response.
@@ -52,8 +71,26 @@ impl Client {
         self
     }
 
-    /// Send a request and wait for its result.
+    /// Send a request and wait for its result. The daemon answers no method before `hello`, so
+    /// a client that did not introduce itself ([`Client::hello`]) is introduced first, by its
+    /// program's name; what the daemon makes of that (another protocol version) comes with the
+    /// answer to the request itself.
     pub fn request(&self, method: &str, params: Value) -> Result<Value, IpcError> {
+        {
+            // Held until the first `hello` is answered: requests of other threads go after it.
+            let mut greeted = self.greeted.lock().unwrap_or_else(PoisonError::into_inner);
+            if !*greeted {
+                *greeted = true;
+                if method != HELLO {
+                    let hello = serde_json::to_value(Hello { protocol: PROTOCOL_VERSION, client: program_name(), task: task_of_env() })?;
+                    let _ = self.send(HELLO, hello);
+                }
+            }
+        }
+        self.send(method, params)
+    }
+
+    fn send(&self, method: &str, params: Value) -> Result<Value, IpcError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         match self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
@@ -81,13 +118,37 @@ impl Client {
         Ok(serde_json::from_value(self.request(method, serde_json::to_value(params)?)?)?)
     }
 
-    /// Introduce this client; fails if the daemon speaks another protocol version.
+    /// Introduce this client. [`IpcError::Protocol`] when the daemon speaks another protocol
+    /// version: the connection then still answers `status` and `shutdown`, nothing else.
     pub fn hello(&self, client: &str) -> Result<HelloReply, IpcError> {
-        let reply: HelloReply = self.call(HELLO, &Hello { protocol: PROTOCOL_VERSION, client: client.to_owned() })?;
-        if reply.protocol != PROTOCOL_VERSION {
-            return Err(IpcError::Protocol { daemon: reply.protocol, client: PROTOCOL_VERSION });
+        self.hello_as(client, PROTOCOL_VERSION)
+    }
+
+    /// [`Client::hello`] saying `protocol` (tests, and tools that speak another version).
+    pub fn hello_as(&self, client: &str, protocol: u32) -> Result<HelloReply, IpcError> {
+        let reply: HelloReply = match self.call(HELLO, &Hello { protocol, client: client.to_owned(), task: task_of_env() }) {
+            Ok(reply) => reply,
+            // A daemon from before the reply carried its version refuses another one in words.
+            // `status` answers every version and says which one the daemon speaks.
+            Err(IpcError::Remote(message)) => {
+                let theirs = self.request("status", Value::Null).ok().and_then(|s| s.get("protocol").and_then(Value::as_u64));
+                return Err(match theirs.and_then(|p| u32::try_from(p).ok()) {
+                    Some(daemon) if daemon != protocol => IpcError::Protocol { daemon, client: protocol },
+                    _ => IpcError::Remote(message),
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        if reply.protocol != protocol {
+            return Err(IpcError::Protocol { daemon: reply.protocol, client: protocol });
         }
         Ok(reply)
+    }
+
+    /// Whether the connection has ended (the daemon closed it or went away). A request on it
+    /// fails with [`IpcError::Closed`] without being sent.
+    pub fn is_closed(&self) -> bool {
+        self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).is_none()
     }
 
     /// Receive the daemon's pushes from now on.
@@ -113,23 +174,35 @@ impl Drop for Client {
 
 /// Route each line to its waiting request or to the push channel, until the connection ends.
 fn read_loop(mut reader: BufReader<Stream>, shared: &Shared) {
+    let answer = |response: Response| {
+        let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|p| p.remove(&response.id));
+        if let Some(tx) = waiting {
+            let _ = tx.send(response);
+        }
+    };
     loop {
-        match frame::read_message::<_, ServerMessage>(&mut reader) {
-            Ok(Some(ServerMessage::Response(response))) => {
-                let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|p| p.remove(&response.id));
-                if let Some(tx) = waiting {
-                    let _ = tx.send(response);
+        let line = match frame::next_line(&mut reader) {
+            Ok(Some(frame::Line::Whole(line))) => line,
+            // The request it answered gets an error instead of waiting for its timeout.
+            Ok(Some(frame::Line::TooLong { start })) => {
+                if let Some(id) = frame::id_of(&start) {
+                    answer(Response::err(id, format!("the daemon's answer is longer than {} MiB", frame::MAX_LINE >> 20)));
                 }
+                continue;
             }
-            Ok(Some(ServerMessage::Push { push })) => {
+            Ok(None) | Err(_) => break,
+        };
+        match serde_json::from_slice::<ServerMessage>(&line) {
+            Ok(ServerMessage::Response(response)) => answer(response),
+            Ok(ServerMessage::Push { push }) => {
                 let mut pushes = shared.pushes.lock().unwrap_or_else(PoisonError::into_inner);
                 if pushes.as_ref().is_some_and(|tx| tx.send(*push).is_err()) {
                     *pushes = None;
                 }
             }
-            // A line we do not understand is skipped; the connection is still usable.
-            Err(IpcError::Json(_)) => {}
-            Ok(None) | Err(_) => break,
+            // A line we do not understand (a kind of push newer than this client) is skipped; the
+            // connection is still usable.
+            Err(_) => {}
         }
     }
     // Dropping the senders wakes every waiting request with `Closed`.

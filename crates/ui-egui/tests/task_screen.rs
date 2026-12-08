@@ -20,6 +20,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 1100.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -28,19 +31,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.detail.as_ref().map(|d| &d.info));
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn summary(id: &str, state: &str) -> Value {
@@ -144,6 +134,8 @@ fn the_task_screen_end_to_end() {
     std::fs::create_dir_all(workdir.join("screenshots")).unwrap();
     png(&workdir.join("screenshots/01-vectorcraft.png"));
     std::fs::write(workdir.join("logo.svg"), "<svg/>").unwrap();
+    std::fs::create_dir_all(workdir.join("exports")).unwrap();
+    png(&workdir.join("exports/poster.png"));
     // `open` is a script that writes down what it was asked.
     let log = dir.path().join("open.log");
     let tool = dir.path().join("open");
@@ -192,17 +184,29 @@ fn the_task_screen_end_to_end() {
     until(&mut h, "thumbnail", |a| a.thumbs.loaded(&shot));
     h.get_by_label("01-vectorcraft.png").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.zoom.as_deref(), Some(shot.as_str()));
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(shot.as_str()));
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
-    assert_eq!(h.state().state.zoom, None);
+    assert_eq!(h.state().state.viewer, None);
 
-    // Files: shown in Finder (the row's buttons show under the pointer).
+    // Files: the folder with what is below it (read by the link); a picture is its thumbnail,
+    // larger on a click.
+    h.get_by_label("FILES · 2");
+    h.get_by_label("exports/poster.png");
+    h.get_by_role_and_label(Role::Button, "Enlarge poster.png").click();
+    h.run_steps(2);
+    let poster = workdir.join("exports/poster.png").display().to_string();
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().state.viewer, None);
+
+    // Shown in the file manager (the row's buttons show under the pointer).
     h.get_by_label("logo.svg").hover();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Show in Finder").click();
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Show")).click();
     h.run_steps(1);
-    h.get_by_role_and_label(Role::Button, "Open in Finder").click();
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Open")).click();
     h.run_steps(1);
     let started = Instant::now();
     let opened = loop {

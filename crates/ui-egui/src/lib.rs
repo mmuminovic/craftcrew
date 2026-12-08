@@ -9,25 +9,37 @@
 
 pub mod apps_screen;
 pub mod audit_screen;
+pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
+pub mod files;
+pub mod generation_view;
+pub mod health;
 pub mod history_view;
 pub mod icons;
+pub mod intents;
 pub mod kit;
 pub mod link;
+pub mod media;
+pub mod media_tools_view;
 pub mod model_picker;
+pub mod notices;
 pub mod notify;
 pub mod permission_select;
 pub mod phases_view;
+pub mod platform;
+pub mod progress;
 pub mod prompt_bar;
 pub mod proposal_card;
 pub mod quiz;
 pub mod recipe_run;
 pub mod recipes_screen;
+pub mod running;
 pub mod sessions_screen;
 pub mod settings_screen;
 pub mod shell;
+pub mod skills_view;
 pub mod state;
 pub mod task_detail;
 pub mod tasks_screen;
@@ -36,6 +48,7 @@ pub mod theme;
 pub mod thumbs;
 pub mod transfer_screen;
 pub mod updates_screen;
+pub mod viewer;
 pub mod voice_picker;
 
 use std::sync::mpsc::{Receiver, Sender};
@@ -62,8 +75,13 @@ struct PendingScreenshot {
 /// How often the releases are asked for while notifications are on.
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
+/// How often the daemon is asked whether the sound it plays is still heard.
+const PLAYING_EVERY: Duration = Duration::from_millis(500);
+/// The least time between two readings of an open folder.
+const SCAN_EVERY: Duration = Duration::from_millis(700);
+
 /// How long a screenshot may wait for a presented frame.
-const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(8);
+const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(7);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
 const SCREENSHOT_SETTLE_FRAMES: u32 = 3;
 
@@ -88,6 +106,11 @@ pub struct CraftCrewApp {
     loaded_task: Option<String>,
     /// The session last asked for (`sessions.get`).
     loaded_session: Option<String>,
+    /// When the open session's and the open task's folders were last read.
+    session_scanned: Option<Instant>,
+    task_scanned: Option<Instant>,
+    /// When the daemon was last asked whether a sound still plays.
+    playing_asked: Option<Instant>,
     /// `updates.list` was asked since connecting (once the Updates screen is opened).
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
@@ -107,6 +130,8 @@ pub struct CraftCrewApp {
     picker: Option<std::path::PathBuf>,
     /// The chooser's answer, when it is open.
     picking: Option<std::sync::mpsc::Receiver<Result<Vec<std::path::PathBuf>, String>>>,
+    /// The recipe variable the chooser's answer is for ("Browse…"); `None`: the prompt's material.
+    picking_for: Option<String>,
     /// Shows a notification (the desktop app: `notify-rust`); `None`: none are shown.
     notifier: Option<notify::Notifier>,
     told: notify::Told,
@@ -132,6 +157,9 @@ impl CraftCrewApp {
             markdown: egui_commonmark::CommonMarkCache::default(),
             loaded_task: None,
             loaded_session: None,
+            session_scanned: None,
+            task_scanned: None,
+            playing_asked: None,
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
@@ -144,6 +172,7 @@ impl CraftCrewApp {
             opener: std::env::var_os("CRAFTCREW_OPEN").filter(|v| !v.is_empty()).unwrap_or_else(|| OPENER.into()).into(),
             picker: std::env::var_os("CRAFTCREW_PICK").filter(|v| !v.is_empty()).map(Into::into),
             picking: None,
+            picking_for: None,
         }
     }
 
@@ -224,7 +253,10 @@ impl CraftCrewApp {
                 };
                 match started {
                     Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                    Err(e) => self.state.notice = Some(format!("Open {app} yourself: {e}")),
+                    Err(e) => self
+                        .state
+                        .notices
+                        .error(format!("CraftCrew was updated but could not open itself again. Open {app} yourself."), Some(e.to_string())),
                 }
             }
             _ => {}
@@ -236,18 +268,28 @@ impl CraftCrewApp {
         let dropped: Vec<std::path::PathBuf> =
             ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect());
         if !dropped.is_empty() {
-            self.state.add_material(dropped);
+            self.state.take_dropped(dropped);
         }
         if let Some(rx) = &self.picking {
             match rx.try_recv() {
                 Ok(chosen) => {
                     self.picking = None;
-                    match chosen {
-                        Ok(paths) => self.state.add_material(paths),
-                        Err(e) => self.state.prompt.error = Some(e),
+                    // For a recipe's variable ("Browse…"): the first one chosen is its value.
+                    match (chosen, self.picking_for.take()) {
+                        (Ok(paths), Some(name)) => {
+                            if let Some(path) = paths.first() {
+                                self.state.recipes.vars.insert(name, state::path_text(path));
+                            }
+                        }
+                        (Ok(paths), None) => self.state.add_material(paths),
+                        (Err(e), Some(_)) => self.state.notices.error(e, None),
+                        (Err(e), None) => self.state.prompt.error = Some(e),
                     }
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.picking = None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.picking = None;
+                    self.picking_for = None;
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
@@ -310,6 +352,9 @@ impl CraftCrewApp {
         self.collect_screenshots(&ctx);
         self.load_open_task();
         self.load_sessions();
+        skills_view::load(&mut self.state, self.link.as_ref());
+        self.scan_folders(&ctx);
+        self.ask_media(&ctx);
         // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
@@ -415,6 +460,8 @@ impl CraftCrewApp {
             }
         }
         let mut actions = shell::show(ui, &mut self.state, &mut self.thumbs, &mut self.markdown);
+        // Over whichever screen opened it.
+        viewer::show(ui.ctx(), &mut self.state, &mut self.thumbs, &mut actions);
         if std::mem::take(&mut self.prompt_send) {
             prompt_bar::submit(&mut self.state, &mut actions);
         }
@@ -427,7 +474,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "apps.stop_started".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::StopAll => match &self.link {
                     Some(link) => link.call("tasks.cancel_all", json!({}), |r| {
@@ -436,7 +483,7 @@ impl CraftCrewApp {
                             Err(e) => LinkEvent::Failed { method: "tasks.cancel_all".into(), error: e },
                         })
                     }),
-                    None => self.state.notice = Some("The daemon is not connected.".into()),
+                    None => self.state.notices.error("The daemon is not connected.", None),
                 },
                 Action::Transfer(params) => match &self.link {
                     Some(link) => link.call("transfer", params, |r| {
@@ -464,6 +511,7 @@ impl CraftCrewApp {
                     }),
                     None => self.state.apply(LinkEvent::AgentSignIn(agent, Err(self.offline()))),
                 },
+                Action::Deps(call) => media_tools_view::run(self.link.as_ref(), &mut self.state, call),
                 Action::RecheckAgents => {
                     if let Some(link) = &self.link {
                         link.doctor();
@@ -575,11 +623,19 @@ impl CraftCrewApp {
                 Action::Reveal(path) => reveal(&self.opener, &path, &mut self.state),
                 Action::OpenFolder(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::OpenLink(url) => open_in_finder(&self.opener, &[&url], &mut self.state),
+                Action::Open(path) => open_in_finder(&self.opener, &[&path], &mut self.state),
                 Action::SelfUpdate => match &self.link {
                     Some(link) => link.self_update(true),
                     None => self.state.apply(LinkEvent::SelfUpdate(Err(self.offline()))),
                 },
                 Action::PickMaterial(kind) => self.pick_material(kind),
+                Action::PickRecipeVar(name, kind) => {
+                    // One chooser at a time: a second "Browse…" while one is open does nothing.
+                    if self.picking.is_none() {
+                        self.picking_for = Some(name);
+                        self.pick_material(kind);
+                    }
+                }
                 Action::LoadAudit => self.load_audit(),
                 Action::CheckUpdates => match &self.link {
                     Some(link) => link.updates(true),
@@ -823,7 +879,7 @@ impl CraftCrewApp {
             if sessions.open != self.loaded_session || sessions.view.is_none() {
                 self.loaded_session = sessions.open.clone();
                 if let Some(info) = sessions.open.as_deref().and_then(demo::session) {
-                    sessions.view = Some(crate::sessions_screen::SessionView::new(info));
+                    sessions.view = Some(demo::session_view(info));
                 }
             }
             return;
@@ -858,6 +914,74 @@ impl CraftCrewApp {
         }
     }
 
+    /// The folders of the open session and of the open task, read again when they changed: by
+    /// the link, on its threads, one reading of each at a time and not more often than
+    /// [`SCAN_EVERY`] (an agent writing frames changes its folder many times a second).
+    fn scan_folders(&mut self, ctx: &egui::Context) {
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        let now = Instant::now();
+        let due = |last: Option<Instant>| last.is_none_or(|at| now.duration_since(at) >= SCAN_EVERY);
+        if let Some(view) = self.state.sessions.view.as_mut().filter(|v| v.stale && !v.scanning) {
+            if due(self.session_scanned) {
+                (view.stale, view.scanning) = (false, true);
+                self.session_scanned = Some(now);
+                link.scan_session(view.id(), &view.info.summary.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
+            }
+        }
+        if let Some(d) = self.state.detail.as_mut().filter(|d| d.stale && !d.scanning) {
+            if due(self.task_scanned) {
+                (d.stale, d.scanning) = (false, true);
+                self.task_scanned = Some(now);
+                link.scan_task(d.id(), d.info.summary.session.as_deref(), &d.info.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
+            }
+        }
+    }
+
+    /// What the screens want to know about videos and sounds (`media.info`, `media.poster`), the
+    /// sound to play or stop, and, while one plays, whether it is still heard.
+    fn ask_media(&mut self, ctx: &egui::Context) {
+        if let Some(again) = self.state.media.tick() {
+            ctx.request_repaint_after(again);
+        }
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        for want in self.state.media.take(true) {
+            let (method, params) = want.request();
+            let parsed = |r: Result<serde_json::Value, String>| r;
+            match want {
+                media::Want::Info(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
+                    Some(LinkEvent::Media(media::MediaEvent::Info { path, size, result }))
+                }),
+                media::Want::Poster(path, size) => link.call(method, params, move |r| {
+                    let result = parsed(r).and_then(|v| {
+                        serde_json::from_value::<craftcrew_proto::media::MediaPoster>(v)
+                            .map(|p| p.png_path.display().to_string())
+                            .map_err(|e| e.to_string())
+                    });
+                    Some(LinkEvent::Media(media::MediaEvent::Poster { path, size, result }))
+                }),
+                media::Want::Play(path) => {
+                    link.call(method, params, move |r| r.err().map(|error| LinkEvent::Media(media::MediaEvent::PlayFailed { path, error })));
+                }
+                // Stopping what already ended is no error.
+                media::Want::Stop => link.call(method, params, |_| None),
+            }
+        }
+        // A sound of an unknown length ends when the daemon says nothing is heard any more.
+        let now = Instant::now();
+        if self.state.media.playing.is_some() && self.playing_asked.is_none_or(|at| now.duration_since(at) >= PLAYING_EVERY) {
+            self.playing_asked = Some(now);
+            link.call("media.playing", json!(null), |r| {
+                let heard = r.ok().and_then(|v| v.get("playing").and_then(serde_json::Value::as_bool))?;
+                Some(LinkEvent::Media(media::MediaEvent::Playing(heard)))
+            });
+        }
+    }
+
     /// The open task changed (or the link came back): ask for it in full, once.
     fn load_open_task(&mut self) {
         if self.state.open_task == self.loaded_task {
@@ -867,7 +991,7 @@ impl CraftCrewApp {
         // shown until it is loaded anew.
         if self.state.detail.as_ref().map(|d| d.id()) != self.state.open_task.as_deref() {
             self.state.detail = None;
-            self.state.zoom = None;
+            self.state.viewer = None;
         }
         let Some(id) = self.state.open_task.clone() else {
             self.loaded_task = None;
@@ -1059,8 +1183,13 @@ const OPENER: &str = if cfg!(target_os = "macos") {
 
 fn open_in_finder(tool: &std::path::Path, args: &[&str], state: &mut UiState) {
     if let Err(e) = std::process::Command::new(tool).args(args).spawn() {
-        state.notice = Some(format!("{}: {e}", tool.display()));
+        could_not_open(state, tool, &e);
     }
+}
+
+/// The system's opener did not start: said in plain words, the program and its error in "Details".
+fn could_not_open(state: &mut UiState, tool: &std::path::Path, e: &std::io::Error) {
+    state.notices.error("Could not open it: the system's file manager did not start.", Some(format!("{}: {e}", tool.display())));
 }
 
 /// `path` selected in its folder: `open -R` on macOS, `explorer /select,` on Windows; elsewhere the
@@ -1073,7 +1202,7 @@ fn reveal(tool: &std::path::Path, path: &str, state: &mut UiState) {
         use std::os::windows::process::CommandExt as _;
         // Explorer reads `/select,"<path>"` itself; quoting the whole argument, as `arg` does, breaks it.
         if let Err(e) = std::process::Command::new(tool).raw_arg(format!("/select,\"{path}\"")).spawn() {
-            state.notice = Some(format!("{}: {e}", tool.display()));
+            could_not_open(state, tool, &e);
         }
     }
     #[cfg(not(any(target_os = "macos", windows)))]

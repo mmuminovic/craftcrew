@@ -5,7 +5,7 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "CraftCrew desktop app: one window for the official ArtCraft apps, Claude Code and Codex"
+description = "CraftCrew desktop app: one window for the official ArtCraft apps, Claude Code, Codex and Gemini"
 
 [[bin]]
 name = "craftcrew-app"

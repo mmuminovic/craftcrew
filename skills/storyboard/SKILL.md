@@ -1,6 +1,6 @@
 ---
 name: storyboard
-description: Turn a video script into a shot-by-shot storyboard before anything expensive is made - storyboard.md with every shot's number, time, duration, framing, camera move, action, on-screen text, sound and picture source, and numbered storyboard sheets (one action per panel, the shot data under each panel) laid out in FigCraft or VectorCraft and exported as PNG and PDF for the user to approve. Panels are rough frames, sketches, the user's photos or key frames the user generates from prompts written here, with one reference image of the person and the product carried from sheet to sheet. No clip is generated before its panel is approved. Use it when a promo, ad or explainer video needs its shots planned and signed off, when the user asks for a storyboard, shot list or animatic sheets, or before writing motion prompts for generated clips.
+description: For a storyboard, shot list or animatic sheets, when a promo, ad or explainer video needs its shots planned and signed off, and before motion prompts - storyboard.md with every shot, and numbered sheets in FigCraft or VectorCraft as PNG and PDF. No clip before its panel is approved.
 ---
 
 # Storyboard
@@ -73,14 +73,15 @@ reference exists. Never a stock face or a stock product standing in for the user
    middle of a phrase; joined in order, the pieces give the script exactly, nothing reworded. A
    line belongs to the panel that shows what it says. Spoken on camera, every panel keeps a moment
    with the mouth closed while the hands work. Over budget: the line is rewritten in `script.md`,
-   never sped up, and the shot is never stretched to fit it.
+   never sped up, and the shot is never stretched to fit it. A line you rewrite, and on-screen
+   text a panel needs that the script lacks, follow the skill `copywriting`.
 6. **Choose each panel's picture source**, the cheapest that answers the question the panel asks:
    - **a rough frame**: gray shapes for the subject, the product and the text area, an arrow for
      the camera move; enough to approve order, framing and pace;
    - **a sketch** in VectorCraft, when the pose or the hands matter;
    - **the user's photo or a frame of their footage**, cropped to the panel's framing;
-   - **a key frame** the user generates from a prompt written here, when the shot will be a
-     generated clip: it becomes the clip's start frame, so it is approved like the final picture.
+   - **a key frame** generated from a prompt written here, when the shot will be a generated
+     clip: it becomes the clip's start frame, so it is approved like the final picture.
 7. **Write the key-frame prompts** into `prompts.md` (the rules of `ad-creative` and
    `graphic-design` › Generated pictures apply), one per panel, sheet by sheet:
    - the references first, each with its label and role, **in the same order every time**: the
@@ -96,9 +97,12 @@ reference exists. Never a stock face or a stock product standing in for the user
      label is the only lettering), two well-formed hands per person, faces clear, nothing floating,
      no other brand, nothing claimed that the user did not give; no mirror or phone showing the
      person in a selfie shot; no lens effects or color grade unless the look asks for them.
-   The user generates them in their own tool, with one tool and one model for the whole video, and
-   puts the files in the material folder. Write the next sheet's prompts only once the previous
-   sheet's key frames are approved: each sheet is written against the one before.
+   Make them with `generate_image` when this computer has a generator (skill `image-generation`:
+   the same `references` in the same order for every panel, one sheet's panels inside the limit
+   per message). Without one the user generates them in their own tool, with one tool and one
+   model for the whole video, and puts the files in `assets/takes/` in the session's folder.
+   Write the next sheet's prompts only once the previous sheet's key frames are approved: each
+   sheet is written against the one before.
 
 ## Build the sheets
 
@@ -169,7 +173,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 
 ## Deliver
 
-- `<project>_storyboard.figcraft` (or `.vcraft`) and `storyboard.md` in the session's folder.
+- `<project>_storyboard.figcraft` (or `.vectorcraft`) and `storyboard.md` in the session's folder.
 - `storyboard/<project>_sheet-01-v1.png` … and `storyboard/<project>_storyboard-v1.pdf`; new
   versions `-v2`, never over an older file.
 - `prompts.md` with every key-frame prompt, the tool and model, and the chosen frame per panel.

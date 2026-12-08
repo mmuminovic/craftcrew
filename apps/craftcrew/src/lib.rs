@@ -49,6 +49,7 @@
 //! craftcrew build <APP> [--ref <TAG>] [--yes]
 //! craftcrew doctor [--json]
 //! craftcrew agents models [claude|codex|gemini] [--refresh] [--json]
+//! craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]
 //! craftcrew mcp --task <ID>
 //! craftcrew approvals [--all] [--watch] [--json]
 //! craftcrew approve <ID> [--deny | --always | --always-command]
@@ -64,6 +65,9 @@
 
 // The commands clap parses once per run: their largest variants (larger on Windows) cost nothing.
 #![allow(clippy::large_enum_variant)]
+// stdout may be a closed pipe (`craftcrew tasks --json | head -1`): `println!` would panic there.
+// Everything is printed with `outln!` / `out!` below, which drop what no one reads.
+#![deny(clippy::print_stdout)]
 
 /// `println!` that does not panic when stdout is closed (`craftcrew app … inspect | head`): what no
 /// one reads is dropped.
@@ -85,12 +89,18 @@ macro_rules! out {
 mod agents_cmd;
 mod approval_prompt;
 mod daemon_client;
+mod deps_cmd;
+mod exit;
+mod history_cmd;
+mod images_cmd;
 mod mcp_bridge;
 mod mcp_control;
+mod mcp_files;
 mod permission_args;
 mod recipe_cmd;
 mod run;
 mod session_cmd;
+mod skills_cmd;
 mod tasks_cmd;
 mod transfer_cmd;
 mod tts_cmd;
@@ -118,15 +128,22 @@ fn apps_after_help() -> String {
     format!("Without a command it shows every app. Apps: {}.", CraftApp::NAMES.join(", "))
 }
 
+/// The version with the commit this program was built from, for `--version`: `0.9.0 (1a2b3c4)`,
+/// `0.9.0 (1a2b3c4, dirty)` when the sources differed from that commit, plain `0.9.0` when it was
+/// not built in a git checkout (`build.rs`).
+pub const VERSION_LONG: &str = env!("CRAFTCREW_VERSION_LONG");
+
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{after-help}";
 
 /// CraftCrew: drive the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, DeckCraft and the others:
-/// `craftcrew apps`) with Claude Code and Codex, on your monthly subscription.
+/// `craftcrew apps`) with Claude Code, Codex and Gemini (the Antigravity CLI, `agy`), on your monthly
+/// subscriptions.
 #[derive(Debug, Parser)]
 #[command(
     name = "craftcrew",
-    version,
+    version = VERSION_LONG,
     help_template = HELP_TEMPLATE,
+    after_help = exit::HELP,
     override_usage = "craftcrew [OPTIONS] [COMMAND]",
     disable_help_flag = true,
     disable_version_flag = true,
@@ -153,7 +170,7 @@ enum Command {
     /// Run an agent: one prompt in one or more apps
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model [AGENT=]<M>]... [--effort [AGENT=]<E>]... [--detach] [-f <FILE>]",
+        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [--image <FILE>]... [PERMISSION MODE] [--max-turns <N>] [--model [AGENT=]<M>]... [--effort [AGENT=]<E>]... [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = RUN_HELP
@@ -183,6 +200,9 @@ enum Command {
         /// A folder or file with the material to work from (repeatable): the agent reads it, the apps open files from it, results go to the task folder
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
+        /// A picture the agent sees with the prompt (repeatable; PNG, JPEG or WebP, the first 4 are shown): it is material too, so the apps can open it
+        #[arg(long = "image", value_name = "FILE")]
+        images: Vec<std::path::PathBuf>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// Maximum agent turns
@@ -355,6 +375,30 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Go on with a task that was interrupted, cancelled or stopped by a usage limit
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew resume <ID> [--detach]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "The same task goes back into the queue and its agent resumes the session it had (Claude with --resume,\n\
+                      Codex with exec resume, Gemini with --conversation). A task that worked when the daemon stopped has not\n\
+                      ended: at the daemon's next start a part of a session (a message, a crew's step, a plan, a phase)\n\
+                      goes on by itself in its conversation, once; any other task, and a part the daemon stopped under a\n\
+                      second time, is then marked interrupted (`craftcrew show <ID>` says so) and waits for this command.\n\
+                      To say something new instead, use `craftcrew continue`. A unique prefix of the ID is enough."
+    )]
+    Resume {
+        /// ID of the task to resume (a unique prefix is enough)
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        id: String,
+        /// Just put it back into the queue and print its state
+        #[arg(long)]
+        detach: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Cancel a task (or all with --all); a running agent is stopped
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew cancel <ID> | --all", disable_help_flag = true, next_help_heading = "Options", after_help = TASK_ID_HELP)]
     Cancel {
@@ -381,10 +425,15 @@ enum Command {
     /// The background process that holds the connections to the apps (starts by itself when needed)
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew daemon [--foreground | --stop | --status]",
+        override_usage = "craftcrew daemon [--foreground | --stop [--if-idle] [--other-build] | --status]",
         disable_help_flag = true,
         next_help_heading = "Options",
-        after_help = "Without options it starts the daemon in the background if it is not running."
+        after_help = "Without options it starts the daemon in the background if it is not running.\n\
+                      Stopping the daemon stops its agents, and ends no work for good: when it starts again a part of a\n\
+                      session goes on by itself, once, and any other task that worked is marked interrupted\n\
+                      (`craftcrew resume <ID>` goes on with it). To end work, cancel it: `craftcrew cancel <ID>` or `--all`.\n\
+                      The CraftCrew window uses `--stop --other-build` when it opens and `--stop --if-idle` when it closes,\n\
+                      so work started here or by an MCP client goes on while the window comes and goes."
     )]
     Daemon {
         /// Run in this terminal (log to stderr too)
@@ -394,6 +443,14 @@ enum Command {
         /// Stop the daemon
         #[arg(long, conflicts_with = "status")]
         stop: bool,
+
+        /// With --stop: only when no task or recipe is working; otherwise it stays and they are listed
+        #[arg(long, requires = "stop")]
+        if_idle: bool,
+
+        /// With --stop: only when it is another build of CraftCrew than this program
+        #[arg(long, requires = "stop")]
+        other_build: bool,
 
         /// Whether the daemon is running, and with which data
         #[arg(long)]
@@ -668,12 +725,21 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// Audit: work in dangerous mode, installs, updates and rollbacks
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Audit: work in dangerous mode, approvals and who decided them, changed permission settings, installs, updates and rollbacks
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]\n       craftcrew audit --verify [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = AUDIT_HELP
+    )]
     Audit {
         /// Only runs in Dangerously skip permissions mode
-        #[arg(long)]
+        #[arg(long, conflicts_with = "verify")]
         dangerous: bool,
+        /// Check that no record was changed or removed: every record carries the hash of the one before it
+        #[arg(long)]
+        verify: bool,
         /// At most this many records, newest first
         #[arg(long, value_name = "N", default_value_t = 50)]
         limit: u32,
@@ -683,6 +749,25 @@ enum Command {
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+    },
+    /// History: remove what CraftCrew keeps of its own past beyond a number of days
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    History {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: HistoryCommand,
     },
     /// Sessions: conversations whose messages share one folder and the agent's session
     #[command(
@@ -703,7 +788,7 @@ enum Command {
         #[command(subcommand)]
         action: SessionCommand,
     },
-    /// The agent CLIs: which models and efforts each offers
+    /// The agent CLIs: which models and efforts each offers, and what each can make
     #[command(
         help_template = HELP_TEMPLATE,
         override_usage = "craftcrew agents <COMMAND>",
@@ -721,6 +806,52 @@ enum Command {
 
         #[command(subcommand)]
         action: AgentsCommand,
+    },
+    /// Media tools: FFmpeg, Python, the tool pack and the rest they need, as found on this machine
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps [--json]\n       craftcrew deps <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = "Rows: ffmpeg (with ffprobe; a build with captions, titles and stabilizing), python (3.10 or newer),\n\
+                      ffmpeg-skill (the pinned tool pack), whisper, whisper-model, caption-font, and homebrew on macOS.\n\
+                      A row is ok, missing, too old, incomplete (found, but lacks something the tools use) or not readable.\n\
+                      An exact program can be named with CRAFTCREW_FFMPEG, CRAFTCREW_FFPROBE, CRAFTCREW_PYTHON,\n\
+                      CRAFTCREW_WHISPER, CRAFTCREW_WHISPER_MODEL, CRAFTCREW_CAPTION_FONT, CRAFTCREW_FFMPEG_SKILL and\n\
+                      CRAFTCREW_BREW in the daemon's environment."
+    )]
+    Deps {
+        /// Print as JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: Option<DepsCommand>,
+    },
+    /// Batch work on image files without AI: convert, resize, develop, or play an action list
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew images <convert|resize|develop|actions> <INPUT…> [OPTIONS]",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = images_cmd::HELP
+    )]
+    Images {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: images_cmd::ImagesCommand,
     },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
@@ -946,6 +1077,62 @@ enum TtsKeyCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum DepsCommand {
+    /// Look again: every row, or the ones named
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps check [ID…] [--deep] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "The exit code is 1 when a required row (ffmpeg, python, ffmpeg-skill) cannot be used."
+    )]
+    Check {
+        /// ffmpeg, python, ffmpeg-skill, whisper, whisper-model, caption-font, homebrew (none: all)
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        ids: Vec<String>,
+        /// Also run the slower checks: the tool pack's own doctor, whether whisper starts, Homebrew's version
+        #[arg(long)]
+        deep: bool,
+        /// Print as JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Install what is missing: shows the plan, asks once, then runs it
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps install <ID…|--missing> [--yes] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "A row is installed in one of three ways: a package manager command CraftCrew runs itself (Homebrew,\n\
+                      winget, scoop), a command opened in a terminal window you finish yourself (anything that asks for a\n\
+                      password, Homebrew's own installer), or a download checked against a pinned SHA-256 and unpacked\n\
+                      under ~/.craftcrew/tools. Nothing runs before you agree. A row that needs Homebrew is not installed\n\
+                      while Homebrew is missing: `craftcrew deps install homebrew` opens its installer. Each step is\n\
+                      logged in ~/.craftcrew/logs/deps/<id>-install.log and written to the audit (`craftcrew audit`)."
+    )]
+    Install {
+        /// ffmpeg, python, ffmpeg-skill, whisper, whisper-model, caption-font, homebrew
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        ids: Vec<String>,
+        /// Every row that is not ok
+        #[arg(long)]
+        missing: bool,
+        /// Do not ask before installing
+        #[arg(long)]
+        yes: bool,
+        /// As JSON: the plan and the result with --yes, the plan alone (nothing installed) without
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum AgentsCommand {
     /// Install an agent CLI with its maker's installer, put it on PATH, and say how it is signed in
     #[command(
@@ -1012,14 +1199,143 @@ enum AgentsCommand {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// What each agent can make from a prompt (pictures, video) and the programs that render code
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Codex: its built-in image tool, from `codex features list` (the feature image_generation); Gemini: the\n\
+                      Antigravity CLI's generate_image, assumed when agy is installed and signed in; Claude Code makes no\n\
+                      picture. No agent makes a video on a subscription. Nothing is spent: only the sign-in and the\n\
+                      feature list are asked (the list is kept a day; --refresh asks again). Never an API key."
+    )]
+    Capabilities {
+        /// One agent: claude, codex or gemini (default: all three)
+        #[arg(value_name = "AGENT", help_heading = "Arguments")]
+        agent: Option<String>,
+        /// Ask Codex for its feature list again instead of what was kept
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 enum SkillsCommand {
-    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents get it
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents may get it
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [<SEARCH>] [--all] [--json]", disable_help_flag = true, next_help_heading = "Options")]
     List {
+        /// Only skills whose name or description contain these words
+        #[arg(value_name = "SEARCH", help_heading = "Arguments")]
+        search: Vec<String>,
+        /// Also the skills in your own libraries (skills.sources: ~/.claude/skills, ~/.agents/skills), with what each is made of
+        #[arg(long)]
+        all: bool,
         /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Copy a text skill of your libraries to ~/.craftcrew/skills (its frontmatter becomes name and description only)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills import <ID>... [--as <NAME>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Import {
+        /// The skill's id (`craftcrew skills list --all`), e.g. claude:poster-rules
+        #[arg(value_name = "ID", required = true, help_heading = "Arguments")]
+        id: Vec<String>,
+        /// The copy's name, when a skill of that name exists already
+        #[arg(long = "as", value_name = "NAME")]
+        as_name: Option<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Check every app command the skills, templates and recipes name against the installed apps' command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills check [<NAME>...] [--notes] [--json]",
+        after_help = "Ends with 1 when a name is not a command. The lists are the ones CraftCrew stored for the installed versions; no app is started.",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Check {
+        /// Only these: names of skills, ids of templates, names of recipes
+        #[arg(value_name = "NAME", help_heading = "Arguments")]
+        names: Vec<String>,
+        /// Also what could not be decided (an app the text names has no whole list here)
+        #[arg(long)]
+        notes: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The skills a message would be given, each with why
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills preview [\"<PROMPT>\"] [--apps <A,B>] [--template <ID>] [--session <ID>] [--skills <A,B> | --default] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Preview {
+        /// The message
+        #[arg(value_name = "PROMPT", help_heading = "Arguments")]
+        prompt: Option<String>,
+        /// The apps it may use, separated by commas
+        #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
+        apps: Vec<String>,
+        /// Its template (`craftcrew templates list`)
+        #[arg(long, value_name = "ID")]
+        template: Option<String>,
+        /// A session: its choice of skills and its narrator count
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+        /// A choice to try instead, separated by commas (\"none\" for none)
+        #[arg(long, value_name = "A,B", value_delimiter = ',', conflicts_with = "default")]
+        skills: Option<Vec<String>>,
+        /// The default choice, whatever the session chose
+        #[arg(long)]
+        default: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HistoryCommand {
+    /// Remove the steps of old tasks, old app commands, prompt files and old command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history prune --older-than <DAYS> [--dry-run] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Never removed: the audit, a task's prompt, answer and files, and the steps of each session's last message.\n\
+                      To have it done once a day: craftcrew config set history.keep_events_days <DAYS> (and history.keep_days)."
+    )]
+    Prune {
+        /// What is older than this many days goes
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..=36_500))]
+        older_than: u32,
+        /// Only say what would go; nothing is removed
+        #[arg(long)]
+        dry_run: bool,
+        /// Print as JSON
         #[arg(long)]
         json: bool,
         /// Show help
@@ -1073,7 +1389,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--template <ID>] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--template <ID>] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [--image <FILE>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -1103,7 +1419,10 @@ enum SessionCommand {
         /// A folder or file with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
-        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
+        /// A picture the agent sees with the prompt (repeatable; PNG, JPEG or WebP, the first 4 are shown): it is material too, so the apps can open it
+        #[arg(long = "image", value_name = "FILE")]
+        images: Vec<std::path::PathBuf>,
+        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list [--all]`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
         /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills; the session's work goes with it until --no-template or another one
@@ -1317,7 +1636,9 @@ const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sess
                             A new session has an agent per app (sessions.default_mode; --single for one agent): a message for one app\n\
                             (--app) resumes only that app's own conversation, one for several apps goes through a coordinator; the journal\n\
                             is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
-                            Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
+                            Without --skills a session's agent gets the skills that fit each message: the ones for its apps and its words, at most 11\n\
+                            built-in ones (`craftcrew skills preview`). --skills gives exactly the named ones, also a text skill of your own\n\
+                            libraries by its id (claude:<NAME>, `craftcrew skills list --all`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
 
@@ -1701,10 +2022,23 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
-    let cli = Cli::parse_from(args);
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // With `--json` a script reads stdout: an error goes there too, as one JSON object.
+    let as_json = args.iter().skip(1).take_while(|a| *a != "--").any(|a| a == "--json");
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        // Help and the version are not errors; clap prints them and ends with 0.
+        Err(e) if !e.use_stderr() || !as_json => e.exit(),
+        Err(e) => {
+            let message = e.render().to_string();
+            let message = message.trim().strip_prefix("error: ").unwrap_or(message.trim());
+            outln!("{}", exit::json(message, exit::Exit::Usage));
+            return ExitCode::from(exit::Exit::Usage.code());
+        }
+    };
     let result = match cli.command {
-        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, effort, detach, .. }) => {
-            cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, &model, &effort, detach)
+        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, images, permission, max_turns, model, effort, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, input, folders, images, &permission, max_turns, &model, &effort, detach)
         }
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
@@ -1713,7 +2047,7 @@ where
         Some(Command::Exchange { action: ExchangeCommand::Clean { older_than, yes, json, .. }, .. }) => {
             transfer_cmd::parse_days(&older_than).and_then(|days| daemon().and_then(|c| transfer_cmd::clean(&c, days, yes, json)))
         }
-        Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
+        Some(Command::Daemon { foreground, stop, status, if_idle, other_build, .. }) => cmd_daemon(foreground, stop, status, if_idle, other_build),
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
         Some(Command::App { app, action, .. }) => cmd_app(&app, action),
@@ -1725,23 +2059,65 @@ where
         Some(Command::Rollback { app, yes, .. }) => parse_app(&app).and_then(|app| cmd_install(&[app], InstallAction::Rollback, yes)),
         Some(Command::Build { app, git_ref, yes, .. }) => parse_app(&app).and_then(|app| cmd_build(app, git_ref.as_deref(), yes)),
         Some(Command::Doctor { json, .. }) => cmd_doctor(json),
+        Some(Command::Deps { action: None, json, .. }) => daemon().and_then(|c| deps_cmd::list(c, json)),
+        Some(Command::Deps { action: Some(DepsCommand::Check { ids, deep, json, .. }), .. }) => {
+            daemon().and_then(|c| deps_cmd::check(c, &ids, deep, json))
+        }
+        Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
+            daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
+        }
+        Some(Command::Images { action, .. }) => daemon().and_then(|c| images_cmd::run(c, action)),
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),
         Some(Command::Continue { id, prompt, file, model, effort, detach, .. }) => run::read_prompt(prompt, file.as_deref()).and_then(|prompt| {
             daemon().and_then(|c| tasks_cmd::continue_task(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, &prompt, model, effort, detach))
         }),
+        Some(Command::Resume { id, detach, .. }) => daemon().and_then(|c| tasks_cmd::resume(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, detach)),
         Some(Command::Cancel { id, .. }) => daemon().and_then(|c| tasks_cmd::cancel(&c, id.as_deref())),
         Some(Command::Open { id, .. }) => daemon().and_then(|c| tasks_cmd::open(&c, &id)),
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
-        Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
+        Some(Command::Mcp { task: Some(task), .. }) => {
+            daemon_client::set_client(&format!("hub:{task}"));
+            daemon()
+        }
+        .and_then(|c| {
+            let timeout = bridge_timeout(approval_timeout_s(&c), job_request_timeout());
+            mcp_bridge::serve(c.with_timeout(timeout), &task)
+        }),
+        Some(Command::Mcp { task: None, .. }) => {
+            daemon_client::set_client("craftcrew-mcp");
+            daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve)
+        }
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
+        Some(Command::Audit { verify: true, json, .. }) => cmd_audit_verify(json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
+        Some(Command::History { action: HistoryCommand::Prune { older_than, dry_run, json, .. }, .. }) => {
+            daemon().and_then(|c| history_cmd::prune(c, older_than, dry_run, json))
+        }
         Some(Command::Session { action, .. }) => cmd_session(action),
-        Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Skills { action: SkillsCommand::List { search, all, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::list(&c, &search, all, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Import { id, as_name, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::import(&c, &id, as_name.as_deref(), json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Check { names, notes, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::check(&c, &names, notes, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Preview { prompt, apps, template, session, skills, default, json, .. }, .. }) => {
+            let skills: Option<Vec<String>> =
+                skills.map(|list| list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect());
+            let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>();
+            apps.and_then(|apps| {
+                let params = serde_json::json!({
+                    "prompt": prompt.unwrap_or_default(), "apps": apps, "template": template, "session": session, "skills": skills, "default": default,
+                });
+                daemon().and_then(|c| skills_cmd::preview(&c, &params, json))
+            })
+        }
         Some(Command::Templates { action: TemplatesCommand::List { search, json, .. }, .. }) => {
             daemon().and_then(|c| session_cmd::templates(&c, &search, json))
         }
@@ -1760,6 +2136,11 @@ where
             .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
             .transpose()
             .and_then(|agent| daemon().and_then(|c| agents_cmd::models(c, agent, refresh, json))),
+        Some(Command::Agents { action: AgentsCommand::Capabilities { agent, refresh, json, .. }, .. }) => agent
+            .as_deref()
+            .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
+            .transpose()
+            .and_then(|agent| daemon().and_then(|c| agents_cmd::capabilities(c, agent, refresh, json))),
         Some(Command::Tts { action, .. }) => cmd_tts(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.
@@ -1768,8 +2149,18 @@ where
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
-            ExitCode::FAILURE
+            let exit = exit::of(&e);
+            // An error without words: the command has printed what there is to say (where the
+            // work stopped for the user; a check that printed its findings; with `--json` the
+            // data that says what is wrong).
+            if !e.is_empty() {
+                if as_json {
+                    outln!("{}", exit::json(&e, exit));
+                } else {
+                    eprintln!("error: {e}");
+                }
+            }
+            ExitCode::from(exit.code())
         }
     }
 }
@@ -1777,7 +2168,7 @@ where
 /// The daemon for this `~/.craftcrew`, started if needed.
 fn daemon() -> Result<Client, String> {
     let paths = Paths::from_env().map_err(|e| e.to_string())?;
-    let (client, _, _) = daemon_client::connect_or_start(&paths)?;
+    let (client, _, _) = daemon_client::connect_or_start(&paths).map_err(|e| exit::with(exit::Exit::NoDaemon, e))?;
     Ok(client)
 }
 
@@ -1800,7 +2191,7 @@ fn cmd_apps(json: bool) -> Result<(), String> {
 }
 
 fn parse_app(name: &str) -> Result<CraftApp, String> {
-    name.trim().to_ascii_lowercase().parse::<CraftApp>().map_err(|e| e.to_string())
+    name.trim().to_ascii_lowercase().parse::<CraftApp>().map_err(|e| exit::with(exit::Exit::Usage, e.to_string()))
 }
 
 fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
@@ -1883,9 +2274,34 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
 /// job up to 10 minutes.
 const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
 
+/// How long a request that may follow a long job of a video or audio app waits for the daemon
+/// (a hub call, `craftcrew app call`): as long as the daemon follows one (`[hub] job_minutes`)
+/// and a little more, so the daemon's answer, not this deadline, ends it.
+fn job_request_timeout() -> Duration {
+    let job = Paths::from_env().ok().and_then(|paths| craftcrew_core::config::load_config(&paths).ok()).map(|config| config.hub.job_limit());
+    job.map_or(APP_REQUEST_TIMEOUT, |job| APP_REQUEST_TIMEOUT.max(job + Duration::from_secs(120)))
+}
+
+/// How long a task's bridge waits for one tool call: the daemon may first wait for the user's
+/// approval (`approval_timeout_s`) and then for the app (a long job as long as the daemon
+/// follows one), so the bridge waits for both. With a fixed wait, an approval timeout set above
+/// it would end the call here while the daemon still waits for the user.
+fn bridge_timeout(approval_timeout_s: u64, app: Duration) -> Duration {
+    app.saturating_add(Duration::from_secs(approval_timeout_s))
+}
+
+/// `approval_timeout_s` as the daemon reads it now (its default when it cannot be asked).
+fn approval_timeout_s(client: &Client) -> u64 {
+    let default = craftcrew_core::config::Config::default().approval_timeout_s;
+    let reply = client.request("config.get", json!({"key": "approval_timeout_s"})).ok();
+    reply.as_ref().and_then(|r| r["value"].as_str()).and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
 fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
     let app = parse_app(app)?;
-    let client = daemon()?.with_timeout(APP_REQUEST_TIMEOUT);
+    // A call may start a long export or render, which the daemon follows to its end.
+    let long = matches!(action, AppCommand::Call { .. });
+    let client = daemon()?.with_timeout(if long { job_request_timeout() } else { APP_REQUEST_TIMEOUT });
     match action {
         AppCommand::Call { method, params, read, .. } => {
             let params: Value = match params {
@@ -2433,9 +2849,26 @@ fn cmd_doctor(json: bool) -> Result<(), String> {
     }
     let report: DoctorReport = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     out!("{}", describe_doctor(&report));
+    // Settings that cannot be used stop every task: that is a failure, like an agent that cannot run.
+    if report.settings.error.is_some() {
+        return Err("the settings cannot be used: fix config.toml (`craftcrew config path` says where it is)".into());
+    }
     // An extra agent (Gemini) that cannot run is a warning, not a reason to fail.
     let blocked: Vec<&str> = report.agents.iter().filter(|a| !a.ok() && !a.agent.is_extra()).map(|a| agent_name(a.agent)).collect();
     if blocked.is_empty() { Ok(()) } else { Err(format!("cannot work on the subscription: {}", blocked.join(", "))) }
+}
+
+/// What is wrong with `config.toml`, for `doctor`: nothing when it is used as it is written.
+fn describe_settings(health: &craftcrew_proto::settings::SettingsHealth) -> String {
+    if health.is_ok() {
+        return String::new();
+    }
+    let mut text = String::from("Settings (config.toml)\n");
+    for line in health.lines() {
+        text.push_str(&format!("  ⚠ {line}\n"));
+    }
+    text.push('\n');
+    text
 }
 
 fn agent_name(agent: craftcrew_proto::AgentKind) -> &'static str {
@@ -2482,22 +2915,48 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
         (None, _) => "not used yet".to_owned(),
     };
     let key = if n.elevenlabs_key_set { "✓ key set" } else { "no key (`craftcrew tts key set`)" };
-    let afconvert = if n.afconvert { "✓ found" } else { "✗ not found: Edge narration stays MP3" };
+    let afconvert =
+        if n.afconvert { "✓ found" } else { "✗ not found: Edge narration becomes a WAV only with FFmpeg (Media tools), otherwise it stays MP3" };
     let afplay = if n.afplay { "✓ found" } else { "✗ not found: voice previews cannot play" };
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }
 
-/// Agents, apps, the narrator, updates and the shell, in that order.
+/// Agents, what they can make, apps, the narrator, the media tools, updates and the shell, in that order.
 fn describe_doctor(r: &DoctorReport) -> String {
-    let mut text = String::from("Agents (subscription only, no API keys)\n");
+    let mut text = describe_settings(&r.settings);
+    text.push_str("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
         text.push_str(&describe_agent(a));
+        // The CLI against the versions CraftCrew was tested with.
+        if let Some(check) = r.cli_checks.iter().find(|c| c.agent == a.agent && c.version.is_some()) {
+            let state = match check.probe.state {
+                craftcrew_proto::drift::ProbeState::Ok => "takes CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Failed => "does not take CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Skipped => "arguments not checked",
+            };
+            text.push_str(&format!("               · tested with {}; {state}\n", check.range()));
+            for warning in check.warnings() {
+                text.push_str(&format!("               ⚠ {warning}\n"));
+            }
+        }
     }
     if !r.gemini_user_mcp_servers.is_empty() {
         text.push_str(&format!(
             "               ⚠ Gemini tasks also load your own agy MCP servers ({}): agy cannot leave out ~/.gemini/config/mcp_config.json.\n",
             r.gemini_user_mcp_servers.join(", ")
         ));
+    }
+    // The user's own Codex skills, plugins and MCP servers: a note while tasks leave them out, a
+    // warning once a setting lets them in.
+    let mark = if r.codex_user.loads_something() { "⚠" } else { "·" };
+    for line in r.codex_user.lines() {
+        text.push_str(&format!("               {mark} {line}\n"));
+    }
+    if !r.capabilities.is_empty() {
+        text.push_str("\nWhat the agents can make (`craftcrew agents capabilities`)\n");
+        for c in &r.capabilities {
+            text.push_str(&agents_cmd::capability_line(c));
+        }
     }
     text.push_str("\nApps\n");
     for s in &r.apps {
@@ -2506,6 +2965,7 @@ fn describe_doctor(r: &DoctorReport) -> String {
         }
     }
     text.push_str(&describe_narration(&r.narration));
+    text.push_str(&deps_cmd::doctor_section(&r.deps));
     text.push_str("\nUpdates\n");
     let newer: Vec<&AppUpdate> = r.updates.iter().filter(|u| matches!(u.state, UpdateState::UpdateAvailable | UpdateState::Available)).collect();
     for u in &newer {
@@ -2570,10 +3030,19 @@ const RUN_HELP: &str = "Examples:\n  craftcrew run \"Draw a logo and export a PN
                         craftcrew run \"Retouch every photo and lay them out on an A4 page\" --apps photocraft --folder ~/Pictures/Concert\n\n\
                         --folder DIR (repeatable): the material to work from. The agent gets the list of its files and reads\n\
                         them; the apps open files from it; nothing in it is changed, results go to the task folder.\n\n\
+                        --image FILE (repeatable): a picture the agent sees with the prompt, not only a path to open. PNG, JPEG\n\
+                        or WebP; the first 4 are shown, a large one as a smaller copy (1568 px). A picture attached with\n\
+                        --folder FILE is shown the same way. Claude Code and Codex get the picture itself; Gemini (agy) takes\n\
+                        none and is told to open the file.\n\n\
                         --agent both: Claude and Codex do the same task at the same time, each in a headless session of the\n\
                         official <app>-cli (no window), on its own copy of the input file. Needs <app>-cli installed.\n\
                         The output is live; approval questions are asked in the terminal (y/n/a). Ctrl+C cancels the batch.\n\
                         Results, screenshots and the summary are in ~/CraftCrew/tasks/<id>/.";
+
+/// `--image` files by their real paths (the daemon checks that each is a picture it can send).
+fn real_images(images: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>, String> {
+    images.iter().map(|f| std::fs::canonicalize(f).map_err(|e| format!("--image {}: {e}", f.display()))).collect()
+}
 
 #[allow(clippy::too_many_arguments)]
 fn cmd_run(
@@ -2585,6 +3054,7 @@ fn cmd_run(
     agent: Option<String>,
     input: Option<std::path::PathBuf>,
     folders: Vec<std::path::PathBuf>,
+    images: Vec<std::path::PathBuf>,
     permission: &permission_args::PermissionArgs,
     max_turns: Option<u32>,
     model: &[String],
@@ -2604,12 +3074,27 @@ fn cmd_run(
     };
     let folders =
         folders.iter().map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display()))).collect::<Result<Vec<_>, _>>()?;
+    let images = real_images(&images)?;
     let mode =
         mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<craftcrew_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
     let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
     let prompt = run::read_prompt(prompt, file.as_deref())?;
-    let req =
-        run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, effort, detach };
+    let req = run::RunRequest {
+        prompt,
+        apps,
+        all,
+        mode,
+        agent,
+        both,
+        input,
+        folders,
+        images,
+        permission: permission.explicit(),
+        max_turns,
+        model,
+        effort,
+        detach,
+    };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 
@@ -2635,6 +3120,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             model,
             effort,
             folders,
+            images,
             skills,
             template,
             no_template,
@@ -2671,11 +3157,12 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .iter()
                 .map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display())))
                 .collect::<Result<Vec<_>, _>>()?;
+            let images = real_images(&images)?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
             // What is left out stays as the session's messages were sent (`null`: the session's).
             let mut params = serde_json::json!({"id": id, "prompt": prompt, "agent": agent, "model": model, "effort": effort,
-                "permission": permission.explicit(), "folders": folders, "fresh": fresh});
+                "permission": permission.explicit(), "folders": folders, "images": images, "fresh": fresh});
             if !apps.is_empty() {
                 params["apps"] = serde_json::json!(apps);
             }
@@ -2728,7 +3215,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
 
 const TRANSFER_HELP: &str = "The file goes to ~/CraftCrew/exchange as <document>-<time>.<format> and never overwrites another.\n\
                              A task (`kind = transfer`) records every step and a screenshot of the target: `craftcrew show <ID>`.\n\
-                             If an app cannot do a step without AI (e.g. placing into PhotoCraft), an agent does the transfer.\n\n\
+                             If an app cannot do a step without AI (e.g. a format it does not export), an agent does the transfer.\n\n\
                              Examples:\n  craftcrew transfer photocraft vectorcraft --format png --as place\n  \
                              craftcrew transfer vectorcraft photocraft --format png --as open\n  \
                              craftcrew transfer vectorcraft designcraft --format svg --as place --with-agent";
@@ -2817,6 +3304,43 @@ fn describe_permission(r: &ResolvedPermission, color: bool) -> String {
     text
 }
 
+const AUDIT_HELP: &str = "The audit is only added to. `--verify` follows it from the first record to the last and ends with code 1,\n\
+                          naming the record, when one was changed or removed around CraftCrew. Records from before the check\n\
+                          existed are covered together by the first record written after them.";
+
+/// `craftcrew audit --verify`: exit code 1 when the chain does not hold. With `--json` the
+/// answer is the one document on stdout, whatever it says.
+fn cmd_audit_verify(json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "audit.verify", Value::Null)?;
+    let check: craftcrew_proto::audit::AuditVerify =
+        serde_json::from_value(value.clone()).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return if check.is_whole() { Ok(()) } else { Err(exit::said(exit::Exit::Failure)) };
+    }
+    let older = check.rows.saturating_sub(check.chained);
+    let records = |n: u64| if n == 1 { "1 record".to_owned() } else { format!("{n} records") };
+    match &check.broken {
+        None if check.rows == 0 => outln!("The audit is empty."),
+        None if older == 0 => outln!("The audit is whole: {}, each following the one before it.", records(check.rows)),
+        None if check.chained == 0 => {
+            outln!("The audit has {} from before records were chained: nothing to check yet. The next record covers them.", records(older))
+        }
+        None => outln!(
+            "The audit is whole: {}, each following the one before it; the first of them covers the {} from before records were chained.",
+            records(check.chained),
+            records(older)
+        ),
+        Some(broken) => {
+            return Err(format!(
+                "the audit was changed around CraftCrew: {}. The records that are there can still be read (`craftcrew audit`)",
+                broken.what
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_audit(dangerous: bool, limit: u32, json: bool) -> Result<(), String> {
     let action = dangerous.then_some(craftcrew_core::permissions::DANGEROUS_RUN);
     let value = request(&daemon()?, "audit.list", json!({"action": action, "limit": limit}))?;
@@ -2873,6 +3397,36 @@ fn audit_details(r: &AuditRecord) -> String {
             if apps.is_empty() { "no apps".to_owned() } else { apps.join(", ") }
         );
     }
+    // Who did it: the program, and the task whose agent started it.
+    let by = || match (text("by"), text("by_task")) {
+        (Some(by), Some(task)) => format!(" · by {by} (task {task})"),
+        (Some(by), None) => format!(" · by {by}"),
+        _ => String::new(),
+    };
+    if r.action == "approval" {
+        let always = if d.get("always_command").and_then(Value::as_bool) == Some(true) { ", always for this command" } else { "" };
+        return format!(
+            "{} {} → {}{always}{}",
+            text("app").or(text("tool")).unwrap_or("?"),
+            text("action").unwrap_or("?"),
+            text("decision").unwrap_or("?"),
+            by()
+        );
+    }
+    if r.action == craftcrew_core::hub::APP_RESTART {
+        let app = text("app").unwrap_or("?");
+        return match text("error") {
+            None => format!("{app} was open without the control channel: restarted with it, without asking (dangerous mode)"),
+            Some(e) => format!("{app} was open without the control channel and could not be restarted (nothing asked, nothing forced): {e}"),
+        };
+    }
+    if r.action == "permission_setting" {
+        let shown = |key: &str| text(key).unwrap_or("not set");
+        return format!("{}: {} → {}{}", text("key").unwrap_or("?"), shown("from"), shown("to"), by());
+    }
+    if let (Some(app), Some(command)) = (text("app"), text("command")) {
+        return format!("{app} {command} → {}{}", text("verdict").unwrap_or("review withdrawn"), by());
+    }
     if let Some(app) = text("app") {
         return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));
     }
@@ -2893,7 +3447,7 @@ fn cmd_approvals(all: bool, json: bool) -> Result<(), String> {
     for a in &list {
         let when = craftcrew_core::time::utc_minute(a.created_at);
         let state = a.decision.map_or("waiting", approval_prompt::decision_label);
-        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.app.display_name(), a.reason.as_deref().unwrap_or(&a.action), state);
+        outln!("#{:<4} {}  {:<8} {:<12} {} — {}", a.id, when, a.task_id, a.subject.label(), a.reason.as_deref().unwrap_or(&a.action), state);
     }
     if list.iter().any(|a| a.decision.is_none()) {
         outln!("\nAnswer: `craftcrew approve <ID>` (allow), `--deny` (deny), `--always` (always for this task).");
@@ -2918,7 +3472,7 @@ fn cmd_approve(id: i64, deny: bool, always: bool, always_command: bool) -> Resul
         "#{}: {} — {}: {}",
         done.id,
         done.decision.map_or("?", approval_prompt::decision_label),
-        done.app.display_name(),
+        done.subject.label(),
         done.reason.as_deref().unwrap_or(&done.action)
     );
     Ok(())
@@ -2954,12 +3508,17 @@ fn cmd_config(action: ConfigCommand) -> Result<(), String> {
         ConfigCommand::Set { key, value, .. } => {
             let reply = request(&client, "config.set", json!({"key": key, "value": value}))?;
             outln!("{key} = {}", reply["value"].as_str().unwrap_or_default());
+            // Settings in the file that CraftCrew does not know (a name typed wrong by hand).
+            let unknown: Vec<craftcrew_proto::settings::UnknownSetting> = serde_json::from_value(reply["unknown"].clone()).unwrap_or_default();
+            for u in &unknown {
+                eprintln!("⚠ config.toml: {u}: it changes nothing");
+            }
         }
     }
     Ok(())
 }
 
-fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> {
+fn cmd_daemon(foreground: bool, stop: bool, status: bool, if_idle: bool, other_build: bool) -> Result<(), String> {
     let paths = Paths::from_env().map_err(|e| e.to_string())?;
     if foreground {
         craftcrew_daemon::init_logging(&paths).map_err(|e| e.to_string())?;
@@ -2972,9 +3531,9 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> 
         return daemon_status(&paths);
     }
     if stop {
-        return daemon_stop(&paths);
+        return daemon_stop(&paths, if_idle, other_build);
     }
-    let (_, hello, started) = daemon_client::connect_or_start(&paths)?;
+    let (_, hello, started) = daemon_client::connect_or_start(&paths).map_err(|e| exit::with(exit::Exit::NoDaemon, e))?;
     if started {
         outln!("daemon started (pid {})", hello.pid);
     } else {
@@ -2984,17 +3543,37 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> 
 }
 
 fn daemon_status(paths: &Paths) -> Result<(), String> {
-    let Some((client, _)) = daemon_client::connect(paths)? else {
-        return Err(match lock_state(paths) {
-            LockState::Held { pid } => format!("daemon{} does not answer", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
-            LockState::Free => "daemon is not running".to_owned(),
-        });
+    let client = match daemon_client::find(paths)? {
+        Some(daemon_client::Found::Ours(client, _)) => client,
+        // Another version: `status` still answers, read by its fields that never change.
+        Some(daemon_client::Found::Other { client, daemon }) => {
+            let s = request(&client, "status", Value::Null)?;
+            outln!("daemon is running, but it is another version of CraftCrew");
+            outln!("  pid:         {}", s["pid"]);
+            outln!(
+                "  version:     {} (protocol {daemon}; this program speaks {})",
+                s["version"].as_str().unwrap_or("?"),
+                craftcrew_proto::ipc::PROTOCOL_VERSION
+            );
+            outln!("  stop it with `craftcrew daemon --stop`; the next command starts this version's daemon");
+            return Ok(());
+        }
+        None => {
+            let why = match lock_state(paths) {
+                LockState::Held { pid } => format!("daemon{} does not answer", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
+                LockState::Free => "daemon is not running".to_owned(),
+            };
+            return Err(exit::with(exit::Exit::NoDaemon, why));
+        }
     };
     let s: DaemonStatus = client.call("status", &json!({})).map_err(|e| e.to_string())?;
     let uptime = s.uptime_ms / 1000;
     outln!("daemon is running");
     outln!("  pid:         {}", s.pid);
     outln!("  version:     {} (protocol {})", s.version, s.protocol);
+    if !s.build.is_empty() {
+        outln!("  build:       {}", s.build);
+    }
     outln!("  uptime:      {} min {} s", uptime / 60, uptime % 60);
     outln!("  socket:      {}", s.socket);
     outln!("  data:        {}", s.home);
@@ -3002,26 +3581,77 @@ fn daemon_status(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-fn daemon_stop(paths: &Paths) -> Result<(), String> {
-    let Some((client, hello)) = daemon_client::connect(paths)? else {
-        if let LockState::Held { pid } = lock_state(paths) {
-            return Err(format!("daemon{} does not answer; stop it by hand", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()));
+/// `craftcrew daemon --stop [--if-idle] [--other-build]`. `other_build`: a daemon of this
+/// program's build stays (the window's way in: it replaces only a daemon it cannot rely on).
+/// `if_idle`: a daemon with work going on stays, and the work is listed (the window's way out).
+fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), String> {
+    // `shutdown` is answered whatever version the daemon is.
+    let (client, pid, ours) = match daemon_client::find(paths)? {
+        Some(daemon_client::Found::Ours(client, hello)) => {
+            if other_build && hello.build == craftcrew_daemon::build_id() {
+                outln!("daemon is this build (pid {}): left running", hello.pid);
+                return Ok(());
+            }
+            (client, Some(hello.pid), true)
         }
-        outln!("daemon is not running");
-        return Ok(());
+        Some(daemon_client::Found::Other { client, .. }) => {
+            let pid = request(&client, "status", Value::Null).ok().and_then(|s| s["pid"].as_u64());
+            (client, pid.and_then(|p| u32::try_from(p).ok()), false)
+        }
+        None => {
+            if let LockState::Held { pid } = lock_state(paths) {
+                let which = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
+                let by_hand = match pid {
+                    Some(p) if cfg!(windows) => format!("end it with `taskkill /PID {p}`"),
+                    Some(p) => format!("end it with `kill {p}`"),
+                    None => "end its process".to_owned(),
+                };
+                let why = format!("daemon{which} holds its lock but does not answer on {}; {by_hand}", paths.socket().display());
+                return Err(exit::with(exit::Exit::NoDaemon, why));
+            }
+            outln!("daemon is not running");
+            return Ok(());
+        }
     };
-    request(&client, "shutdown", Value::Null)?;
+    let which = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
+    // A daemon of another version is asked the way every version understands (it stops).
+    let params = if if_idle && ours { json!({"if_idle": true}) } else { Value::Null };
+    let reply: craftcrew_proto::ipc::ShutdownReply =
+        serde_json::from_value(request(&client, "shutdown", params)?).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     drop(client);
+    if !reply.stopping {
+        outln!("daemon left running{which}, still working: {}", reply.working());
+        outln!(
+            "  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (a session's work goes on when it starts again, other tasks can be resumed)"
+        );
+        return Ok(());
+    }
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it
     // started (`[apps_lifecycle]`), each given at most `STOP_TIMEOUT` to ask about unsaved work.
     let wait = daemon_client::HELLO_TIMEOUT + craftcrew_daemon::APPS_QUIT_TIMEOUT;
     let deadline = Instant::now() + wait;
     while lock_state(paths) != LockState::Free {
         if Instant::now() > deadline {
-            return Err(format!("daemon (pid {}) did not stop within {} s", hello.pid, wait.as_secs()));
+            return Err(format!("daemon{which} did not stop within {} s", wait.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    outln!("daemon stopped (pid {})", hello.pid);
+    outln!("daemon stopped{which}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bridge_waits_for_the_approval_and_the_app() {
+        // 5 minutes for the user and 11 for the app.
+        assert_eq!(bridge_timeout(300, APP_REQUEST_TIMEOUT), Duration::from_secs(16 * 60));
+        // An approval timeout above the old fixed wait (660 s) no longer ends the call first.
+        assert!(bridge_timeout(3600, APP_REQUEST_TIMEOUT) > Duration::from_secs(3600) + Duration::from_secs(600));
+        assert!(bridge_timeout(u64::MAX, APP_REQUEST_TIMEOUT) >= Duration::from_secs(u64::MAX));
+        // A long job the daemon follows (an hour by default) is waited for too.
+        assert_eq!(bridge_timeout(300, Duration::from_secs(62 * 60)), Duration::from_secs(67 * 60));
+    }
 }

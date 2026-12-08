@@ -5,6 +5,8 @@
 //! | --- | --- |
 //! | `<app>/v<K>/` | the results made in that app, one version per message that made something in it: `photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest work |
 //! | `assets/` | the pieces made in the apps to build results from, shared by every message |
+//! | `assets/generated/` | pictures made from a prompt by an agent CLI's image tool (`generate_image`), with `GENERATED.md`, the log of who made each from which prompt ([`crate::generate`]) |
+//! | `assets/takes/` | the inbox of a hand-off: clips, stills and sounds the user made in a tool of their own from the session's prompts ([`crate::handoff`]) |
 //! | `exchange/` | files moved between apps (`transfer`) |
 //! | `work/` | everything else: scripts, drafts, tests, previews |
 //! | `screenshots/` | CraftCrew's screenshots |
@@ -24,9 +26,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use craftcrew_proto::CraftApp;
+use craftcrew_proto::results::FileRole;
 
 /// The pieces made in the apps, shared by every message.
 pub const ASSETS: &str = "assets";
+/// In [`ASSETS`]: what the user made in a tool of their own from the session's prompts and
+/// brought back (the inbox of a hand-off, [`crate::handoff`]).
+pub const TAKES: &str = "takes";
+/// In [`ASSETS`]: the pictures `generate_image` made, and their log ([`crate::generate`]).
+pub const GENERATED: &str = "generated";
 /// Files moved between apps.
 pub const EXCHANGE: &str = "exchange";
 /// Scripts, drafts, tests, previews.
@@ -38,9 +46,53 @@ const STATE: &str = ".craftcrew";
 /// Where declined work goes, nothing deleted: `_declined/<app>/v<K>/`, `_declined/plan-v<K>.md`.
 pub const DECLINED: &str = "_declined";
 
+/// `<folder>/.craftcrew/`: CraftCrew's own bookkeeping in a session folder (the versions each
+/// message has, what each message made).
+pub fn state_dir(folder: &Path) -> PathBuf {
+    folder.join(STATE)
+}
+
+/// What the place of a file in the session folder says of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// The app whose version folder it is in (`<app>/v<K>/…`), and `K`.
+    pub app: Option<CraftApp>,
+    pub version: Option<u32>,
+    pub role: FileRole,
+}
+
+/// Where `path` (relative to the session folder, `/` between its parts) is: a result in an app's
+/// version folder, a piece in `assets/`, a draft in `work/`, or anywhere else (`exchange/`, the
+/// top, a declined version, a session from before the folders).
+pub fn place(path: &str) -> Place {
+    let mut parts = path.split('/');
+    let (first, second, more) = (parts.next().unwrap_or_default(), parts.next(), parts.next());
+    let other = |role| Place { app: None, version: None, role };
+    // A file is in a folder only with something after the folder's name.
+    match (first, second, more) {
+        (ASSETS, Some(_), _) => other(FileRole::Asset),
+        (WORK, Some(_), _) => other(FileRole::Work),
+        (app, Some(v), Some(_)) => match (app.parse::<CraftApp>(), v.strip_prefix('v').and_then(|k| k.parse::<u32>().ok())) {
+            (Ok(app), Some(k)) => Place { app: Some(app), version: Some(k), role: FileRole::Result },
+            _ => other(FileRole::Other),
+        },
+        _ => other(FileRole::Other),
+    }
+}
+
 /// `v<k>`: the folder of an app's version `k`.
 pub fn version_name(k: usize) -> String {
     format!("v{k}")
+}
+
+/// `<folder>/assets/takes/`: where the user puts the clips a hand-off asks for.
+pub fn takes_dir(folder: &Path) -> PathBuf {
+    folder.join(ASSETS).join(TAKES)
+}
+
+/// `<assets>/generated/`: where `generate_image` saves, in a session's or a task's assets folder.
+pub fn generated_dir(assets: &Path) -> PathBuf {
+    assets.join(GENERATED)
 }
 
 /// `<folder>/<app>/`: every version of `app`'s results.
@@ -196,6 +248,11 @@ pub fn instructions(folder: &Path) -> String {
          version in this message's folder and leave the old one in its own.\n\
          - `{f}/{ASSETS}` — the pieces you make in the apps to build results from (elements, icons, cut-outs, backgrounds, \
          textures, voice-overs), shared by every message: reuse what is there, give new ones names that say what they are.\n\
+         - `{f}/{ASSETS}/{GENERATED}` — the pictures `generate_image` makes, with `GENERATED.md`, the log of the prompt each \
+         came from. Place them into the apps from there; a picture you change is saved as a new file.\n\
+         - `{f}/{ASSETS}/{TAKES}` — the inbox for what the user makes in a tool of their own from your prompts (clips, stills, \
+         sounds): `handoff.md` tells them to put the files there, named as its sections. Read what is there; never write, \
+         rename or delete in it.\n\
          - `{f}/{EXCHANGE}` — files moved between apps (the `transfer` tool puts them there).\n\
          - `{f}/{WORK}` — everything else: scripts, drafts, tests, previews.\n\
          - `{f}/{SCREENSHOTS}` — CraftCrew's screenshots; `crew.md` — the journal.\n\n\
@@ -278,6 +335,29 @@ mod tests {
         std::fs::remove_dir_all(f.join(".craftcrew")).unwrap();
         assert_eq!(app_results_name(f, 3, CraftApp::FilmCraft), "filmcraft/v2");
         assert_eq!(decline(f, 9).unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_place_of_a_file_says_what_it_is_for() {
+        let at = |path| place(path);
+        assert_eq!(at("filmcraft/v1/cut.mp4"), Place { app: Some(CraftApp::FilmCraft), version: Some(1), role: FileRole::Result });
+        assert_eq!(at("photocraft/v12/layers/sky.png").version, Some(12));
+        assert_eq!(at("assets/frames/0001.png").role, FileRole::Asset);
+        assert_eq!(at("work/render.py").role, FileRole::Work);
+        // Not in a version folder: a file beside the versions, a declined version, the old layout, the top.
+        for path in [
+            "photocraft/notes.txt",
+            "photocraft/latest/poster.png",
+            "_declined/photocraft/v2/poster.png",
+            "v3/photocraft/poster.png",
+            "exchange/logo.svg",
+            "poster.png",
+            "assets",
+            "plan.md",
+        ] {
+            assert_eq!(at(path), Place { app: None, version: None, role: FileRole::Other }, "{path}");
+        }
+        assert_eq!(state_dir(Path::new("/s")), Path::new("/s/.craftcrew"));
     }
 
     #[test]

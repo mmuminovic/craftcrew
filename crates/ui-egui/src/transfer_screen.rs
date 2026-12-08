@@ -34,6 +34,9 @@ const PIPE_WIDTH: f32 = 240.0;
 const SHOT_SIZE: Vec2 = Vec2::new(220.0, 138.0);
 /// The cards' least height, so both line up.
 const CARD_HEIGHT: f32 = 300.0;
+/// Below this width of the screen the two cards do not fit side by side with the way between
+/// them (a window about 1100 wide with the menu open): they stack.
+const STACK_BELOW: f32 = 840.0;
 
 /// What the screen has chosen and what the daemon said.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -251,13 +254,22 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, act
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let width = ui.available_width();
-        let card = ((width - PIPE_WIDTH - 32.0) / 2.0).max(260.0);
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
-            ui.allocate_ui_with_layout(Vec2::new(card, 0.0), Layout::top_down(Align::Min), |ui| source_card(ui, state));
-            ui.allocate_ui_with_layout(Vec2::new(PIPE_WIDTH, CARD_HEIGHT), Layout::top_down(Align::Center), |ui| pipe(ui, state));
-            ui.allocate_ui_with_layout(Vec2::new(card, 0.0), Layout::top_down(Align::Min), |ui| destination_card(ui, state));
-        });
+        if width < STACK_BELOW {
+            // A narrow window: "From", the way and "To" one under another, each as wide as the screen.
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| source_card(ui, state, 0.0));
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Center), |ui| {
+                ui.allocate_ui_with_layout(Vec2::new(PIPE_WIDTH, 0.0), Layout::top_down(Align::Center), |ui| pipe(ui, state, true));
+            });
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| destination_card(ui, state, 0.0));
+        } else {
+            let card = (width - PIPE_WIDTH - 32.0) / 2.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 16.0;
+                ui.allocate_ui_with_layout(Vec2::new(card, 0.0), Layout::top_down(Align::Min), |ui| source_card(ui, state, CARD_HEIGHT));
+                ui.allocate_ui_with_layout(Vec2::new(PIPE_WIDTH, CARD_HEIGHT), Layout::top_down(Align::Center), |ui| pipe(ui, state, false));
+                ui.allocate_ui_with_layout(Vec2::new(card, 0.0), Layout::top_down(Align::Min), |ui| destination_card(ui, state, CARD_HEIGHT));
+            });
+        }
         ui.add_space(16.0);
         summary(ui, state, actions);
         ui.add_space(16.0);
@@ -411,11 +423,11 @@ fn source_state(state: &UiState, app: CraftApp) -> &'static str {
     if state.app(app).running { "Running · uses the open document" } else { "Not running · the transfer starts it · uses the open document" }
 }
 
-fn source_card(ui: &mut egui::Ui, state: &mut UiState) {
+fn source_card(ui: &mut egui::Ui, state: &mut UiState, min_height: f32) {
     let t = TOKENS;
     kit::card().inner_margin(Margin::same(20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.set_min_height(CARD_HEIGHT);
+        ui.set_min_height(min_height);
         ui.spacing_mut().item_spacing.y = 10.0;
         numbered(ui, 1, "From");
         if let Some(file) = state.transfer.file.clone() {
@@ -508,15 +520,18 @@ fn document_note(d: &OpenDocument) -> String {
 
 /// Between the cards: a dashed line with a round arrow, the exchange folder, how and with which
 /// agent.
-fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
+fn pipe(ui: &mut egui::Ui, state: &mut UiState, stacked: bool) {
     let t = TOKENS;
     ui.set_width(PIPE_WIDTH);
     ui.spacing_mut().item_spacing.y = 12.0;
-    ui.add_space(84.0);
+    // Beside the cards it sits at the height of their app rows; between stacked cards it needs
+    // only a little air.
+    ui.add_space(if stacked { 4.0 } else { 84.0 });
     let (rect, _) = ui.allocate_exact_size(vec2(PIPE_WIDTH, 48.0), Sense::hover());
     let painter = ui.painter();
     let cy = rect.center().y;
-    let mut x = rect.left();
+    // Between stacked cards the way goes down: the arrow alone, no line to the sides.
+    let mut x = if stacked { rect.right() } else { rect.left() };
     while x < rect.right() {
         let end = (x + 5.0).min(rect.right());
         if end < rect.center().x - 28.0 || x > rect.center().x + 28.0 {
@@ -526,7 +541,8 @@ fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
     }
     painter.circle_filled(rect.center(), 24.0, t.raised);
     painter.circle_stroke(rect.center(), 23.5, Stroke::new(1.0, t.line_strong));
-    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(18.0)), Icon::ArrowRight, t.accent_text, 2.0);
+    let arrow = if stacked { Icon::ChevronDown } else { Icon::ArrowRight };
+    icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(18.0)), arrow, t.accent_text, 2.0);
     Frame::NONE.fill(t.raised).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(6)).inner_margin(Margin::symmetric(10, 4)).show(
         ui,
         |ui| {
@@ -549,11 +565,11 @@ fn pipe(ui: &mut egui::Ui, state: &mut UiState) {
     ui.label(kit::text(how, font::caption_regular(), t.faint));
 }
 
-fn destination_card(ui: &mut egui::Ui, state: &mut UiState) {
+fn destination_card(ui: &mut egui::Ui, state: &mut UiState, min_height: f32) {
     let t = TOKENS;
     kit::card().inner_margin(Margin::same(20)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.set_min_height(CARD_HEIGHT);
+        ui.set_min_height(min_height);
         ui.spacing_mut().item_spacing.y = 10.0;
         numbered(ui, 2, "To");
         let Some(app) = to(state) else { return };

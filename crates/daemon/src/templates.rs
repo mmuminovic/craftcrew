@@ -7,8 +7,10 @@ use craftcrew_proto::ipc::TemplateInfo;
 
 use crate::Daemon;
 
-fn info(t: Template, body: bool) -> TemplateInfo {
+/// `maker`: who makes pictures on this computer now ([`crate::generate::maker`]).
+fn info(t: Template, body: bool, maker: Option<craftcrew_proto::AgentKind>) -> TemplateInfo {
     TemplateInfo {
+        generator_note: t.generator.then(|| templates::generator_note(maker)),
         fields: t.fields(),
         body: body.then(|| t.body.clone()),
         id: t.id,
@@ -26,12 +28,13 @@ fn info(t: Template, body: bool) -> TemplateInfo {
 /// (without their briefs).
 pub fn list(d: &Daemon) -> Vec<TemplateInfo> {
     let (all, _) = templates::load(&d.paths.dir(Dir::Templates));
-    all.into_iter().map(|t| info(t, false)).collect()
+    let maker = crate::generate::maker(d);
+    all.into_iter().map(|t| info(t, false, maker)).collect()
 }
 
 /// `templates.get`: one template with its brief.
 pub fn get(d: &Daemon, id: &str) -> Result<TemplateInfo, String> {
-    find(d, id).map(|t| info(t, true))
+    find(d, id).map(|t| info(t, true, crate::generate::maker(d)))
 }
 
 /// The template `id`, or what there is.
@@ -67,7 +70,10 @@ pub(crate) fn note_of(d: &Daemon, task: &craftcrew_core::repo::Task, who: craftc
                 && !crate::phases::part_of(o).is_some_and(|p| p.kind == craftcrew_proto::ipc::PhasePartKind::Plan)
         })
     });
-    Some(craftcrew_core::templates::note(&t, who, !earlier))
+    // Only a brief with prompts for an AI tool is told what is made here: nothing is asked of
+    // the CLIs for the others.
+    let making = if t.generator { crate::generate::making(d, task) } else { craftcrew_core::templates::Making::default() };
+    Some(craftcrew_core::templates::note(&t, who, !earlier, making))
 }
 
 /// What a message sent with `t` says may not be what was meant: a skill the template names that
@@ -81,23 +87,24 @@ pub fn warnings(d: &Daemon, t: &Template) -> Vec<String> {
         .collect()
 }
 
-/// `given` with the skills of the template `task` was sent with: the template's skills are the
-/// message's, whatever the session chose and whatever is turned off by default, and only for the
-/// tasks of that message (the session's own choice stays as it is).
-pub(crate) fn with_skills(
-    d: &Daemon,
-    task: &craftcrew_core::repo::Task,
-    all: &[craftcrew_core::skills::Skill],
-    mut given: Vec<craftcrew_core::skills::Skill>,
-) -> Vec<craftcrew_core::skills::Skill> {
-    let Some(t) = of_task(d, task) else { return given };
-    for name in &t.skills {
-        if !given.iter().any(|s| &s.name == name)
-            && let Some(skill) = all.iter().find(|s| &s.name == name)
-        {
-            log::info!("task {}: skill {name} added for the template {}", task.id, t.id);
-            given.push(skill.clone());
-        }
+/// The skills the template `task` was sent with names: they are the message's, whatever the
+/// session chose and whatever is turned off by default, and only for the tasks of that message
+/// (the session's own choice stays as it is). None without a template.
+pub(crate) fn skills_of(d: &Daemon, task: &craftcrew_core::repo::Task) -> Vec<String> {
+    if let Some(t) = of_task(d, task) {
+        return t.skills;
     }
-    given
+    // A crew's answer goes on in its coordinator's conversation and has no template of its own:
+    // it keeps the skills the coordinator planned with.
+    if task.crew_role.as_deref() != Some(crate::crew::MERGE) {
+        return Vec::new();
+    }
+    let (Some(session), mine) = (task.crew_session.as_deref(), crate::sessions::message_key_of(task)) else { return Vec::new() };
+    let tasks = d.db.with(|c| craftcrew_core::repo::session_tasks(c, session)).unwrap_or_default();
+    tasks
+        .iter()
+        .filter(|o| o.template.is_some() && crate::sessions::message_key_of(o) == mine)
+        .find_map(|o| of_task(d, o))
+        .map(|t| t.skills)
+        .unwrap_or_default()
 }

@@ -3,15 +3,16 @@
 //!
 //! - [`Server`] answers `initialize`, `ping`, `tools/list` and `tools/call` (and the
 //!   notifications) for a [`Tools`] implementation; one JSON message per line, no panics on any
-//!   input.
+//!   input. Each `tools/call` runs on its own thread: a tool that waits does not stop `ping`,
+//!   can be cancelled (`notifications/cancelled`) and reports progress to a request with a token.
 //! - [`StdioClient`] starts an MCP server as a process and talks to it; [`McpProcess`] keeps one
 //!   running across calls and starts it again after a crash (the official `<app>-cli mcp`).
 
 mod client;
 mod server;
 
-pub use client::{McpError, McpProcess, ServerSpec, StdioClient};
+pub use client::{CallOptions, McpError, McpProcess, Progress, ServerSpec, StdioClient};
 pub use server::{
-    INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, MODERN_VERSION, PARSE_ERROR, PROTOCOL_VERSION, SUPPORTED_VERSIONS, Server,
-    ToolResult, Tools,
+    Call, CallError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, MAX_LINE, METHOD_NOT_FOUND, MODERN_VERSION, PARSE_ERROR, PROGRESS_EVERY,
+    PROTOCOL_VERSION, SUPPORTED_VERSIONS, Server, ToolResult, Tools,
 };

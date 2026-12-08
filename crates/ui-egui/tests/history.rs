@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server};
 use craftcrew_proto::ipc::PROTOCOL_VERSION;
@@ -17,6 +17,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1500.0, 1400.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -25,19 +28,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[derive(Clone, Default)]
@@ -63,7 +53,8 @@ impl Handler for FakeDaemon {
                         json!({"id": format!("t{n:05}"), "kind": "agent", "state": if n == 1 { "failed" } else { "done" },
                             "apps": ["vectorcraft"], "agent": if n.is_multiple_of(2) { "claude" } else { "codex" },
                             "permission": if n == 2 { "dangerous" } else { "standard" }, "title": format!("Task number {n}"),
-                            "created_at": 0, "started_at": 0, "finished_at": 65_000,
+                            // The first row has a moment (2026-10-12 18:34 UTC); the rest only the daemon's text.
+                            "created_at": if n == 0 { 1_791_830_051_000_i64 } else { 0 }, "started_at": 0, "finished_at": 65_000,
                             "usage": if n == 0 { json!({"input_tokens": 12_400, "output_tokens": 830, "turns": 3}) } else { json!(null) },
                             "when": "12.10. 20:34"})
                     })
@@ -101,6 +92,18 @@ fn the_history_its_numbers_filters_and_pages() {
     h.get_by_label("VectorCraft 9 · PhotoCraft 4");
     h.get_by_label("92 %");
     h.get_by_label("2×");
+
+    // When: the computer's own time, written as in the rest of the window (18:34 UTC is 20:34
+    // two hours east, and the next day nine hours east); a row without a moment keeps the
+    // daemon's text.
+    h.state_mut().state.clock = craftcrew_ui_egui::clock::Clock::fixed(2);
+    h.run_steps(2);
+    h.get_by_label("12 Oct 20:34");
+    assert!(h.query_all_by_label("12.10. 20:34").count() >= 20);
+    h.state_mut().state.clock = craftcrew_ui_egui::clock::Clock::fixed(9);
+    h.run_steps(2);
+    h.get_by_label("13 Oct 03:34");
+    assert!(h.query_by_label("12 Oct 20:34").is_none());
 
     // The table: duration, turns and tokens as reported; a dangerous row's badge; no money.
     h.get_by_label("Task number 0");

@@ -2,11 +2,11 @@
 name: Web shop product launch campaign
 category: Full campaigns
 description: A launch campaign for a physical product sold online, planned first and made phase by phase with a review after each: strategy and ad economics, shop photo set, 15/30 s ad, creator brief, statics, carousel, variants, handoff pack. Lifestyle scenes are prompts for the user's own AI image tool.
-skills: marketing-strategy, campaign-plan, brand-kit, product-photo, product-scenes, ad-creative, promo-video, music-for-video, ugc-video, graphic-design, carousel, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, product-photo, product-scenes, ad-creative, promo-video, music-for-video, ugc-video, graphic-design, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 generator: true
 ---
-Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the web shop at `{{URL}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a matched shop photo set, a 15/30 s ad, a creator brief, statics and a carousel, all built from the real product photos. Use marketing-strategy and campaign-plan for the plan and the economics; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the shop set; product-scenes for the lifestyle scene prompts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the ad; ugc-video for the creator brief and edit; graphic-design and carousel for the statics; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the web shop at `{{URL}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a matched shop photo set, a 15/30 s ad, a creator brief, statics and a carousel, all built from the real product photos. Use marketing-strategy and campaign-plan for the plan and the economics; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the shop set; product-scenes for the lifestyle scene prompts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the ad; ugc-video for the creator brief and edit; graphic-design and carousel for the statics; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
@@ -47,7 +47,7 @@ Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the 
 9. Four statics in 1080×1080, 1080×1350 and 1080×1920, a carousel at 1080×1350 with its caption, the variants and `variants.csv`.
 10. `review-<file>.md` per final and `review.md` with the results of **Checks**.
 11. The pack: `deliverables/<channel>/`, `source/`, `contact-sheet.pdf`, `README.md`.
-12. `handoff.md` — what only the user does: generate each scene from `prompts.md` in their own AI image tool and put the takes in `takes/<scene>/` (the label and logo are then composited from the packshot in a later job, never generated); brief and film the creator; the publishing schedule; set up the tracking; read the numbers and when to send them back.
+12. `handoff.md` — what only the user does: generate each scene from `prompts.md` in their own AI image tool and put the takes in `assets/takes/<scene>/` (the label and logo are then composited from the packshot in a later job, never generated); brief and film the creator; the publishing schedule; set up the tracking; read the numbers and when to send them back.
 
 ## Phases
 
@@ -96,5 +96,6 @@ With no fact in `proof.txt` the proof section goes to the product. The price sta
 - Every vertical file overlaid with the safe zones from social-formats.
 - The app's missing-fonts check on every project: no fallback font.
 - Every on-screen fact found on the proof sheet; every link has a row in the UTM table.
-- Every prompt in `prompts.md` names the packshot as its reference and appears in `handoff.md` with its `takes/` folder.
+- Every prompt in `prompts.md` names the packshot as its reference and appears in `handoff.md` with its `assets/takes/` folder.
 - Every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

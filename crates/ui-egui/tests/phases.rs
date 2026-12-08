@@ -10,7 +10,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server};
 use craftcrew_proto::ipc::PROTOCOL_VERSION;
@@ -24,6 +24,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 1000.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -32,19 +35,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.prompt);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 const PLAN: &str = "I would do it in two phases.\n\n```craftcrew-plan\n{\"brief\": \"A fox logo and a poster\", \"phases\": [\
@@ -403,8 +393,8 @@ fn a_phase_card_waits_for_its_decision_and_send_improves_it() {
     // The preview enlarges on a click.
     h.get_by_role_and_label(Role::Button, "frame.png").click();
     h.run_steps(2);
-    assert_eq!(h.state().state.zoom.as_deref(), Some("/tmp/none/sessions/s1/work/previews/phase-01/frame.png"));
-    h.state_mut().state.zoom = None;
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some("/tmp/none/sessions/s1/work/previews/phase-01/frame.png"));
+    h.state_mut().state.viewer = None;
     h.run_steps(2);
     // Send is a plain message (talk about the phase), never a decision: Improve is on the card.
     assert!(h.query_by_role_and_label(Role::Button, "Improve phase 1").is_none());

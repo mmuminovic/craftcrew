@@ -43,7 +43,7 @@ Make a 20 s AI commercial for `{{BRAND}}`, a `{{PRODUCT}}` service in `{{SERVICE
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with every real file chosen and its consent, `storyboard.md` and `vo-script.md`; without a consented before and after pair from the same angle the signature becomes after photos with the work clip; without any consented real result the phase stops there and lists what is needed; review: the concept, the board, every line and the result label.
-2. **Opening prompts** — the key-frame prompts for shots 1 and 2 (a situation, never a result), the motion prompts for both, and `handoff.md` with the takes and their names (`takes/stills/shot0N_a.png`, `takes/clips/shot0N_a.mp4`, …); review: the prompts, then the user generates the stills and the clips.
+2. **Opening prompts** — the key-frame prompts for shots 1 and 2 (a situation, never a result), the motion prompts for both, and `handoff.md` with the takes and their names (`assets/takes/stills/shot0N_a.png`, `assets/takes/clips/shot0N_a.mp4`, …); review: the prompts, then the user generates the stills and the clips.
 3. **Edit preview** — the chosen takes with the rejected ones and why, the generated shots graded to the real after photo, the real photos moved in EffectCraft, the before-and-after wipe, the lines recorded with `narrate` and measured, the 20 s assembled in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_20s_preview_540x960.mp4`; review: the preview and the wipe frame by frame.
 4. **Finals** — the score in SoundCraft ducked under the voice, captions from the `.srt`, both formats composed and exported, posters, projects, `review.md`, `handoff.md` with the AI-content label; review: the posters, the end card at phone size and `review.md`.
 
@@ -114,4 +114,5 @@ Close-up: <the mishap> just happening in an ordinary home, daylight from <side>,
 - The phone number on screen for 2.5 s and legible in a frame rendered 360 px wide; it matches `facts.md`.
 - Every narration clip's measured length inside its window.
 - Exported length measured: 20.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, G/R per shot, consent per real file, the AI-content label for shots 1 and 2.

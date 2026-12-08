@@ -71,6 +71,7 @@ fn hello_status_and_permissions() {
     assert_eq!(
         status.methods,
         [
+            "agents.capabilities",
             "agents.install",
             "agents.limits",
             "agents.models",
@@ -94,16 +95,28 @@ fn hello_status_and_permissions() {
             "apps.stop",
             "apps.stop_started",
             "audit.list",
+            "audit.verify",
             "config.all",
             "config.get",
             "config.path",
             "config.set",
             "config.unset",
+            "deps.check",
+            "deps.install",
+            "deps.list",
+            "deps.prepare",
             "doctor",
             "exchange.clean",
             "hello",
+            "history.prune",
             "hub.call",
             "hub.list",
+            "images.batch",
+            "media.info",
+            "media.play",
+            "media.playing",
+            "media.poster",
+            "media.stop",
             "permissions.resolve",
             "phases.cancel",
             "phases.decide",
@@ -124,14 +137,21 @@ fn hello_status_and_permissions() {
             "sessions.create",
             "sessions.delete",
             "sessions.get",
+            "sessions.handoff",
             "sessions.list",
             "sessions.rename",
+            "sessions.results",
             "sessions.send",
             "sessions.set_mode",
             "sessions.set_narrator",
             "sessions.set_skills",
             "shutdown",
+            "skills.check",
+            "skills.discover",
+            "skills.import",
             "skills.list",
+            "skills.preview",
+            "skills.problems",
             "status",
             "tasks.cancel",
             "tasks.cancel_all",
@@ -172,7 +192,11 @@ fn hello_status_and_permissions() {
 
     let e = c.request("nope", Value::Null).unwrap_err();
     assert_eq!(e.to_string(), "unknown method \"nope\"");
-    let e = c.request("hello", json!({"protocol": 99, "client": "future"})).unwrap_err();
+    // `hello` is never refused over the version: the reply says which one the daemon speaks.
+    let future = Client::connect(&d.paths.socket()).unwrap();
+    let said = future.request("hello", json!({"protocol": 99, "client": "future"})).unwrap();
+    assert_eq!(said["protocol"], PROTOCOL_VERSION);
+    let e = future.request("config.get", json!({"key": "default_agent"})).unwrap_err();
     assert!(e.to_string().contains("speaks protocol 99"), "{e}");
     let e = c.request("config.get", json!({})).unwrap_err();
     assert!(e.to_string().starts_with("invalid params for config.get"), "{e}");
@@ -315,6 +339,7 @@ fn pushes_reach_subscribed_clients() {
             control_port: None,
             channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,
@@ -381,4 +406,230 @@ fn apps_list_scans_and_records_the_installed_apps() {
     let all: Vec<AppStatus> = c.call("apps.list", &json!({})).unwrap();
     assert!(!all[0].installed);
     assert!(db.with(list_apps).unwrap().is_empty(), "an app that is gone leaves the table");
+}
+
+/// `hello` says which build runs and what it answers, so a client can tell its own build from
+/// another and look for a method before calling it.
+#[test]
+fn hello_names_the_build_and_the_methods() {
+    let mut d = Running::start();
+    let c = d.client();
+    let hello = c.hello("test").unwrap();
+    assert_eq!(hello.build, craftcrew_daemon::build_id());
+    let (version, hash) = hello.build.split_once('+').unwrap();
+    assert_eq!(version, craftcrew_daemon::VERSION);
+    assert!(hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()), "{}", hello.build);
+    let status: DaemonStatus = c.call("status", &json!({})).unwrap();
+    assert_eq!(hello.methods, status.methods);
+    assert_eq!(status.build, hello.build);
+    assert!(hello.has_method("shutdown") && hello.has_method("tasks.list") && !hello.has_method("no.such"));
+    d.stop().unwrap();
+}
+
+/// A client of another protocol version gets a protocol error at once (not a timeout), is
+/// answered only `status` and `shutdown`, and can stop the daemon.
+#[test]
+fn a_client_of_another_protocol_version_can_see_and_stop_the_daemon() {
+    let mut d = Running::start();
+    let c = Client::connect(&d.paths.socket()).unwrap().with_timeout(Duration::from_secs(20));
+    let started = Instant::now();
+    let e = c.hello_as("craftcrew 99.0.0", PROTOCOL_VERSION + 1).unwrap_err();
+    assert!(matches!(e, craftcrew_ipc::IpcError::Protocol { daemon, client } if daemon == PROTOCOL_VERSION && client == PROTOCOL_VERSION + 1), "{e}");
+    assert!(started.elapsed() < Duration::from_secs(5), "an answer, not a timeout");
+    assert!(e.to_string().contains("craftcrew daemon --stop"), "{e}");
+
+    // Everything else could mean something different to it: refused, with what to do.
+    let e = c.request("config.get", json!({"key": "default_permission"})).unwrap_err().to_string();
+    assert!(e.contains(&format!("speaks protocol {}", PROTOCOL_VERSION + 1)) && e.contains("only `status` and `shutdown`"), "{e}");
+    let e = c.request("config.set", json!({"key": "default_permission", "value": "dangerous"})).unwrap_err().to_string();
+    assert!(e.contains("different versions"), "{e}");
+
+    // Another connection, of this version, is not touched by it.
+    assert!(d.client().request("config.get", json!({"key": "default_permission"})).is_ok());
+
+    let status = c.request("status", Value::Null).unwrap();
+    assert_eq!((status["pid"].as_u64(), status["protocol"].as_u64()), (Some(u64::from(std::process::id())), Some(u64::from(PROTOCOL_VERSION))));
+    assert_eq!(c.request("shutdown", Value::Null).unwrap(), json!({"stopping": true}));
+    d.thread.take().unwrap().join().unwrap().unwrap();
+    assert!(!d.paths.socket().exists(), "the daemon stopped");
+    // As above: a child another test thread starts at this moment can hold the lock for an instant.
+    let start = Instant::now();
+    while lock_state(&d.paths) != LockState::Free {
+        assert!(start.elapsed() < Duration::from_secs(2), "lock still held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A request longer than a line may be is answered with an error that names the limit; the
+/// connection and the daemon go on.
+#[test]
+fn an_overlong_request_gets_an_error() {
+    use std::io::{BufRead, BufReader, Write};
+    let mut d = Running::start();
+    let mut raw = std::os::unix::net::UnixStream::connect(d.paths.socket()).unwrap();
+    let mut lines = BufReader::new(raw.try_clone().unwrap());
+    raw.write_all(b"{\"id\":1,\"method\":\"hello\",\"params\":{\"protocol\":1,\"client\":\"raw\"}}\n").unwrap();
+    lines.read_line(&mut String::new()).unwrap();
+    let mut big = br#"{"id":5,"method":"config.set","params":{"key":"default_agent","value":""#.to_vec();
+    big.extend(std::iter::repeat_n(b'a', (32 << 20) + 16));
+    big.extend_from_slice(b"\"}}\n");
+    raw.write_all(&big).unwrap();
+    let mut line = String::new();
+    lines.read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(answer["id"], 5);
+    assert!(answer["error"]["message"].as_str().unwrap().contains("the request is longer than 32 MiB"), "{answer}");
+
+    raw.write_all(b"{\"id\":6,\"method\":\"status\"}\n").unwrap();
+    line.clear();
+    lines.read_line(&mut line).unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!((answer["id"].as_u64(), answer["result"]["pid"].as_u64()), (Some(6), Some(u64::from(std::process::id()))));
+    d.stop().unwrap();
+}
+
+/// One line to the daemon and its answer, as a program that writes to the socket by hand.
+fn raw_ask(raw: &mut std::os::unix::net::UnixStream, line: &str) -> Value {
+    use std::io::{BufRead, BufReader, Write};
+    raw.write_all(format!("{line}\n").as_bytes()).unwrap();
+    let mut answer = String::new();
+    BufReader::new(raw.try_clone().unwrap()).read_line(&mut answer).unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+fn audit_rows(c: &Client, action: &str) -> Vec<Value> {
+    let mut rows: Vec<Value> = c.call("audit.list", &json!({"action": action})).unwrap();
+    rows.reverse();
+    rows
+}
+
+/// A connection that has not said `hello` changes nothing: `config.set` is an error. Once it
+/// has, a changed permission setting is in the audit with the name the connection gave.
+#[test]
+fn nothing_before_hello_and_a_permission_setting_is_audited_with_who_changed_it() {
+    let mut d = Running::start();
+    let mut raw = std::os::unix::net::UnixStream::connect(d.paths.socket()).unwrap();
+    let set = r#"{"id":2,"method":"config.set","params":{"key":"default_permission","value":"dangerous"}}"#;
+    let refused = raw_ask(&mut raw, set);
+    assert_eq!(refused["id"], 2);
+    assert!(refused["error"]["message"].as_str().unwrap().starts_with("say `hello` first"), "{refused}");
+    for method in ["approvals.decide", "config.unset", "status", "shutdown", "tasks.list"] {
+        let refused =
+            raw_ask(&mut raw, &format!(r#"{{"id":3,"method":"{method}","params":{{"key":"default_permission","id":1,"decision":"approved"}}}}"#));
+        assert!(refused["error"]["message"].as_str().unwrap().starts_with("say `hello` first"), "{method}: {refused}");
+    }
+    let c = d.client();
+    assert_eq!(c.request("config.get", json!({"key": "default_permission"})).unwrap()["value"], "standard", "nothing was changed");
+    assert_eq!(audit_rows(&c, "permission_setting"), Vec::<Value>::new());
+    // A `hello` without a name is not one.
+    assert!(raw_ask(&mut raw, r#"{"id":4,"method":"hello","params":{"protocol":1,"client":"  "}}"#)["error"].is_object());
+    assert!(raw_ask(&mut raw, set)["error"].is_object());
+
+    // Introduced, the same line is a change, and the audit says whose.
+    assert_eq!(
+        raw_ask(&mut raw, r#"{"id":5,"method":"hello","params":{"protocol":1,"client":"script 2.0"}}"#)["result"]["protocol"],
+        PROTOCOL_VERSION
+    );
+    assert_eq!(raw_ask(&mut raw, set)["result"]["value"], "dangerous");
+    c.request("config.set", json!({"key": "apps.photocraft.default_permission", "value": "read"})).unwrap();
+    c.request("config.set", json!({"key": "confirm_dangerous", "value": "false"})).unwrap();
+    c.request("config.unset", json!({"key": "apps.photocraft.default_permission"})).unwrap();
+    // Set to what it already is, or another kind of setting: no row.
+    c.request("config.set", json!({"key": "default_permission", "value": "dangerous"})).unwrap();
+    c.request("config.set", json!({"key": "approval_timeout_s", "value": "30"})).unwrap();
+    let rows: Vec<Value> = audit_rows(&c, "permission_setting").into_iter().map(|r| r["details"].clone()).collect();
+    assert_eq!(
+        rows,
+        [
+            json!({"key": "default_permission", "from": "standard", "to": "dangerous", "by": "script"}),
+            json!({"key": "apps.photocraft.default_permission", "from": null, "to": "read", "by": "test"}),
+            json!({"key": "confirm_dangerous", "from": "true", "to": "false", "by": "test"}),
+            json!({"key": "apps.photocraft.default_permission", "from": "read", "to": null, "by": "test"}),
+        ]
+    );
+    let check: craftcrew_proto::audit::AuditVerify = c.call("audit.verify", &Value::Null).unwrap();
+    assert_eq!((check.rows, check.chained, check.broken), (4, 4, None));
+    d.stop().unwrap();
+}
+
+/// `craftcrew` started by a task's agent says whose it is. For a task that is not in Dangerous
+/// mode it decides no approval, reviews no command, changes no setting and asks for no
+/// Dangerous mode; for a task in Dangerous mode it may, and the audit names the task.
+#[test]
+fn a_task_s_own_client_gives_itself_nothing_unless_the_task_is_dangerous() {
+    let mut d = Running::start();
+    let user = d.client();
+    // Two ended tasks (nothing runs them) and a request waiting for each.
+    let db = craftcrew_core::db::Db::open(d.paths.home().join("craftcrew.db")).unwrap();
+    db.with(|c| {
+        for (id, mode) in [("std001", "standard"), ("dng001", "dangerous")] {
+            c.execute(
+                "INSERT INTO tasks (id, kind, apps_json, permission, prompt, state, created_at) VALUES (?1, 'agent', '[\"photocraft\"]', ?2, 'p', 'done', 1)",
+                (id, mode),
+            )?;
+            c.execute("INSERT INTO approvals (task_id, app, action, params_json, created_at) VALUES (?1, 'photocraft', 'file.close', '{}', 1)", (id,))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let of_task = |task: &str| {
+        let c = Client::connect(&d.paths.socket()).unwrap();
+        let hello = craftcrew_proto::ipc::Hello { protocol: PROTOCOL_VERSION, client: "craftcrew 0.9.0".into(), task: Some(task.into()) };
+        c.call::<_, Value>("hello", &hello).unwrap();
+        c
+    };
+
+    let agent = of_task("std001");
+    let refused = |method: &str, params: Value, what: &str| {
+        let e = agent.request(method, params).unwrap_err().to_string();
+        assert!(
+            e.starts_with(&format!(
+                "this was started by the agent of task std001, which runs in Standard mode: an agent does not {what} for itself."
+            )),
+            "{method}: {e}"
+        );
+        e
+    };
+    let e = refused("approvals.decide", json!({"id": 1, "decision": "approved"}), "decide an approval");
+    assert!(e.contains("The user decides, in the window or with `craftcrew approve`."), "{e}");
+    refused("approvals.decide", json!({"id": 2, "decision": "approved"}), "decide an approval");
+    refused("config.set", json!({"key": "default_permission", "value": "dangerous"}), "change CraftCrew's settings");
+    refused("config.set", json!({"key": "approval_timeout_s", "value": "1"}), "change CraftCrew's settings");
+    refused("config.unset", json!({"key": "default_permission"}), "change CraftCrew's settings");
+    refused("app.review", json!({"app": "photocraft", "command": "file.close", "verdict": "edit"}), "review an app's commands");
+    refused("permissions.resolve", json!({"apps": ["photocraft"]}), "ask which mode other work would get");
+    // New work in the mode that asks nothing, by any method that takes one.
+    refused("tasks.enqueue", json!({"prompt": "x", "apps": ["photocraft"], "permission": "dangerous"}), "ask for Dangerous mode");
+    refused("recipes.run", json!({"recipe": "poster", "permission": "dangerous"}), "ask for Dangerous mode");
+    refused("sessions.send", json!({"id": "s1", "prompt": "x", "permission": "dangerous"}), "ask for Dangerous mode");
+    // Reading is not refused, and nothing above happened.
+    assert_eq!(agent.request("config.get", json!({"key": "default_permission"})).unwrap()["value"], "standard");
+    let waiting: Vec<Value> = agent.call("approvals.list", &json!({})).unwrap();
+    assert_eq!(waiting.len(), 2, "{waiting:?}");
+    assert_eq!(audit_rows(&user, "approval").len() + audit_rows(&user, "permission_setting").len(), 0);
+
+    // A task nobody knows is not Dangerous either.
+    let e = of_task("gone00").request("approvals.decide", json!({"id": 1, "decision": "approved"})).unwrap_err().to_string();
+    assert!(e.contains("started under task gone00 (CRAFTCREW_TASK in the environment), which the daemon does not know"), "{e}");
+
+    // In Dangerous mode nothing is locked: the same client decides and sets, and the audit says whose it was.
+    let dangerous = of_task("dng001");
+    assert_eq!(dangerous.request("approvals.decide", json!({"id": 1, "decision": "denied"})).unwrap()["decision"], "denied");
+    assert_eq!(dangerous.request("config.set", json!({"key": "default_permission", "value": "dangerous"})).unwrap()["value"], "dangerous");
+    assert_eq!(dangerous.request("permissions.resolve", json!({"explicit": "dangerous"})).unwrap()["mode"], "dangerous");
+    let decided = &audit_rows(&user, "approval")[0];
+    assert_eq!((decided["task_id"].as_str(), decided["details"]["decision"].as_str()), (Some("std001"), Some("denied")));
+    assert_eq!((decided["details"]["by"].as_str(), decided["details"]["by_task"].as_str()), (Some("craftcrew"), Some("dng001")));
+    assert_eq!(
+        audit_rows(&user, "permission_setting")[0]["details"],
+        json!({"key": "default_permission", "from": "standard", "to": "dangerous", "by": "craftcrew", "by_task": "dng001"})
+    );
+
+    // The user's own client (no task) decides as before, under its name.
+    assert_eq!(user.request("approvals.decide", json!({"id": 2, "decision": "approved", "always_command": true})).unwrap()["decision"], "approved");
+    let last = audit_rows(&user, "approval").pop().unwrap();
+    assert_eq!(last["details"]["by"], "test");
+    assert_eq!(last["details"]["always_command"], true);
+    assert_eq!(last["details"].get("by_task"), None);
+    d.stop().unwrap();
 }

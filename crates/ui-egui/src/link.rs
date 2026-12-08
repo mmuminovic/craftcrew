@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 use craftcrew_ipc::{Client, IpcError};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{ApprovalInfo, HelloReply, TaskEvent, TaskInfo, TaskSummary};
+use craftcrew_proto::results::SessionResults;
 use serde_json::{Value, json};
 
+use crate::files::{self, Listing};
 use crate::state::{AppOp, Defaults, LinkEvent};
 use crate::task_detail::TaskDetail;
 
@@ -48,10 +50,21 @@ pub struct LinkConfig {
 
 type SharedClient = Arc<Mutex<Option<Arc<Client>>>>;
 
+/// One save of the Settings screen, waiting for its turn (see [`DaemonLink::save`]).
+struct Save {
+    client: Arc<Client>,
+    key: String,
+    method: String,
+    params: Value,
+    done: fn(&Value) -> String,
+}
+
 /// The window's end of the link.
 pub struct DaemonLink {
     events: Receiver<LinkEvent>,
     sender: Sender<LinkEvent>,
+    /// The saves, in the order the window made them: one thread sends them one after the other.
+    saves: Sender<Save>,
     client: SharedClient,
     ctx: egui::Context,
     socket: PathBuf,
@@ -70,7 +83,11 @@ impl DaemonLink {
         if let Err(e) = spawned {
             let _ = tx.send(LinkEvent::Unavailable(format!("cannot start the thread for the daemon link: {e}")));
         }
-        Self { events: rx, sender: tx, client, ctx, socket, name }
+        let (saves, waiting) = channel();
+        let (save_tx, save_ctx) = (tx.clone(), ctx.clone());
+        // Without this thread every save answers "cannot be sent" (the receiver is gone).
+        let _ = std::thread::Builder::new().name("craftcrew-daemon-saves".into()).spawn(move || run_saves(&waiting, &save_tx, &save_ctx));
+        Self { events: rx, sender: tx, saves, client, ctx, socket, name }
     }
 
     /// Everything the daemon said since the last frame.
@@ -120,6 +137,25 @@ impl DaemonLink {
         });
     }
 
+    /// `method` on a connection of its own that waits up to `timeout` for the answer (an install
+    /// that takes long); `done` as for [`Self::call`]. What is pushed meanwhile comes over the
+    /// link's own connection.
+    pub fn call_patiently(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        done: impl FnOnce(Result<Value, String>) -> Option<LinkEvent> + Send + 'static,
+    ) {
+        let (socket, name, tx, ctx, method) = (self.socket.clone(), self.name.clone(), self.sender.clone(), self.ctx.clone(), method.to_owned());
+        std::thread::spawn(move || {
+            let answer = open(&socket, &name, timeout).and_then(|c| c.call::<_, Value>(&method, &params)).map_err(|e| e.to_string());
+            if let Some(event) = done(answer) {
+                send(&tx, &ctx, event);
+            }
+        });
+    }
+
     /// Load task `id` in full (its info, every event, the approvals still waiting):
     /// [`LinkEvent::TaskLoaded`], or [`LinkEvent::TaskError`].
     pub fn load_task(&self, id: &str) {
@@ -134,13 +170,47 @@ impl DaemonLink {
                 let info: TaskInfo = client.call("tasks.get", &json!({"id": id}))?;
                 let events: Vec<TaskEvent> = client.call("tasks.events", &json!({"id": id}))?;
                 let approvals: Vec<ApprovalInfo> = client.call("approvals.list", &json!({"task_id": id}))?;
-                Ok(TaskDetail::new(info, events.into_iter().map(|e| e.event).collect(), approvals))
+                // The folder is read here, on this thread, with the task.
+                let found = task_files(Some(&client), &id, info.summary.session.as_deref(), &info.workdir);
+                let mut detail = TaskDetail::new(info, events.into_iter().map(|e| e.event).collect(), approvals);
+                detail.scanned(found);
+                detail.stale = false;
+                Ok(detail)
             })();
             let event = match loaded {
                 Ok(detail) => LinkEvent::TaskLoaded(Box::new(detail)),
                 Err(e) => LinkEvent::TaskError { task_id: id, error: e.to_string() },
             };
             send(&tx, &ctx, event);
+        });
+    }
+
+    /// What task `id` made, or what is in its folder `workdir` (read on a thread of its own):
+    /// [`LinkEvent::TaskFiles`]. `session`: the session it is a message of, whose manifests say
+    /// what it made.
+    pub fn scan_task(&self, id: &str, session: Option<&str>, workdir: &str) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+        let (id, session, workdir) = (id.to_owned(), session.map(str::to_owned), workdir.to_owned());
+        std::thread::spawn(move || {
+            let found = task_files(client.as_deref(), &id, session.as_deref(), &workdir);
+            send(&tx, &ctx, LinkEvent::TaskFiles { task_id: id, found });
+        });
+    }
+
+    /// What the messages of `session` made (`sessions.results`; none from a daemon without it)
+    /// and what else is in its folder `workdir`, read on a thread of its own:
+    /// [`LinkEvent::SessionFiles`].
+    pub fn scan_session(&self, session: &str, workdir: &str) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx, session, workdir) = (self.sender.clone(), self.ctx.clone(), session.to_owned(), workdir.to_owned());
+        std::thread::spawn(move || {
+            let manifests = client
+                .and_then(|c| c.call::<_, SessionResults>("sessions.results", &json!({"id": session})).ok())
+                .map(|r| r.manifests)
+                .unwrap_or_default();
+            let listing = Listing::new(&workdir, &manifests, files::scan(std::path::Path::new(&workdir)));
+            send(&tx, &ctx, LinkEvent::SessionFiles { session, listing: Box::new(listing) });
         });
     }
 
@@ -166,19 +236,18 @@ impl DaemonLink {
     }
 
     /// Save something of the Settings screen: `method` with `params`; [`LinkEvent::Saved`] for
-    /// `key`, then the settings again.
+    /// `key`, then the settings again. Saves reach the daemon in the order they were made here,
+    /// one after the other: of two saves of one key the later one stays.
     pub fn save(&self, key: &str, method: &str, params: Value, done: fn(&Value) -> String) {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let (tx, ctx, key, method) = (self.sender.clone(), self.ctx.clone(), key.to_owned(), method.to_owned());
+        let (tx, ctx, key, method) = (&self.sender, &self.ctx, key.to_owned(), method.to_owned());
         let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::Saved { key, result: Err("the daemon is not connected".into()) });
+            send(tx, ctx, LinkEvent::Saved { key, result: Err("the daemon is not connected".into()) });
             return;
         };
-        std::thread::spawn(move || {
-            let result = client.request(&method, params).map(|v| done(&v)).map_err(|e| e.to_string());
-            send(&tx, &ctx, LinkEvent::Saved { key, result });
-            send(&tx, &ctx, settings_event(&client));
-        });
+        if let Err(unsent) = self.saves.send(Save { client, key, method, params, done }) {
+            send(tx, ctx, LinkEvent::Saved { key: unsent.0.key, result: Err("the save cannot be sent: its thread is not running".into()) });
+        }
     }
 
     /// `updates.list`, asking GitHub again with `refresh` (else as the cache and `check_every_hours`
@@ -261,6 +330,28 @@ impl DaemonLink {
                 send(&tx, &ctx, LinkEvent::Updates(updates));
             }
         });
+    }
+}
+
+/// The saves, one after the other in the order they were made, until the window is gone. The
+/// settings are read again once nothing more waits, so a save in between does not show old values.
+fn run_saves(waiting: &Receiver<Save>, tx: &Sender<LinkEvent>, ctx: &egui::Context) {
+    while let Ok(first) = waiting.recv() {
+        let mut next = Some(first);
+        let mut last_client = None;
+        while let Some(save) = next {
+            let result = save.client.request(&save.method, save.params).map(|v| (save.done)(&v)).map_err(|e| e.to_string());
+            if !send(tx, ctx, LinkEvent::Saved { key: save.key, result }) {
+                return;
+            }
+            last_client = Some(save.client);
+            next = waiting.try_recv().ok();
+        }
+        if let Some(client) = last_client
+            && !send(tx, ctx, settings_event(&client))
+        {
+            return;
+        }
     }
 }
 
@@ -422,6 +513,16 @@ fn find_shots(config: &LinkConfig, tasks: &[TaskSummary], tx: &Sender<LinkEvent>
     });
 }
 
+/// What task `id` made: its message's manifest when it is a session's (and the daemon keeps
+/// them), else its folder.
+fn task_files(client: Option<&Client>, id: &str, session: Option<&str>, workdir: &str) -> files::Scan {
+    let manifest = session
+        .zip(client)
+        .and_then(|(session, c)| c.call::<_, SessionResults>("sessions.results", &json!({"id": session, "message": id})).ok())
+        .and_then(|r| r.manifests.into_iter().next());
+    files::of_task(id, workdir, manifest.as_ref())
+}
+
 /// The last `NN-<app>.png` in `dir` (the names sort by their number).
 pub fn newest_shot(dir: &std::path::Path, app: CraftApp) -> Option<PathBuf> {
     let suffix = format!("-{}.png", app.as_str());
@@ -450,6 +551,8 @@ fn defaults(client: &Client) -> Defaults {
         session_mode: get("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
         auto_accept: get("sessions.auto_accept").and_then(|v| v.parse().ok()).unwrap_or(d.auto_accept),
         auto_next: get("sessions.auto_next").and_then(|v| v.parse().ok()).unwrap_or(d.auto_next),
+        generate_images: get("images.generate").and_then(|v| v.parse().ok()).unwrap_or(d.generate_images),
+        images_per_message: get("images.max_per_message").and_then(|v| v.parse().ok()).unwrap_or(d.images_per_message),
     }
 }
 

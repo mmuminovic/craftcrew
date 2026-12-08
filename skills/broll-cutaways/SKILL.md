@@ -1,6 +1,6 @@
 ---
 name: broll-cutaways
-description: Lay silent b-roll cutaways over a finished base video (a talking head, a UGC ad, a founder clip, a testimonial) in FilmCraft while its sound runs on underneath - the cutaways timed to the words from FilmCraft's transcript or the user's SRT, cut in on the thing being named and never mid-word, the hook and the claims kept on the face, the final length always exactly the base's - with b-roll from the user's footage, free stock or generated clips. Use it when the user asks to add b-roll, cutaways, product shots or overlay clips to a video that is already cut, e.g. "cut away to the product here", "add b-roll to my UGC ad". It never extends, re-cuts or re-voices the base.
+description: For adding b-roll, cutaways, product shots or overlay clips to a video that is already cut (talking head, UGC ad, testimonial) in FilmCraft - silent cutaways timed to the words from the transcript or SRT while the sound runs on. It never extends, re-cuts or re-voices the base.
 ---
 
 # B-roll cutaways
@@ -14,8 +14,9 @@ the voice goes silent under the b-roll.
 ## Before you start
 
 - **A finished, approved base.** The user has watched it and the cut is locked: b-roll is a polish
-  pass. No base yet: say so and stop (skills `promo-video`, `voice-over` make one); never shoot,
-  generate or re-cut the base here.
+  pass. No base yet: say so and stop (skills `promo-video`, `voice-over` make one; a raw
+  recording of someone talking is cut with `talking-head-edit` first); never shoot, generate or
+  re-cut the base here.
 - **Its words with timings:** FilmCraft's transcript of the base (step 2), or an `.srt` the user
   gives (or the voice-over's `.srt` from `narrate`). Every cutaway is placed from these timings,
   never by ear or by guess.
@@ -47,17 +48,24 @@ are examples; they change between versions), and run them with `app_execute`.
    (`timeline.place` with `matchSequence: true`, so the sequence takes its size and rate). `sequence.inspect`: write the
    base's exact length and frame rate into `cutaways.md`. Lock V1 and A1 (`timeline.setTrack`
    with `locked: true`) so nothing moves them.
-2. **The words and their times.** `transcript.generate` with `items` (the base) and `language`,
-   then `transcript.inspect`: the words with `start` and `end` in ticks (254 016 000 000 a
-   second; divide). `transcript.search` with `query` finds a word. If it reports no speech
-   model, `transcript.models` lists them; downloading one (`transcript.downloadModel`) may need
-   the user's approval, otherwise use an `.srt`. From an `.srt`: `captions.import` with `path`,
+2. **The words and their times.** The tool `transcribe` with the base's `path` (and `language`
+   when you know it) writes an `.srt`, a `.words.json` (every word with `start_ms` and
+   `end_ms`) and a `.txt` into the assets folder, with the speech model on this computer and
+   without an app. Give FilmCraft the same words: `transcript.set` with `item` (the base's id
+   in `project.inspect`) and `transcript` (the path of the `.words.json`; the hub sends the
+   words in FilmCraft's ticks), then `transcript.inspect` shows the words with `start` and
+   `end` in ticks (254 016 000 000 a second; divide) and `transcript.search` with `query`
+   finds a word. FilmCraft's own `transcript.generate` with `items` (the base) and `language`
+   does the same when `transcript.models` shows a speech model there. When `transcribe` says
+   the speech model is missing, tell the user what it says (they install it in Settings ›
+   Media tools): `transcript.downloadModel` is a download the user decides on too. From an `.srt` the user gave: `captions.import` with `path`,
    then `captions.list` for the timings (whole lines, not words: cut on line boundaries, or at a
    pause inside a line you can hear). Check a few times against the picture (`file.exportFrame`
    at a word's start).
 3. **The cut plan, `cutaways.md`, shown to the user before anything is placed.** One row per
    cutaway: number, start, end, length, **the words it covers, quoted from the transcript**, the
-   shot, the source (file, stock with license, a generated clip to make). A cutaway whose words
+   shot, the source (file, stock with license, a generated clip to make), and whether it is a
+   full-frame cutaway or a panel. A cutaway whose words
    you cannot quote is a guess: drop it. Rules in › Where to cut away.
 4. **Gather the b-roll** for every row (› Material) and check each clip is at least as long as
    its window from the in-point you want; a clip too short gets a shorter window or another clip,
@@ -74,17 +82,29 @@ are examples; they change between versions), and run them with `app_execute`.
 6. **Captions**, when the video gets them: `transcript.createCaptions` (or `captions.import` of
    the user's `.srt`), styled with `captions.setStyle` as the skill `promo-video` does (Build ›
    FilmCraft), the font from the skill `typography`. They run across the cutaways unchanged.
+   Page sizes, placement per format and side files: skill `captions`.
 7. **Check** (› Checklist), then a half-resolution preview: `file.exportMedia` with `path`,
-   `format: "h264"`, `scale: 0.5`, `wait: true` (and `burnCaptions: true` with captions), and a
+   `format: "h264"`, `scale: 0.5` (and `burnCaptions: true` with captions; CraftCrew follows the
+   export, and the answer comes when the file is complete), and a
    frame at the middle of every cutaway and of every return to the face (`file.exportFrame`).
    Offer two or three variations to react to (fewer cutaways, a different shot on one claim, a
    tighter run in the middle). Then the finals at full size, and save the project.
 
 ## Where to cut away
 
+- **Cutaway, panel or nothing: decide per line and write why.** A **full-frame cutaway** when
+  the frame is all speaker and the line names something to see (the product, a process, a
+  comparison, a number). A **panel** when the base already leaves room beside the speaker (a
+  picture-in-picture box, a split, an empty wall): the clip or graphic sits in that room, scaled
+  and placed with the motion effect, clear of the speaker at every moment, and may stay far
+  longer than a cutaway (15 s and more) because the face never leaves. **Nothing** when the
+  line is about the speaker (an opinion, a feeling, their own story) or another cutaway is too
+  close.
 - **On the noun being named.** The cutaway starts at the start of the word it shows ("the
   **serum**", "my **commute**"), or up to 3–4 frames before it so the picture leads the word; it
-  ends at a word's end or in a pause. **Never mid-word**: both cuts fall between words.
+  ends at a word's end or in a pause. **Never mid-word**: both cuts fall between words. A
+  graphic that has to build first (a chart's axes, a card) may lead by about six frames, so
+  that its key part lands on the word.
 - **It shows what is being said now.** The product named → the product; a problem described → the
   problem. A shot that illustrates nothing in the sentence is filler: leave the face on.
 - **The hook stays on the face.** The first sentence (at least the first 2–3 s), the face making
@@ -121,9 +141,14 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The hook, the claims and the last beat are on the face; the face returns between
       cutaways.
 - [ ] Lengths and count inside the range above, or the reason said.
-- [ ] Every cutaway fills the frame, matches the base's color, nothing stretched or looped.
+- [ ] Every full-frame cutaway fills the frame (a panel stays in its room, clear of the
+      speaker), matches the base's color, nothing stretched or looped.
 - [ ] People in cutaways are the base's person or nobody; stock has its license in `SOURCES.md`.
 - [ ] Captions (if any) above the cutaways, matching the words, in the planned font.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

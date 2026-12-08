@@ -115,6 +115,7 @@ impl Drop for Lab {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_update_and_roll_back() {
     let mut lab = Lab::new();
     lab.setup.keep_old_versions = 1;
@@ -169,6 +170,7 @@ fn install_update_and_roll_back() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn a_wrong_checksum_changes_nothing() {
     let lab = Lab::new();
     let app = CraftApp::LightCraft;
@@ -192,6 +194,7 @@ fn a_wrong_checksum_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn a_running_app_is_asked_to_quit_and_never_killed() {
     let lab = Lab::new();
     let app = CraftApp::VectorCraft;
@@ -233,6 +236,7 @@ fn a_running_app_is_asked_to_quit_and_never_killed() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_cli_takes_the_installed_versions_release() {
     let lab = Lab::new();
     let app = CraftApp::PhotoCraft;
@@ -252,6 +256,7 @@ fn install_cli_takes_the_installed_versions_release() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn no_rights_for_the_install_dir_is_said_plainly() {
     let lab = Lab::new();
     let app = CraftApp::DesignCraft;
@@ -282,6 +287,7 @@ fn nothing_to_roll_back_to() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn each_step_is_told() {
     let mut lab = Lab::new();
     let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<craftcrew_craft::install::Progress>::new()));

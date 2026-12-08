@@ -1,6 +1,6 @@
 ---
 name: brand-kit
-description: Collect a brand's colors, fonts, logo versions and tone into brand.json in the session folder, so every file of a campaign matches. Use it when the user gives brand material (logo, style guide, colors) or asks for anything on-brand, and before any other marketing skill when there is no brand.json yet.
+description: For brand material the user gives (logo, style guide, colors), anything on-brand, and before any marketing skill when there is no brand.json yet - the brand's colors, fonts, logo versions and tone collected into brand.json in the session folder, so every file of a campaign matches.
 ---
 
 # Brand kit
@@ -32,7 +32,12 @@ format of a campaign use the same colors, fonts and logo.
 2. **Logo.** Open each logo in VectorCraft (vector) or PhotoCraft (raster) — check the open command
    with `app_commands` (filter `"open"`). Note which versions exist: full and mark only, for light
    and for dark backgrounds. If only one exists, say so; make a version for the other background
-   only when the user asks.
+   only when the user asks. When the kit has the logo only as one file, or the user asks for the
+   logo files, write the set in one call into `logo/` in the session's folder: VectorCraft
+   `document.exportForScreens` with `folder` and `exportPreset: "Logo Package"` (one of
+   `document.exportPresets.list`), or with `formats` rows of your own (`svg`, `pdf`, and `png` at
+   `scale` 1 and 2 and `width` 512). The files are named after the artboards: name those first
+   (`<brand>-logo`, `<brand>-mark`, `<brand>-logo-dark`).
 3. **Colors.** Read them, do not guess:
    - vector files: `app_call` with `document.inspect` (VectorCraft, DesignCraft, FigCraft) lists
      fills, swatches and styles;
@@ -67,10 +72,22 @@ format of a campaign use the same colors, fonts and logo.
      tone from skill `typography` (reference › Pairs by tone), the likely installed ones first,
      check it in every app the same way, and write the pair and the tone you read in
      `assumptions`.
-5. **Tone.** From the guide or earlier copy: a few words for the voice, words to use, words never
-   to use, how CTAs are written.
+5. **Tone**, read from the brand's real texts, never made up. The guide's chapter on voice wins.
+   Without one, collect what the brand has actually published: the website's pages, the store
+   listing, emails and newsletters, posts, earlier ads, the product's own interface text (from
+   the material; for the user's own brand also from its website). Five to twenty pieces, the
+   recent ones first. Fewer than about 300 words in all: when this message may ask, ask for more
+   as `files` or `text`. Read them as [reference.md](reference.md) › Tone says and write only what
+   you can point to: `voice` (three words) with what each `means` here and what it does not,
+   `rules` (habits you can count: sentence length, who speaks to whom, punctuation, emoji,
+   numbers), `use`, `avoid`, `cta`, two or three `samples` quoted exactly with where each is from,
+   and `source`. Two voices in the texts (a formal website, playful posts) are written as two
+   under `channels`, never averaged. No texts at all: the tone read from the product and its
+   audience, with `"source": "assumed"` and a line in `assumptions`, to be confirmed by the user.
 6. **Rules.** Clear space around the logo, smallest logo size, what never to do (stretch, recolor,
-   put on busy photos).
+   put on busy photos). **Motion**, when the campaign has video or animation: the brand's
+   motion guide if there is one, else the character read from the tone
+   ([reference.md](reference.md) › Motion).
 7. **Write `brand.json`** in the session's folder, as in [reference.md](reference.md). Mark
    everything you assumed in `assumptions`.
 8. **Check.** A small brand sheet: one frame with every color (name and HEX), every font in its
@@ -90,7 +107,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | `brief` | what brand material exists (logos, style guide, font files, website) and what is missing; no work in the apps | the list of sources and gaps | every value to come has a source, or is marked as one to confirm |
 | `logo-colors` | the logo versions noted and the colors read with their roles | the colors (role, HEX) and the logo versions | colors read from the files, not guessed; missing versions named |
 | `fonts` | heading, body and captions fonts, looked up in every app the campaign uses, fonts copied to `fonts/` | the font table per app, with fallbacks | every role has the name each app lists, or a fallback that is there |
-| `finals` | `brand.json` with the assumptions marked, and `brand-sheet.png` | the brand sheet | no fallback font on the sheet; the logo on light and dark |
+| `finals` | `brand.json` with the tone and its source and the assumptions marked, and `brand-sheet.png` | the brand sheet, and the tone with its samples | no fallback font on the sheet; the logo on light and dark; every tone entry traced to a text |
 
 ## Using it
 
@@ -102,12 +119,18 @@ When the session works in phases, the plan takes its phases from this table: eac
   first (step 4) and add it.
 - The logo from `logo` (the version for the background you use), never smaller than
   `rules.min_logo_px`, with `rules.clearspace` around it.
-- Copy in the brand's `tone`; none of `tone.avoid`.
+- Copy in the brand's `tone`: its `rules` kept, none of `tone.avoid`, and read beside
+  `tone.samples` it sounds written by the same hand. A `tone` whose `source` is `"assumed"` is a
+  guess: say so where the copy is delivered.
+- Motion from `motion`: its character, its durations and what the logo may do (skill
+  `motion-direction`, step 1). When it is `null` or missing, choose a character there and
+  write it back.
 
 ## At the end
 
 - Where `brand.json`, `brand-sheet.png` and `fonts/` are; which values came from the material and
   which you assumed; what is missing (e.g. no dark version of the logo).
+- The tone in one line, and which texts it was read from (or that it is assumed).
 - A table of the fonts:
 
   | Role | Font (family, style) | Available in | Fallback in |
@@ -117,3 +140,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 - Then, separately: every font you added to an app (and that FigCraft's `text.loadFont` lasts only
   until the app quits), every font replaced by a fallback and why, an approval that was refused,
   and a pair you chose without a brand.
+
+Reading the tone from the brand's own texts is adapted from the `brand-voice` skill of ECC by
+Affaan Mustafa (MIT) and from the voice attributes of Anthropic's `brand-review` skill
+(Apache 2.0). The licenses are in NOTICE.md next to this file.

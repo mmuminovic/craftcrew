@@ -61,6 +61,23 @@ fn the_agent_reads_and_the_apps_open_the_material() {
     let argv: Vec<String> = runs(&s)[0]["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect();
     let added: Vec<&str> = argv.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
     assert!(added.contains(&c.as_str()) && added.contains(&n.as_str()), "{argv:?}");
+    // …but not edit them (`--add-dir` alone would let `acceptEdits` write there), and it is kept
+    // away from CraftCrew's tokens and settings.
+    let denied: Vec<&str> =
+        argv.iter().skip_while(|a| *a != "--disallowedTools").skip(1).take_while(|a| !a.starts_with("--")).map(String::as_str).collect();
+    for rule in [format!("Edit(/{c}/**)"), format!("Write(/{c}/**)"), format!("Edit(/{n}/**)"), format!("Write(/{n}/**)")] {
+        assert!(denied.contains(&rule.as_str()), "{rule}: {denied:?}");
+    }
+    let home = s.home().display().to_string();
+    for rule in [
+        format!("Read(/{home}/tokens/**)"),
+        format!("Write(/{home}/tokens/**)"),
+        format!("Read(/{home}/config.toml)"),
+        format!("Edit(/{home}/config.toml)"),
+    ] {
+        assert!(denied.contains(&rule.as_str()), "{rule}: {denied:?}");
+    }
+    assert_eq!(denied.first(), Some(&"Bash"));
     // …knows what is in them without looking, and that they stay as they are.
     let system = std::fs::read_to_string(s.home().join(format!("prompts/{}.system.md", all[0].id))).unwrap();
     assert!(system.contains("## Material") && system.contains("never change, move or delete them"), "{system}");
@@ -83,6 +100,61 @@ fn the_agent_reads_and_the_apps_open_the_material() {
     assert!(shown.contains(&format!("material:     {c}")) && shown.contains(&format!("material:     {n}")), "{shown}");
     s.ok(&["continue", &all[0].id, "Now a square version"]);
     assert_eq!(tasks(&s)[1].folders, [concert, notes]);
+    let two = runs(&s);
+    let resumed: Vec<&str> = two[1]["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(resumed.contains(&format!("Edit(/{c}/**)").as_str()), "a continuation keeps the rules: {resumed:?}");
+    // "Dangerously skip permissions" is complete: the material is added, and no rule at all.
+    s.ok(&["run", "Anything goes", "--apps", "vectorcraft", "--folder", &c, "--dangerously-skip-permissions"]);
+    let all_runs = runs(&s);
+    let dangerous: Vec<&str> = all_runs[2]["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(dangerous.last(), Some(&"--dangerously-skip-permissions"), "{dangerous:?}");
+    assert!(dangerous.windows(2).any(|w| w[0] == "--add-dir" && w[1] == c), "{dangerous:?}");
+    assert!(!dangerous.iter().any(|a| a.contains("disallowed") || a.contains("(/")), "{dangerous:?}");
+}
+
+/// Codex is kept from CraftCrew's tokens and settings in every mode but the dangerous one, for a
+/// new and a continued task: its permission profile denies both paths (as the daemon has them and
+/// as they really are), never beside `--sandbox`, which would leave the profile out.
+#[test]
+fn codex_is_kept_from_the_tokens_and_the_settings() {
+    let (s, _, _) = lab();
+    let argv = |run: &Value| -> Vec<String> { run["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect() };
+    let home = s.home().display().to_string();
+    let real = s.home().canonicalize().unwrap().display().to_string();
+    let exchange = s.workspace().join("exchange").display().to_string();
+    let banned = |args: &[String], what: &str, parent: &str| {
+        let profile: Vec<&String> = args.iter().filter(|a| a.starts_with("permissions.craftcrew=")).collect();
+        assert_eq!(profile.len(), 1, "{what}: {args:?}");
+        assert!(profile[0].starts_with(&format!("permissions.craftcrew={{extends=\"{parent}\",filesystem={{")), "{what}: {profile:?}");
+        for home in [&home, &real] {
+            for secret in ["tokens", "config.toml"] {
+                assert!(profile[0].contains(&format!("\"{home}/{secret}\"=\"deny\"")), "{what}: {home}/{secret}: {profile:?}");
+            }
+        }
+        assert_eq!(profile[0].contains(&format!("\"{exchange}\"=\"write\"")), parent == ":workspace", "{what}: {profile:?}");
+        assert!(args.windows(2).any(|w| w[0] == "-c" && w[1] == "default_permissions=\"craftcrew\""), "{what}: {args:?}");
+        assert!(!args.iter().any(|a| a == "--sandbox"), "{what}: {args:?}");
+    };
+    s.ok(&["run", "Make a poster", "--agent", "codex", "--apps", "vectorcraft"]);
+    s.ok(&["run", "Look at the poster", "--agent", "codex", "--apps", "vectorcraft", "--read-only"]);
+    s.ok(&["run", "Make a poster", "--agent", "codex", "--apps", "vectorcraft", "--permissions", "auto"]);
+    let first = tasks(&s)[0].id.clone();
+    s.ok(&["continue", &first, "Now a square version"]);
+    s.ok(&["run", "Anything goes", "--agent", "codex", "--apps", "vectorcraft", "--dangerously-skip-permissions"]);
+    let all = runs(&s);
+    assert_eq!(all.len(), 5);
+    let (standard, read, auto, resumed, dangerous) = (argv(&all[0]), argv(&all[1]), argv(&all[2]), argv(&all[3]), argv(&all[4]));
+    banned(&standard, "standard", ":workspace");
+    assert!(standard.windows(2).any(|w| w[0] == "-c" && w[1] == "sandbox_mode=\"workspace-write\""), "{standard:?}");
+    banned(&read, "read", ":read-only");
+    assert!(read.windows(2).any(|w| w[0] == "-c" && w[1] == "sandbox_mode=\"read-only\""), "{read:?}");
+    banned(&auto, "auto", ":workspace");
+    assert!(auto.contains(&"--approve-for-me".to_owned()), "{auto:?}");
+    banned(&resumed, "continued", ":workspace");
+    assert!(resumed.contains(&"resume".to_owned()), "{resumed:?}");
+    // "Dangerously skip permissions" is complete: no profile, no ban.
+    assert!(dangerous.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()), "{dangerous:?}");
+    assert!(!dangerous.iter().any(|a| a.contains("permissions") || a.contains("deny") || a.contains("sandbox_mode")), "{dangerous:?}");
 }
 
 #[test]

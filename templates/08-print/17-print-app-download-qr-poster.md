@@ -15,7 +15,7 @@ Make a download poster for the app `{{PRODUCT}}` by `{{BRAND}}`: a real app scre
 - `{{PLATFORMS}}` — the stores where the app really is (required; from the material).
 - `{{PRICE}}` — "free" or the price, only as the store states it.
 - `{{URL}}` — one download link that sends each phone to its store, with a UTM parameter for this poster (required; from the material).
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional; see Work plan).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft, see Work plan).
 - `{{RATING_AND_SOURCE}}` — a store rating or download count only with its source and date (optional; never otherwise).
 - `{{MAIN_SCREEN}}` — the screen that shows the benefit at once (optional; default: chosen from `screenshots/`).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
@@ -32,16 +32,16 @@ Make a download poster for the app `{{PRODUCT}}` by `{{BRAND}}`: a real app scre
 1. `brief.md` — the filled brief, the link and its UTM, ASSUMPTION for each choice, MISSING for each gap.
 2. `{{SLUG}}_download_A3.designcraft`, `_A3_print.pdf` and `_A4_print.pdf` (bleed and crop marks).
 3. `{{SLUG}}_download_story_1080x1920.png`.
-4. `qr.md` — the exact link encoded, its UTM, the QR's size on each format and its quiet zone, and whether it was decoded from a render.
+4. `qr.md` — the exact link encoded (for a generated code, the `content` that `object.qrCode` answered), its UTM, the QR's size on each format and its quiet zone, and whether it was decoded from a render.
 5. `review.md` — preflight and the checks below with their results.
-6. `handoff.md` — the link to encode if `{{QR_FILE}}` is missing; the scan test for the user: a printed proof, scanned on both platforms from the distances in `qr.md`, before the run is printed.
+6. `handoff.md` — the scan test for the user: a printed proof, scanned on both platforms from the distances in `qr.md`, before the run is printed.
 
 ## Work plan
 
 1. Read the material. Write `brief.md`. If there are no real screenshots or no download link, stop before building and list what is needed.
 2. Choose the screen that shows `{{BENEFIT}}` at once (not the home screen) and place it in a plain device frame (app-store-assets), at 300 ppi at the size shown.
-3. Lay out A3 in DesignCraft on the layout below; place `{{QR_FILE}}`, or a marked placeholder of the exact size when it is missing (never draw QR modules by hand).
-4. Recompose the A4 stand and the story, each with its own QR size.
+3. Lay out A3 in DesignCraft on the layout below; place `{{QR_FILE}}`, or without it generate the code there: `object.qrCode` with `type: "url"`, `content` (`{{URL}}` exactly, UTM included) and `rect` (its place and size). Never a placeholder, never QR modules drawn by hand.
+4. Recompose the A4 stand and the story, each with its own QR size: the stand gets its own generated code; for the story in FigCraft, export the code from DesignCraft as a PNG of at least 1200 px a side and place it, never scaled up.
 5. Review against **Checks**, fix, export, write `qr.md`, `review.md` and `handoff.md`.
 
 ## Print spec
@@ -68,7 +68,7 @@ Make a download poster for the app `{{PRODUCT}}` by `{{BRAND}}`: a real app scre
 ## Checks
 
 - The QR size measured on each format against its scanning distance; quiet zone at least four modules all round.
-- If you can decode the QR from a render, the decoded link equals `{{URL}}` character by character, UTM included; otherwise `qr.md` says "not decoded". Nothing in `qr.md` claims a phone scan that has not happened.
+- A generated code holds `{{URL}}` character by character, UTM included (the `content` that `object.qrCode` answered). If you can decode the QR from a render, the decoded link equals it too; otherwise `qr.md` says "not decoded". Nothing in `qr.md` claims a phone scan that has not happened.
 - The screenshot in the device at 100 %: interface text legible, nothing stretched.
 - The distance test: render the A3 poster about 720 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 2 m); the headline reads.
 - `preflight.run` and `font.list` clean; in PdfCraft the page sizes include the bleed and every font is embedded.

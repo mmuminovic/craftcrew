@@ -2,10 +2,10 @@
 name: Seasonal sale campaign (time-limited promotion)
 category: Full campaigns
 description: A campaign for a sale or promotion with a real start and end, planned first and made phase by phase with a review after each: offer sheet, day-by-day plan, sale visual system, 6/15 s videos, statics per category, countdown stories, email and web banners, variants, handoff pack.
-skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
+skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the sale campaign `{{PROMOTION_NAME}}` for `{{BRAND}}`, from `{{START_DATE}}` to `{{END_DATE}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the teaser to the last hour through videos, statics, countdown stories and email and web banners, with every price checked against one offer sheet. Use campaign-plan for the plan; brand-kit for the sale's visual system; ad-creative for the concepts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design, social-formats and carousel in FigCraft for the statics, stories and banners; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the sale campaign `{{PROMOTION_NAME}}` for `{{BRAND}}`, from `{{START_DATE}}` to `{{END_DATE}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the teaser to the last hour through videos, statics, countdown stories and email and web banners, with every price checked against one offer sheet. Use campaign-plan for the plan; brand-kit for the sale's visual system; ad-creative for the concepts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design, social-formats and carousel in FigCraft for the statics, stories and banners; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
@@ -94,3 +94,4 @@ Music at 120–128 BPM so the cuts sit on the beat, a pop on every price, a whoo
 - Every story overlaid with the safe zones from social-formats, with room for the platform's countdown sticker.
 - The app's missing-fonts check on every project: no fallback font.
 - Every link has a row in the UTM table; every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

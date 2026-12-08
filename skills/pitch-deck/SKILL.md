@@ -1,6 +1,6 @@
 ---
 name: pitch-deck
-description: Make a presentation in DeckCraft - a pitch or sales deck, a quarterly or KPI review, a case study or a webinar deck - with one message per slide, the brand's theme and fonts, real charts and pictures, speaker notes, checked slide by slide and handed over as .pptx, .pdf (slides and, if asked, notes or handouts) and a PNG per slide. Use it when the user asks for a deck, slides, a presentation, a pitch, a keynote or a sales or investor presentation.
+description: For a deck, slides, a presentation, a pitch, a keynote, a sales or investor presentation, a KPI review or a webinar deck in DeckCraft - one message per slide, the brand's theme and fonts, real charts, speaker notes, checked slide by slide; .pptx, .pdf and a PNG per slide.
 ---
 
 # Pitch deck
@@ -24,6 +24,8 @@ over it. One message per slide, stated in the title.
    from [reference.md](reference.md), then one line per slide — its title written as the
    message ("Churn fell 40% after onboarding v2", not "Churn"), what proves it (a chart, a
    picture, three points), the speaker note. Cut any slide that does not move the decision.
+   Titles and body text follow the skill `copywriting`: specific, provable, free of generated
+   patterns.
 3. **Set up DeckCraft** (`app_commands` with `"file design slide"` for the parameters):
    `file.new` with `size` in points (16:9 is `[960, 540]`), then `file.properties` with the title.
    Brand colours with `design.colors {colors: {accent1…accent6, dk1, lt1}}` and fonts with
@@ -47,7 +49,8 @@ over it. One message per slide, stated in the title.
    `layout: "handouts", perPage: 3`); PNGs of every slide with `{format: "png", all: true}` when
    they go to social media or a doc. Never save to `.pdf` with `file.save`: that moves the deck's
    own path. A final PDF that combines the deck with other documents goes through skill
-   `pdf-delivery`.
+   `pdf-delivery`. A deck that should play by itself as a video with a voice:
+   [reference.md](reference.md) › The deck as a narrated video.
 
 ## Phases
 

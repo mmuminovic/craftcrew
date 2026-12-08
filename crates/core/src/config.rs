@@ -9,6 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::settings::UnknownSetting;
 use craftcrew_proto::{AgentKind, AppSource, CraftApp, PermissionMode, RunMode, SessionMode, TtsProvider};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
@@ -29,15 +30,22 @@ pub struct Config {
     pub default_permission: PermissionMode,
     /// The desktop app asks before running in `dangerous` mode; the CLI never asks.
     pub confirm_dangerous: bool,
+    /// A task in `dangerous` mode still asks before an app that is open without the control
+    /// channel is restarted with it (`Hub::ready`). `false` (the default): it restarts the app
+    /// itself, the regular way, and writes it to the audit; the other modes always ask.
+    pub ask_before_restart_in_dangerous: bool,
     /// Most turns an agent may take in one task.
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
     pub approval_timeout_s: u64,
     /// Agents get only the CraftCrew MCP hub, none of the user's own MCP servers
-    /// (`claude --strict-mcp-config`).
+    /// (`claude --strict-mcp-config`; Codex: `-c mcp_servers.<name>.enabled=false` for each server
+    /// in `~/.codex/config.toml`; `agy` cannot leave its own out).
     pub isolate_mcp: bool,
-    /// Claude Code agents get only CraftCrew's skills (and the CLI's built-in ones), none of the
-    /// user's own from `~/.claude` (`claude --setting-sources project,local`).
+    /// Agents get only CraftCrew's skills (and the CLI's built-in ones), none of the user's own:
+    /// Claude Code none from `~/.claude` (`claude --setting-sources project,local`), Codex none
+    /// from `~/.agents/skills` and `~/.codex/skills` and no plugins (`-c features.plugins=false`,
+    /// `-c skills.config=[…]`).
     pub isolate_skills: bool,
     pub concurrency: Concurrency,
     /// `[agents.<agent>]`: the model and effort each agent uses when a task does not choose.
@@ -50,6 +58,10 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub images: Images,
+    pub hub: HubSettings,
+    pub media: Media,
+    pub history: History,
 }
 
 impl Default for Config {
@@ -62,6 +74,7 @@ impl Default for Config {
             default_mode: RunMode::PerApp,
             default_permission: PermissionMode::Standard,
             confirm_dangerous: true,
+            ask_before_restart_in_dangerous: false,
             max_turns: 40,
             approval_timeout_s: 300,
             isolate_mcp: true,
@@ -75,6 +88,10 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            images: Images::default(),
+            hub: HubSettings::default(),
+            media: Media::default(),
+            history: History::default(),
         }
     }
 }
@@ -233,6 +250,9 @@ impl Default for Ui {
 pub struct Skills {
     /// Skills agents do not get unless a session chooses them (by name).
     pub disabled: Vec<String>,
+    /// The user's own skill libraries (`~/.claude/skills`, `~/.agents/skills`): folders a session
+    /// may choose text skills from (`craftcrew_core::skill_sources`). Empty: none is looked at.
+    pub sources: Vec<String>,
 }
 
 /// `[apps_lifecycle]`: when CraftCrew quits the apps it started itself (never the ones the user
@@ -250,6 +270,20 @@ impl Default for AppsLifecycle {
     fn default() -> Self {
         Self { quit_on_daemon_stop: true, idle_quit_minutes: 0 }
     }
+}
+
+/// `[history]`: how long CraftCrew keeps its own past (`crate::retention`). Both `0` (the
+/// default): everything is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Days the tasks that are one app command, the files in `prompts/` and the command lists of
+    /// old app versions are kept; `0`: for good.
+    pub keep_days: u32,
+    /// Days the events of a task (what the agent reported step by step) are kept; `0`: for good.
+    /// A task's prompt, answer and files, the audit and the events of each session's last message
+    /// stay whatever this says.
+    pub keep_events_days: u32,
 }
 
 /// `[sessions]`: conversations in one folder.
@@ -282,6 +316,32 @@ pub struct Sessions {
     /// Work in phases, the default of a new project: after an approval (the user's or
     /// Auto-accept's) the next phase starts by itself; `false`: it waits for `phases.start_next`.
     pub auto_next: bool,
+    /// Most turns an agent may take in one run of a part of a session (a message, a step of a
+    /// crew, a phase), unless the message says its own; outside sessions: `max_turns`.
+    pub max_turns: u32,
+    /// How many times a part of a session that ran out of its turns goes on by itself, in the
+    /// same conversation, before it fails; `0`: it fails the first time.
+    pub auto_continue: u32,
+    /// A running part of a session whose agent gave no sign for this many minutes is marked as
+    /// stalled (it is not stopped); a job the hub follows may be silent for `hub.job_minutes`.
+    /// `0`: nothing is marked.
+    pub stall_minutes: u32,
+    /// A part of a session whose run takes longer than this many minutes is stopped (its end
+    /// reason: `timed_out`); the time it waits for the user's approval is not counted. `0`: no
+    /// limit.
+    pub max_minutes: u32,
+}
+
+impl Sessions {
+    /// How long a running part may be silent before it is marked as stalled; `None`: never.
+    pub fn stall_after(&self) -> Option<std::time::Duration> {
+        (self.stall_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.stall_minutes) * 60))
+    }
+
+    /// How long one run of a part may take; `None`: as long as it does.
+    pub fn run_limit(&self) -> Option<std::time::Duration> {
+        (self.max_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.max_minutes) * 60))
+    }
 }
 
 impl Default for Sessions {
@@ -295,7 +355,100 @@ impl Default for Sessions {
             phase_fresh: true,
             auto_accept: false,
             auto_next: false,
+            max_turns: 80,
+            auto_continue: 2,
+            stall_minutes: 20,
+            max_minutes: 0,
         }
+    }
+}
+
+/// `[images]`: pictures made from a prompt by an agent CLI's own image tool, on that agent's
+/// subscription (the hub's `generate_image`). A session's Options › Images may say otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Images {
+    /// Agents may make pictures with `generate_image`.
+    pub generate: bool,
+    /// How many pictures one message may make before the user is asked to allow each further one.
+    pub max_per_message: u32,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Self { generate: true, max_per_message: crate::generate::MAX_PER_MESSAGE }
+    }
+}
+
+/// `[hub]`: what the CraftCrew MCP hub lets one answer and one tool list cost the agent that
+/// reads them (`craftcrew_core::hub::HubLimits`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HubSettings {
+    /// Most official tools of one app in the agent's tool list; the others are reached through
+    /// `app_tools` and `app_tool`. 0: none is listed.
+    pub official_tools: u32,
+    /// Most kilobytes of one app's official tool definitions in the tool list.
+    pub official_tools_kb: u32,
+    /// Most characters of one answer's text; a longer reply is cut and saved whole in the task's
+    /// `replies` folder.
+    pub reply_chars: u32,
+    /// The longest edge, in pixels, of a picture an answer carries (the file stays whole).
+    pub screenshot_px: u32,
+    /// Most kilobytes of a picture an answer carries.
+    pub screenshot_kb: u32,
+    /// How many minutes a long job of a video or audio app (a FilmCraft export, an EffectCraft
+    /// render, a SoundCraft bounce) is followed before the answer is that it still runs.
+    pub job_minutes: u32,
+}
+
+impl Default for HubSettings {
+    fn default() -> Self {
+        Self { official_tools: 12, official_tools_kb: 16, reply_chars: 30_000, screenshot_px: 1568, screenshot_kb: 400, job_minutes: 60 }
+    }
+}
+
+impl HubSettings {
+    /// How long a long job is followed.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
+    }
+
+    /// The settings as the hub takes them.
+    pub fn limits(&self) -> crate::hub::HubLimits {
+        let n = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+        crate::hub::HubLimits {
+            reply_chars: n(self.reply_chars),
+            shot_side: self.screenshot_px,
+            shot_bytes: n(self.screenshot_kb).saturating_mul(1000),
+            official_tools: n(self.official_tools),
+            official_bytes: n(self.official_tools_kb).saturating_mul(1000),
+        }
+    }
+}
+
+/// `[media]`: the media tools (`craftcrew_core::deps`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Media {
+    /// A folder with the user's own copy of ffmpeg-skill, used instead of the pinned one under
+    /// `~/.craftcrew/tools` (`~` is the user's home); empty: the pinned one.
+    pub skill_dir: String,
+    /// How many minutes a media tool started in the background (`media_run {background: true}`)
+    /// may work before it is stopped.
+    pub job_minutes: u32,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self { skill_dir: String::new(), job_minutes: 120 }
+    }
+}
+
+impl Media {
+    /// How long a background media job may run.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
     }
 }
 
@@ -425,14 +578,21 @@ default_mode = "per_app"
 default_permission = "standard"
 # The desktop app asks for confirmation before working in dangerous mode (the CLI does not ask).
 confirm_dangerous = true
+# An app you opened yourself (from the Dock) has no control channel, and CraftCrew must restart it
+# to work in it. A task in dangerous mode does that without asking: the app quits the regular way
+# (it still asks you about unsaved changes, and is never quit by force) and the restart is in the
+# audit. true: ask first, as the other modes always do.
+ask_before_restart_in_dangerous = false
 # Most turns an agent may take in one task.
 max_turns = 40
 # How many seconds to wait for you to approve a risky action before it is denied.
 approval_timeout_s = 300
-# Agents get only the CraftCrew MCP hub, none of your other MCP servers.
+# Agents get only the CraftCrew MCP hub, none of your other MCP servers (Claude Code and Codex;
+# Gemini's agy cannot leave its own out).
 isolate_mcp = true
-# Claude Code agents get only CraftCrew's skills, none of your own from ~/.claude (your
-# ~/.claude settings, CLAUDE.md and plugins stay out too).
+# Agents get only CraftCrew's skills, none of your own: Claude Code none from ~/.claude (your
+# settings, CLAUDE.md and plugins there stay out too), Codex none from ~/.agents/skills and
+# ~/.codex/skills and none of its plugins (with their hooks and MCP servers).
 isolate_skills = true
 
 # How many tasks may run at the same time.
@@ -514,6 +674,10 @@ notifications = false
 [skills]
 # Skills agents do not get, by name, e.g. ["promo-video"].
 disabled = []
+# Your own skill libraries, e.g. ["~/.claude/skills", "~/.agents/skills"]: a session may choose
+# the skills there that are only text (`craftcrew skills list --all`). They are only read, and
+# none is given to an agent unless a session chooses it. Empty: no library is looked at.
+sources = []
 
 # Sessions: conversations in one folder (~/CraftCrew/sessions/<id>).
 [sessions]
@@ -544,6 +708,32 @@ phase_fresh = true
 # CraftCrew goes from the plan to the last phase without stopping, and you review it afterwards.
 auto_accept = false
 auto_next = false
+# Most turns an agent may take in one run of a message, a step or a phase of a session (work in a
+# session is bigger than a single task; outside sessions: max_turns above).
+max_turns = 80
+# A part of a session that runs out of its turns is not a failure yet: it goes on by itself in the
+# same conversation, at most this many times. 0: it fails the first time, and you press Continue.
+auto_continue = 2
+# A part of a session whose agent gives no sign of life for this many minutes (no text, no tool
+# call, no progress of a job) is marked as stalled, so you see that it may hang; it is not stopped.
+# A job CraftCrew follows (an export, a render) may be silent for job_minutes of [hub]. 0: never.
+stall_minutes = 20
+# Stop a part of a session whose run takes longer than this many minutes (waiting for your
+# approval is not counted); what it made stays and Continue goes on. 0: no limit.
+max_minutes = 0
+
+# History: how long CraftCrew keeps its own past. 0 keeps it for good (the default). With a number
+# of days the daemon cleans up once a day; `craftcrew history prune --older-than <DAYS> --dry-run`
+# shows what would go. The audit, every task's prompt, answer and files, and the steps of each
+# session's last message are never removed.
+[history]
+# Days the steps of a task are kept (what the agent reported as it worked: the bulk of the
+# database). Older tasks still show their prompt and their answer.
+keep_events_days = 0
+# Days the rest is kept: tasks that are one command sent to an app (a screenshot, `craftcrew app
+# call`), the files in ~/.craftcrew/prompts of tasks that ended, and the command lists of app
+# versions beyond the newest five.
+keep_days = 0
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -583,6 +773,43 @@ stability = 0.5
 # How closely the voice keeps to the original, 0 to 1.
 similarity = 0.75
 url = "https://api.elevenlabs.io"
+
+# Pictures from a prompt: an agent asks CraftCrew's generate_image tool, and CraftCrew has the
+# image tool of an agent CLI make it on that CLI's subscription (Codex on the ChatGPT plan), saves
+# it in assets/generated and logs the prompt in GENERATED.md there. No API key is used, ever.
+[images]
+# false: agents make no pictures from a prompt (a session's Options > Images can say otherwise).
+generate = true
+# Pictures one message may make before you are asked to allow each further one.
+max_per_message = 8
+
+# What the CraftCrew MCP hub lets one tool list and one answer cost the agent that reads them.
+[hub]
+# Most official tools of one app (<app>-cli mcp) in the agent's tool list, and most kilobytes of
+# their definitions; an app may offer hundreds. The agent reaches the others through app_tools and
+# app_tool. 0 tools: none is listed.
+official_tools = 12
+official_tools_kb = 16
+# Most characters of one answer; a longer reply of an app is cut and saved whole in the task's
+# replies folder.
+reply_chars = 30000
+# A screenshot in an answer: its longest edge in pixels and most kilobytes. The file in the task's
+# screenshots folder stays whole.
+screenshot_px = 1568
+screenshot_kb = 400
+# How many minutes an export, a render or a bounce of FilmCraft, EffectCraft and SoundCraft is
+# followed before the answer is that it still runs (the work itself goes on in the app, and
+# app_wait follows it further).
+job_minutes = 60
+
+# The media tools: FFmpeg driven by the ffmpeg-skill tool pack (craftcrew deps).
+[media]
+# A folder with your own copy of ffmpeg-skill (e.g. "~/.claude/skills/ffmpeg-skill"), used instead
+# of the pinned one CraftCrew downloads into ~/.craftcrew/tools; empty: the pinned one.
+skill_dir = ""
+# How many minutes a media tool started in the background (a long render or export) may work
+# before it is stopped. A call that is not in the background ends after ten minutes.
+job_minutes = 120
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -597,7 +824,7 @@ pub enum ConfigError {
     Syntax { path: PathBuf, message: String },
     #[error("{path}: {source}")]
     InFile { path: PathBuf, source: Box<ConfigError> },
-    #[error("unknown setting \"{key}\"; there are: {}", known_keys())]
+    #[error("unknown setting \"{key}\"{}; there are: {}", did_you_mean(key), known_keys())]
     UnknownKey { key: String },
     #[error("unknown app \"{app}\" in \"{key}\"; allowed values: {}", CraftApp::NAMES.join(", "))]
     UnknownApp { key: String, app: String },
@@ -631,6 +858,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("default_mode", Kind::Choice(RunMode::NAMES)),
     ("default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("confirm_dangerous", Kind::Bool),
+    ("ask_before_restart_in_dangerous", Kind::Bool),
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
     ("isolate_mcp", Kind::Bool),
@@ -667,6 +895,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps_lifecycle.idle_quit_minutes", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
+    ("skills.sources", Kind::TextList),
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
@@ -675,6 +904,14 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("history.keep_days", Kind::Int { min: 0, max: 36_500 }),
+    ("history.keep_events_days", Kind::Int { min: 0, max: 36_500 }),
+    ("sessions.max_turns", COUNT),
+    ("sessions.auto_continue", Kind::Int { min: 0, max: 20 }),
+    ("sessions.stall_minutes", Kind::Int { min: 0, max: 1440 }),
+    ("sessions.max_minutes", Kind::Int { min: 0, max: 10_080 }),
+    ("images.generate", Kind::Bool),
+    ("images.max_per_message", Kind::Int { min: 0, max: 1000 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),
@@ -692,10 +929,106 @@ const KEYS: &[(&str, Kind)] = &[
     ("narration.elevenlabs.stability", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.similarity", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.url", Kind::Text),
+    ("hub.official_tools", Kind::Int { min: 0, max: 1000 }),
+    ("hub.official_tools_kb", Kind::Int { min: 1, max: 1000 }),
+    ("hub.reply_chars", Kind::Int { min: 2000, max: 1_000_000 }),
+    ("hub.screenshot_px", Kind::Int { min: 256, max: 8192 }),
+    ("hub.screenshot_kb", Kind::Int { min: 50, max: 20_000 }),
+    ("hub.job_minutes", Kind::Int { min: 1, max: 1440 }),
+    ("media.skill_dir", Kind::Text),
+    ("media.job_minutes", Kind::Int { min: 1, max: 1440 }),
 ];
 
 fn known_keys() -> String {
     KEYS.iter().map(|(k, _)| k.replace('*', "<app>")).collect::<Vec<_>>().join(", ")
+}
+
+fn did_you_mean(key: &str) -> String {
+    nearest_key(key).map(|nearest| format!(" (did you mean \"{nearest}\"?)")).unwrap_or_default()
+}
+
+/// The known setting closest to `key`, when it is close enough to be what was meant: a letter
+/// or two apart (`default_permision`), or the right name in the wrong table (`ask_first` for
+/// `sessions.ask_first`). For a setting of an app (`apps.photocraft.contol_port`) the answer names
+/// that app.
+pub fn nearest_key(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('.').collect();
+    let app = match parts.as_slice() {
+        ["apps", app, ..] if app.parse::<CraftApp>().is_ok() => *app,
+        _ => "<app>",
+    };
+    let last = parts.last().copied().unwrap_or(key);
+    let mut best: Option<(usize, String)> = None;
+    for (known, _) in KEYS {
+        let known = known.replace('*', app);
+        if known == key {
+            return None;
+        }
+        // The whole name, or only its last part when the table is missing or wrong.
+        let whole = distance(key, &known);
+        let tail = known.rsplit('.').next().map_or(usize::MAX, |known_last| distance(last, known_last).saturating_add(1));
+        let d = whole.min(tail);
+        if best.as_ref().is_none_or(|(least, _)| d < *least) {
+            best = Some((d, known));
+        }
+    }
+    // Close enough: at most a third of the name is different.
+    best.filter(|(d, known)| *d <= (key.chars().count().min(known.chars().count()) / 3).max(1)).map(|(_, known)| known)
+}
+
+/// The number of letters to add, remove or replace to make `a` into `b` (Levenshtein).
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut previous = row.first().copied().unwrap_or(0);
+        if let Some(first) = row.first_mut() {
+            *first = i + 1;
+        }
+        for (j, cb) in b.iter().enumerate() {
+            let above = row.get(j + 1).copied().unwrap_or(usize::MAX);
+            let left = row.get(j).copied().unwrap_or(usize::MAX);
+            let cost = previous + usize::from(ca != *cb);
+            previous = above;
+            if let Some(cell) = row.get_mut(j + 1) {
+                *cell = cost.min(above.saturating_add(1)).min(left.saturating_add(1));
+            }
+        }
+    }
+    row.last().copied().unwrap_or(0)
+}
+
+/// The settings in `config.toml` that CraftCrew does not know, in the file's order: a name typed
+/// wrong is otherwise accepted without a word, and the setting that was meant keeps its default.
+/// A file that does not exist yet has none; one that does not parse is an error.
+pub fn unknown_settings(paths: &Paths) -> Result<Vec<UnknownSetting>, ConfigError> {
+    let path = paths.config_file();
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(source) => return Err(ConfigError::Read { path, source }),
+    };
+    let doc = parse_document(&text, &path)?;
+    let mut found = Vec::new();
+    unknown_in(doc.as_table(), "", &mut found);
+    Ok(found)
+}
+
+fn unknown_in(table: &dyn TableLike, prefix: &str, found: &mut Vec<UnknownSetting>) {
+    for (k, item) in table.iter() {
+        let key = join(prefix, k);
+        // A table of settings is looked into; anything else must be a setting itself.
+        let known = match item.as_table_like() {
+            Some(sub) if check_known(&key).is_ok() && kind_of(&key).is_err() => {
+                unknown_in(sub, &key, found);
+                true
+            }
+            _ => kind_of(&key).is_ok(),
+        };
+        if !known {
+            found.push(UnknownSetting { nearest: nearest_key(&key), key });
+        }
+    }
 }
 
 impl Kind {
@@ -1053,6 +1386,84 @@ mod tests {
         fs::read_to_string(paths.config_file()).unwrap()
     }
 
+    fn unknown(paths: &Paths) -> Vec<(String, Option<String>)> {
+        unknown_settings(paths).unwrap().into_iter().map(|u| (u.key, u.nearest)).collect()
+    }
+
+    #[test]
+    fn a_setting_typed_wrong_is_named_with_the_one_that_was_meant() {
+        let (_tmp, paths) = temp();
+        assert!(unknown(&paths).is_empty(), "no file yet");
+        init(&paths).unwrap();
+        assert!(unknown(&paths).is_empty(), "the file CraftCrew writes has only known settings");
+
+        let defaults = default_toml();
+        assert!(defaults.contains("\n[sessions]\n"), "{defaults}");
+        let text = format!(
+            "default_permision = \"read\"\nask_first = false\n{}\n[apps.photocraft]\ncontol_port = 7001\nalways_on = true\n\n[colours]\nred = 1\n",
+            defaults.replace("\n[sessions]\n", "\n[sessions]\nask_frist = true\n")
+        );
+        fs::write(paths.config_file(), text).unwrap();
+        // The file loads, and the settings that were meant keep their defaults.
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.default_permission, PermissionMode::Standard);
+        let mut found = unknown(&paths);
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("apps.photocraft.contol_port".to_owned(), Some("apps.photocraft.control_port".to_owned())),
+                ("ask_first".to_owned(), Some("sessions.ask_first".to_owned())),
+                ("colours".to_owned(), None),
+                ("default_permision".to_owned(), Some("default_permission".to_owned())),
+                ("sessions.ask_frist".to_owned(), Some("sessions.ask_first".to_owned())),
+            ]
+        );
+        let said = unknown_settings(&paths).unwrap().first().map(ToString::to_string).unwrap();
+        assert_eq!(said, "unknown setting \"default_permision\" (did you mean \"default_permission\"?)");
+
+        // `config set` with the same mistake says it too.
+        let e = set(&paths, "default_permision", "read").unwrap_err().to_string();
+        assert!(e.starts_with("unknown setting \"default_permision\" (did you mean \"default_permission\"?); there are: app_dirs, "), "{e}");
+        let e = set(&paths, "qqqqqq", "1").unwrap_err().to_string();
+        assert!(e.starts_with("unknown setting \"qqqqqq\"; there are: "), "{e}");
+
+        // A file that does not parse is an error here as everywhere.
+        fs::write(paths.config_file(), "default_permission = = \"read\"\n").unwrap();
+        assert!(matches!(unknown_settings(&paths), Err(ConfigError::Syntax { .. })));
+    }
+
+    #[test]
+    fn every_setting_of_the_configuration_is_a_known_key() {
+        // What `Config` writes must never be reported as unknown: a field added to it without a
+        // line in `KEYS` fails here.
+        let mut config = Config::default();
+        for app in CraftApp::ALL {
+            config.apps.insert(
+                *app,
+                AppConfig {
+                    path: Some("/a".into()),
+                    control_port: Some(7000),
+                    token_file: Some("/t".into()),
+                    automation_read_roots: vec!["/r".into()],
+                    automation_write_roots: vec!["/w".into()],
+                    default_permission: Some(PermissionMode::Read),
+                    cli_path: Some("/c".into()),
+                    repo: Some("o/r".into()),
+                    git_ref: Some("main".into()),
+                    ..AppConfig::default()
+                },
+            );
+        }
+        let text = toml::to_string(&config).unwrap();
+        let doc = parse_document(&text, Path::new("config.toml")).unwrap();
+        let mut found = Vec::new();
+        unknown_in(doc.as_table(), "", &mut found);
+        assert_eq!(found, [], "{text}");
+        assert_eq!((distance("kitten", "sitting"), distance("", "abc"), distance("same", "same")), (3, 3, 0));
+        assert_eq!(nearest_key("max_turns"), None, "a known key has no nearest");
+    }
+
     #[test]
     fn default_file_is_the_default_config() {
         assert_eq!(toml::from_str::<Config>(&default_toml()).unwrap(), Config::default());
@@ -1106,6 +1517,9 @@ mod tests {
         set(&paths, "concurrency.global", "5").unwrap();
         set(&paths, "app_dirs", "/Applications, ~/Apps").unwrap();
         set(&paths, "confirm_dangerous", "false").unwrap();
+        assert!(!load_config(&paths).unwrap().ask_before_restart_in_dangerous, "not asked unless the user says so");
+        set(&paths, "ask_before_restart_in_dangerous", "true").unwrap();
+        assert!(load_config(&paths).unwrap().ask_before_restart_in_dangerous);
         set(&paths, "updates.release_url", "file:///tmp/{app}.json").unwrap();
         let text = file(&paths);
         assert!(text.contains("global = 5   # in total"), "{text}");
@@ -1185,6 +1599,7 @@ mod tests {
             ("default_mode", "both", "allowed values: per_app, single"),
             ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
             ("confirm_dangerous", "yes", "allowed values: true, false"),
+            ("ask_before_restart_in_dangerous", "1", "allowed values: true, false"),
             ("max_turns", "0", "a whole number from 1 to 4294967295 expected"),
             ("concurrency.global", "three", "a whole number from 1"),
             ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
@@ -1208,7 +1623,7 @@ mod tests {
         let (_tmp, paths) = temp();
         let e = set(&paths, "default_permision", "dangerous").unwrap_err();
         assert!(matches!(e, ConfigError::UnknownKey { .. }));
-        assert!(e.to_string().contains("unknown setting \"default_permision\"; there are: app_dirs"), "{e}");
+        assert!(e.to_string().contains("unknown setting \"default_permision\" (did you mean \"default_permission\"?); there are: app_dirs"), "{e}");
         assert!(e.to_string().contains("apps.<app>.control_port"), "{e}");
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
         assert!(e.to_string().contains("unknown app \"illustrator\""), "{e}");
@@ -1384,6 +1799,47 @@ mod tests {
         assert!(e.contains("invalid value \"google\" for \"narration.provider\""), "{e}");
         fs::write(paths.config_file(), "[narration.elevenlabs]\nspeed = 1\n").unwrap();
         assert_eq!(load_config(&paths).unwrap().narration.elevenlabs.speed, 1.0, "a whole number is a number too");
+    }
+
+    #[test]
+    fn hub_settings() {
+        let (_tmp, paths) = temp();
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.hub, HubSettings::default());
+        assert_eq!(config.hub.limits(), crate::hub::HubLimits::default(), "the file's defaults are the hub's");
+        assert!(file(&paths).contains("official_tools = 12\nofficial_tools_kb = 16\n"));
+        set(&paths, "hub.official_tools", "0").unwrap();
+        set(&paths, "hub.official_tools_kb", "8").unwrap();
+        set(&paths, "hub.reply_chars", "12000").unwrap();
+        set(&paths, "hub.screenshot_px", "1024").unwrap();
+        set(&paths, "hub.screenshot_kb", "200").unwrap();
+        assert_eq!(config.hub.job_limit(), std::time::Duration::from_secs(3600));
+        set(&paths, "hub.job_minutes", "90").unwrap();
+        assert_eq!(load_config(&paths).unwrap().hub.job_limit(), std::time::Duration::from_secs(5400));
+        let limits = load_config(&paths).unwrap().hub.limits();
+        assert_eq!(
+            limits,
+            crate::hub::HubLimits { reply_chars: 12_000, shot_side: 1024, shot_bytes: 200_000, official_tools: 0, official_bytes: 8000 }
+        );
+        for (key, value, why) in [
+            ("hub.official_tools", "-1", "a whole number from 0 to 1000 expected"),
+            ("hub.official_tools_kb", "0", "a whole number from 1 to 1000 expected"),
+            ("hub.reply_chars", "100", "a whole number from 2000 to 1000000 expected"),
+            ("hub.screenshot_px", "64", "a whole number from 256 to 8192 expected"),
+            ("hub.job_minutes", "0", "a whole number from 1 to 1440 expected"),
+        ] {
+            let e = set(&paths, key, value).unwrap_err().to_string();
+            assert!(e.contains(why), "{key}: {e}");
+        }
+        // A background media job: two hours unless the settings say otherwise.
+        assert_eq!(config.media.job_limit(), std::time::Duration::from_secs(7200));
+        set(&paths, "media.job_minutes", "30").unwrap();
+        assert_eq!(load_config(&paths).unwrap().media.job_limit(), std::time::Duration::from_secs(1800));
+        assert!(set(&paths, "media.job_minutes", "0").unwrap_err().to_string().contains("a whole number from 1 to 1440 expected"));
+        // A file from before the section: the defaults.
+        fs::write(paths.config_file(), "max_turns = 10\n").unwrap();
+        assert_eq!(load_config(&paths).unwrap().hub, HubSettings::default());
+        assert_eq!(load_config(&paths).unwrap().media, Media::default());
     }
 
     /// `KEYS` lists exactly the settings of `Config`.

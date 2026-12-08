@@ -78,6 +78,7 @@ fn task() -> TaskSummary {
         intent: None,
         phase: None,
         template: None,
+        end_reason: None,
     }
 }
 
@@ -125,7 +126,12 @@ fn starts_the_daemon_forwards_pushes_and_reconnects() {
     }
     link.request("no.method", Value::Null);
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Failed { .. }));
-    assert_eq!(state.notice.as_deref(), Some("no.method: unknown method \"no.method\""));
+    // In plain words, with what to do; what the daemon said is kept for "Details".
+    assert_eq!(
+        state.notices.last_text(),
+        Some("A request to the daemon did not work. The daemon is an older version than this window; restart CraftCrew so both are the same.")
+    );
+    assert_eq!(state.notices.last().and_then(|n| n.details.as_deref()), Some("no.method: unknown method \"no.method\""));
 
     // The daemon goes away: the window hears it, and the link starts it again.
     servers.lock().unwrap()[0].stop();
@@ -149,5 +155,13 @@ fn without_a_starter_it_only_says_why() {
     assert!(!link.is_connected());
     link.request("tasks.cancel_all", json!({}));
     wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Failed { .. }));
-    assert_eq!(state.notice.as_deref(), Some("tasks.cancel_all: the daemon is not connected"));
+    assert_eq!(
+        state.notices.last_text(),
+        Some("Could not stop the tasks. The daemon is not connected; CraftCrew reconnects by itself, then try again.")
+    );
+    // A second failure is a second notice: the first is not lost.
+    link.request("sessions.rename", json!({}));
+    wait(&link, &mut state, &mut seen, |e| matches!(e, LinkEvent::Failed { method, .. } if method == "sessions.rename"));
+    assert_eq!(state.notices.len(), 2);
+    assert_eq!(state.notices.last().and_then(|n| n.details.as_deref()), Some("sessions.rename: the daemon is not connected"));
 }

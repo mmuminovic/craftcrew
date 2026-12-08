@@ -451,7 +451,8 @@ fn improve_with(d: &Daemon, s: &Session, earlier: &[Task], p: &Project, work: Op
         Some(also) => format!("{work}\n\nAlso: {also}"),
         None => work,
     };
-    decide(d, &s.id, target, PhaseDecision::Improve, Some(&comment))?;
+    // (The session's lock is held already: this is a message sent to it.)
+    decide_locked(d, &s.id, target, PhaseDecision::Improve, Some(&comment))?;
     let tasks = db(d.db.with(|c| session_tasks(c, &s.id)))?;
     tasks.into_iter().next_back().ok_or_else(|| "the run was not started".to_owned())
 }
@@ -628,8 +629,23 @@ fn plan_task(
 }
 
 /// A task of a session ended: if it is a part of its work in phases, that takes the next move —
-/// the plan checked (or sent back once), a phase's report written. Talk changes nothing.
+/// the plan checked (or sent back once), a phase's report written. Talk changes nothing. A move
+/// may start a run (the plan sent back, the next phase with Auto-accept), so it is taken with the
+/// session's lock, like a message sent to it: one at a time. Not to be called with that lock held
+/// ([`advance_in_session`]).
 pub(crate) fn advance(d: &Daemon, task_id: &str) {
+    let Ok(Some(task)) = d.db.with(|c| get_task(c, task_id)) else { return };
+    let Some(session_id) = task.crew_session.clone() else { return };
+    if part_of(&task).is_none() {
+        return;
+    }
+    let session_lock = d.session_lock(&session_id);
+    let _session = session_lock.lock().unwrap_or_else(PoisonError::into_inner);
+    advance_in_session(d, task_id);
+}
+
+/// [`advance`], with the session's lock held.
+pub(crate) fn advance_in_session(d: &Daemon, task_id: &str) {
     let Ok(Some(task)) = d.db.with(|c| get_task(c, task_id)) else { return };
     let Some(session_id) = task.crew_session.clone() else { return };
     let Some(part) = part_of(&task) else { return };
@@ -670,12 +686,17 @@ pub fn reconcile(d: &Daemon) {
                     db(d.db.with(|c| update_project(c, &p)))
                 }
             },
-            // The phase's message ended and its report was never written; or nothing runs at all.
-            ProjectState::Running if rows.iter().any(|r| r.state == PhaseState::Running) => phase_ended(d, &mut p),
-            ProjectState::Running => {
-                p.state = ProjectState::PhaseReview;
-                db(d.db.with(|c| update_project(c, &p)))
-            }
+            // A phase marked as working: its message ended and its report was never written; or
+            // its run has no task (the daemon stopped between the mark and the task). Or nothing
+            // runs at all.
+            ProjectState::Running => match rows.iter().find(|r| r.state == PhaseState::Running) {
+                Some(row) if !has_its_task(d, &p, row) => never_started(d, &mut p, row.clone()),
+                Some(_) => phase_ended(d, &mut p),
+                None => {
+                    p.state = ProjectState::PhaseReview;
+                    db(d.db.with(|c| update_project(c, &p)))
+                }
+            },
             // A project that is over has no phase working.
             state if !state.is_open() => close_running(d, &p, &rows),
             _ => Ok(()),
@@ -683,6 +704,112 @@ pub fn reconcile(d: &Daemon) {
         if let Err(e) = result {
             log::warn!("session {}: work in phases {}: {e}", s.id, p.id);
         }
+    }
+}
+
+/// Whether the run of `row` (marked as working) has its task: the one the phase names is there and
+/// is a part of this run — not the task of the run before, which the phase still names when the
+/// daemon stopped before the new run's task was made.
+fn has_its_task(d: &Daemon, p: &Project, row: &PhaseRow) -> bool {
+    let Some(task) = row.task_id.as_deref().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten()) else { return false };
+    part_of(&task).is_some_and(|part| part.kind == PhasePartKind::Phase && part.project == p.id && part.n == row.n && part.run == row.iteration)
+}
+
+/// The summary of the report of a run that has no task.
+pub const NEVER_STARTED: &str = "The phase did not start: CraftCrew stopped before its run began. Nothing was done.";
+
+/// A phase marked as working whose run has no task: nothing works on it and nothing ever will, so
+/// it is marked as not finished, with a report that says so, and waits for the user (Improve with
+/// no comment runs it again).
+fn never_started(d: &Daemon, p: &mut Project, mut row: PhaseRow) -> Result<(), String> {
+    let report = PhaseReport { summary: NEVER_STARTED.to_owned(), not_done: vec!["The phase did not start".to_owned()], ..PhaseReport::default() };
+    row.state = PhaseState::Failed;
+    row.report_json = Some(serde_json::to_string(&report).map_err(|e| e.to_string())?);
+    p.state = ProjectState::PhaseReview;
+    p.stopped_reason = Some(format!("phase {} ({}) did not start: CraftCrew stopped before its run began", row.n, row.phase_id));
+    db(d.db.transaction(|tx| {
+        update_phase(tx, &row)?;
+        update_project(tx, p)
+    }))?;
+    log::warn!("work in phases {}: phase {} was marked as working with no task of its run; now failed, it waits for the user", p.id, row.n);
+    Ok(())
+}
+
+/// `tasks.resume` of a task that is a part of work in phases (`task`: ended, about to go back in
+/// the queue; the session's lock is held): the work goes back to where that task's end took it
+/// from, so that its new end is read — the project to `planning` for the plan's task, the phase and
+/// the project to `running` for a task of the phase's latest run. A task the work has moved on
+/// from (an earlier plan, an earlier run, a phase decided since) is refused, with the action that
+/// does what the user wants.
+pub(crate) fn resumed(d: &Daemon, task: &Task) -> Result<(), String> {
+    let Some(part) = part_of(task).filter(|part| part.kind != PhasePartKind::Talk) else { return Ok(()) };
+    let Some(session_id) = task.crew_session.as_deref() else { return Ok(()) };
+    let id = &task.id;
+    let _guard = lock(d);
+    let plan_again = format!("send the request again with Plan first (`craftcrew session send --id {session_id} --plan-first \"…\"`)");
+    let Some(mut p) = db(d.db.with(|c| latest_project(c, session_id)))?.filter(|p| p.id == part.project) else {
+        return Err(format!("task {id} is a part of work in phases that a newer plan has replaced, so it cannot go on; {plan_again}"));
+    };
+    if part.kind == PhasePartKind::Plan {
+        if p.task_id.as_deref() != Some(id.as_str()) {
+            return Err(format!(
+                "task {id} wrote an earlier version of the plan, so it cannot go on; decide on the plan as it is now \
+                 (`craftcrew session decide {session_id} plan improve --comment \"…\"` writes a new version)"
+            ));
+        }
+        return match p.state {
+            // It only waited (a limit): the plan is still being written.
+            ProjectState::Planning => Ok(()),
+            ProjectState::Failed | ProjectState::Cancelled => {
+                p.state = ProjectState::Planning;
+                p.error = None;
+                p.stopped_reason = None;
+                log::info!("session {session_id}: the plan's task {id} goes on; the work in phases is planning again");
+                db(d.db.with(|c| update_project(c, &p)))
+            }
+            state => Err(format!(
+                "the plan task {id} wrote is {state} now, so it cannot go on; decide on the plan \
+                 (`craftcrew session decide {session_id} plan approve|improve|decline`)"
+            )),
+        };
+    }
+    let rows = db(d.db.with(|c| list_phases(c, &p.id)))?;
+    let Some(mut row) = rows.get(index(part.n)).filter(|r| r.n == part.n).cloned() else {
+        return Err(format!("task {id} is a part of phase {}, which the plan no longer has; {plan_again}", part.n));
+    };
+    let name = format!("phase {} ({})", row.n, row.phase_id);
+    let improve = format!("`craftcrew session decide {session_id} {} improve`", row.n);
+    let latest_run = row.iteration == part.run && row.task_id.as_deref() == Some(crate::sessions::message_key_of(task).as_str());
+    if !latest_run {
+        return Err(format!(
+            "task {id} is a part of run v{} of {name}, and the phase has run again since (v{}), so it cannot go on; improve the phase to run it \
+             again ({improve})",
+            part.run, row.iteration
+        ));
+    }
+    match (p.state, row.state) {
+        // It only waited (a limit): the phase is still working.
+        (ProjectState::Running, PhaseState::Running) => Ok(()),
+        // Its run ended: it failed, or a crew answered over a step that did not finish.
+        (ProjectState::PhaseReview | ProjectState::Running | ProjectState::Cancelled, PhaseState::Failed | PhaseState::Review) => {
+            row.state = PhaseState::Running;
+            row.report_json = None;
+            p.state = ProjectState::Running;
+            p.error = None;
+            p.stopped_reason = None;
+            log::info!("session {session_id}: task {id} of {name} v{} goes on; the phase is working again", row.iteration);
+            db(d.db.transaction(|tx| {
+                update_phase(tx, &row)?;
+                update_project(tx, &p)
+            }))
+        }
+        (_, PhaseState::Failed | PhaseState::Review) => {
+            Err(format!("the work in phases task {id} is a part of is {} now, so it cannot go on; {plan_again}", p.state))
+        }
+        (_, state) => Err(format!(
+            "task {id} is a part of {name}, which is {state} now, so it cannot go on by itself; improve the phase to run it again ({improve} \
+             --comment \"…\")"
+        )),
     }
 }
 
@@ -1190,6 +1317,14 @@ fn info(d: &Daemon, p: &Project) -> ProjectInfo {
 /// `phases.decide {session, target, decision, comment}`: the user's decision on the plan or on the
 /// phase that waits for it.
 pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecision, comment: Option<&str>) -> Result<ProjectInfo, String> {
+    // A decision starts runs in the session: one at a time with its messages.
+    let lock = d.session_lock(&session(d, session_id)?.id);
+    let _session = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    decide_locked(d, session_id, target, decision, comment)
+}
+
+/// [`decide`], with the session's lock held.
+fn decide_locked(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecision, comment: Option<&str>) -> Result<ProjectInfo, String> {
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
     let s = session(d, session_id)?;
     let info = {
@@ -1425,6 +1560,9 @@ fn decline(d: &Daemon, s: &Session, p: &mut Project, mut row: PhaseRow, comment:
 /// `phases.start_next {session}`: the next phase, once the one before it is approved.
 pub fn start_next(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     let s = session(d, session_id)?;
+    // It starts a run in the session: one at a time with its messages.
+    let session_lock = d.session_lock(&s.id);
+    let _session = session_lock.lock().unwrap_or_else(PoisonError::into_inner);
     let info = {
         let _guard = lock(d);
         let mut p = open_project(d, &s.id).ok_or_else(|| format!("session \"{}\" has no work in phases going", s.title))?;
@@ -1483,6 +1621,11 @@ pub fn set_auto(d: &Daemon, session_id: &str, auto_accept: Option<bool>, auto_ne
 pub fn cancel(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     let s = session(d, session_id)?;
     let (p, open, crews) = {
+        // The project ends under the session's lock, like every other move of it: not between
+        // the check and the new task of a message, a decision or a task resumed. Its tasks are
+        // stopped after the lock is given back (one that ends comes to `advance`, which takes it).
+        let session_lock = d.session_lock(&s.id);
+        let _session = session_lock.lock().unwrap_or_else(PoisonError::into_inner);
         let _guard = lock(d);
         let mut p = open_project(d, &s.id).ok_or_else(|| format!("session \"{}\" has no work in phases going", s.title))?;
         p.state = ProjectState::Cancelled;

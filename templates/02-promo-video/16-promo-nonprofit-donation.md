@@ -90,4 +90,5 @@ The frames add up to 450 (90 + 210 + 150).
 - Every voice line inside its beat; captions match the voice word for word.
 - The slideshow test on the first 3 s; no fallback font; text readable at phone size.
 - Measured loudness and true peak.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, format, file, frames, poster, loudness.

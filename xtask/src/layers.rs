@@ -5,10 +5,17 @@
 //!   may reach only `craftcrew-proto` and `craftcrew-ipc` (the UI is thin: everything else goes
 //!   through the daemon).
 //!
-//! Both rules follow the whole resolved graph: a crate that reaches egui through another crate
-//! breaks them as surely as one that names it directly. They hold before the crates they name
-//! exist. The rule engine works on a small, metadata-independent model so it can be
-//! unit-tested; `from_metadata` builds that model from `cargo metadata --format-version 1`.
+//! - Every workspace crate has a line in [`LAYERS`]: one that is not there fails the check, so a
+//!   new crate cannot arrive unchecked. A shipped crate depends (normal and build dependencies)
+//!   only on shipped crates of a lower layer; a crate for tests (`craftcrew-testkit`) is named
+//!   only as a dev-dependency; nothing depends on a tool (`xtask`).
+//!
+//! The UI rules follow the whole resolved graph: a crate that reaches egui through another crate
+//! breaks them as surely as one that names it directly. The layer rules look at each crate's own
+//! dependencies (every crate is looked at, so a chain is caught at its first step). All of them
+//! hold before the crates they name exist. The rule engine works on a small,
+//! metadata-independent model so it can be unit-tested; `from_metadata` builds that model from
+//! `cargo metadata --format-version 1`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -25,6 +32,53 @@ pub const FORBIDDEN: &[(&str, &str)] = &[("craftcrew-ui-egui", "craftcrew-core")
 
 /// `(crate, the only workspace crates it may reach)`.
 pub const ONLY: &[(&str, &[&str])] = &[("craftcrew-ui-egui", &["craftcrew-proto", "craftcrew-ipc"])];
+
+/// Where a workspace crate stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    /// Part of the programs. Its normal and build dependencies in the workspace are shipped
+    /// crates of a lower number.
+    Shipped(u8),
+    /// For tests only: other crates name it only as a dev-dependency.
+    Test,
+    /// A tool of the repository, never shipped: nothing depends on it.
+    Tool,
+}
+
+impl std::fmt::Display for Layer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Layer::Shipped(n) => write!(f, "L{n}"),
+            Layer::Test => f.write_str("test"),
+            Layer::Tool => f.write_str("tool"),
+        }
+    }
+}
+
+/// The layer of every workspace crate (docs/ARCHITECTURE.md › Repo structure and layers). A crate
+/// of the workspace that is not here fails the check: give a new crate its line (and its line in
+/// the document) when it is added.
+pub const LAYERS: &[(&str, Layer)] = &[
+    ("craftcrew-proto", Layer::Shipped(0)),
+    ("craftcrew-craft", Layer::Shipped(1)),
+    ("craftcrew-agents", Layer::Shipped(1)),
+    ("craftcrew-ipc", Layer::Shipped(1)),
+    ("craftcrew-mcp", Layer::Shipped(1)),
+    ("craftcrew-tts", Layer::Shipped(1)),
+    ("craftcrew-core", Layer::Shipped(2)),
+    ("craftcrew-recipes", Layer::Shipped(3)),
+    ("craftcrew-daemon", Layer::Shipped(4)),
+    ("craftcrew-ui-egui", Layer::Shipped(5)),
+    ("craftcrew", Layer::Shipped(6)),
+    ("craftcrew-app", Layer::Shipped(7)),
+    ("craftcrew-testkit", Layer::Test),
+    ("xtask", Layer::Tool),
+];
+
+/// The layer of the workspace crate `name`.
+pub fn layer_of(name: &str) -> Option<Layer> {
+    LAYERS.iter().find(|(krate, _)| *krate == name).map(|(_, layer)| *layer)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DepKind {
@@ -122,6 +176,14 @@ pub enum Violation {
     Forbidden { krate: String, path: Vec<String> },
     /// `krate` reaches a workspace crate outside its [`ONLY`] list.
     NotOnly { krate: String, path: Vec<String> },
+    /// `krate` is a workspace crate without a line in [`LAYERS`].
+    NoLayer { krate: String },
+    /// `krate` (a shipped crate of layer `layer`) depends on `dep`, which is not below it.
+    NotBelow { krate: String, layer: u8, dep: String, dep_layer: u8 },
+    /// `krate` (a shipped crate) names the test-only crate `dep` as a normal or build dependency.
+    TestOnly { krate: String, dep: String },
+    /// `krate` depends on the tool `dep`.
+    OnTool { krate: String, dep: String },
 }
 
 impl std::fmt::Display for Violation {
@@ -139,6 +201,15 @@ impl std::fmt::Display for Violation {
                 let allowed = ONLY.iter().find(|(k, _)| k == krate).map(|(_, a)| a.join(" and ")).unwrap_or_default();
                 write!(f, "{krate} may depend only on {allowed}, but depends on {dep} ({})", path.join(" → "))
             }
+            Violation::NoLayer { krate } => write!(
+                f,
+                "{krate} has no layer: give it a line in LAYERS (xtask/src/layers.rs) and in docs/ARCHITECTURE.md › Repo structure and layers"
+            ),
+            Violation::NotBelow { krate, layer, dep, dep_layer } => {
+                write!(f, "{krate} (L{layer}) depends on {dep} (L{dep_layer}): a crate depends only on crates of a lower layer")
+            }
+            Violation::TestOnly { krate, dep } => write!(f, "{krate} depends on {dep}, which is for tests: it may only be a dev-dependency"),
+            Violation::OnTool { krate, dep } => write!(f, "{krate} depends on {dep}, a tool of the repository that is never shipped"),
         }
     }
 }
@@ -174,8 +245,37 @@ pub fn check(graph: &Graph) -> Vec<Violation> {
             }
         }
     }
+    out.extend(check_layers(graph));
     out.sort_by_key(|v| v.to_string());
     out.dedup();
+    out
+}
+
+/// The layer rules ([`LAYERS`]), on each member's own dependencies.
+fn check_layers(graph: &Graph) -> Vec<Violation> {
+    let mut out = Vec::new();
+    for id in &graph.members {
+        let Some(krate) = graph.name(id) else {
+            continue;
+        };
+        let Some(layer) = layer_of(krate) else {
+            out.push(Violation::NoLayer { krate: krate.to_owned() });
+            continue;
+        };
+        for (dep, kinds) in graph.workspace_deps(id) {
+            // A dev-dependency is built for the crate's tests only: no order among those.
+            let built_in = kinds.iter().any(|k| *k != DepKind::Dev);
+            // A dependency without a layer is reported as its own crate.
+            match (layer, layer_of(dep)) {
+                (_, Some(Layer::Tool)) => out.push(Violation::OnTool { krate: krate.to_owned(), dep: dep.to_owned() }),
+                (Layer::Shipped(_), Some(Layer::Test)) if built_in => out.push(Violation::TestOnly { krate: krate.to_owned(), dep: dep.to_owned() }),
+                (Layer::Shipped(n), Some(Layer::Shipped(m))) if built_in && m >= n => {
+                    out.push(Violation::NotBelow { krate: krate.to_owned(), layer: n, dep: dep.to_owned(), dep_layer: m });
+                }
+                _ => {}
+            }
+        }
+    }
     out
 }
 
@@ -363,8 +463,15 @@ mod tests {
         assert!(check(&ok).is_empty(), "{:?}", check(&ok));
         for kind in [Normal, Dev, Build] {
             let v = check(&graph(&members, &[("craftcrew-ui-egui", "craftcrew-testkit", kind)]));
-            assert!(matches!(&v[..], [Violation::NotOnly { krate, .. }] if krate == "craftcrew-ui-egui"), "{kind:?}: {v:?}");
-            assert!(v[0].to_string().contains("may depend only on craftcrew-proto and craftcrew-ipc, but depends on craftcrew-testkit"), "{}", v[0]);
+            let only: Vec<&Violation> = v.iter().filter(|x| matches!(x, Violation::NotOnly { krate, .. } if krate == "craftcrew-ui-egui")).collect();
+            assert_eq!(only.len(), 1, "{kind:?}: {v:?}");
+            assert!(
+                only[0].to_string().contains("may depend only on craftcrew-proto and craftcrew-ipc, but depends on craftcrew-testkit"),
+                "{}",
+                only[0]
+            );
+            // Built into the crate, the test kit also breaks its own rule.
+            assert_eq!(v.len(), if kind == Dev { 1 } else { 2 }, "{kind:?}: {v:?}");
         }
         // Through a crate outside the workspace, too.
         let v = check(&graph(&members, &[("craftcrew-ui-egui", "some-lib", Normal), ("some-lib", "craftcrew-craft", Normal)]));
@@ -374,8 +481,83 @@ mod tests {
     #[test]
     fn cycles_terminate() {
         let g = graph(&["a", "b"], &[("a", "b", Normal), ("b", "a", Normal)]);
-        assert!(check(&g).is_empty());
         assert_eq!(g.reachable("a").into_keys().collect::<Vec<_>>(), ["b"]);
+        // Through tests a cycle is legal, and the check ends on it too.
+        let g = graph(
+            &["craftcrew-core", "craftcrew-craft"],
+            &[("craftcrew-core", "craftcrew-craft", Normal), ("craftcrew-craft", "craftcrew-core", Dev)],
+        );
+        assert!(check(&g).is_empty(), "{:?}", check(&g));
+    }
+
+    /// Every crate of the workspace has a layer: a new one without a line fails the check.
+    #[test]
+    fn a_crate_that_is_not_in_the_table_fails() {
+        let v = check(&graph(&["craftcrew-proto", "craftcrew-media"], &[("craftcrew-media", "craftcrew-proto", Normal)]));
+        assert_eq!(v, [Violation::NoLayer { krate: "craftcrew-media".into() }]);
+        assert!(v[0].to_string().starts_with("craftcrew-media has no layer: give it a line in LAYERS (xtask/src/layers.rs)"), "{}", v[0]);
+        // Also one that depends on nothing and that nothing depends on.
+        assert_eq!(check(&graph(&["helper"], &[])), [Violation::NoLayer { krate: "helper".into() }]);
+        // A crate outside the workspace needs none.
+        assert!(check(&graph(&["craftcrew-proto"], &[("craftcrew-proto", "serde", Normal)])).is_empty());
+    }
+
+    #[test]
+    fn the_table_has_each_crate_once_and_knows_its_kinds() {
+        let mut names: Vec<&str> = LAYERS.iter().map(|(name, _)| *name).collect();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(names.len(), before, "a crate is in LAYERS twice");
+        assert_eq!(layer_of("craftcrew-proto"), Some(Layer::Shipped(0)));
+        assert_eq!((layer_of("craftcrew-testkit"), layer_of("xtask"), layer_of("serde")), (Some(Layer::Test), Some(Layer::Tool), None));
+        assert_eq!(
+            (Layer::Shipped(4).to_string(), Layer::Test.to_string(), Layer::Tool.to_string()),
+            ("L4".to_owned(), "test".to_owned(), "tool".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_shipped_crate_depends_only_on_lower_layers() {
+        // Up: the core must not know the daemon.
+        let v = check(&graph(&["craftcrew-core", "craftcrew-daemon"], &[("craftcrew-core", "craftcrew-daemon", Normal)]));
+        assert_eq!(v, [Violation::NotBelow { krate: "craftcrew-core".into(), layer: 2, dep: "craftcrew-daemon".into(), dep_layer: 4 }]);
+        assert_eq!(v[0].to_string(), "craftcrew-core (L2) depends on craftcrew-daemon (L4): a crate depends only on crates of a lower layer");
+        // Sideways, and as a build dependency.
+        for kind in [Normal, Build] {
+            let v = check(&graph(&["craftcrew-agents", "craftcrew-craft"], &[("craftcrew-agents", "craftcrew-craft", kind)]));
+            assert!(matches!(&v[..], [Violation::NotBelow { layer: 1, dep_layer: 1, .. }]), "{kind:?}: {v:?}");
+        }
+        // Down is the rule; in tests anything of the programs may be used.
+        let ok = graph(
+            &["craftcrew-daemon", "craftcrew-core", "craftcrew-recipes", "craftcrew-craft"],
+            &[
+                ("craftcrew-daemon", "craftcrew-core", Normal),
+                ("craftcrew-daemon", "craftcrew-recipes", Normal),
+                ("craftcrew-craft", "craftcrew-daemon", Dev),
+            ],
+        );
+        assert!(check(&ok).is_empty(), "{:?}", check(&ok));
+    }
+
+    #[test]
+    fn the_test_kit_is_a_dev_dependency_only_and_nothing_depends_on_a_tool() {
+        for kind in [Normal, Build] {
+            let v = check(&graph(&["craftcrew-daemon", "craftcrew-testkit"], &[("craftcrew-daemon", "craftcrew-testkit", kind)]));
+            assert_eq!(v, [Violation::TestOnly { krate: "craftcrew-daemon".into(), dep: "craftcrew-testkit".into() }], "{kind:?}");
+            assert!(v[0].to_string().contains("it may only be a dev-dependency"), "{}", v[0]);
+        }
+        assert!(check(&graph(&["craftcrew-daemon", "craftcrew-testkit"], &[("craftcrew-daemon", "craftcrew-testkit", Dev)])).is_empty());
+        // The test kit and the tool may use the programs' crates; the tool may use the test kit.
+        let ok = graph(
+            &["xtask", "craftcrew-testkit", "craftcrew-proto", "craftcrew-agents"],
+            &[("craftcrew-testkit", "craftcrew-proto", Normal), ("xtask", "craftcrew-agents", Normal), ("xtask", "craftcrew-testkit", Normal)],
+        );
+        assert!(check(&ok).is_empty(), "{:?}", check(&ok));
+        for kind in [Normal, Dev, Build] {
+            let v = check(&graph(&["craftcrew", "xtask"], &[("craftcrew", "xtask", kind)]));
+            assert_eq!(v, [Violation::OnTool { krate: "craftcrew".into(), dep: "xtask".into() }], "{kind:?}");
+        }
     }
 
     #[test]

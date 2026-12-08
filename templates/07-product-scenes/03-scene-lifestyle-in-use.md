@@ -23,7 +23,7 @@ Make three lifestyle frames of `{{PRODUCT}}` by `{{BRAND}}` in the kind of space
   - `product/` — sharp photos of the real product in its true color from several angles: front, three-quarter, top-down if there is one (required).
   - `ref/` — one to three photos of a space or a mood the user likes (optional; described in words, never copied).
   - `brand/` — the logo and `brand.json`.
-  - `takes/` — the takes the user generates from `prompts.md` (`L1_a.png`, `L2_a.png`, `L3_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`L1_a.png`, `L2_a.png`, `L3_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -42,7 +42,7 @@ Make three lifestyle frames of `{{PRODUCT}}` by `{{BRAND}}` in the kind of space
 2. Read the product from the photos (product-scenes › Steps, step 2): how a person really holds and uses it, what stays closed. Cut out each angle in PhotoCraft (step 3). Each frame uses an angle there is a real photo of.
 3. Choose the props from `{{AUDIENCE}}` and `{{USE}}`: a few things this person owns, signs of recent use, nothing branded.
 4. Write the look once, then the three prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill), zoomed on hands, fingers and props; note the chosen ones in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the room's light direction and temperature matched on the product with clipped adjustment layers, never its own hue; a contact shadow and a cast shadow that falls from the window like the other objects' shadows; where generated fingers overlap the product, mask those fingers back over the cut-out; the take's grain on the product.
 8. Make the contact sheet; lay out each size from its master; place the logo on the Pinterest versions; export through LightCraft.

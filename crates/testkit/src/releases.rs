@@ -5,7 +5,6 @@
 //! releases to install: for macOS ([`make_fake_release`]) and for Linux
 //! ([`make_fake_portable_release`]).
 
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,6 +33,7 @@ const FIXTURES: &[(CraftApp, &str)] = &[
     (CraftApp::SolidCraft, include_str!("../fixtures/releases/solidcraft.json")),
     (CraftApp::TextureCraft, include_str!("../fixtures/releases/texturecraft.json")),
     (CraftApp::MaterialCraft, include_str!("../fixtures/releases/materialcraft.json")),
+    (CraftApp::AniCraft, include_str!("../fixtures/releases/anicraft.json")),
 ];
 
 /// The release fixture of `app`.
@@ -83,7 +83,7 @@ pub fn make_fake_release_with_broken_cli(dir: &Path, app: CraftApp, version: &st
 /// The variable an app's CLI takes its profile folder from (FigCraft has none: `HOME`).
 fn profile_env(app: CraftApp) -> &'static str {
     match app {
-        CraftApp::MaterialCraft => "HOME",
+        CraftApp::MaterialCraft | CraftApp::AniCraft => "HOME",
         CraftApp::TextureCraft => "HOME",
         CraftApp::SolidCraft => "SOLIDCRAFT_SETTINGS_DIR",
         CraftApp::CADCraft => "CADCRAFT_CONFIG_DIR",
@@ -226,19 +226,20 @@ fn tool(name: &str, cmd: &mut Command) -> Result<String, TestkitError> {
 }
 
 /// A DMG with the fake `<App>.app` at `version`. `hdiutil create` takes seconds, so the images
-/// are kept in the temp folder (`craftcrew-testkit-dmg/`) for every later test run on this machine.
+/// are kept for later test runs: in the build folder, beside the `fake-craft` binary
+/// (`target/<profile>/testkit-cache/dmg/`, so each checkout has its own and `cargo clean` removes
+/// them), under a name made from what is in the image ([`tree_digest`] of the bundle), so a
+/// change to the fake bundle never meets an image of the old one.
 fn cached_dmg(app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     let bin = fake_craft_bin()?;
-    let mut hasher = DefaultHasher::new();
-    bin.hash(&mut hasher);
-    let cache = std::env::temp_dir().join("craftcrew-testkit-dmg");
+    let cache = bin.parent().unwrap_or(Path::new(".")).join("testkit-cache").join("dmg");
     std::fs::create_dir_all(&cache).map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
-    let dmg = cache.join(format!("{app}-{version}-{:016x}.dmg", hasher.finish()));
+    let stage = tempfile::tempdir().map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
+    crate::make_fake_app_bundle(stage.path(), app, version)?;
+    let dmg = cache.join(format!("{app}-{version}-{}.dmg", tree_digest(stage.path())?));
     if dmg.is_file() {
         return Ok(dmg);
     }
-    let stage = tempfile::tempdir().map_err(|source| TestkitError::Io { path: cache.clone(), source })?;
-    crate::make_fake_app_bundle(stage.path(), app, version)?;
     // Built aside, then renamed: other test processes, and other tests in this one, may be
     // building the same one; two `hdiutil create`s into one path make one of them fail.
     static PARTS: AtomicU64 = AtomicU64::new(0);
@@ -253,6 +254,42 @@ fn cached_dmg(app: CraftApp, version: &str) -> Result<PathBuf, TestkitError> {
     )?;
     std::fs::rename(&part, &dmg).map_err(|source| TestkitError::Io { path: dmg.clone(), source })?;
     Ok(dmg)
+}
+
+/// What is in `dir`, as 16 hex digits: every entry's path in it, whether it is a folder, a link
+/// (and where to) or a file (its bytes and whether it can be run), in the order of the names.
+fn tree_digest(dir: &Path) -> Result<String, TestkitError> {
+    use sha2::{Digest as _, Sha256};
+    fn walk(root: &Path, dir: &Path, hash: &mut Sha256) -> Result<(), TestkitError> {
+        let io = |path: &Path| {
+            let path = path.to_owned();
+            move |source| TestkitError::Io { path, source }
+        };
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).map_err(io(dir))?.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        entries.sort();
+        for path in entries {
+            let meta = std::fs::symlink_metadata(&path).map_err(io(&path))?;
+            hash.update(path.strip_prefix(root).unwrap_or(&path).as_os_str().as_encoded_bytes());
+            hash.update([0]);
+            if meta.file_type().is_symlink() {
+                hash.update(b"link\0");
+                hash.update(std::fs::read_link(&path).map_err(io(&path))?.as_os_str().as_encoded_bytes());
+            } else if meta.is_dir() {
+                hash.update(b"dir\0");
+                walk(root, &path, hash)?;
+            } else {
+                hash.update(if meta.permissions().mode() & 0o111 == 0 { &b"file\0"[..] } else { &b"program\0"[..] });
+                let bytes = std::fs::read(&path).map_err(io(&path))?;
+                hash.update(bytes.len().to_le_bytes());
+                hash.update(&bytes);
+            }
+            hash.update([0]);
+        }
+        Ok(())
+    }
+    let mut hash = Sha256::new();
+    walk(dir, dir, &mut hash)?;
+    Ok(hash.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(test)]
@@ -275,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
     fn a_fake_release_to_install() {
         let tmp = tempfile::tempdir().unwrap();
         let release = make_fake_release(tmp.path(), CraftApp::LightCraft, "0.6.1").unwrap();
@@ -285,6 +323,41 @@ mod tests {
         assert!(sums.contains("  lightcraft-0.6.1-macos-universal.dmg\n") && sums.contains("  lightcraft-cli-0.6.1-macos-universal.zip\n"), "{sums}");
         let zip = Command::new("/usr/bin/unzip").arg("-l").arg(tmp.path().join(names[1])).output().unwrap();
         assert!(String::from_utf8_lossy(&zip.stdout).contains("lightcraft-cli-0.6.1-macos-universal/lightcraft-cli"));
+    }
+
+    #[test]
+    fn the_digest_of_a_folder_follows_what_is_in_it() {
+        let make = |text: &str, link: &str, mode: u32| {
+            let tmp = tempfile::tempdir().unwrap();
+            let inner = tmp.path().join("A.app/Contents");
+            std::fs::create_dir_all(&inner).unwrap();
+            std::fs::write(inner.join("Info.plist"), text).unwrap();
+            std::fs::set_permissions(inner.join("Info.plist"), std::fs::Permissions::from_mode(mode)).unwrap();
+            std::os::unix::fs::symlink(link, inner.join("program")).unwrap();
+            (tree_digest(tmp.path()).unwrap(), tmp)
+        };
+        let (first, _a) = make("1.0", "/x/fake-craft", 0o644);
+        assert_eq!(first.len(), 16);
+        // The same things in another folder: the same name.
+        assert_eq!(make("1.0", "/x/fake-craft", 0o644).0, first);
+        // Other bytes, another link, another mode: another image.
+        for (other, _dir) in [make("1.1", "/x/fake-craft", 0o644), make("1.0", "/y/fake-craft", 0o644), make("1.0", "/x/fake-craft", 0o755)] {
+            assert_ne!(other, first);
+        }
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made with hdiutil")]
+    fn images_are_kept_in_the_build_folder() {
+        let first = cached_dmg(CraftApp::LightCraft, "0.6.1").unwrap();
+        let folder = fake_craft_bin().unwrap().parent().unwrap().join("testkit-cache/dmg");
+        assert_eq!(first.parent(), Some(folder.as_path()));
+        assert!(!first.starts_with(std::env::temp_dir()), "{}", first.display());
+        // Asked again: the same file, not made again.
+        let made = std::fs::metadata(&first).unwrap().modified().unwrap();
+        assert_eq!(cached_dmg(CraftApp::LightCraft, "0.6.1").unwrap(), first);
+        assert_eq!(std::fs::metadata(&first).unwrap().modified().unwrap(), made);
+        assert_ne!(cached_dmg(CraftApp::LightCraft, "0.6.2").unwrap(), first);
     }
 
     #[test]

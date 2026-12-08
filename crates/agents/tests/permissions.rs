@@ -1,20 +1,18 @@
 //! The permission flags against the installed `claude` and `codex`: every flag and value
-//! `permission_args` uses must be in their `--help`. Skipped when a CLI is not on PATH. Only
-//! `--help` and `codex login status` run: nothing spends the subscription.
+//! `permission_args` uses must be in their `--help`. These checks start the user's own CLIs (with
+//! their sign-in, and `claude` reaches the network even for `--help`), so they run only with
+//! `CRAFTCREW_TEST_REAL_CLI=1` (`craftcrew_testkit::real_cli`) and are skipped when a CLI is not on
+//! PATH. Only `--help` and `codex login status` run: nothing spends the subscription.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use craftcrew_agents::permissions::{PermissionArgsOpts, permission_args};
 use craftcrew_agents::spawn::{SpawnOptions, spawn_agent_process};
 use craftcrew_proto::{AgentKind, PermissionMode};
-
-fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
-}
 
 /// stdout and stderr of `bin args`, run as an agent is.
 fn run(bin: &Path, args: &[&str]) -> String {
@@ -31,7 +29,7 @@ fn run(bin: &Path, args: &[&str]) -> String {
 
 /// Every argument of every mode, new session and resume.
 fn all_args(agent: AgentKind, is_resume: bool) -> Vec<String> {
-    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume };
+    let opts = PermissionArgsOpts::new(Path::new("/Users/ana/CraftCrew"), is_resume);
     PermissionMode::ALL.iter().flat_map(|m| permission_args(agent, *m, &opts)).collect()
 }
 
@@ -42,8 +40,7 @@ fn has_flag(help: &str, flag: &str) -> bool {
 
 #[test]
 fn claude_knows_every_flag_and_value() {
-    let Some(claude) = on_path("claude") else {
-        eprintln!("claude is not on PATH: test skipped");
+    let Some(claude) = craftcrew_testkit::real_cli("claude") else {
         return;
     };
     let help = run(&claude, &["--help"]);
@@ -61,8 +58,7 @@ fn claude_knows_every_flag_and_value() {
 
 #[test]
 fn codex_knows_every_flag_and_value() {
-    let Some(codex) = on_path("codex") else {
-        eprintln!("codex is not on PATH: test skipped");
+    let Some(codex) = craftcrew_testkit::real_cli("codex") else {
         return;
     };
     let exec = run(&codex, &["exec", "--help"]);
@@ -90,7 +86,8 @@ fn codex_knows_every_flag_and_value() {
 }
 
 /// `agy` is not installed here, so its flags are checked against its docs: each one is a flag the
-/// headless or modes page names, with a documented value. With `agy` on PATH, its `--help` too.
+/// headless or modes page names, with a documented value. With `CRAFTCREW_TEST_REAL_CLI=1` and
+/// `agy` on PATH, its `--help` too.
 #[test]
 fn gemini_uses_only_documented_flags() {
     const DOCUMENTED: &[&str] = &["--mode", "--sandbox", "--dangerously-skip-permissions"];
@@ -105,13 +102,12 @@ fn gemini_uses_only_documented_flags() {
             }
         }
     }
-    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume: false };
+    let opts = PermissionArgsOpts::new(Path::new("/Users/ana/CraftCrew"), false);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Read, &opts), ["--mode", "plan", "--sandbox"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Standard, &opts), ["--mode", "accept-edits", "--sandbox"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Auto, &opts), ["--mode", "auto"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Dangerous, &opts), ["--dangerously-skip-permissions"]);
-    let Some(agy) = on_path("agy") else {
-        eprintln!("agy is not on PATH: --help not checked");
+    let Some(agy) = craftcrew_testkit::real_cli("agy") else {
         return;
     };
     let help = run(&agy, &["--help"]);

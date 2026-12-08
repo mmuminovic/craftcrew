@@ -1,6 +1,6 @@
 ---
 name: data-report
-description: Turn data into a report in GridCraft - import CSV or JSON, clean it, add formulas and totals that are checked, format numbers, currencies and dates, make the right chart for the question, set the page up for print - and hand over .xlsx, .csv and .pdf; the same numbers go into a chart in DeckCraft or WordCraft when the report is a deck or a document. Use it when the user asks for a spreadsheet, a KPI or campaign report, a budget, a price list, a dashboard table, a forecast or a chart from data.
+description: For a spreadsheet, KPI or campaign report, budget, price list, dashboard table, forecast or chart from data in GridCraft - CSV or JSON imported and cleaned, checked formulas and totals, formats, the right chart, print setup; .xlsx, .csv and .pdf, and charts for DeckCraft or WordCraft.
 ---
 
 # Data report
@@ -31,7 +31,10 @@ one question.
    `insert.chart {range, type, title}` and `chart.set {title, legend, dataLabels}`. GridCraft
    **cannot export a chart or a sheet as a picture**: when the chart belongs in a deck or a
    document, read the numbers (`sheet.read {range}`) and make the chart there with DeckCraft's or
-   WordCraft's `insert.chart` (skills `pitch-deck`, `business-documents`).
+   WordCraft's `insert.chart` (skills `pitch-deck`, `business-documents`). For a chart as a
+   picture (a post, a slide background, an e-mail), write it as one HTML or SVG file with the
+   numbers inline and call `render_html {path, width, height}`: the PNG lands in the assets
+   folder (skill `graphic-design` › A picture from code).
 7. **Print set-up:** `pageLayout.orientation`, the print area and print titles (`app_commands
    "pageLayout"`), fit to one page wide.
 8. **Look** with `app_screenshot` (the window shows the sheet; a PDF page can be checked after

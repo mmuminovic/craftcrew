@@ -1,6 +1,6 @@
 ---
 name: music-for-video
-description: Compose and mix background music for a promo, ad, reel or product video in SoundCraft with its built-in synth, drum synth and sampler - tempo and structure fitted to the cuts, a peak on the key shot or CTA, an ending on the end card - with sound design hits (impact on the hook, whooshes on fast cuts, a riser into the reveal) on their own stem, then bounce at about -14 LUFS with stems and 15/30/60 s versions for FilmCraft or EffectCraft. Use it when a video needs music, a soundtrack, a beat or a jingle and none is given, or the user asks to score a video.
+description: For a video that needs music, a soundtrack, a beat, a jingle or a score and has none - composed and mixed in SoundCraft with its synths, tempo and structure fitted to the cuts, sound design hits on their own stem, bounced at about -14 LUFS with stems and 15/30/60 s versions.
 ---
 
 # Music for video
@@ -47,8 +47,9 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
    on every whip, zoom or fast move, a **riser** (noise or a pitch sweep, 1–2 bars) into the
    reveal or the CTA, a short **pop or click** on kinetic words if the edit is busy with text.
    Place each on its cut time from the video (markers). They stay under the voice; the music
-   ducks for half a second around a big hit so the hit lands. Recipes: [reference.md](reference.md)
-   › Sound effects.
+   ducks for half a second around a big hit so the hit lands. Recipes, which sound fits which
+   moment and the licences of downloaded sounds: [reference.md](reference.md)
+   › Sound effects, › Cue map, › Downloaded sounds and their licences.
 5. **Notes:** `midi.new_clip` per part and section (`track`, `start`, `end`), then `midi.note_add`
    (`clip`, `pitch`, `start_ticks`, `length_ticks`, `velocity`) — chords, bass line and drum
    pattern from the reference. Use `batch` for many notes. Check with `midi.notes`.
@@ -103,6 +104,12 @@ finishes the edit.
 - [ ] Under a voice, the music stays clearly below it.
 - [ ] A reference voice-over from `narrate` is muted (not in the bounce).
 - [ ] No microphone used: never arm a track, turn on input monitoring or record.
+- [ ] Every downloaded sound is in `SOURCES.md` with its source and licence, checked for where
+      this video will run.
+- [ ] Every bounced file was measured, not assumed: `media_run` with the media tool `probe`
+      (length, sample rate, channels) and with `check` (`platform: "custom"`, `lufs`: the
+      target; `content: true` for silence and dropouts). The readings are in the summary; a
+      FAIL was fixed and the file checked again.
 
 ## At the end
 

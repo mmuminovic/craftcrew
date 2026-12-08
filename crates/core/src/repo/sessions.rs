@@ -1,7 +1,9 @@
 //! `sessions`: conversations, each in one folder. A message is an agent task with
 //! `crew_session_id` set; the tasks of a session, oldest first, are its transcript.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use craftcrew_proto::ipc::SessionSettings;
 use craftcrew_proto::{Narrator, SessionMode};
@@ -33,20 +35,48 @@ pub struct Session {
 }
 
 fn session_row(row: &Row<'_>) -> rusqlite::Result<Session> {
+    let id: String = row.get("id")?;
     Ok(Session {
-        id: row.get("id")?,
         title: row.get("title")?,
         workdir: PathBuf::from(row.get::<_, String>("workdir")?),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
-        skills: row.get::<_, Option<String>>("skills_json")?.and_then(|j| serde_json::from_str(&j).ok()),
+        skills: saved(&id, "skills", row.get("skills_json")?),
         // A mode a newer version wrote is read as the one every version knows.
-        mode: row.get::<_, String>("mode")?.parse().unwrap_or_default(),
+        mode: {
+            let mode: String = row.get("mode")?;
+            mode.parse().unwrap_or_else(|_| {
+                unreadable(&id, "mode", &format!("\"{mode}\" is not a mode this version knows"));
+                SessionMode::default()
+            })
+        },
         // One a newer version wrote in a form this one cannot read: the settings' narrator.
-        narrator: row.get::<_, Option<String>>("narrator_json")?.and_then(|j| serde_json::from_str(&j).ok()),
+        narrator: saved(&id, "narrator", row.get("narrator_json")?),
         // Settings a newer version wrote in a form this one cannot read: none chosen.
-        settings: row.get::<_, Option<String>>("settings_json")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
+        settings: saved(&id, "settings", row.get("settings_json")?).unwrap_or_default(),
+        id,
     })
+}
+
+/// A value saved with the session, or `None` when this version cannot read it (a newer version
+/// wrote it, or the row is damaged): the session then works with the default, and the log says so.
+fn saved<T: serde::de::DeserializeOwned>(session: &str, what: &str, json: Option<String>) -> Option<T> {
+    let json = json?;
+    match serde_json::from_str(&json) {
+        Ok(value) => Some(value),
+        Err(e) => {
+            unreadable(session, what, &e.to_string());
+            None
+        }
+    }
+}
+
+/// Said once per session and value: the row is read every time the sessions are listed.
+fn unreadable(session: &str, what: &str, why: &str) {
+    static SAID: Mutex<BTreeSet<(String, String)>> = Mutex::new(BTreeSet::new());
+    if SAID.lock().unwrap_or_else(PoisonError::into_inner).insert((session.to_owned(), what.to_owned())) {
+        log::warn!("session {session}: its saved {what} cannot be read ({why}); the default is used until it is set again");
+    }
 }
 
 /// A new session; its folder is `<sessions>/<id>` (made by the caller).
@@ -137,6 +167,26 @@ mod tests {
     use super::*;
     use crate::repo::testing::{task, temp_db};
     use crate::repo::{delete_task, get_task};
+
+    #[test]
+    fn saved_values_this_version_cannot_read_fall_back_to_the_default() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let s = insert_session(c, "Poster", Path::new("/w/sessions"))?;
+            c.execute(
+                "UPDATE sessions SET settings_json = '{\"apps\": 7}', narrator_json = 'not json', skills_json = '{}', mode = 'swarm' WHERE id = ?1",
+                params![s.id],
+            )?;
+            // The session is still listed and usable, with nothing chosen.
+            let read = get_session(c, &s.id)?.unwrap();
+            assert_eq!((read.settings, read.narrator, read.skills, read.mode), (SessionSettings::default(), None, None, SessionMode::default()));
+            assert_eq!(read.title, "Poster");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(saved::<Vec<String>>("s1", "skills", Some("[\"a\"]".into())), Some(vec!["a".to_owned()]));
+        assert_eq!(saved::<Vec<String>>("s1", "skills", None), None);
+    }
 
     #[test]
     fn a_session_holds_its_messages_in_order() {

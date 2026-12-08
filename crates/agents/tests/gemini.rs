@@ -7,13 +7,13 @@
 
 use std::path::PathBuf;
 
-use craftcrew_agents::adapter::AgentRunOptions;
+use craftcrew_agents::adapter::{AgentAdapter as _, AgentRunOptions};
 use craftcrew_agents::auth::GEMINI_NOT_LOGGED_IN;
 use craftcrew_agents::gemini::GeminiAdapter;
 use craftcrew_agents::run::{AgentResult, run_adapter};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
 use craftcrew_testkit::{agent_fixture, fake_bin_dir};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 struct Lab {
     bins: tempfile::TempDir,
@@ -79,6 +79,89 @@ fn mcp_tools_and_a_screenshot() {
     assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::ToolResult { ok: true, .. })).count(), 2);
 }
 
+/// What a run did, a line for each event that is not the session, the usage or the end, with
+/// the task folder (`folder`, which the fake fills in for `<cwd>`) written `<task>`.
+fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
+    let folder = folder.canonicalize().unwrap().display().to_string();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolCall { name, input } => Some(craftcrew_proto::text::tool_line(name, input).unwrap_or_else(|| format!("(hub) {name}"))),
+            AgentEvent::ToolResult { name, ok, summary } => {
+                Some(format!("{} {}: {summary}", if *ok { "ok" } else { "failed" }, name.as_deref().unwrap_or("?")))
+            }
+            AgentEvent::FileWritten { path } => Some(format!("wrote {path}")),
+            AgentEvent::Error { message } => Some(format!("error {message}")),
+            AgentEvent::Text { text } => Some(format!("says {text}")),
+            _ => None,
+        })
+        .map(|line| line.replace(&folder, "<task>"))
+        .collect()
+}
+
+/// `agy` takes no pictures with a prompt: its prompt names the files and asks it to look at them,
+/// and nothing else of the command changes.
+#[test]
+fn pictures_are_named_in_the_prompt() {
+    use craftcrew_agents::adapter::PromptImage;
+    let lab = Lab::new();
+    let out = lab.work.path().join("args.jsonl");
+    let mut opts = lab.opts(&[("FAKE_ARGS_OUT", out.display().to_string())]);
+    let without = GeminiAdapter.build_command(&opts);
+    opts.images = vec![PromptImage { file: "/w/.craftcrew/attachments/t-1.jpg".into(), source: "/Users/ana/Pictures/photo.jpg".into() }];
+    assert_eq!(GeminiAdapter.build_command(&opts).args, without.args);
+    let (_, result) = lab.run(&opts);
+    assert!(result.ok);
+    let r: Value = serde_json::from_str(std::fs::read_to_string(&out).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(r["images"], json!([]), "nothing is attached");
+    let event: Value = serde_json::from_str(r["stdin"].as_str().unwrap()).unwrap();
+    let content = event["message"]["content"].as_str().unwrap();
+    assert!(
+        content.ends_with(
+            "Make a new document\n\n---\nPictures sent with this message (not attached: open each with your file viewer before you answer), in this order:\n1. `/Users/ana/Pictures/photo.jpg`\n"
+        ),
+        "{content}"
+    );
+}
+
+/// A finished `write_to_file` or `replace_file_content` is a written file; one that failed is not.
+#[test]
+fn the_agents_own_file_tools_give_written_files() {
+    let lab = Lab::new();
+    let opts = lab.opts(&[("FAKE_FIXTURE", fixture("write-file"))]);
+    let (events, result) = lab.run(&opts);
+    assert_eq!(
+        outside(&events, &opts.cwd),
+        [
+            "→ write_to_file <task>/assets/notes.md",
+            "ok write_to_file: Created file <task>/assets/notes.md",
+            "wrote <task>/assets/notes.md",
+            "→ replace_file_content <task>/assets/logo.svg",
+            "ok replace_file_content: The file was updated.",
+            "wrote <task>/assets/logo.svg",
+            "→ write_to_file /etc/locked.md",
+            "failed write_to_file: permission denied: /etc/locked.md",
+            "says I wrote notes.md and changed logo.svg.",
+        ]
+    );
+    assert!(result.ok);
+}
+
+/// The actions a headless run was not permitted to take (`denied_actions`) are named once,
+/// before the result; the run stays what `agy` made of it.
+#[test]
+fn refused_actions_are_named() {
+    let lab = Lab::new();
+    let opts = lab.opts(&[("FAKE_FIXTURE", fixture("denied"))]);
+    let (events, result) = lab.run(&opts);
+    assert_eq!(
+        outside(&events, &opts.cwd),
+        ["says I could not run the commands I needed.", "error 3 tool calls were refused by the permission mode: run_command (2), write_to_file"]
+    );
+    assert!(matches!(events.last(), Some(AgentEvent::Done { ok: true, .. })), "{events:?}");
+    assert!(result.ok);
+}
+
 #[test]
 fn a_failed_result_and_the_usage_limit() {
     let lab = Lab::new();
@@ -100,6 +183,34 @@ fn not_signed_in_says_how_to_sign_in() {
     assert!(!result.ok);
     assert_eq!(result.exit_code, Some(1));
     assert!(events.contains(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }), "{events:?}");
+    // Both of the real CLI's texts mean the same and are reported once: the `result` line on
+    // stdout ("authentication failed or timed out") and stderr ("Authentication required. …").
+    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::Error { .. })).count(), 1, "{events:?}");
+    assert_eq!(result.final_text.as_deref(), Some(GEMINI_NOT_LOGGED_IN));
+    assert!(result.limit.is_none() && result.session_id.is_none(), "{result:?}");
+    assert!(result.stderr_tail.iter().any(|l| l.starts_with("Authentication required.")), "{:?}", result.stderr_tail);
+}
+
+/// A run that printed no `result` at all (only the sign-in on stderr) is the same error.
+#[test]
+fn a_sign_in_on_stderr_alone_is_the_same_error() {
+    let lab = Lab::new();
+    let script = lab.work.path().join("agy");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncat > /dev/null\necho 'Authentication required. Please visit the URL to log in:' >&2\necho '  https://accounts.google.com/o/oauth2/auth' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut opts = lab.opts(&[]);
+    opts.bin = Some(script);
+    let (events, result) = lab.run(&opts);
+    assert!(!result.ok);
+    assert_eq!(
+        events.iter().filter(|e| matches!(e, AgentEvent::Error { .. })).collect::<Vec<_>>(),
+        [&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }]
+    );
+    assert_eq!(result.final_text.as_deref(), Some(GEMINI_NOT_LOGGED_IN));
 }
 
 #[test]
@@ -109,6 +220,7 @@ fn too_many_steps_stop_the_process() {
     opts.max_turns = Some(1);
     let (events, result) = lab.run(&opts);
     assert!(!result.ok);
+    assert!(result.out_of_turns, "{result:?}");
     let why = craftcrew_agents::adapter::turns_exceeded(Some(1));
     assert!(events.contains(&AgentEvent::Done { ok: false, final_text: Some(why) }), "{events:?}");
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Done { ok: true, .. })), "stopped before its result");
@@ -121,4 +233,26 @@ fn the_bin_is_agy_by_default() {
     opts.bin = None;
     let spec = craftcrew_agents::adapter::AgentAdapter::build_command(&GeminiAdapter, &opts);
     assert_eq!(spec.bin, PathBuf::from("agy"));
+}
+
+/// The installed `agy` answers an empty prompt as the tested versions do, with everything a
+/// task gets, in every permission mode (`craftcrew_agents::drift::probe`). Only with
+/// `CRAFTCREW_TEST_REAL_CLI=1`; skipped without `agy`, and when it is not signed in: asking then would start its sign-in in the browser. No
+/// prompt is sent; the empty conversations `agy` opens for the four starts are deleted again by
+/// the probe (`agy conversations clean --yes <id>…`).
+#[test]
+fn the_installed_agy_takes_a_tasks_arguments() {
+    let Some(agy) = craftcrew_testkit::real_cli("agy") else {
+        return;
+    };
+    let status = craftcrew_agents::auth::check_at(AgentKind::Gemini, Some(&agy), &[]);
+    if !status.ok() {
+        eprintln!("agy is not signed in ({:?}): test skipped, asking would start its sign-in", status.login);
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let got = craftcrew_agents::drift::probe(AgentKind::Gemini, &agy, true, work.path(), &[]);
+    assert_eq!(got.state, craftcrew_proto::drift::ProbeState::Ok, "{got:?}");
+    let stands = craftcrew_agents::drift::standing(AgentKind::Gemini, status.version.as_deref());
+    eprintln!("agy {:?}: {stands:?} against {:?}; notes: {:?}", status.version, craftcrew_agents::drift::tested(AgentKind::Gemini), got.notes);
 }

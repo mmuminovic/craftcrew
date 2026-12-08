@@ -17,15 +17,24 @@
 //! PhotoCraft (30 s) and FigCraft (60 s) close idle connections without a word, so for them the
 //! connection is also replaced after `IDLE_RECONNECT`. Replies whose `id` is not the request's
 //! (late answers to an earlier request) are skipped, before sending and while waiting.
+//!
+//! Work that takes minutes is never waited for on one reply (every channel answers `timeout`
+//! after 60 to 120 s while the work goes on). It is started and then followed
+//! ([`crate::catalog::Follow`]): PhotoCraft's jobs through its method `jobs.list`, FilmCraft's
+//! through its command `jobs.list`, EffectCraft's render queue through `renderQueue.list`, and a
+//! SoundCraft bounce through the file it writes. Following only reads, so nothing is sent twice;
+//! [`ControlClient::call_following`] reports each look at a running job, and
+//! [`ControlClient::wait`] picks up a job that is already running.
 
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use craftcrew_proto::CraftApp;
 use serde_json::{Map, Value, json};
 
-use crate::catalog::{Dialect, TokenStyle, entry};
+use crate::catalog::{Dialect, Follow, TokenStyle, entry, follow, follows};
 use crate::probe::{is_auth_failure, request_with};
 
 /// How long a request waits for its reply: below the apps' own 60 s deadline, so this
@@ -36,8 +45,24 @@ pub const JOB_TIMEOUT: Duration = Duration::from_secs(600);
 /// The reply deadline for an app whose channel waits up to 120 s itself (a bake in TextureCraft,
 /// MaterialCraft), so its own timeout answers first.
 pub const LONG_REPLY_TIMEOUT: Duration = Duration::from_secs(125);
+/// The reply deadline for a command that answers only when it is done (a SoundCraft bounce):
+/// past the app's own 90 s, so its `timeout` answers first and says the work goes on.
+pub const SLOW_REPLY_TIMEOUT: Duration = Duration::from_secs(95);
+/// How long the video and audio apps' jobs are followed unless the settings say otherwise.
+pub const LONG_JOB_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// A file a long command writes counts as finished when it has not grown for this long (an
+/// encoder may pause between writes; where the app has jobs, their state is asked instead).
+pub const FILE_QUIET: Duration = Duration::from_secs(3);
+/// How long a request is sent again while the app answers that it is still starting, and how
+/// often.
+pub const STARTING_WAIT: Duration = Duration::from_secs(30);
+const STARTING_RETRY: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const JOB_POLL: Duration = Duration::from_millis(250);
+/// A job that is not in the list yet (or no longer) is looked for this long before that counts.
+const JOB_GRACE: Duration = Duration::from_secs(5);
+/// At most one progress report in this time.
+const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 /// Reconnect before a call once a connection has been idle this long, for apps that close idle
 /// connections (PhotoCraft after 30 s).
 const IDLE_RECONNECT: Duration = Duration::from_secs(25);
@@ -55,9 +80,116 @@ pub enum ControlError {
     /// The app answered with an error.
     #[error("{}: {method}: {message}", .app.display_name())]
     AppError { app: CraftApp, method: String, message: String },
-    /// A long job is still running after [`JOB_TIMEOUT`].
-    #[error("{}: job {job} ({method}) is still running after {secs} s; follow it with `jobs.list`", .app.display_name())]
-    JobTimeout { app: CraftApp, method: String, job: u64, secs: u64 },
+    /// A long job is still running after the time it is followed for. `job`: its id, or what is
+    /// followed instead (`the render queue`, a file).
+    #[error("{}: {method}: {job} is still running after {secs} s; it goes on in the app ({how})", .app.display_name())]
+    JobTimeout { app: CraftApp, method: String, job: String, secs: u64, how: String },
+    /// Whoever asked stopped waiting (the task was cancelled); the job itself was left alone.
+    #[error("{}: {method}: no longer followed ({job} may still be running in the app)", .app.display_name())]
+    JobLeft { app: CraftApp, method: String, job: String },
+}
+
+/// One look at long work that is still running.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobProgress {
+    pub app: CraftApp,
+    /// The command (or method) that started it; `app_wait` when it was picked up later.
+    pub command: String,
+    /// The app's id for it, when it has one.
+    pub job: Option<String>,
+    /// How far it is, 0 to 1, when the app says.
+    pub fraction: Option<f64>,
+    pub elapsed: Duration,
+}
+
+impl JobProgress {
+    /// How far it is as a whole percentage, when the app says.
+    pub fn percent(&self) -> Option<u64> {
+        let percent = (self.fraction?.clamp(0.0, 1.0) * 100.0).round();
+        format!("{percent:.0}").parse().ok()
+    }
+
+    /// "FilmCraft: file.exportMedia 42% (job 3, 35 s)".
+    pub fn text(&self) -> String {
+        let percent = self.percent().map(|p| format!(" {p}%")).unwrap_or_default();
+        let job = self.job.as_ref().map(|j| format!("job {j}, ")).unwrap_or_default();
+        format!("{}: {}{percent} ({job}{} s)", self.app.display_name(), self.command, self.elapsed.as_secs())
+    }
+}
+
+/// What is told about a running job at each look; `false` stops following it.
+pub type OnProgress<'a> = &'a dyn Fn(&JobProgress) -> bool;
+
+/// What one look at a job or a queue item says.
+#[derive(Debug, Clone, PartialEq)]
+enum Seen {
+    Running(Option<f64>),
+    /// Waiting for its turn (a queue item).
+    Waiting,
+    Done(Value),
+    Failed(String),
+    Cancelled,
+    /// Neither waiting nor worked on (a queue item that is not queued).
+    Idle,
+}
+
+/// A job (or queue item) as the apps report one: `state` or `status` as a word, else the flags
+/// `done` / `error` / `cancelled`; `progress` as a fraction or a percentage.
+fn seen(job: &Value) -> Seen {
+    let word = ["state", "status"].iter().find_map(|k| job.get(*k).and_then(Value::as_str));
+    let word: String = word.unwrap_or_default().chars().filter(char::is_ascii_alphabetic).collect::<String>().to_ascii_lowercase();
+    let message = || {
+        ["error", "message", "result", "reason"]
+            .iter()
+            .find_map(|k| job.get(*k).and_then(Value::as_str))
+            .map_or_else(|| if word.is_empty() { "failed".to_owned() } else { word.clone() }, str::to_owned)
+    };
+    let flag = |key: &str| job.get(key).and_then(Value::as_bool) == Some(true);
+    let result = || job.get("result").filter(|r| !r.is_null()).cloned().unwrap_or_else(|| job.clone());
+    let fraction = || {
+        let number = ["progress", "fraction", "percent"].iter().find_map(|k| job.get(*k).and_then(Value::as_f64).map(|n| (*k, n)));
+        match number {
+            Some(("percent", n)) => Some(n / 100.0),
+            Some((_, n)) if n > 1.0 => Some(n / 100.0),
+            Some((_, n)) => Some(n),
+            None => {
+                let done = ["frame", "framesDone", "done"].iter().find_map(|k| job.get(*k).and_then(Value::as_f64))?;
+                let total = ["frames", "totalFrames", "total"].iter().find_map(|k| job.get(*k).and_then(Value::as_f64)).filter(|t| *t > 0.0)?;
+                Some(done / total)
+            }
+        }
+    };
+    match word.as_str() {
+        "done" | "finished" | "complete" | "completed" | "succeeded" | "success" | "ok" | "rendered" => Seen::Done(result()),
+        "failed" | "error" | "errored" => Seen::Failed(message()),
+        "cancelled" | "canceled" | "stopped" | "userstopped" | "aborted" => Seen::Cancelled,
+        "queued" | "pending" | "waiting" | "ready" => Seen::Waiting,
+        "unqueued" | "needsoutput" | "idle" | "skipped" => Seen::Idle,
+        "" if flag("cancelled") || flag("canceled") => Seen::Cancelled,
+        "" if job.get("error").is_some_and(Value::is_string) => Seen::Failed(message()),
+        "" if flag("done") || flag("finished") => Seen::Done(result()),
+        _ => Seen::Running(fraction()),
+    }
+}
+
+/// The entries of a list reply: under `key`, or the reply itself when it is the list.
+fn entries<'a>(list: &'a Value, keys: &[&str]) -> &'a [Value] {
+    keys.iter().find_map(|k| list.get(*k).and_then(Value::as_array)).or_else(|| list.as_array()).map_or(&[], Vec::as_slice)
+}
+
+/// An id as text: jobs are numbers in PhotoCraft and may be words elsewhere.
+fn id_text(id: &Value) -> String {
+    id.as_str().map_or_else(|| id.to_string(), str::to_owned)
+}
+
+/// How often a job is looked at: often at first (most end in seconds), then less.
+fn poll_interval(elapsed: Duration) -> Duration {
+    match elapsed.as_secs() {
+        0..5 => JOB_POLL,
+        5..60 => Duration::from_secs(1),
+        60..120 => Duration::from_secs(2),
+        _ => Duration::from_secs(5),
+    }
 }
 
 impl ControlError {
@@ -89,14 +221,37 @@ pub struct ControlClient {
     connections: u64,
     next_id: u64,
     reply_timeout: Duration,
+    /// The deadline for the reply of a command that answers only when it is done.
+    slow_reply_timeout: Duration,
+    /// The deadline of the request being sent, when it is not `reply_timeout`.
+    this_reply: Option<Duration>,
     job_timeout: Duration,
+    file_quiet: Duration,
+    /// How long a request is sent again while the app answers that it is still starting.
+    starting_wait: Duration,
 }
 
 impl ControlClient {
     pub fn new(app: CraftApp, port: u16, token: Option<String>) -> Self {
         let (style, dialect) = (entry(app).token, entry(app).dialect);
         let reply_timeout = if dialect == Dialect::CommandRun { LONG_REPLY_TIMEOUT } else { REPLY_TIMEOUT };
-        Self { app, port, token, style, dialect, conn: None, connections: 0, next_id: 1, reply_timeout, job_timeout: JOB_TIMEOUT }
+        let job_timeout = if crate::catalog::long_jobs(app) { LONG_JOB_TIMEOUT } else { JOB_TIMEOUT };
+        Self {
+            app,
+            port,
+            token,
+            style,
+            dialect,
+            conn: None,
+            connections: 0,
+            next_id: 1,
+            reply_timeout,
+            slow_reply_timeout: SLOW_REPLY_TIMEOUT.max(reply_timeout),
+            this_reply: None,
+            job_timeout,
+            file_quiet: FILE_QUIET,
+            starting_wait: STARTING_WAIT,
+        }
     }
 
     /// Speak `dialect` instead of the catalog's (for tests of a dialect no app has yet).
@@ -117,8 +272,35 @@ impl ControlClient {
         self
     }
 
+    /// How long a job is followed before the answer is that it still runs.
     pub fn with_job_timeout(mut self, timeout: Duration) -> Self {
         self.job_timeout = timeout;
+        self
+    }
+
+    pub fn set_job_timeout(&mut self, timeout: Duration) {
+        self.job_timeout = timeout;
+    }
+
+    pub fn job_timeout(&self) -> Duration {
+        self.job_timeout
+    }
+
+    /// The reply deadline of a command that answers only when it is done.
+    pub fn with_slow_reply_timeout(mut self, timeout: Duration) -> Self {
+        self.slow_reply_timeout = timeout;
+        self
+    }
+
+    /// How long a followed file must not grow to count as finished.
+    pub fn with_file_quiet(mut self, quiet: Duration) -> Self {
+        self.file_quiet = quiet;
+        self
+    }
+
+    /// How long a request is sent again while the app answers that it is still starting.
+    pub fn with_starting_wait(mut self, wait: Duration) -> Self {
+        self.starting_wait = wait;
         self
     }
 
@@ -142,10 +324,30 @@ impl ControlClient {
     }
 
     /// Send a request that may change something. Never sent twice: after a transport failure
-    /// the result is [`ControlError::MaybeApplied`] (or `NotSent` if nothing left). Where the app
-    /// runs long commands as jobs, sends `"wait": false` and follows the job through `jobs.list`
-    /// instead of waiting past the reply deadline.
+    /// the result is [`ControlError::MaybeApplied`] (or `NotSent` if nothing left). A long
+    /// command is started and followed instead of waited for past the reply deadline
+    /// ([`ControlClient::call_following`]).
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, ControlError> {
+        self.call_following(method, params, &|_| true)
+    }
+
+    /// [`ControlClient::call`], telling `on` about each look at a job that is still running.
+    ///
+    /// - Where the app runs long commands as jobs of the channel (PhotoCraft), the request gets
+    ///   `"wait": false` unless the caller set `wait`, and the job is followed through `jobs.list`.
+    /// - A long command of the catalog ([`crate::catalog::follow`]) that takes `wait` among its
+    ///   own parameters is sent with `"wait": false` whatever the caller wrote but `false` itself
+    ///   (then the caller follows it: the reply is given as it is), and followed through the app's
+    ///   job list or render queue.
+    /// - A long command that only answers when done gets a longer reply deadline, and when the
+    ///   app's own deadline answers `timeout`, the file it writes is followed.
+    pub fn call_following(&mut self, method: &str, params: Value, on: OnProgress) -> Result<Value, ControlError> {
+        let command = if method == "engine.execute" { params.get("command").and_then(Value::as_str).map(str::to_owned) } else { None };
+        if let Some(command) = command
+            && let Some(how) = follow(self.app, &command)
+        {
+            return self.long(&command, params, how, on);
+        }
         let mut params = params;
         let as_job = entry(self.app).jobs
             && WAIT_METHODS.contains(&method)
@@ -161,10 +363,107 @@ impl ControlClient {
                 _ => false,
             };
         let reply = self.exchange(method, &params)?;
-        match (as_job, reply.get("pending"), reply.get("job").and_then(Value::as_u64)) {
-            (true, Some(Value::Bool(true)), Some(job)) => self.follow_job(method, job),
+        match (as_job, reply.get("pending"), reply.get("job")) {
+            (true, Some(Value::Bool(true)), Some(job)) if !job.is_null() => {
+                let job = job.clone();
+                self.follow_job(method, &job, &reply, None, self.job_timeout, on)
+            }
             _ => Ok(reply),
         }
+    }
+
+    /// A long command of the catalog: started without waiting, then followed.
+    fn long(&mut self, command: &str, mut params: Value, how: Follow, on: OnProgress) -> Result<Value, ControlError> {
+        let inner = |params: &Value, key: &str| params.get("params").and_then(|p| p.get(key)).cloned();
+        if how == Follow::Reply {
+            let path = inner(&params, "path").and_then(|p| p.as_str().map(str::to_owned));
+            self.this_reply = Some(self.slow_reply_timeout);
+            let reply = self.exchange("engine.execute", &params);
+            self.this_reply = None;
+            // The app's deadline, or ours: the command was taken and goes on. Only its file tells.
+            let late = match &reply {
+                Err(ControlError::AppError { message, .. }) => message.to_ascii_lowercase().starts_with("timeout"),
+                Err(ControlError::MaybeApplied { reason, .. }) => reason.starts_with("no reply"),
+                _ => false,
+            };
+            return match (late, path) {
+                (true, Some(path)) => {
+                    log::info!("{}: {command} goes on past the reply deadline; following {path}", self.app.display_name());
+                    let bytes = self.follow_file(command, Path::new(&path), Instant::now(), self.job_timeout, on)?;
+                    Ok(
+                        json!({"path": path, "bytes": bytes, "followed": "the reply deadline passed while the app was still writing; the file was followed until it stopped growing"}),
+                    )
+                }
+                _ => reply,
+            };
+        }
+        // `wait` is the command's own parameter here. `false` from the caller: it follows the job itself.
+        let own = inner(&params, "wait") == Some(Value::Bool(false));
+        match params.get_mut("params") {
+            Some(Value::Object(map)) => {
+                map.insert("wait".into(), Value::Bool(false));
+            }
+            Some(Value::Null) | None => {
+                if let Some(map) = params.as_object_mut() {
+                    map.insert("params".into(), json!({"wait": false}));
+                }
+            }
+            // Not parameters the app would take either: sent as written.
+            Some(_) => return self.exchange("engine.execute", &params),
+        }
+        let reply = self.exchange("engine.execute", &params)?;
+        if own {
+            return Ok(reply);
+        }
+        match how {
+            Follow::Jobs => match reply.get("job").filter(|j| !j.is_null()).cloned() {
+                Some(job) => self.follow_job(command, &job, &reply, Some("jobs.list"), self.job_timeout, on),
+                // Nothing was started (an export only added to the queue): the reply is all there is.
+                None => Ok(reply),
+            },
+            Follow::RenderQueue => self.follow_queue(command, &reply, self.job_timeout, on),
+            Follow::Reply => Ok(reply),
+        }
+    }
+
+    /// Follow work that already runs in the app (started with `"wait": false`, or still running
+    /// when it was last followed), for at most `limit`: the job `job` where the app has jobs, the
+    /// render queue where it has one, and then (or instead) the file `path` until it stopped
+    /// growing. Only reads; `on` is told about each look.
+    pub fn wait(&mut self, job: Option<&Value>, path: Option<&Path>, limit: Duration, on: OnProgress) -> Result<Value, ControlError> {
+        const WAIT: &str = "app_wait";
+        let started = Instant::now();
+        let how = follows(self.app);
+        let mut result = match (how, job) {
+            (Some(Follow::RenderQueue), _) => Some(self.follow_queue(WAIT, &Value::Null, limit, on)?),
+            (Some(Follow::Jobs), Some(job)) => Some(self.follow_job(WAIT, job, &Value::Null, Some("jobs.list"), limit, on)?),
+            (None, Some(job)) if entry(self.app).jobs => Some(self.follow_job(WAIT, job, &Value::Null, None, limit, on)?),
+            (_, Some(_)) => {
+                return Err(ControlError::AppError {
+                    app: self.app,
+                    method: WAIT.into(),
+                    message: "this app has no jobs to ask about; pass `path`, the file the command writes".into(),
+                });
+            }
+            (_, None) => None,
+        };
+        if let Some(path) = path {
+            let bytes = self.follow_file(WAIT, path, started, limit, on)?;
+            let file = json!({"path": path, "bytes": bytes});
+            result = Some(match result {
+                Some(Value::Object(mut map)) => {
+                    map.insert("file".into(), file);
+                    Value::Object(map)
+                }
+                Some(other) => json!({"result": other, "file": file}),
+                None => file,
+            });
+        }
+        result.ok_or_else(|| ControlError::AppError {
+            app: self.app,
+            method: WAIT.into(),
+            message: "nothing to wait for: pass `job` (the id the command answered with) or `path` (the file it writes)".into(),
+        })
     }
 
     /// Send a request that only reads: after a transport failure it is tried once more on a
@@ -179,28 +478,185 @@ impl ControlClient {
         }
     }
 
-    /// Poll `jobs.list` until `job` is done.
-    fn follow_job(&mut self, method: &str, job: u64) -> Result<Value, ControlError> {
-        let started = Instant::now();
-        while started.elapsed() < self.job_timeout {
-            let list = self.call_read("jobs.list", json!({}))?;
-            let info =
-                list.get("jobs").and_then(Value::as_array).and_then(|jobs| jobs.iter().find(|j| j.get("id").and_then(Value::as_u64) == Some(job)));
-            let state = info.and_then(|j| j.get("state")).and_then(Value::as_str);
-            let result = info.and_then(|j| j.get("result")).cloned().unwrap_or(Value::Null);
-            match state {
-                Some("done") => return Ok(result),
-                Some("failed") => {
-                    let message = result.as_str().map_or_else(|| result.to_string(), str::to_owned);
-                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message });
+    /// Look at the job list until `job` is done, at most `limit`. `list`: the command that
+    /// lists jobs (FilmCraft), or `None` for the channel's method `jobs.list` (PhotoCraft).
+    /// `started`: what the command answered when it started the job (its `path`, for a job that
+    /// is gone from the list when it ends).
+    fn follow_job(
+        &mut self,
+        what: &str,
+        job: &Value,
+        started: &Value,
+        list: Option<&str>,
+        limit: Duration,
+        on: OnProgress,
+    ) -> Result<Value, ControlError> {
+        let id = id_text(job);
+        let began = Instant::now();
+        let mut told: Option<Instant> = None;
+        let mut listed = false;
+        let app = self.app;
+        let failed = |message: String| ControlError::AppError { app, method: what.to_owned(), message };
+        while began.elapsed() < limit {
+            let reply = match list {
+                Some(command) => self.call_read("engine.execute", json!({"command": command, "params": {}}))?,
+                None => self.call_read("jobs.list", json!({}))?,
+            };
+            let info = entries(&reply, &["jobs", "items"]).iter().find(|j| ["id", "job"].iter().any(|k| j.get(*k).is_some_and(|v| id_text(v) == id)));
+            match info.map(seen) {
+                Some(Seen::Done(result)) => {
+                    // The file the job wrote, as the command named it when it started.
+                    return Ok(match (result, started.get("path")) {
+                        (Value::Object(mut map), Some(path)) if !map.contains_key("path") => {
+                            map.insert("path".into(), path.clone());
+                            Value::Object(map)
+                        }
+                        (result, _) => result,
+                    });
                 }
-                Some("cancelled") => {
-                    return Err(ControlError::AppError { app: self.app, method: method.to_owned(), message: "the job was cancelled".into() });
+                Some(Seen::Failed(message)) => return Err(failed(message)),
+                Some(Seen::Cancelled) => return Err(failed(format!("job {id} was cancelled"))),
+                Some(Seen::Running(fraction)) => {
+                    listed = true;
+                    self.report(what, Some(&id), fraction, began, &mut told, on)?;
                 }
-                _ => std::thread::sleep(JOB_POLL),
+                Some(Seen::Waiting | Seen::Idle) => {
+                    listed = true;
+                    self.report(what, Some(&id), None, began, &mut told, on)?;
+                }
+                // Gone from the list (or never in it): only the file it was to write can tell.
+                None if listed || began.elapsed() >= JOB_GRACE => {
+                    let written =
+                        started.get("path").and_then(Value::as_str).filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0));
+                    return match written {
+                        Some(path) => Ok(json!({"job": job, "path": path, "note": "the job is no longer in the app's job list; its file is there"})),
+                        None => Err(failed(format!("job {id} is not in the app's job list, so how it ended is not known; check its output"))),
+                    };
+                }
+                None => {}
             }
+            std::thread::sleep(poll_interval(began.elapsed()).min(limit.saturating_sub(began.elapsed())).max(Duration::from_millis(10)));
         }
-        Err(ControlError::JobTimeout { app: self.app, method: method.to_owned(), job, secs: self.job_timeout.as_secs() })
+        Err(ControlError::JobTimeout {
+            app: self.app,
+            method: what.to_owned(),
+            job: format!("job {id}"),
+            secs: limit.as_secs(),
+            how: format!("its state is in `jobs.list`, and `jobs.cancel` with `job` {job} stops it"),
+        })
+    }
+
+    /// Look at EffectCraft's render queue until nothing in it renders, at most `limit`. The
+    /// answer is the queue as it ended (every item with its output and status); an item that
+    /// failed, or a render that was stopped, is an error.
+    fn follow_queue(&mut self, what: &str, started: &Value, limit: Duration, on: OnProgress) -> Result<Value, ControlError> {
+        let began = Instant::now();
+        let mut told: Option<Instant> = None;
+        let mut rendered = false;
+        let mut quiet_since: Option<Instant> = None;
+        let app = self.app;
+        let failed = |message: String| ControlError::AppError { app, method: what.to_owned(), message };
+        while began.elapsed() < limit {
+            let queue = self.call_read("engine.execute", json!({"command": "renderQueue.list", "params": {}}))?;
+            let items: Vec<Seen> = entries(&queue, &["items", "queue", "renderQueue"]).iter().map(seen).collect();
+            let fraction = items.iter().find_map(|i| if let Seen::Running(f) = i { *f } else { None });
+            let running = queue.get("rendering").and_then(Value::as_bool).unwrap_or_else(|| items.iter().any(|i| matches!(i, Seen::Running(_))));
+            if running {
+                rendered = true;
+                quiet_since = None;
+                self.report(what, None, fraction, began, &mut told, on)?;
+            } else {
+                if let Some(Seen::Failed(message)) = items.iter().find(|i| matches!(i, Seen::Failed(_))) {
+                    return Err(failed(format!("the render failed: {message}")));
+                }
+                if items.iter().any(|i| matches!(i, Seen::Cancelled)) {
+                    return Err(failed("the render was stopped before it finished".into()));
+                }
+                let waiting = items.iter().any(|i| matches!(i, Seen::Waiting));
+                // Between two items, or before the first, nothing renders for a moment.
+                let quiet = *quiet_since.get_or_insert_with(Instant::now);
+                if !waiting || quiet.elapsed() >= JOB_GRACE {
+                    let mut answer = if queue.is_object() { queue } else { json!({"items": queue}) };
+                    if waiting {
+                        answer["note"] = json!("nothing is rendering, but some items are still queued: the render did not take them");
+                    } else if !rendered && items.is_empty() {
+                        answer["note"] = json!("the render queue is empty");
+                    }
+                    if let (Some(map), Some(first)) = (answer.as_object_mut(), started.as_object()) {
+                        for (key, value) in first {
+                            map.entry(key.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                    return Ok(answer);
+                }
+            }
+            std::thread::sleep(poll_interval(began.elapsed()).min(limit.saturating_sub(began.elapsed())).max(Duration::from_millis(10)));
+        }
+        Err(ControlError::JobTimeout {
+            app: self.app,
+            method: what.to_owned(),
+            job: "the render queue".into(),
+            secs: limit.as_secs(),
+            how: "its state is in `renderQueue.list`, and `renderQueue.stop` stops it".into(),
+        })
+    }
+
+    /// Wait until `path` is a file that is not empty and has not grown for the quiet time, at
+    /// most `limit` from `began`; its size.
+    fn follow_file(&mut self, what: &str, path: &Path, began: Instant, limit: Duration, on: OnProgress) -> Result<u64, ControlError> {
+        let mut told: Option<Instant> = None;
+        let mut last: Option<(u64, Instant)> = None;
+        loop {
+            let size = std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len()).filter(|n| *n > 0);
+            match (size, last) {
+                (Some(size), Some((before, since))) if size == before => {
+                    if since.elapsed() >= self.file_quiet {
+                        return Ok(size);
+                    }
+                }
+                (Some(size), _) => last = Some((size, Instant::now())),
+                (None, _) => last = None,
+            }
+            if began.elapsed() >= limit {
+                return Err(ControlError::JobTimeout {
+                    app: self.app,
+                    method: what.to_owned(),
+                    job: path.display().to_string(),
+                    secs: limit.as_secs(),
+                    how: if size.is_some() { "the file is still being written".into() } else { "the file is not there yet".into() },
+                });
+            }
+            self.report(what, None, None, began, &mut told, on)?;
+            std::thread::sleep(JOB_POLL.min(self.file_quiet).max(Duration::from_millis(10)));
+        }
+    }
+
+    /// Tell `on` that the work still runs (at most once in [`PROGRESS_EVERY`]); it may stop the
+    /// following.
+    fn report(
+        &self,
+        what: &str,
+        job: Option<&str>,
+        fraction: Option<f64>,
+        began: Instant,
+        told: &mut Option<Instant>,
+        on: OnProgress,
+    ) -> Result<(), ControlError> {
+        // As often as the job is looked at, and never more than once a second.
+        if told.is_some_and(|t| t.elapsed() < poll_interval(began.elapsed()).max(PROGRESS_EVERY)) {
+            return Ok(());
+        }
+        *told = Some(Instant::now());
+        let progress = JobProgress { app: self.app, command: what.to_owned(), job: job.map(str::to_owned), fraction, elapsed: began.elapsed() };
+        if on(&progress) {
+            Ok(())
+        } else {
+            Err(ControlError::JobLeft {
+                app: self.app,
+                method: what.to_owned(),
+                job: job.map_or_else(|| "the work".to_owned(), |j| format!("job {j}")),
+            })
+        }
     }
 
     fn not_sent(&self, reason: impl Into<String>) -> ControlError {
@@ -258,7 +714,27 @@ impl ControlClient {
     /// One request, one reply. When the app's answer is that it already closed a reused
     /// connection for being idle (its error line arrived just after our request went out), the
     /// request was never read, so it goes once more on a new connection.
+    ///
+    /// An app whose channel listens before it is ready answers "… is still starting; send the
+    /// request again": the request was not run, so it is sent again, for at most
+    /// `starting_wait`.
     fn exchange(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
+        let began = Instant::now();
+        loop {
+            let outcome = self.exchange_live(method, params);
+            match &outcome {
+                Err(ControlError::AppError { message, .. }) if crate::probe::is_starting(message) && began.elapsed() < self.starting_wait => {
+                    if began.elapsed() < STARTING_RETRY {
+                        log::info!("{} is still starting; {method} is sent again until it is ready", self.app.display_name());
+                    }
+                    std::thread::sleep(STARTING_RETRY);
+                }
+                _ => return outcome,
+            }
+        }
+    }
+
+    fn exchange_live(&mut self, method: &str, params: &Value) -> Result<Value, ControlError> {
         let reused = self.conn.is_some();
         match self.exchange_once(method, params) {
             Err(ControlError::NotSent { reason, .. }) if reused && is_idle_close(&reason) => {
@@ -279,8 +755,13 @@ impl ControlClient {
         let field = self.style.and_then(TokenStyle::request_field);
         let every = field.is_some();
         let line = format!("{}\n", request_with(json!(id), method, params, field.zip(self.token.as_deref())));
+        let deadline = self.this_reply.unwrap_or(self.reply_timeout);
         let conn = self.connection()?;
         conn.last_used = Instant::now();
+        // The reader is a clone of this socket: the deadline holds for the reply.
+        if let Err(e) = conn.writer.set_read_timeout(Some(deadline)) {
+            return Err(ControlError::NotSent { app, reason: e.to_string() });
+        }
         let sent = write_counting(&mut conn.writer, line.as_bytes());
         let outcome = match sent {
             Err((0, e)) => Err(ControlError::NotSent { app, reason: e.to_string() }),
@@ -308,11 +789,9 @@ impl ControlClient {
                 // still unread (an app that read the whole line closes with FIN). That is also
                 // how a refusal at the connection limit can end when the request crosses it.
                 Err(ReadError::Reset) => Err(ControlError::NotSent { app, reason: ReadError::Reset.to_string() }),
-                Err(ReadError::Timeout) => Err(ControlError::MaybeApplied {
-                    app,
-                    method: method.to_owned(),
-                    reason: format!("no reply for {} s", self.reply_timeout.as_secs()),
-                }),
+                Err(ReadError::Timeout) => {
+                    Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: format!("no reply for {} s", deadline.as_secs()) })
+                }
                 Err(e) => Err(ControlError::MaybeApplied { app, method: method.to_owned(), reason: e.to_string() }),
             },
         };
@@ -342,6 +821,16 @@ pub fn wire<'a>(dialect: Dialect, method: &'a str, params: &Value) -> (&'a str, 
             ("command.run", Some(run))
         }
         (Dialect::CommandRun, "engine.commands") => ("command.list", None),
+        // A menu choice is `{command}` here; PhotoCraft, TextureCraft and MaterialCraft document
+        // `{id}`, the others take either: the request carries both.
+        (_, "ui.menu.invoke") => match (params.get("command"), params.get("id")) {
+            (Some(command @ Value::String(_)), None) => {
+                let mut both = params.clone();
+                both["id"] = command.clone();
+                (method, Some(both))
+            }
+            _ => (method, None),
+        },
         _ => (method, None),
     }
 }

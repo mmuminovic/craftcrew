@@ -9,12 +9,14 @@ use std::sync::Arc;
 
 use craftcrew_proto::ipc::{RecipeRunInfo, RecipeStepInfo, RecipeStepPlan, RecipeVerdict, TransferStarted};
 use craftcrew_proto::{AgentKind, CraftApp, RecipeStepState, TaskState};
-use egui::{Align, Color32, CornerRadius, FontId, Frame, Galley, Layout, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use egui::{Align, Color32, CornerRadius, FontId, Galley, Layout, Margin, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
+use crate::icons::Icon;
+use crate::kit::{self, Button};
 use crate::recipes_screen::RecipeCall;
 use crate::shell::Action;
 use crate::state::{Screen, UiState};
-use crate::theme::TOKENS;
+use crate::theme::{RADIUS, TOKENS, font, mix};
 
 const NODE_HEIGHT: f32 = 112.0;
 const NODE_MIN: f32 = 136.0;
@@ -207,6 +209,7 @@ pub fn kind_label(kind: &str) -> &'static str {
         "app" => "command",
         "transfer" => "transfer",
         "summary" => "summary",
+        "tool" => "tool",
         _ => "step",
     }
 }
@@ -251,20 +254,20 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     let s = &view.info.summary;
     let mut back = false;
     ui.horizontal(|ui| {
-        if ui.button("← Recipes").clicked() {
+        if ui.add(Button::ghost("← Recipes")).on_hover_text("Back to the recipes.").clicked() {
             back = true;
         }
-        ui.label(RichText::new(&s.name).size(16.0).strong());
-        ui.label(RichText::new(&s.id).font(FontId::monospace(12.0)).color(t.muted));
-        ui.label(RichText::new(s.state.label()).strong().color(run_color(s.state)));
+        ui.label(kit::text(&s.name, font::subheading(), t.text));
+        ui.label(kit::text(&s.id, font::mono(), t.muted));
+        ui.label(kit::text(s.state.label(), font::body_strong(), run_color(s.state)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let online = state.connection.shows_content();
-            if !s.state.is_terminal() && ui.add_enabled(!view.busy && online, egui::Button::new("Cancel")).clicked() {
+            if !s.state.is_terminal() && ui.add_enabled(!view.busy && online, Button::secondary("Cancel").icon(Icon::Stop)).clicked() {
                 actions.push(Action::Recipes(RecipeCall::CancelRun(s.id.clone())));
             }
             if matches!(s.state, TaskState::Failed | TaskState::Cancelled)
                 && ui
-                    .add_enabled(!view.busy && online, egui::Button::new("Resume"))
+                    .add_enabled(!view.busy && online, Button::primary("Resume").icon(Icon::Refresh))
                     .on_hover_text("Runs the steps that are not done again.")
                     .clicked()
             {
@@ -277,7 +280,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         return;
     }
     if let Some(e) = s.error.as_ref().or(view.error.as_ref()) {
-        ui.label(RichText::new(e).size(12.0).color(t.danger));
+        ui.add(egui::Label::new(kit::text(e, font::small(), t.danger_text)).wrap());
     }
     ui.add_space(6.0);
     let nodes = nodes(&view.info);
@@ -291,13 +294,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     // Beside the graph when it fits, else under it.
     let beside = min_width(columns(&nodes)) + 28.0 <= ui.available_width() - SIDE_WIDTH - 12.0;
     let graph_card = |ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>| {
-        Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(14)).show(
-            ui,
-            |ui| {
-                ui.set_width(ui.available_width());
-                egui::ScrollArea::horizontal().id_salt("recipe-graph").show(ui, |ui| graph(ui, state, &nodes, selected.as_deref()));
-            },
-        );
+        kit::card().inner_margin(Margin::same(14)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::ScrollArea::horizontal().id_salt("recipe-graph").show(ui, |ui| graph(ui, state, &nodes, selected.as_deref()));
+        });
         if let Some((judge, v)) = verdict(&view.info) {
             ui.add_space(10.0);
             judge_panel(ui, state, actions, &nodes, &judge, &v);
@@ -385,33 +385,35 @@ fn graph(ui: &mut egui::Ui, state: &mut UiState, nodes: &[Node], selected: Optio
         } else {
             Stroke::new(1.0, t.line)
         };
-        painter.rect(*rect, CornerRadius::same(8), fill, stroke, StrokeKind::Inside);
+        painter.rect(*rect, CornerRadius::same(RADIUS), fill, stroke, StrokeKind::Inside);
         // The state: a bar on the left and its name, in its color.
         let bar_color = if st == RecipeStepState::Running { color.gamma_multiply(pulse) } else { color };
         let bar = Rect::from_min_size(rect.min + Vec2::new(4.0, 8.0), Vec2::new(3.0, rect.height() - 16.0));
         painter.rect_filled(bar, CornerRadius::same(2), bar_color);
         let inner = rect.width() - 26.0;
         let x = rect.left() + 14.0;
-        let state_text = painter.layout_no_wrap(st.label().to_owned(), FontId::proportional(11.0), color);
+        let state_text = painter.layout_no_wrap(st.label().to_owned(), font::caption_regular(), color);
         let state_width = state_text.size().x;
         painter.galley(Pos2::new(rect.right() - 10.0 - state_width, rect.top() + 9.0), state_text, color);
-        let id_text = fit(ui, id, FontId::monospace(11.0), t.muted, inner - state_width - 8.0);
+        let id_text = fit(ui, id, font::mono(), t.muted, inner - state_width - 8.0);
         painter.galley(Pos2::new(x, rect.top() + 9.0), id_text, t.muted);
-        let apps = fit(ui, &n.apps(), FontId::proportional(13.5), t.text, inner);
+        let apps = fit(ui, &n.apps(), font::body_strong(), t.text, inner);
         painter.galley(Pos2::new(x, rect.top() + 28.0), apps, t.text);
         let what = if n.plan.what.is_empty() { kind_label(&n.plan.kind).to_owned() } else { n.plan.what.clone() };
-        let what = fit(ui, &what, FontId::proportional(12.0), t.muted, inner);
+        let what = fit(ui, &what, font::small(), t.muted, inner);
         painter.galley(Pos2::new(x, rect.top() + 49.0), what, t.muted);
         let (who, who_color) = match n.plan.agent {
             Some(AgentKind::Claude) => (format!("Claude{}", if n.plan.headless { " · headless" } else { "" }), t.claude),
             Some(AgentKind::Codex) => (format!("Codex{}", if n.plan.headless { " · headless" } else { "" }), t.codex),
-            Some(AgentKind::Gemini) => (format!("Gemini{}", if n.plan.headless { " · headless" } else { "" }), t.gemini),
+            Some(AgentKind::Gemini) => {
+                (format!("{}{}", crate::state::agent_name(AgentKind::Gemini), if n.plan.headless { " · headless" } else { "" }), t.gemini)
+            }
             None => ("without AI".to_owned(), t.muted),
         };
-        painter.galley(Pos2::new(x, rect.top() + 69.0), fit(ui, &who, FontId::proportional(11.5), who_color, inner), who_color);
-        let mode_color = if n.dangerous() { t.danger } else { t.muted };
+        painter.galley(Pos2::new(x, rect.top() + 69.0), fit(ui, &who, font::small(), who_color, inner), who_color);
+        let mode_color = if n.dangerous() { crate::danger_badge::look().text } else { t.muted };
         let mode = n.plan.permission.map_or("—", |m| m.label());
-        painter.galley(Pos2::new(x, rect.top() + 87.0), fit(ui, mode, FontId::proportional(11.5), mode_color, inner), mode_color);
+        painter.galley(Pos2::new(x, rect.top() + 87.0), fit(ui, mode, font::small(), mode_color, inner), mode_color);
         let response = response.on_hover_text(if n.plan.what.is_empty() { id.to_owned() } else { n.plan.what.clone() });
         if response.clicked()
             && let Some(view) = state.recipes.run.as_mut()
@@ -426,64 +428,67 @@ fn graph(ui: &mut egui::Ui, state: &mut UiState, nodes: &[Node], selected: Optio
     }
 }
 
-fn field(ui: &mut egui::Ui, name: &str, value: impl Into<RichText>) {
+/// "Kind: agent": a name and its value on one line (`color`: the value's, `None` for plain text).
+fn field(ui: &mut egui::Ui, name: &str, value: impl Into<String>, color: Option<Color32>) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(name).size(12.0).color(TOKENS.muted));
-        ui.label(value.into().size(12.5));
+        ui.label(kit::text(name, font::small(), TOKENS.muted));
+        let font = if color.is_some() { font::body_strong() } else { font::body() };
+        ui.label(kit::text(value, font, color.unwrap_or(TOKENS.text)));
     });
 }
 
 fn side_panel(ui: &mut egui::Ui, state: &mut UiState, node: &Node) {
     let t = TOKENS;
     let mut open: Option<String> = None;
-    Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.line)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12)).show(ui, |ui| {
+    kit::card().inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.0;
         let st = node.state();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Step {}", node.plan.id)).strong().size(14.0));
-            ui.label(RichText::new(st.label()).color(state_color(st)).strong());
+            ui.label(kit::text(format!("Step {}", node.plan.id), font::subheading(), t.text));
+            ui.label(kit::text(st.label(), font::body_strong(), state_color(st)));
         });
-        field(ui, "Kind:", kind_label(&node.plan.kind));
-        field(ui, "Apps:", node.apps());
+        field(ui, "Kind:", kind_label(&node.plan.kind), None);
+        field(ui, "Apps:", node.apps(), None);
         if !node.plan.what.is_empty() {
-            ui.label(RichText::new("What it does:").size(12.0).color(t.muted));
-            ui.label(RichText::new(&node.plan.what).size(12.5));
+            ui.label(kit::text("What it does:", font::small(), t.muted));
+            ui.add(egui::Label::new(kit::text(&node.plan.what, font::body(), t.text)).wrap());
         }
         if let Some(mode) = node.plan.permission {
             let from = node.plan.permission_source.as_deref().map(|f| format!(" ({f})")).unwrap_or_default();
-            let text = RichText::new(format!("{}{from}", mode.label()));
-            field(ui, "Mode:", if mode.is_dangerous() { text.color(t.danger).strong() } else { text });
+            // Skipping permissions: the mode's own colour, as its badge has everywhere.
+            let skips = mode.is_dangerous().then(|| crate::danger_badge::look().text);
+            field(ui, "Mode:", format!("{}{from}", mode.label()), skips);
         }
         if let Some(agent) = node.plan.agent {
-            field(ui, "Agent:", format!("{}{}", crate::state::agent_name(agent), if node.plan.headless { " · headless" } else { "" }));
+            field(ui, "Agent:", format!("{}{}", crate::state::agent_name(agent), if node.plan.headless { " · headless" } else { "" }), None);
         }
         if !node.plan.needs.is_empty() {
-            field(ui, "After:", node.plan.needs.join(", "));
+            field(ui, "After:", node.plan.needs.join(", "), None);
         }
         let Some(step) = &node.step else { return };
         if let (Some(a), Some(b)) = (step.started_at, step.finished_at) {
-            field(ui, "Duration:", format!("{:.1} s", (b - a) as f64 / 1000.0));
+            field(ui, "Duration:", format!("{:.1} s", (b - a) as f64 / 1000.0), None);
         }
         if let Some(e) = &step.error {
-            ui.label(RichText::new(e).size(12.0).color(t.danger));
+            ui.add(egui::Label::new(kit::text(e, font::small(), t.danger_text)).wrap());
         }
         if let Some(out) = step.output.as_deref().filter(|o| !o.trim().is_empty()) {
-            ui.label(RichText::new("Output:").size(12.0).color(t.muted));
+            ui.label(kit::text("Output:", font::small(), t.muted));
             let short: String = out.chars().take(600).collect();
-            ui.label(RichText::new(short).font(FontId::monospace(11.5)).color(t.text));
+            ui.add(egui::Label::new(kit::text(short, font::mono(), t.text)).wrap());
         }
         if !step.files.is_empty() {
-            ui.label(RichText::new("Files:").size(12.0).color(t.muted));
+            ui.label(kit::text("Files:", font::small(), t.muted));
             for f in &step.files {
-                ui.label(RichText::new(f).font(FontId::monospace(11.5)));
+                ui.add(egui::Label::new(kit::text(f, font::mono(), t.text)).wrap());
             }
         }
         if step.tasks.is_empty() {
-            ui.label(RichText::new("No task yet.").size(12.0).color(t.muted));
+            ui.label(kit::text("No task yet.", font::small(), t.muted));
         }
         for task in &step.tasks {
-            if ui.button(format!("Open task {task}")).clicked() {
+            if ui.add(Button::secondary(format!("Open task {task}")).small()).on_hover_text("Opens it on the Tasks screen.").clicked() {
                 open = Some(task.clone());
             }
         }
@@ -507,54 +512,45 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     }
     let mut pick: Option<String> = None;
     let mut open: Option<String> = None;
-    Frame::NONE
-        .fill(t.panel)
-        .stroke(Stroke::new(1.0, t.accent.gamma_multiply(0.6)))
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
-            ui.label(RichText::new(format!("JUDGE'S DECISION · step {judge}")).size(11.0).color(t.muted));
-            ui.label(RichText::new(format!("The judge suggests: {}", v.winner.to_uppercase())).size(15.0).strong().color(t.ok));
-            for r in &v.reasons {
-                ui.label(format!("• {r}"));
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for c in &candidates {
-                    let done = nodes.iter().find(|n| &n.plan.id == c).is_some_and(|n| n.state() == RecipeStepState::Done);
-                    let label = if picking.as_deref() == Some(c.as_str()) { "Opening…".to_owned() } else { format!("Pick {}", c.to_uppercase()) };
-                    let mut button =
-                        egui::Button::new(if c == &v.winner { RichText::new(label).strong().color(t.on_accent) } else { RichText::new(label) })
-                            .corner_radius(CornerRadius::same(7));
-                    if c == &v.winner {
-                        button = button.fill(t.accent);
-                    }
-                    let response = ui
-                        .add_enabled(done && picking.is_none() && online, button)
-                        .on_hover_text(format!("Opens the result of step `{c}` as a new document in the app with a window."));
-                    if response.clicked() {
-                        pick = Some(c.clone());
-                    }
+    kit::card().stroke(Stroke::new(1.0, mix(t.accent, t.bg, 0.6))).inner_margin(Margin::same(12)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(kit::text(format!("JUDGE'S DECISION · step {judge}"), font::caption(), t.muted));
+        ui.label(kit::text(format!("The judge suggests: {}", v.winner.to_uppercase()), font::subheading(), t.ok));
+        for r in &v.reasons {
+            ui.add(egui::Label::new(kit::text(format!("• {r}"), font::body(), t.text)).wrap());
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            for c in &candidates {
+                let done = nodes.iter().find(|n| &n.plan.id == c).is_some_and(|n| n.state() == RecipeStepState::Done);
+                let label = if picking.as_deref() == Some(c.as_str()) { "Opening…".to_owned() } else { format!("Pick {}", c.to_uppercase()) };
+                // The judge's choice is the primary button.
+                let button = if c == &v.winner { Button::primary(label) } else { Button::secondary(label) };
+                let response = ui
+                    .add_enabled(done && picking.is_none() && online, button)
+                    .on_hover_text(format!("Opens the result of step `{c}` as a new document in the app with a window."));
+                if response.clicked() {
+                    pick = Some(c.clone());
                 }
-            });
-            match &picked {
-                Some(Ok(started)) => {
-                    let app = started.task.apps.last().map_or("the app", |a| a.display_name());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("The result opens in {app}.")).size(12.5).color(t.ok));
-                        if ui.small_button("Open task").clicked() {
-                            open = Some(started.task.id.clone());
-                        }
-                    });
-                }
-                Some(Err(e)) => {
-                    ui.label(RichText::new(e).size(12.0).color(t.danger));
-                }
-                None => {}
             }
         });
+        match &picked {
+            Some(Ok(started)) => {
+                let app = started.task.apps.last().map_or("the app", |a| a.display_name());
+                ui.horizontal(|ui| {
+                    ui.label(kit::text(format!("The result opens in {app}."), font::body(), t.ok));
+                    if ui.add(Button::ghost("Open task").small()).clicked() {
+                        open = Some(started.task.id.clone());
+                    }
+                });
+            }
+            Some(Err(e)) => {
+                ui.add(egui::Label::new(kit::text(e, font::small(), t.danger_text)).wrap());
+            }
+            None => {}
+        }
+    });
     if let Some(step) = pick
         && let Some(view) = state.recipes.run.as_mut()
     {
@@ -564,5 +560,31 @@ fn judge_panel(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
     }
     if let Some(task) = open {
         open_task(state, &task);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The run view is drawn with the kit and the theme like every other screen: no button, text
+    /// style, font size or colour of its own (and the kit's file tile takes its colours from the
+    /// theme).
+    #[test]
+    fn the_run_view_is_on_the_kit() {
+        let code = |source: &'static str| source.split("#[cfg(test)]").next().unwrap_or_default();
+        let view = code(include_str!("recipe_run.rs"));
+        for raw in [
+            "RichText::new",
+            "ui.button(",
+            "egui::Button::new",
+            "small_button(",
+            "FontId::proportional",
+            "FontId::monospace",
+            "Color32::from_rgb",
+            "Frame::NONE",
+        ] {
+            assert!(!view.contains(raw), "recipe_run.rs still has `{raw}`");
+        }
+        assert!(view.contains("kit::card()") && view.contains("Button::primary(") && view.contains("font::body()"));
+        assert!(!code(include_str!("kit.rs")).contains("Color32::from_rgb"), "the kit's colours are the theme's");
     }
 }

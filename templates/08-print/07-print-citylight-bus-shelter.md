@@ -15,7 +15,7 @@ Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people:
 - `{{KEY_MESSAGE}}` — the one idea (required).
 - `{{WAITING_LINE}}` — one sentence of at most 15 words for people waiting (optional; default: written from the material, no facts the material does not state).
 - `{{CTA}}`, `{{URL}}` — the action and the address (`{{URL}}` only from the material).
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
 - `{{LANGUAGE}}` — of the text (default: the language of the user's words).
 - `{{PRINTER_SPEC}}` — the media owner's spec: print size, visible area, material (backlit film or paper), the case's height from the ground (optional; it wins over every default below). `{{BLEED}}` — default 3 mm. `{{COLOR_PROFILE}}` — the output profile they name (optional).
@@ -29,7 +29,7 @@ Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people:
 3. `{{SLUG}}_citylight_1185x1750.designcraft` and `_print.pdf` (bleed per the spec), with a marked placeholder until the take is composited.
 4. `{{SLUG}}_citylight_day.png` and `_night.png` previews.
 5. `review.md` — preflight and the checks below with their results.
-6. `handoff.md` — the prompt to run, how many takes, where to save them (`takes/`), what the next message does with them; the QR code if missing; the printer's proof on the backlit material.
+6. `handoff.md` — the prompt to run, how many takes, where to save them (`assets/takes/`), what the next message does with them; the phone scan of the QR code from the proof; the printer's proof on the backlit material.
 
 ## Work plan
 
@@ -37,7 +37,7 @@ Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people:
 2. Choose the image: a real photo, or write `prompts.md` for one evening scene that still reads in a lit case.
 3. Lay out the poster in DesignCraft on the hierarchy below; the placeholder has the scene's exact crop.
 4. Render the day and night previews; review against **Checks**, fix, export, write `review.md` and `handoff.md`.
-5. If takes are already in `takes/` (a later message): judge them, composite the real product (product-scenes), place the master and re-export.
+5. If takes are already in `assets/takes/` (a later message): judge them, composite the real product (product-scenes), place the master and re-export.
 
 ## Print spec
 
@@ -59,6 +59,7 @@ Only when no real photo carries the poster. In `prompts.md`, by the product-scen
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - Two reading levels, never more: the headline for passing, one sentence for waiting.
 - The product is the real photo, never redrawn; no text in the generated scene.
 - An evening scene suits a lit case: a warm point of light on the product glows out of the poster.
@@ -68,6 +69,6 @@ Only when no real photo carries the poster. In `prompts.md`, by the product-scen
 
 - The distance tests: render the poster about 600 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 10 m, across the street): the headline reads; then about 4000 px tall (1.5 m, waiting): the waiting line reads.
 - Nothing important outside the visible area or the assumed margin.
-- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded" and the scan from the proof goes into `handoff.md`.
+- The QR code: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); for `{{QR_FILE}}`, the link decoded from a render equals `{{URL}}`, otherwise `review.md` says "not decoded". The scan from the proof goes into `handoff.md`.
 - The product in the image compared with the original photo at 100 %.
 - `preflight.run` and `font.list` clean; in PdfCraft the page size includes the bleed and every font is embedded.

@@ -6,13 +6,22 @@
 //!
 //! Everything goes to the daemon over its socket (`tasks.*`, `recipes.*`, `transfer`,
 //! `approvals.*`, `apps.list`); stdout is the protocol stream, nothing else is written there.
+//! The server outlives daemons: after a restart of the daemon the next tool call connects again
+//! (`daemon_client::Link`), starting the daemon when none runs.
+//!
+//! A tool that waits (`wait_seconds`, up to ten minutes) does not hold the server: each call runs
+//! on its own thread (`craftcrew_mcp::Server`), `ping` and other tools are answered meanwhile, a
+//! request the client cancels ends its wait at once (the work itself goes on), and a request with
+//! a progress token is told every few seconds what the work is doing.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use craftcrew_ipc::Client;
-use craftcrew_mcp::{Server, ToolResult, Tools};
+use craftcrew_mcp::{Call, CallError, Server, ToolResult, Tools};
 use serde_json::{Map, Value, json};
+
+use crate::daemon_client::Link;
+use crate::mcp_files;
 
 /// The longest a tool waits for work to end (`wait_seconds`).
 pub const MAX_WAIT: Duration = Duration::from_secs(600);
@@ -26,20 +35,28 @@ photos, interface design, motion graphics, video, sound, layout, documents, slid
 apps_status lists them) on the user's subscription. Hand it work instead of doing it \
 step by step: run_task with a prompt, the apps and optionally folders with the material to work from (absolute paths; the \
 agent reads them, results go to the task folder). Then follow it with task_status (wait_seconds up to 600) and get the \
-outcome with task_result (final text, files, the last screenshot). A task that waits for approval of a risky action \
+outcome with task_result (final text, files, its result pictures and last screenshot as images). Look at what was made: \
+list_sessions, session_files (a session's results by app and version), get_file (an image made small, a video's poster, a \
+text). health says why something does not start. A task that waits for approval of a risky action \
 shows it in task_status; ask the user, then decide_approval. Recipes are saved multi-step combinations: list_recipes, \
 run_recipe, recipe_status. apps_status says which apps are installed and running. A big job can go in phases: \
 session_send with plan_first (the agent writes a plan, then each phase stops with a report), follow with session_phases, \
 and decide_phase for the plan and each phase — ask the user before deciding, unless they told you to decide.";
 
 pub struct Control {
-    client: Client,
+    /// Connects again by itself when the daemon restarts: this server lives as long as its MCP
+    /// client, usually longer than one daemon.
+    link: Link,
 }
 
 /// Serve until stdin closes.
-pub fn serve(client: Client) -> Result<(), String> {
-    let mut server = Server::new(Control { client });
-    server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| format!("mcp: {e}"))
+pub fn serve(link: Link) -> Result<(), String> {
+    let mut server = Server::new(Control { link });
+    // Tests do not wait five seconds for a progress notification.
+    if let Some(ms) = std::env::var("CRAFTCREW_MCP_PROGRESS_MS").ok().and_then(|v| v.parse::<u64>().ok()).filter(|ms| *ms > 0) {
+        server = server.with_progress_every(Duration::from_millis(ms));
+    }
+    server.serve(std::io::stdin().lock(), std::io::stdout()).map_err(|e| format!("mcp: {e}"))
 }
 
 fn object(props: Value, required: &[&str]) -> Value {
@@ -57,7 +74,7 @@ fn wait_prop() -> Value {
 pub fn definitions() -> Vec<Value> {
     let permission = json!({"type": "string", "enum": MODES, "description": "Permission mode for the agent: read, standard (risky actions ask the user), auto, dangerous (Dangerously skip permissions: nothing is asked). Default: the user's settings."});
     vec![
-        json!({"name": "apps_status", "description": "The ArtCraft apps on this Mac: installed version, running, control channel.",
+        json!({"name": "apps_status", "description": "The ArtCraft apps on this computer: installed version, running, control channel.",
             "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "run_task", "description": "Start a CraftCrew task: an agent does the prompt in the given apps. Returns the task ids (several with mode per_app or agent both); follow with task_status.",
             "inputSchema": object(json!({
@@ -73,12 +90,13 @@ pub fn definitions() -> Vec<Value> {
                 "effort": {"type": "string", "description": "Reasoning effort the model offers (low, medium, high, …). Default: the user's settings, then the CLI's. With agent both, use efforts instead."},
                 "models": {"type": "object", "additionalProperties": {"type": "string"}, "description": "One model per agent, e.g. {\"claude\": \"opus\", \"codex\": \"gpt-6-sol\"}."},
                 "efforts": {"type": "object", "additionalProperties": {"type": "string"}, "description": "One effort per agent, e.g. {\"codex\": \"high\"}."},
+                "input": {"type": "string", "description": "Absolute path of one file to work on: it is copied into each task's folder (the original is not touched)."},
                 "wait_seconds": wait_prop(),
             }), &["prompt"])}),
-        json!({"name": "task_status", "description": "A task's state, final text or error, its files and screenshots, and the approvals it waits for.",
+        json!({"name": "task_status", "description": "A task's state, final text or error, its files (subfolders included, as full paths) and screenshots, and the approvals it waits for. A task of a session lists what its message made.",
             "inputSchema": object(json!({"id": {"type": "string"}, "wait_seconds": wait_prop()}), &["id"]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "task_result", "description": "Like task_status, plus the task's last screenshot as an image.",
-            "inputSchema": object(json!({"id": {"type": "string"}}), &["id"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "task_result", "description": "Like task_status, plus what it made as images you can look at: its result pictures (the newest few, made small) and its last screenshot. For one file at another size, or a video's poster: get_file.",
+            "inputSchema": object(json!({"id": {"type": "string"}, "max_px": px_prop()}), &["id"]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "continue_task", "description": "Go on with an ended task: the same agent session in the same folder, with a new prompt.",
             "inputSchema": object(json!({"id": {"type": "string"}, "prompt": {"type": "string"},
                 "model": {"type": "string", "description": "Another model from here on; default: the task's."},
@@ -100,7 +118,11 @@ pub fn definitions() -> Vec<Value> {
         json!({"name": "transfer", "description": "Move the active document of one app into another (exported, then placed into its document or opened as a new one). Returns the transfer task.",
             "inputSchema": object(json!({"from": {"type": "string", "enum": APPS}, "to": {"type": "string", "enum": APPS},
                 "format": {"type": "string", "description": "As the source app names it: png, jpg, svg, pdf, …"},
-                "as": {"type": "string", "enum": ["place", "open"]}, "with_agent": {"type": "boolean"}}), &["from", "to", "format", "as"])}),
+                "as": {"type": "string", "enum": ["place", "open"]},
+                "name": {"type": "string", "description": "A file name in the exchange folder instead of <document>-<time>."},
+                "with_agent": {"type": "boolean", "description": "Through an agent, even when it could be done without one."},
+                "agent": {"type": "string", "enum": ["claude", "codex", "gemini"], "description": "The agent, when one does it. Default: the user's settings."},
+                "permission": permission}), &["from", "to", "format", "as"])}),
         json!({"name": "session_send", "description": "Send a message to a CraftCrew session (without `session`: a new one) and wait for its answer. The agent tells talk from work: a question is answered in words and nothing is made; when it is not sure it says what it would make and waits for a yes (`proposed`, with how to say it); when it is work it may first ask a quick quiz (`questions`). With `talk` it only answers. With plan_first the work goes in phases: the agent first writes a plan with no app, then each phase runs and stops with a report (done, not done, files, previews) for a decision (decide_phase); follow that with session_phases. In a session, what a message leaves out (apps, agent, permission, template, talk, plan_first) stays as its last message was sent.",
             "inputSchema": object(json!({
                 "prompt": {"type": "string", "description": "What to do, as for a person."},
@@ -133,9 +155,46 @@ pub fn definitions() -> Vec<Value> {
             }), &["session", "decision"])}),
         json!({"name": "list_approvals", "description": "Risky actions waiting for the user's approval.",
             "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "decide_approval", "description": "Answer an approval request, as the user decided: approve, deny, or always (for the rest of that task).",
-            "inputSchema": object(json!({"id": {"type": "integer"}, "decision": {"type": "string", "enum": ["approve", "deny", "always"]}}), &["id", "decision"])}),
+        json!({"name": "decide_approval", "description": "Answer an approval request, as the user decided: approve, deny, always (every risky action for the rest of that task), or always_command (this one command from now on, in every task: the user reviewed it).",
+            "inputSchema": object(json!({"id": {"type": "integer"}, "decision": {"type": "string", "enum": ["approve", "deny", "always", "always_command"]}}), &["id", "decision"])}),
+        json!({"name": "list_sessions", "description": "The user's CraftCrew sessions, the latest first: id, title, folder, how many messages, whether one is working, and where its work in phases stands.",
+            "inputSchema": object(json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200}}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "session_files", "description": "What a session's messages made, from its results: per message, grouped by app and version, each file with its full path, kind (image, video, audio, document, project) and size. Look at one with get_file.",
+            "inputSchema": object(json!({"session": {"type": "string"},
+                "message": {"description": "Only this message: its number in the session, or the id of one of its tasks. Default: every message.", "oneOf": [{"type": "integer", "minimum": 1}, {"type": "string"}]}}), &["session"]),
+            "annotations": {"readOnlyHint": true}}),
+        json!({"name": "get_file", "description": "Look at a file a task or session made (a full path inside the CraftCrew workspace, as session_files, task_status and session_phases give it). An image comes as an image, made small; a video as its poster frame with its size, length and codecs; a sound with its length; a small text file with its text; anything else with its path and size.",
+            "inputSchema": object(json!({"path": {"type": "string", "description": "Absolute path of the file."}, "max_px": px_prop()}), &["path"]),
+            "annotations": {"readOnlyHint": true}}),
+        json!({"name": "list_templates", "description": "The prompt templates (briefs for common jobs: an ad, a logo set, a video edit), for `template` of session_send: id, name, category, what it is for.",
+            "inputSchema": object(json!({"search": {"type": "string", "description": "Only templates with these words in their id, name, category or description."}}), &[]),
+            "annotations": {"readOnlyHint": true}}),
+        json!({"name": "list_skills", "description": "The skills CraftCrew's agents work with (how to do a kind of job well): name, what it is for, built-in or the user's, enabled or not. An agent gets the ones its task needs by itself.",
+            "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "narrate", "description": "Speak a text with the user's narrator (voice-over for a video): returns the sound file, its length and, when the voice gives them, subtitles. Without voice or language: the user's settings.",
+            "inputSchema": object(json!({"text": {"type": "string"},
+                "name": {"type": "string", "description": "The file's name without its extension; default: from the text."},
+                "provider": {"type": "string", "enum": craftcrew_proto::TtsProvider::NAMES},
+                "voice": {"type": "string"}, "language": {"type": "string", "description": "A locale (bs-BA, en-US) or a language (en)."}}), &["text"])}),
+        json!({"name": "app_screenshot", "description": "A picture of an app's window as it is now (the app must be running with its control channel: apps_status), made small.",
+            "inputSchema": object(json!({"app": {"type": "string", "enum": APPS}, "max_px": px_prop()}), &["app"]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "health", "description": "Whether CraftCrew can work: each agent (installed, signed in through the subscription), the apps, the settings file, the narrator, and the programs media work depends on (FFmpeg and the like). Ask this first when something does not start.",
+            "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
     ]
+}
+
+/// A message's progress (`MessageAnswer.progress`, `SessionSummary.progress`) with `lines`: the
+/// same words `craftcrew session list` prints under a session that works. `None`: no progress.
+fn progress_of(progress: &Value) -> Option<Value> {
+    let read: craftcrew_proto::progress::MessageProgress = serde_json::from_value(progress.clone()).ok()?;
+    let mut out = progress.clone();
+    out["lines"] = json!(read.lines());
+    Some(out)
+}
+
+fn px_prop() -> Value {
+    json!({"type": "integer", "minimum": mcp_files::MIN_PX, "maximum": mcp_files::MAX_PX,
+        "description": format!("The longer side of a picture in pixels; default {}. A picture still too heavy for one answer is made smaller again.", mcp_files::DEFAULT_PX)})
 }
 
 fn text(v: &Value) -> ToolResult {
@@ -162,28 +221,32 @@ fn expand(path: &str) -> PathBuf {
     }
 }
 
-/// The files of a task folder (screenshots and dotfiles apart) and its screenshots, newest last.
-fn files_of(workdir: &Path) -> (Vec<String>, Vec<PathBuf>) {
-    let list = |dir: &Path| -> Vec<PathBuf> {
-        let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
-            .map(|r| {
-                r.filter_map(Result::ok)
-                    .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-                    .filter(|e| e.path().is_file())
-                    .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        found.sort();
-        found.into_iter().map(|(_, p)| p).collect()
-    };
-    let files = list(workdir).iter().map(|p| p.display().to_string()).collect();
-    (files, list(&workdir.join("screenshots")))
+/// The screenshots of a task folder, oldest first.
+fn screenshots_of(workdir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(workdir.join("screenshots"))
+        .map(|r| {
+            r.filter_map(Result::ok)
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                .filter(|e| e.path().is_file())
+                .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), e.path()))
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The pictures of a task's result shown by `task_result`, at most.
+const RESULT_PICTURES: usize = 4;
+
+/// What a file is, by its name (`craftcrew_proto::results::FileKind`), as the tools name it.
+fn kind_of(path: &Path) -> craftcrew_proto::results::FileKind {
+    craftcrew_proto::results::FileKind::of(&path.to_string_lossy())
 }
 
 impl Control {
     fn ask(&self, method: &str, params: Value) -> Result<Value, String> {
-        self.client.request(method, params).map_err(|e| e.to_string())
+        self.link.request(method, params)
     }
 
     /// A task as the client needs it: state, outcome, files, screenshots, approvals.
@@ -191,7 +254,8 @@ impl Control {
         let info = self.ask("tasks.get", json!({"id": id}))?;
         let id = info["id"].as_str().unwrap_or(id).to_owned();
         let workdir = PathBuf::from(info["workdir"].as_str().unwrap_or_default());
-        let (files, shots) = files_of(&workdir);
+        let (files, more) = self.task_files(&id, info["session"].as_str(), &workdir);
+        let shots = screenshots_of(&workdir);
         let approvals: Vec<Value> = self
             .ask("approvals.list", json!({"task_id": id}))?
             .as_array()
@@ -203,13 +267,28 @@ impl Control {
             .collect();
         let mut out = json!({
             "id": id, "state": info["state"], "title": info["title"], "apps": info["apps"], "agent": info["agent"],
-            "permission": info["permission"], "workdir": info["workdir"], "files": files,
+            "permission": info["permission"], "workdir": info["workdir"],
+            "files": files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
             "screenshots": shots.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
         });
+        if more {
+            out["files_more"] = json!(format!("only the first {} files are listed", mcp_files::MAX_FILES));
+        }
+        if let Some(session) = info["session"].as_str() {
+            out["session"] = json!(session);
+        }
         for key in ["final_text", "error", "folders", "parent"] {
             if !info[key].is_null() && info[key] != json!([]) {
                 out[key] = info[key].clone();
             }
+        }
+        // A part of a session's message that still works: how far the message is.
+        if let Some(session) = info["session"].as_str()
+            && !matches!(info["state"].as_str(), Some("done" | "failed" | "cancelled"))
+            && let Ok(answer) = self.ask("sessions.answer", json!({"id": session, "task": id}))
+            && let Some(progress) = progress_of(&answer["progress"])
+        {
+            out["progress"] = progress;
         }
         if !approvals.is_empty() {
             out["waiting_for_approval"] = json!(approvals);
@@ -218,8 +297,30 @@ impl Control {
         Ok((out, shots))
     }
 
-    /// Until the task ends or waits for an approval, at most `wait`.
-    fn wait_task(&self, id: &str, wait: Duration) -> Result<(Value, Vec<PathBuf>), String> {
+    /// The files a task made, as full paths, and whether there are more than are listed. A task
+    /// of a session works in the session's folder, which holds every message's files: its own are
+    /// the ones in its message's results. Any other task: its folder, subfolders included.
+    fn task_files(&self, id: &str, session: Option<&str>, workdir: &Path) -> (Vec<PathBuf>, bool) {
+        if let Some(session) = session
+            && let Ok(results) = self.ask("sessions.results", json!({"id": session, "message": id}))
+        {
+            let files: Vec<PathBuf> = results["manifests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|m| m["files"].as_array().into_iter().flatten())
+                .filter_map(|f| f["path"].as_str())
+                .map(|rel| workdir.join(rel))
+                .collect();
+            let more = files.len() > mcp_files::MAX_FILES;
+            return (files.into_iter().take(mcp_files::MAX_FILES).collect(), more);
+        }
+        mcp_files::files_under(workdir, &["screenshots"])
+    }
+
+    /// Until the task ends or waits for an approval, at most `wait`, or until the client cancels
+    /// the request (then with the task as it stands: the task itself goes on).
+    fn wait_task(&self, id: &str, wait: Duration, call: &Call) -> Result<(Value, Vec<PathBuf>), String> {
         let started = Instant::now();
         loop {
             let (status, shots) = self.status(id)?;
@@ -228,14 +329,17 @@ impl Control {
             if settled || started.elapsed() >= wait {
                 return Ok((status, shots));
             }
-            std::thread::sleep(POLL);
+            call.progress(format!("task {}: {state}, {} s", status["id"].as_str().unwrap_or(id), started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                return Ok((status, shots));
+            }
         }
     }
 
     /// A session's message as one thing, after waiting up to `wait` for its answer: a crew's plan,
     /// steps and answer are one message. With what to do next: answer its questions, say yes to
     /// what it offered, or send the next message.
-    fn message(&self, session: &str, task: &str, wait: Duration) -> Result<Value, String> {
+    fn message(&self, session: &str, task: &str, wait: Duration, call: &Call) -> Result<Value, String> {
         let started = Instant::now();
         let mut answer = loop {
             let answer = self.ask("sessions.answer", json!({"id": session, "task": task}))?;
@@ -243,8 +347,18 @@ impl Control {
             if answer["open"] != true || waits_for_approval || started.elapsed() >= wait {
                 break answer;
             }
-            std::thread::sleep(POLL);
+            // What it is doing, as `craftcrew session list` says it.
+            let doing = progress_of(&answer["progress"])
+                .and_then(|p| p["lines"].as_array().and_then(|l| l.last().and_then(Value::as_str).map(str::to_owned)));
+            call.progress(format!("session {session}: {}, {} s", doing.as_deref().unwrap_or("the agent is working"), started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                break answer;
+            }
         };
+        // How far it is: the data, and the same in lines.
+        if let Some(progress) = progress_of(&answer["progress"]) {
+            answer["progress"] = progress;
+        }
         let said = answer["text"].as_str().unwrap_or_default().to_owned();
         let next = if answer["open"] == true {
             "Still working: session_message with this session and wait_seconds to follow.".to_owned()
@@ -267,13 +381,13 @@ impl Control {
         Ok(answer)
     }
 
-    fn tasks_answer(&self, tasks: &Value, wait: Duration) -> Result<ToolResult, String> {
+    fn tasks_answer(&self, tasks: &Value, wait: Duration, call: &Call) -> Result<ToolResult, String> {
         let ids: Vec<String> = tasks.as_array().into_iter().flatten().filter_map(|t| t["id"].as_str().map(str::to_owned)).collect();
         let started = Instant::now();
         let mut out = Vec::new();
         for id in &ids {
             let left = wait.saturating_sub(started.elapsed());
-            out.push(self.wait_task(id, left)?.0);
+            out.push(self.wait_task(id, left, call)?.0);
         }
         let mut answer = json!({"tasks": out});
         if out.iter().any(|t| !matches!(t["state"].as_str(), Some("done" | "failed" | "cancelled"))) {
@@ -282,7 +396,7 @@ impl Control {
         Ok(text(&answer))
     }
 
-    fn run_task(&self, args: &Value) -> Result<ToolResult, String> {
+    fn run_task(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let prompt = need(args, "prompt")?;
         let apps: Vec<Value> = if args.get("all_apps").and_then(Value::as_bool).unwrap_or(false) {
             self.ask("apps.list", json!(null))?
@@ -326,9 +440,12 @@ impl Control {
         if let Some(n) = args.get("max_turns").and_then(Value::as_u64) {
             spec["max_turns"] = json!(n);
         }
+        if let Some(input) = str_arg(args, "input") {
+            spec["input"] = json!(expand(input).display().to_string());
+        }
         match self.ask("tasks.enqueue", spec) {
             Ok(enqueued) => {
-                let mut answer = self.tasks_answer(&enqueued["tasks"], wait_of(args))?;
+                let mut answer = self.tasks_answer(&enqueued["tasks"], wait_of(args), call)?;
                 if let Some(warnings) = enqueued["warnings"].as_array().filter(|w| !w.is_empty()) {
                     answer.content.push(json!({"type": "text", "text": format!("warnings: {}", Value::Array(warnings.clone()))}));
                 }
@@ -338,15 +455,315 @@ impl Control {
         }
     }
 
+    /// The task as `task_status` gives it, then what it made to look at: its result pictures (the
+    /// newest [`RESULT_PICTURES`]) and its last screenshot, each made small. A caption before each
+    /// picture says which file it is.
     fn task_result(&self, args: &Value) -> Result<ToolResult, String> {
-        let (status, shots) = self.status(need(args, "id")?)?;
-        let mut result = text(&status);
-        if let Some(last) = shots.last()
-            && let Ok(png) = std::fs::read(last)
-        {
-            result.content.push(json!({"type": "image", "data": craftcrew_core::hub::base64(&png), "mimeType": "image/png"}));
+        let (mut status, shots) = self.status(need(args, "id")?)?;
+        let max_px = mcp_files::px(args.get("max_px").and_then(Value::as_u64));
+        let mut pictures: Vec<(std::time::SystemTime, PathBuf)> = status["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|p| kind_of(p) == craftcrew_proto::results::FileKind::Image)
+            .map(|p| (std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH), p))
+            .collect();
+        pictures.sort();
+        let left_out = pictures.len().saturating_sub(RESULT_PICTURES);
+        let mut blocks = Vec::new();
+        let mut shown = Vec::new();
+        for path in pictures.into_iter().skip(left_out).map(|(_, p)| p).chain(shots.last().cloned()) {
+            // A picture this reader cannot open (an SVG, a damaged file) is still in `files`.
+            if let Ok(picture) = mcp_files::picture(&path, max_px, mcp_files::PICTURE_BYTES) {
+                blocks.push(json!({"type": "text", "text": format!("{} ({}×{}, shown at {}×{}):", path.display(), picture.original.0, picture.original.1, picture.width, picture.height)}));
+                blocks.push(picture.block());
+                shown.push(path.display().to_string());
+            }
         }
+        status["shown"] = json!(shown);
+        if left_out > 0 {
+            status["hint"] = json!(format!("{left_out} older pictures are not shown: get_file with a path from `files` shows any of them."));
+        }
+        let mut result = text(&status);
+        result.content.extend(blocks);
         Ok(result)
+    }
+
+    fn list_sessions(&self, args: &Value) -> Result<ToolResult, String> {
+        let limit = usize::try_from(args.get("limit").and_then(Value::as_u64).unwrap_or(30)).unwrap_or(30);
+        let list = self.ask("sessions.list", json!(null))?;
+        let mut sessions: Vec<&Value> = list.as_array().into_iter().flatten().collect();
+        sessions.sort_by_key(|s| std::cmp::Reverse(s["updated_at"].as_i64().unwrap_or(0)));
+        let out: Vec<Value> = sessions
+            .into_iter()
+            .take(limit)
+            .map(|s| {
+                let mut one = json!({"session": s["id"], "title": s["title"], "workdir": s["workdir"], "messages": s["message_count"],
+                    "state": s["state"], "agent": s["agent"], "updated_at": s["updated_at"]});
+                // A session that works: how far its last message is (`session_message` has the parts).
+                if let Some(progress) = progress_of(&s["progress"]) {
+                    one["progress"] = json!({"done": progress["done"], "total": progress["total"], "lines": progress["lines"]});
+                }
+                if !s["project"].is_null() {
+                    one["phases"] = json!({"state": s["project"]["state"], "current": s["project"]["current"], "count": s["project"]["phases"].as_array().map_or(0, Vec::len)});
+                }
+                one
+            })
+            .collect();
+        Ok(text(&json!({"sessions": out, "next": "session_files for what a session made; session_send with `session` to go on with one."})))
+    }
+
+    /// What a session's messages made, per message and grouped by app and version (then the
+    /// other folders), with full paths.
+    fn session_files(&self, args: &Value) -> Result<ToolResult, String> {
+        let session = need(args, "session")?;
+        let mut req = json!({"id": session});
+        if let Some(message) = args.get("message").filter(|m| m.is_string() || m.is_u64()) {
+            req["message"] = message.clone();
+        }
+        let results = self.ask("sessions.results", req)?;
+        let workdir = self
+            .ask("sessions.list", json!(null))?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| s["id"] == results["session"])
+            .and_then(|s| s["workdir"].as_str().map(PathBuf::from))
+            .ok_or_else(|| format!("no session \"{session}\""))?;
+        let mut messages = Vec::new();
+        let mut count = 0_usize;
+        for manifest in results["manifests"].as_array().into_iter().flatten() {
+            // Groups in the order the files come (sorted by path): `<app>/v<K>`, else the top folder.
+            let mut groups: Vec<(String, Value, Vec<Value>)> = Vec::new();
+            for f in manifest["files"].as_array().into_iter().flatten() {
+                let rel = f["path"].as_str().unwrap_or_default();
+                let (key, head) = match (f["app"].as_str(), f["version"].as_u64()) {
+                    (Some(app), Some(version)) => (format!("{app}/v{version}"), json!({"app": app, "version": version})),
+                    _ => {
+                        let folder = rel.split_once('/').map_or("", |(top, _)| top).to_owned();
+                        (folder.clone(), json!({"folder": folder}))
+                    }
+                };
+                let mut file = json!({"path": workdir.join(rel).display().to_string(), "kind": f["kind"], "bytes": f["bytes"], "role": f["role"]});
+                if f["named"] == true {
+                    file["named_by_the_agent"] = json!(true);
+                }
+                count += 1;
+                match groups.iter_mut().find(|(k, _, _)| *k == key) {
+                    Some((_, _, files)) => files.push(file),
+                    None => groups.push((key, head, vec![file])),
+                }
+            }
+            let groups: Vec<Value> = groups
+                .into_iter()
+                .map(|(_, mut head, files)| {
+                    head["files"] = json!(files);
+                    head
+                })
+                .collect();
+            messages.push(json!({"message": manifest["message"], "tasks": manifest["tasks"], "groups": groups}));
+        }
+        let mut out = json!({"session": results["session"], "workdir": workdir.display().to_string(), "files": count, "messages": messages});
+        out["next"] = json!(if count == 0 {
+            "No message of this session has made files yet (or it is still working: session_message)."
+        } else {
+            "get_file with a path shows an image, a video's poster, or a text."
+        });
+        Ok(text(&out))
+    }
+
+    /// One file of the workspace, in the form its kind can be looked at.
+    fn get_file(&self, args: &Value) -> Result<ToolResult, String> {
+        use craftcrew_proto::results::FileKind;
+        let asked = expand(need(args, "path")?);
+        let path = mcp_files::in_workspace(&asked)?;
+        let max_px = mcp_files::px(args.get("max_px").and_then(Value::as_u64));
+        let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let kind = kind_of(&path);
+        let mut out = json!({"path": path.display().to_string(), "kind": kind, "bytes": meta.len()});
+        if let Some(modified) = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+            out["modified"] = json!(craftcrew_core::time::utc_minute(i64::try_from(modified.as_millis()).unwrap_or(i64::MAX)));
+        }
+        let mut blocks = Vec::new();
+        match kind {
+            FileKind::Image => match mcp_files::picture(&path, max_px, mcp_files::PICTURE_BYTES) {
+                Ok(picture) => {
+                    out["width"] = json!(picture.original.0);
+                    out["height"] = json!(picture.original.1);
+                    out["shown"] = json!({"width": picture.width, "height": picture.height, "type": picture.mime});
+                    blocks.push(picture.block());
+                }
+                // A vector or a format this reader does not open: its text when it is small.
+                Err(e) => {
+                    out["not_shown"] = json!(e);
+                    if let Some(text) = mcp_files::text_of(&path, meta.len()) {
+                        out["text"] = json!(text);
+                    }
+                }
+            },
+            FileKind::Video | FileKind::Audio => {
+                match self.ask("media.info", json!({"path": path})) {
+                    Ok(info) => out["media"] = info,
+                    Err(e) => out["media_error"] = json!(e),
+                }
+                if kind == FileKind::Video {
+                    // The poster is a frame the daemon keeps as a PNG; made small like any picture.
+                    let poster = self
+                        .ask("media.poster", json!({"path": path, "max_px": max_px}))
+                        .and_then(|p| p["png_path"].as_str().map(PathBuf::from).ok_or_else(|| "no poster was made".to_owned()))
+                        .and_then(|png| mcp_files::picture(&png, max_px, mcp_files::PICTURE_BYTES));
+                    match poster {
+                        Ok(picture) => {
+                            out["poster"] = json!({"width": picture.width, "height": picture.height, "type": picture.mime});
+                            blocks.push(picture.block());
+                        }
+                        Err(e) => out["poster_error"] = json!(e),
+                    }
+                }
+            }
+            FileKind::Document | FileKind::Project | FileKind::Other => {
+                if let Some(text) = mcp_files::text_of(&path, meta.len()) {
+                    out["text"] = json!(text);
+                } else if kind == FileKind::Document {
+                    out["hint"] = json!(format!("Not shown: not plain text, or over {} KiB. The file is at `path`.", mcp_files::TEXT_BYTES / 1024));
+                }
+            }
+        }
+        let mut result = text(&out);
+        result.content.extend(blocks);
+        Ok(result)
+    }
+
+    fn list_templates(&self, args: &Value) -> Result<ToolResult, String> {
+        let words: Vec<String> =
+            str_arg(args, "search").map(|s| s.to_lowercase().split_whitespace().map(str::to_owned).collect()).unwrap_or_default();
+        let list = self.ask("templates.list", json!(null))?;
+        let out: Vec<Value> = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| {
+                let hay =
+                    ["id", "name", "category", "description"].iter().filter_map(|k| t[*k].as_str()).collect::<Vec<_>>().join(" ").to_lowercase();
+                words.iter().all(|w| hay.contains(w))
+            })
+            .map(|t| {
+                let mut one = json!({"template": t["id"], "name": t["name"], "category": t["category"], "description": t["description"]});
+                for key in ["apps", "phases", "builtin"] {
+                    if !t[key].is_null() {
+                        one[key] = t[key].clone();
+                    }
+                }
+                one
+            })
+            .collect();
+        Ok(text(&json!({"templates": out, "next": "session_send with `template` works with one."})))
+    }
+
+    fn list_skills(&self) -> Result<ToolResult, String> {
+        let list = self.ask("skills.list", json!(null))?;
+        let out: Vec<Value> = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|k| json!({"skill": k["name"], "description": k["description"], "builtin": k["builtin"], "enabled": k["enabled"]}))
+            .collect();
+        Ok(text(&json!(out)))
+    }
+
+    fn narrate(&self, args: &Value) -> Result<ToolResult, String> {
+        let mut req = json!({"text": need(args, "text")?});
+        for key in ["name", "provider", "voice", "language"] {
+            if let Some(v) = str_arg(args, key) {
+                req[key] = json!(v);
+            }
+        }
+        // The daemon's answer as it is: the sound, the subtitles, the length, the voice, a note.
+        self.ask("tts.say", req).map(|said| text(&said))
+    }
+
+    fn app_screenshot(&self, args: &Value) -> Result<ToolResult, String> {
+        let app = need(args, "app")?;
+        let max_px = mcp_files::px(args.get("max_px").and_then(Value::as_u64));
+        let shot = self.ask("app.screenshot", json!({"app": app}))?;
+        let path = PathBuf::from(shot["path"].as_str().ok_or("the app made no screenshot")?);
+        let picture = mcp_files::picture(&path, max_px, mcp_files::PICTURE_BYTES)?;
+        let mut result = text(&json!({"app": app, "path": path.display().to_string(), "width": picture.original.0, "height": picture.original.1,
+            "shown": {"width": picture.width, "height": picture.height, "type": picture.mime}}));
+        result.content.push(picture.block());
+        Ok(result)
+    }
+
+    /// `doctor`, as the model needs it: what works, what does not and what to do about it. Parts
+    /// of the report this version does not name (added by a newer daemon) are passed on as they are.
+    fn health(&self) -> Result<ToolResult, String> {
+        // Names only: the values (keys) never leave this process.
+        let env: Vec<String> = std::env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned()).collect();
+        let report = self.ask("doctor", json!({"env": env}))?;
+        let agents: Vec<Value> = report["agents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|a| {
+                let mut one = json!({"agent": a["agent"], "installed": !a["path"].is_null(), "version": a["version"], "sign_in": a["login"]});
+                if !a["problem"].is_null() {
+                    one["problem"] = a["problem"].clone();
+                }
+                one
+            })
+            .collect();
+        let apps: Vec<Value> = report["apps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a["installed"] == true)
+            .map(|a| json!({"app": a["app"], "version": a["version"], "state": a["state"], "running": a["running"]}))
+            .collect();
+        let settings: craftcrew_proto::settings::SettingsHealth = serde_json::from_value(report["settings"].clone()).unwrap_or_default();
+        let mut problems: Vec<String> = settings.lines();
+        problems.extend(
+            report["agents"].as_array().into_iter().flatten().filter_map(|a| Some(format!("{}: {}", a["agent"].as_str()?, a["problem"].as_str()?))),
+        );
+        // The programs media work needs (`craftcrew deps`): a required one that cannot be used is a
+        // problem, with how to get it; an optional one only says so in its row.
+        let install = |row: &Value| row["recipe"]["command"].as_str().or_else(|| row["recipe"]["summary"].as_str()).map(str::to_owned);
+        let deps: Vec<Value> = report["deps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let mut one = json!({"id": row["id"], "title": row["title"], "state": row["state"], "optional": row["optional"]});
+                for key in ["version", "path", "problem"] {
+                    if !row[key].is_null() {
+                        one[key] = row[key].clone();
+                    }
+                }
+                if row["state"] != "ok"
+                    && let Some(how) = install(row)
+                {
+                    one["install"] = json!(how);
+                }
+                one
+            })
+            .collect();
+        problems.extend(report["deps"].as_array().into_iter().flatten().filter(|row| row["optional"] != true && row["state"] != "ok").map(|row| {
+            let what = row["problem"].as_str().map_or_else(|| row["state"].as_str().unwrap_or("not usable").replace('_', " "), str::to_owned);
+            let how = install(row).map(|how| format!(" To have it: {how}")).unwrap_or_default();
+            format!("{}: {what}.{how}", row["title"].as_str().or_else(|| row["id"].as_str()).unwrap_or("a media tool"))
+        }));
+        let mut out = json!({"ok": problems.is_empty(), "problems": problems, "agents": agents, "apps": apps, "deps": deps});
+        if let Some(object) = report.as_object() {
+            for (key, value) in object {
+                // Shown above, or of no use to a model (the update cache, variable names).
+                if !["agents", "apps", "settings", "deps", "updates", "shell_api_vars", "daemon_api_vars"].contains(&key.as_str()) && !value.is_null()
+                {
+                    out[key] = value.clone();
+                }
+            }
+        }
+        Ok(text(&out))
     }
 
     fn list_recipes(&self) -> Result<ToolResult, String> {
@@ -364,7 +781,7 @@ impl Control {
         Ok(text(&json!(out)))
     }
 
-    fn run_recipe(&self, args: &Value) -> Result<ToolResult, String> {
+    fn run_recipe(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let key = need(args, "recipe")?;
         let list = self.ask("recipes.list", json!(null))?;
         let Some(entry) = list.as_array().into_iter().flatten().find(|r| r["key"] == key || r["name"] == key) else {
@@ -381,12 +798,12 @@ impl Control {
             req["permission"] = json!(p);
         }
         match self.ask("recipes.run", req) {
-            Ok(run) => self.recipe_answer(run["id"].as_str().unwrap_or_default(), wait_of(args)),
+            Ok(run) => self.recipe_answer(run["id"].as_str().unwrap_or_default(), wait_of(args), call),
             Err(e) => Ok(ToolResult::error(e)),
         }
     }
 
-    fn recipe_answer(&self, id: &str, wait: Duration) -> Result<ToolResult, String> {
+    fn recipe_answer(&self, id: &str, wait: Duration, call: &Call) -> Result<ToolResult, String> {
         let started = Instant::now();
         let run = loop {
             let run = self.ask("recipes.get", json!({"id": id}))?;
@@ -394,7 +811,16 @@ impl Control {
             if matches!(state, "done" | "failed" | "cancelled" | "waiting_approval") || started.elapsed() >= wait {
                 break run;
             }
-            std::thread::sleep(POLL);
+            let done = run["steps"].as_array().map_or(0, |steps| steps.iter().filter(|s| s["state"] == "done").count());
+            let all = run["steps"].as_array().map_or(0, Vec::len);
+            call.progress(format!(
+                "recipe {}: {state}, {done} of {all} steps done, {} s",
+                run["name"].as_str().unwrap_or(id),
+                started.elapsed().as_secs()
+            ));
+            if !call.sleep(POLL) {
+                break run;
+            }
         };
         let steps: Vec<Value> = run["steps"]
             .as_array()
@@ -421,8 +847,13 @@ impl Control {
     }
 
     fn transfer(&self, args: &Value) -> Result<ToolResult, String> {
-        let req = json!({"from": need(args, "from")?, "to": need(args, "to")?, "format": need(args, "format")?, "as": need(args, "as")?,
+        let mut req = json!({"from": need(args, "from")?, "to": need(args, "to")?, "format": need(args, "format")?, "as": need(args, "as")?,
             "with_agent": args.get("with_agent").and_then(Value::as_bool).unwrap_or(false)});
+        for key in ["name", "agent", "permission"] {
+            if let Some(v) = str_arg(args, key) {
+                req[key] = json!(v);
+            }
+        }
         match self.ask("transfer", req) {
             Ok(started) => Ok(text(&json!({"task": started["task"]["id"], "agent_reason": started["agent_reason"],
                 "next": "task_status with wait_seconds to follow it"}))),
@@ -432,7 +863,7 @@ impl Control {
 
     /// A session's work in phases, after waiting up to `wait` for it to stop at a decision or end;
     /// reports' files and previews as full paths.
-    fn project(&self, session: &str, wait: Duration) -> Result<Value, String> {
+    fn project(&self, session: &str, wait: Duration, call: &Call) -> Result<Value, String> {
         let started = Instant::now();
         let p = loop {
             let p = self.ask("phases.get", json!({"session": session}))?;
@@ -443,7 +874,11 @@ impl Control {
             if crate::session_cmd::stopped(&info) || started.elapsed() >= wait {
                 break p;
             }
-            std::thread::sleep(POLL);
+            let at = info.current.map(|n| format!("phase {n} of {}", info.phases.len())).unwrap_or_else(|| "the plan".to_owned());
+            call.progress(format!("session {session}: {at}, {} s", started.elapsed().as_secs()));
+            if !call.sleep(POLL) {
+                break p;
+            }
         };
         let workdir = self
             .ask("sessions.list", json!(null))?
@@ -485,7 +920,7 @@ impl Control {
         Ok(out)
     }
 
-    fn session_send(&self, args: &Value) -> Result<ToolResult, String> {
+    fn session_send(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let prompt = need(args, "prompt")?;
         let folders: Vec<String> = args
             .get("folders")
@@ -540,14 +975,14 @@ impl Control {
         }
         // Work in phases: asked for, or because the template is made for it.
         if plan_first || sent["task"]["phase"]["kind"] == "plan" {
-            out["project"] = self.project(&session, wait)?;
+            out["project"] = self.project(&session, wait, call)?;
         } else {
-            out["message"] = self.message(&session, &task, wait)?;
+            out["message"] = self.message(&session, &task, wait, call)?;
         }
         Ok(text(&out))
     }
 
-    fn decide_phase(&self, args: &Value) -> Result<ToolResult, String> {
+    fn decide_phase(&self, args: &Value, call: &Call) -> Result<ToolResult, String> {
         let session = need(args, "session")?;
         let decision = need(args, "decision")?;
         let wait = wait_of(args);
@@ -576,7 +1011,7 @@ impl Control {
         if let Err(e) = asked {
             return Ok(ToolResult::error(e));
         }
-        Ok(text(&self.project(session, wait)?))
+        Ok(text(&self.project(session, wait, call)?))
     }
 
     fn approvals(&self) -> Result<ToolResult, String> {
@@ -602,11 +1037,15 @@ impl Tools for Control {
         INSTRUCTIONS.into()
     }
 
-    fn list(&mut self) -> Result<Vec<Value>, String> {
+    fn list(&self) -> Result<Vec<Value>, String> {
         Ok(definitions())
     }
 
-    fn call(&mut self, name: &str, args: &Value) -> Result<ToolResult, String> {
+    /// Calls come from several threads at once (the server runs each on its own): everything
+    /// here goes through `&self` and the daemon's connection, which is shared safely. A tool that
+    /// waits (`wait_seconds`) ends at once when the client cancels the request, and says what it
+    /// waits for through `call`.
+    fn call(&self, name: &str, args: &Value, call: &Call) -> Result<ToolResult, CallError> {
         let args = if args.is_object() { args.clone() } else { Value::Object(Map::new()) };
         let answer = match name {
             "apps_status" => self.ask("apps.list", json!(null)).map(|list| {
@@ -618,15 +1057,15 @@ impl Tools for Control {
                     .collect();
                 text(&json!(apps))
             }),
-            "run_task" => self.run_task(&args),
-            "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args))).map(|(s, _)| text(&s)),
+            "run_task" => self.run_task(&args, call),
+            "task_status" => need(&args, "id").and_then(|id| self.wait_task(id, wait_of(&args), call)).map(|(s, _)| text(&s)),
             "task_result" => self.task_result(&args),
             "continue_task" => (|| {
                 let task = self.ask(
                     "tasks.continue",
                     json!({"id": need(&args, "id")?, "prompt": need(&args, "prompt")?, "model": str_arg(&args, "model"), "effort": str_arg(&args, "effort")}),
                 )?;
-                self.tasks_answer(&json!([task]), wait_of(&args))
+                self.tasks_answer(&json!([task]), wait_of(&args), call)
             })(),
             "cancel_task" => need(&args, "id").and_then(|id| self.ask("tasks.cancel", json!({"id": id}))).map(|t| text(&json!({"id": t["id"], "state": t["state"]}))),
             "list_tasks" => {
@@ -637,27 +1076,42 @@ impl Tools for Control {
                 self.ask("tasks.list", p).map(|list| text(&list))
             }
             "list_recipes" => self.list_recipes(),
-            "run_recipe" => self.run_recipe(&args),
-            "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args))),
+            "run_recipe" => self.run_recipe(&args, call),
+            "recipe_status" => need(&args, "id").and_then(|id| self.recipe_answer(id, wait_of(&args), call)),
             "transfer" => self.transfer(&args),
-            "session_send" => self.session_send(&args),
+            "session_send" => self.session_send(&args, call),
             "session_message" => {
-                need(&args, "session").and_then(|id| self.message(id, str_arg(&args, "task").unwrap_or_default(), wait_of(&args))).map(|m| text(&m))
+                need(&args, "session").and_then(|id| self.message(id, str_arg(&args, "task").unwrap_or_default(), wait_of(&args), call)).map(|m| text(&m))
             }
-            "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args))).map(|p| text(&p)),
-            "decide_phase" => self.decide_phase(&args),
+            "session_phases" => need(&args, "session").and_then(|id| self.project(id, wait_of(&args), call)).map(|p| text(&p)),
+            "decide_phase" => self.decide_phase(&args, call),
             "list_approvals" => self.approvals(),
             "decide_approval" => (|| {
                 let id = args.get("id").and_then(Value::as_i64).ok_or("missing `id`")?;
-                let decision = match need(&args, "decision")? {
-                    "approve" => "approved",
-                    "deny" => "denied",
-                    "always" => "always",
-                    other => return Err(format!("unknown decision `{other}` (approve, deny, always)")),
+                let asked = need(&args, "decision")?;
+                let (decision, always_command) = match asked {
+                    "approve" => ("approved", false),
+                    "deny" => ("denied", false),
+                    "always" => ("always", false),
+                    // Approved, and this command is never asked about again (it is reviewed).
+                    "always_command" => ("approved", true),
+                    other => return Err(format!("unknown decision `{other}` (approve, deny, always, always_command)")),
                 };
-                self.ask("approvals.decide", json!({"id": id, "decision": decision})).map(|_| text(&json!({"id": id, "decision": decision})))
+                let mut req = json!({"id": id, "decision": decision});
+                if always_command {
+                    req["always_command"] = json!(true);
+                }
+                self.ask("approvals.decide", req).map(|_| text(&json!({"id": id, "decision": if always_command { asked } else { decision }})))
             })(),
-            other => return Err(format!("unknown tool `{other}`")),
+            "list_sessions" => self.list_sessions(&args),
+            "session_files" => self.session_files(&args),
+            "get_file" => self.get_file(&args),
+            "list_templates" => self.list_templates(&args),
+            "list_skills" => self.list_skills(),
+            "narrate" => self.narrate(&args),
+            "app_screenshot" => self.app_screenshot(&args),
+            "health" => self.health(),
+            other => return Err(CallError::UnknownTool(format!("unknown tool `{other}` (tools/list names them)"))),
         };
         // What went wrong goes to the model, as text it can act on.
         Ok(answer.unwrap_or_else(ToolResult::error))

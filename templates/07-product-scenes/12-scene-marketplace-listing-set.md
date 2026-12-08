@@ -25,7 +25,7 @@ Make the seven listing images for `{{PRODUCT}}` by `{{BRAND}}` on `{{PLATFORM}}`
   - `photos/` — real photos: front, three-quarter, back, the package contents spread out from above, a sharp close-up of one quality detail (required: front and contents).
   - `info.txt` — dimensions, weight, material, package contents, benefits, who it is for, each with its source.
   - `brand/` — the fonts and colors.
-  - `takes/` — the takes the user generates from `prompts.md` (`P3_a.png`, `P6_a.png`, `P7_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`P3_a.png`, `P6_a.png`, `P7_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -44,7 +44,7 @@ Make the seven listing images for `{{PRODUCT}}` by `{{BRAND}}` on `{{PLATFORM}}`
 2. Image 1 with product-photo: the real front photo, pure white background (RGB 255, 255, 255), the product at about 85 % of the frame, no text, props, logo or generated element.
 3. Images 2, 4 and 5 on real photos, laid out in FigCraft (**Images**, **Format**).
 4. Images 3, 6 and 7: read the product from the photos (product-scenes › Steps, step 2), cut out the angles and the detail in PhotoCraft (step 3), write the shared look once, then the prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with images 1, 2, 4, 5 and `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with images 1, 2, 4, 5 and `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill), zoomed on hands; note the chosen ones in `prompts.md`.
 7. Composite in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the real cut-out or detail over the generated one, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; fingers masked back over the cut-out; contact and cast shadows from the real silhouette; no halo.
 8. Set the text on 7; export 3, 6 and 7 through LightCraft; write `listing-notes.md`.

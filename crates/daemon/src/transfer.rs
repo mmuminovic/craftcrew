@@ -178,7 +178,7 @@ pub fn run_task(d: &Daemon, id: &str, t: &TransferRequest, origin: &Origin) {
 pub fn options(d: &Daemon, app: CraftApp) -> Result<TransferOptions, String> {
     let ids = stored_ids(d, app);
     let mut options = craftcrew_core::transfer::options(app, ids.as_ref());
-    let status = craftcrew_craft::status_of(&crate::methods::manage_config(d)?.scan, app);
+    let status = crate::app_calls::status(d, app)?;
     let name = app.display_name();
     match status.state {
         AppState::RunningWithChannel => match crate::app_calls::channel_call(d, app, "ui.inspect", json!({}), true) {

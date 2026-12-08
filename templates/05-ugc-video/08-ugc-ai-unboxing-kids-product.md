@@ -23,7 +23,7 @@ Make a 25 s UGC unboxing of `{{PRODUCT}}` by `{{BRAND}}`, a product for children
   - `product/` — the closed box, the opened box from above with its parts in place, the parts, the cover of the instructions (required; a top-down photo of the open box keeps the model from inventing parts).
   - `facts.md` — contents, age range, safety certificate or standard, each with its source.
   - `footage/` — the user's real phone clips of the product in use, filmed by an adult (optional; the only way its use or result is shown).
-  - `takes/` — the user's generated reference, stills and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated reference, stills and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -35,7 +35,7 @@ Always:
 4. With `voice-over`: `{{SLUG}}_vo.wav` recorded with the narrator, and its timing in `brief.md`.
 5. `handoff.md` — what to generate, in which order, with which prompt, where the takes go, the AI-content label each platform needs, and that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-unboxing_25s_1080x1920.mp4`; a poster PNG; the FilmCraft project; `review.md` with the checks below.
 
@@ -44,7 +44,7 @@ When the takes are in `takes/`:
 1. Read the material in `{{MATERIAL_FOLDER}}`. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. Without photos of the closed and the opened box, stop and list what is needed.
 2. Score at least 5 hooks for `{{PLATFORM}}`; write the beats (below) and about 45 words of speech in `{{LANGUAGE}}`, warm and calm, heard as `{{SPEECH}}` sets.
 3. Board it (storyboard), write `prompts.md` (below); with `voice-over`, record the lines with the narrator now.
-4. Write `handoff.md`. If `takes/` is empty, the job ends here.
+4. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 5. Otherwise check every take: no child, the parts and the layout as in the photo, the same presenter. Composite the box print, the parts' print and the instructions' cover from the real photos (ai-commercial).
 6. Edit in FilmCraft as the skill ugc-video describes (The native edit).
 7. Export frames at 0, 1, 2 and 3 s, review against **Checks**, fix, export, write `review.md`.
@@ -93,4 +93,5 @@ The unboxing arc of the skill ugc-video, 25.0 s:
 - With takes: every frame of every take checked for a child or child's hands; the open box compared with its photo side by side.
 - Age range, contents and certificate on screen compared with `facts.md`.
 - With takes: the cut measured at 25.0 s; frame 0 a face with the hook text; text legible at 360 px wide; loudness normalized to −14 LUFS at export.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, length, size, file, poster, the labels for the upload.

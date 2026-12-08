@@ -155,6 +155,8 @@ pub fn apply(d: &Daemon, app: CraftApp, action: InstallAction, from: Option<Stri
     // An app CraftCrew started is started again by the install; it stays CraftCrew's.
     let ours = crate::started::recorded(d, app);
     let result = execute(&setup, &planned);
+    // Another version, maybe started again on another port: what was known of it is old.
+    crate::app_calls::forget_status(d, Some(app));
     if let (Ok(done), true) = (&result, ours)
         && done.restarted
     {

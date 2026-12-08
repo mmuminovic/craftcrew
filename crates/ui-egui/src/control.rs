@@ -13,6 +13,13 @@
 //!   dangerous-mode question)
 //! - `ui.click {x, y, button?}` / `ui.move {x, y}`: real egui pointer input in screen points
 //! - `ui.wheel {x, y, dx?, dy}`: mouse wheel notches over a point (`dy` < 0 scrolls down)
+//! - `ui.key {key, modifiers?: [..]}`: a key pressed and released, as egui names it (`N`, `1`,
+//!   `Enter`, `ArrowDown`, `Escape`, `Comma`, `Period`); modifiers `command` (⌘ on a Mac, Ctrl
+//!   elsewhere), `ctrl`, `shift`, `alt`
+//! - `ui.text {text}`: text typed into whatever has the keyboard
+//! - `ui.notify {tone?, text, details?}`: a notice as the window shows them (`ok`, `info`, `error`)
+//! - `ui.view {paths: [..], index?, compare?: side|slider}`: the picture viewer on those files (an
+//!   empty list closes it); `compare` puts the version or picture before it beside the shown one
 //! - `ui.resize {width, height}`, `ui.focus`
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -82,6 +89,49 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             ctx.request_repaint();
             ok(state(app, ctx))
         }
+        // A notice as the window itself would show one (`tone`: ok, info or error; `details`
+        // only with an error), to look at the notices without making something fail.
+        "ui.notify" => {
+            let Some(text) = s("text").filter(|t| !t.is_empty()) else { return err("`text` is missing") };
+            match s("tone").unwrap_or("info") {
+                "ok" => app.state.notices.ok(text),
+                "info" => app.state.notices.info(text),
+                "error" => app.state.notices.error(text, s("details").map(str::to_owned)),
+                other => return err(format!("unknown tone `{other}`")),
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx)["notices"].clone())
+        }
+        // The picture viewer on `paths` (`index`: which one, 0 by default; `compare`: `side` or
+        // `slider`, with the version or picture before it), to look at pictures large and at
+        // two of them together. An empty list closes it.
+        "ui.view" => {
+            let paths: Vec<&str> = p.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let index = p.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let mode = match s("compare") {
+                None => None,
+                Some("side") => Some(crate::viewer::CompareMode::Side),
+                Some("slider") => Some(crate::viewer::CompareMode::Slider),
+                Some(other) => return err(format!("unknown compare `{other}` (side or slider)")),
+            };
+            if !paths.is_empty() && index >= paths.len() {
+                return err(format!("`index` {index} is outside the {} paths", paths.len()));
+            }
+            let before = app.state.viewer.take();
+            crate::viewer::open(&mut app.state, &paths, index);
+            if let (Some(mode), Some(v)) = (mode, app.state.viewer.as_mut()) {
+                let Some(with) = v.partner() else {
+                    app.state.viewer = before;
+                    return err("there is no other picture to compare with");
+                };
+                v.compare_with(&with);
+                if let Some(c) = &mut v.compare {
+                    c.mode = mode;
+                }
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx)["viewer"].clone())
+        }
         "ui.prompt" => {
             if let Some(text) = s("text") {
                 app.state.prompt.text = text.to_owned();
@@ -139,6 +189,29 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             ctx.request_repaint();
             ok(Value::Null)
         }
+        "ui.key" => {
+            let Some(name) = s("key") else { return err("`key` is missing") };
+            let Some(key) = egui::Key::from_name(name) else { return err(format!("unknown key `{name}`")) };
+            let modifiers = match modifiers(p.get("modifiers")) {
+                Ok(m) => m,
+                Err(e) => return err(e),
+            };
+            for pressed in [true, false] {
+                app.synthetic.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            }
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
+        "ui.text" => {
+            let Some(text) = s("text") else { return err("`text` is missing") };
+            // As typing does: no line breaks or control characters (Enter is a key).
+            let typed: String = text.chars().filter(|c| !c.is_control()).collect();
+            if !typed.is_empty() {
+                app.synthetic.push(egui::Event::Text(typed));
+            }
+            ctx.request_repaint();
+            ok(Value::Null)
+        }
         "ui.resize" => {
             let w = p.get("width").and_then(Value::as_f64).unwrap_or(1280.0) as f32;
             let h = p.get("height").and_then(Value::as_f64).unwrap_or(800.0) as f32;
@@ -160,6 +233,29 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
         }
         other => err(format!("unknown method `{other}`")),
     }
+}
+
+/// `ui.key`'s `modifiers`: a list of names (or one name); `command` is ⌘ on a Mac and Ctrl
+/// elsewhere, as the window's shortcuts are.
+fn modifiers(v: Option<&Value>) -> Result<egui::Modifiers, String> {
+    let names: Vec<&str> = match v {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::String(one)) => one.split('+').collect(),
+        Some(Value::Array(list)) => list.iter().map(|n| n.as_str().ok_or("`modifiers` is a list of names")).collect::<Result<_, _>>()?,
+        Some(_) => return Err("`modifiers` is a list of names".into()),
+    };
+    let mut out = egui::Modifiers::NONE;
+    for name in names {
+        out |= match name.trim().to_lowercase().as_str() {
+            "command" | "cmd" | "meta" => egui::Modifiers::COMMAND,
+            "ctrl" | "control" => egui::Modifiers::CTRL,
+            "shift" => egui::Modifiers::SHIFT,
+            "alt" | "option" => egui::Modifiers::ALT,
+            "" => egui::Modifiers::NONE,
+            other => return Err(format!("unknown modifier `{other}`")),
+        };
+    }
+    Ok(out)
 }
 
 /// The PNG of an egui capture.
@@ -213,6 +309,27 @@ mod tests {
     }
 
     #[test]
+    fn the_viewer_is_opened_compared_and_closed() {
+        let mut app = CraftCrewApp::new(UiState::unavailable("none"));
+        assert_eq!(run(&mut app, "ui.state", json!({}))["result"]["viewer"], Value::Null);
+        let paths = json!(["/s/logo-v1.png", "/s/logo-v2.png", "/s/notes.md"]);
+        let r = run(&mut app, "ui.view", json!({"paths": paths, "index": 1}));
+        assert_eq!(r["result"], json!({"path": "/s/logo-v2.png", "index": 1, "count": 2, "compare": null}));
+        let r = run(&mut app, "ui.view", json!({"paths": paths, "index": 1, "compare": "slider"}));
+        assert_eq!(r["result"]["compare"], json!({"with": "/s/logo-v1.png", "mode": "slider"}));
+        assert_eq!(run(&mut app, "ui.state", json!({}))["result"]["viewer"]["path"], "/s/logo-v2.png");
+        // What cannot be done says so and leaves the viewer as it was.
+        for bad in
+            [json!({"paths": paths, "index": 3}), json!({"paths": paths, "compare": "over"}), json!({"paths": ["/s/one.png"], "compare": "side"})]
+        {
+            assert_eq!(run(&mut app, "ui.view", bad.clone())["ok"], false, "{bad}");
+        }
+        assert_eq!(app.state.viewer.as_ref().and_then(|v| v.current()), Some("/s/logo-v2.png"));
+        assert_eq!(run(&mut app, "ui.view", json!({"paths": []}))["result"], Value::Null);
+        assert_eq!(app.state.viewer, None);
+    }
+
+    #[test]
     fn state_and_set_screen() {
         let mut app = CraftCrewApp::new(UiState::unavailable("none"));
         let r = run(&mut app, "ui.state", json!({}));
@@ -222,6 +339,31 @@ mod tests {
         assert_eq!(r["result"]["screen"], "updates");
         assert_eq!(run(&mut app, "ui.set", json!({"screen": "x"}))["ok"], false);
         assert!(run(&mut app, "no.method", json!({}))["error"].as_str().unwrap().contains("unknown method"));
+        // Keys and text become egui input, in order.
+        assert_eq!(run(&mut app, "ui.key", json!({"key": "K", "modifiers": ["command"]}))["ok"], true);
+        assert_eq!(run(&mut app, "ui.text", json!({"text": "jazz\n"}))["ok"], true);
+        assert_eq!(run(&mut app, "ui.key", json!({"key": "ArrowDown", "modifiers": "shift+alt"}))["ok"], true);
+        let mut raw = egui::RawInput::default();
+        app.raw_input_hook(&mut raw);
+        assert_eq!(raw.events.len(), 5, "{:?}", raw.events);
+        assert_eq!(
+            raw.events[0],
+            egui::Event::Key { key: egui::Key::K, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }
+        );
+        assert!(matches!(raw.events[1], egui::Event::Key { pressed: false, .. }));
+        assert_eq!(raw.events[2], egui::Event::Text("jazz".into()), "a line break is a key, not text");
+        assert!(
+            matches!(raw.events[3], egui::Event::Key { key: egui::Key::ArrowDown, modifiers, .. } if modifiers == egui::Modifiers::SHIFT | egui::Modifiers::ALT)
+        );
+        for bad in [json!({}), json!({"key": "NoSuchKey"}), json!({"key": "K", "modifiers": ["hyper"]}), json!({"key": "K", "modifiers": 3})] {
+            assert_eq!(run(&mut app, "ui.key", bad.clone())["ok"], false, "{bad}");
+        }
+        assert_eq!(run(&mut app, "ui.text", json!({}))["ok"], false);
+        // A notice put there from outside, to look at it.
+        let r = run(&mut app, "ui.notify", json!({"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}));
+        assert_eq!(r["result"], json!([{"tone": "error", "text": "Could not load the sessions.", "details": "sessions.list: x"}]));
+        assert_eq!(run(&mut app, "ui.notify", json!({"tone": "loud", "text": "x"}))["ok"], false);
+        assert_eq!(run(&mut app, "ui.notify", json!({}))["ok"], false);
     }
 
     #[test]

@@ -39,8 +39,6 @@ const ORIGIN: &str = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold";
 /// The time one turn (connect, speak, read the audio) may take.
 const TIMEOUT: Duration = Duration::from_secs(60);
 const SPEECH_CONFIG: &str = r#"{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"true"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}"#;
-/// `audio-24khz-48kbitrate-mono-mp3` is 48 kbit/s CBR: 6 bytes a millisecond.
-const MP3_BYTES_PER_MS: u64 = 6;
 const REFUSED: &str = "Edge TTS refused the request; Microsoft may have changed it — check narration.edge.client_version";
 
 /// `Sec-MS-GEC-Version` is this, a dash and the client version.
@@ -170,10 +168,13 @@ impl Edge {
         let mut words = Vec::new();
         let mut offset_ms = 0u64;
         for chunk in &chunks {
-            let part = self.speak(&escape_xml(chunk), voice, rate, pitch)?;
+            // A connection that failed at once (Wi-Fi waking up, a dropped socket) is opened
+            // once more; the part is spoken again from its start, so nothing is doubled.
+            let escaped = escape_xml(chunk);
+            let part = crate::retry_network(crate::RETRY_WITHIN, crate::RETRY_PAUSE, || self.speak(&escaped, voice, rate, pitch))?;
             // The part lasts until its last word ends, or longer: the MP3's own length counts the
             // silence after it.
-            let audio_ms = u64::try_from(part.audio.len()).unwrap_or(u64::MAX) / MP3_BYTES_PER_MS;
+            let audio_ms = crate::audio::mp3_duration_ms(part.audio.len());
             let part_ms = part.words.last().map_or(0, |w| w.end_ms).max(audio_ms);
             words.extend(part.words.into_iter().map(|w| WordTiming { start_ms: w.start_ms + offset_ms, end_ms: w.end_ms + offset_ms, ..w }));
             audio.extend(part.audio);
@@ -355,6 +356,10 @@ fn ws_error(e: tungstenite::Error) -> TtsError {
         tungstenite::Error::Io(io) => TtsError::Network(format!("the connection to Edge TTS failed: {io}")),
         tungstenite::Error::Tls(tls) => TtsError::Network(format!("the TLS connection to Edge TTS failed: {tls}")),
         tungstenite::Error::Http(response) => TtsError::Network(format!("Edge TTS answered with error {}", response.status())),
+        // The socket went away without a close frame: the network, not the service's answer.
+        tungstenite::Error::Protocol(
+            tungstenite::error::ProtocolError::ResetWithoutClosingHandshake | tungstenite::error::ProtocolError::HandshakeIncomplete,
+        ) => TtsError::Network("the connection to Edge TTS was dropped".into()),
         tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => {
             TtsError::Protocol("Edge TTS closed the connection before the end of the speech".into())
         }
@@ -679,10 +684,25 @@ mod tests {
     const VERSION: &str = "143.0.3650.75";
 
     fn client(fake: &FakeEdge) -> Edge {
-        Edge::new(CURL_FOR_TESTS, &fake.url(), &fake.voices_url(), VERSION)
+        Edge::new(curl_for_tests(), &fake.url(), &fake.voices_url(), VERSION)
     }
 
-    const CURL_FOR_TESTS: &str = "/usr/bin/curl";
+    thread_local! {
+        /// The test kit's stand-in for `curl`, one per test (each runs on its own thread; the
+        /// folder goes with it).
+        static CURL: (tempfile::TempDir, PathBuf) = {
+            let dir = tempfile::tempdir().unwrap();
+            let curl = craftcrew_testkit::fake_curl(dir.path()).unwrap();
+            (dir, curl)
+        };
+    }
+
+    /// The system `curl` behind the test kit's stand-in: it asks no proxy the person running the
+    /// tests has set (a proxy answers for a service that is not there, and the test of a lost
+    /// connection sees an HTTP error instead), and it reaches only this machine.
+    fn curl_for_tests() -> PathBuf {
+        CURL.with(|(_, curl)| curl.clone())
+    }
 
     /// `muid=` and 32 upper-case hex characters, then `;`.
     fn is_muid(cookie: &str) -> bool {
@@ -808,6 +828,25 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_connection_is_opened_once_more() {
+        let fake = FakeEdge::start_with(FakeEdgeOptions { drop_first: true, ..FakeEdgeOptions::default() }).unwrap();
+        let synthesis = client(&fake).synthesize("Hello world", "en-US-AriaNeural", "+0%", "+0Hz").unwrap();
+        // The whole part again on a new connection: the audio and the words once.
+        assert_eq!(synthesis.audio, EDGE_HELLO_MP3);
+        assert_eq!(synthesis.words.len(), 2);
+        let connections = fake.connections();
+        assert_eq!(connections.len(), 2);
+        assert_eq!(connections[0].ssml(), connections[1].ssml());
+
+        // A service that is not there is asked twice, then the error is the network's.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let edge = Edge::new(curl_for_tests(), &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
+        let started = Instant::now();
+        assert!(matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(e) if e.is_network()));
+        assert!(started.elapsed() >= crate::RETRY_PAUSE, "the second try waits");
+    }
+
+    #[test]
     fn text_is_escaped_and_cleaned() {
         let fake = FakeEdge::start().unwrap();
         client(&fake).synthesize("Tom & Jerry <3 \"quotes\" 'it's'\u{7}bell\nnew\tline", "bs-BA-VesnaNeural", "+0%", "+0Hz").unwrap();
@@ -917,12 +956,12 @@ mod tests {
     #[test]
     fn connection_failures() {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let edge = Edge::new(CURL_FOR_TESTS, &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
+        let edge = Edge::new(curl_for_tests(), &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
         assert!(matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(TtsError::Network(m)) if m.contains("no connection")));
         assert!(matches!(edge.voices(), Err(TtsError::Network(m)) if m.contains("no connection to Edge TTS")));
 
         for url in ["https://speech.platform.bing.com/edge/v1", "wss://", "ws://host:port/x"] {
-            let edge = Edge::new(CURL_FOR_TESTS, url, "", VERSION);
+            let edge = Edge::new(curl_for_tests(), url, "", VERSION);
             assert!(
                 matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(TtsError::Refused(m)) if m.contains("narration.edge.url")),
                 "{url}"

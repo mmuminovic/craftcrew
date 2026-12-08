@@ -2,10 +2,10 @@
 name: Course or education launch campaign
 category: Full campaigns
 description: A launch campaign for a course, workshop, school or programme from waitlist to enrolment close, planned first and made phase by phase with a review after each: promise and plan, talking-head videos with b-roll, lesson carousels, a webinar deck, statics, stories, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, broll-cutaways, carousel, pitch-deck, graphic-design, social-formats, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, broll-cutaways, carousel, pitch-deck, graphic-design, social-formats, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the launch campaign for the course `{{PRODUCT}}` by `{{BRAND}}`, enrolling from `{{START_DATE}}` to `{{END_DATE}}`: one honest promise for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the waitlist through a free lesson to the last day of enrolment, built from the instructor's own footage and the real course content. Use marketing-strategy and campaign-plan for the promise and the plan; brand-kit and ad-creative for the system and the hooks; promo-video and broll-cutaways in FilmCraft for the talking-head videos; carousel and graphic-design in FigCraft with social-formats for the carousels, statics and stories; pitch-deck in DeckCraft for the webinar deck; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for the course `{{PRODUCT}}` by `{{BRAND}}`, enrolling from `{{START_DATE}}` to `{{END_DATE}}`: one honest promise for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the waitlist through a free lesson to the last day of enrolment, built from the instructor's own footage and the real course content. Use marketing-strategy and campaign-plan for the promise and the plan; brand-kit and ad-creative for the system and the hooks; promo-video and broll-cutaways in FilmCraft for the talking-head videos; carousel and graphic-design in FigCraft with social-formats for the carousels, statics and stories; pitch-deck in DeckCraft for the webinar deck; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
@@ -97,3 +97,4 @@ Before a phase ends, run its part of **Checks**. A change asked at a review is a
 - Every claim about the outcome found in `{{OUTCOME}}` or `proof.txt`.
 - DeckCraft's missing fonts empty; FigCraft and FilmCraft font checks clean.
 - Every link has a row in the UTM table; every asset in the plan has a file or a MISSING line in the README.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

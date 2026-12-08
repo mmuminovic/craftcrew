@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::{Ctx, Handler, Server};
-use craftcrew_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push};
+use craftcrew_proto::ipc::{InstallProgress, PROTOCOL_VERSION, Push, UpdateState};
 use craftcrew_proto::{CraftApp, InstallAction};
 use craftcrew_ui_egui::CraftCrewApp;
 use craftcrew_ui_egui::link::{DaemonLink, LinkConfig};
@@ -19,6 +19,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -27,19 +30,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?} {:?}", h.state().state.busy, h.state().state.app_results);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn release(version: &str) -> Value {
@@ -198,8 +188,10 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     // Opening the screen asks `updates.list`.
     until(&mut h, "updates", |a| a.state.updates.len() == 6);
     assert_eq!(daemon.last("updates.list").unwrap(), json!({"refresh": false}));
-    // The menu's count: one update, two installs.
-    assert_eq!(available(&h.state().state), 3);
+    // The menu's count: the one upgrade. The two apps that are not installed are not counted.
+    assert_eq!(available(&h.state().state), 1);
+    let waiting = |s: UpdateState| h.state().state.updates.iter().filter(|u| u.state == s).count();
+    assert_eq!((waiting(UpdateState::UpdateAvailable), waiting(UpdateState::Available)), (1, 2));
 
     // The table.
     for head in ["APP", "INSTALLED", "LATEST OFFICIAL", "MCP CLI", "STATUS", "PREVIOUS"] {
@@ -256,7 +248,7 @@ fn updates_need_a_confirmation_and_show_their_progress() {
     // Rollback, from the row's More menu: its own question; cancelled, nothing happens.
     h.get_by_role_and_label(Role::Button, "More actions for VectorCraft").click();
     h.run_steps(2);
-    h.get_by_role_and_label(Role::Button, "Reveal in Finder");
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Reveal"));
     h.get_by_role_and_label(Role::Button, "Roll back to 0.8.0").click();
     until(&mut h, "rollback plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
     h.get_by_label("Roll back VectorCraft from 0.9.0 to 0.8.0?");
@@ -382,4 +374,38 @@ fn an_app_built_from_source() {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(std::fs::read_to_string(&opened).unwrap().trim(), log);
+}
+
+/// The Updates table marks a CLI that is not from the installed app's release and offers the
+/// matching one in its row.
+#[test]
+fn a_cli_from_another_release_is_marked_in_its_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle = server.handle();
+    let daemon = FakeDaemon::default();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 6);
+    h.state_mut().state.screen = Screen::Updates;
+    until(&mut h, "updates", |a| a.state.updates.len() == 6);
+    // PhotoCraft's CLI is its release's: nothing to say.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Install matching").count(), 0);
+
+    // DesignCraft was updated outside CraftCrew: its CLI stayed behind.
+    let mut designcraft = status("designcraft", Some("0.22.0"), false, Some("0.20.1"));
+    designcraft["cli_matches"] = json!(false);
+    handle.push(&Push::App(serde_json::from_value(designcraft).unwrap()));
+    until(&mut h, "stale", |a| a.state.app(CraftApp::DesignCraft).cli_matches == Some(false));
+    h.get_by_label("designcraft-cli 0.20.1");
+    h.get_by_label("CLI 0.20.1, app 0.22.0");
+    h.get_by_role_and_label(Role::Button, "Install matching").click();
+    until(&mut h, "plan", |a| matches!(a.state.dialog, Some(Dialog::Install(_))));
+    assert_eq!(daemon.last("updates.prepare").unwrap(), json!({"app": "designcraft", "action": "install_cli"}));
+    assert_eq!(daemon.count("updates.apply"), 0, "nothing before the answer");
+    handle.stop();
 }

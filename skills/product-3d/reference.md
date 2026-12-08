@@ -40,3 +40,23 @@ MaterialCraft `.sbs` → `file.exportMaterial` `.mcmat` → TextureCraft `materi
 Renders (PNG) → PhotoCraft → PNG / JPEG per format.
 
 Headless sessions of TextureCraft and MaterialCraft take paths relative to the task folder only.
+
+## GLB sizes
+
+| Where the model goes | File | Triangles | Largest texture |
+|---|---|---|---|
+| a phone's browser, an AR preview | up to 2 MB | up to 50,000 | 1024 px |
+| one product on a web page that loads much else | up to 1 MB | up to 30,000 | 1024 px |
+| a desktop web page or a viewer | up to 5 MB | up to 200,000 | 2048 px |
+| an app, or a hand-over for further work | up to 20 MB | up to 500,000 | 4096 px |
+
+- **Textures weigh the most.** The project's `resolution` in TextureCraft (`file.new`,
+  `project.new`) decides the size of the maps: choose it for the target before painting, or
+  make a smaller copy of the project for the web export. Maps exported next to the model
+  (`file.exportTextures`) take `size`.
+- **Triangles come from the mesh SolidCraft exports.** For the web use a coarser export (look
+  for the quality or tolerance parameter of `file.export` with `app_commands`); fillets,
+  embossed text and threads cost the most, and a detail nobody will see may go.
+- The craft apps have no tool that compresses a finished GLB. When the file is still over its
+  size, write the measured size and what would bring it down; never say that it fits.
+- Write the GLB's size in MB and the row it was made for into the summary.

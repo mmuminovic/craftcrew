@@ -1,14 +1,15 @@
 ---
 name: product-scenes
-description: Generated product photography around the user's real product in ten modes (studio, hero, lifestyle, flat lay, floating, close-up, on-model, seasonal, infographic, creative) - per frame the composition, light, props and camera; prompts in prompts.md for the user's own AI image tool (such as ArtCraft) with the real product photo as the reference; the takes judged, the real packshot and label composited and matched in PhotoCraft so the product is never redrawn, callouts and text set in the apps, and a consistent set cropped per channel. Use it when the user wants product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of their product without a photo shoot. Real photos to develop, match or put on white are product-photo; a 3D model is product-3d.
+description: For product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of a product without a photo shoot - generated scenes with the real photo as reference, the real packshot composited in PhotoCraft. Real photos are product-photo, 3D product-3d.
 ---
 
 # Product scenes
 
-The user's real product in scenes nobody photographed. The pictures come from an AI image tool
-the user brings (such as ArtCraft); CraftCrew does not make them. Your work: pick the mode and the
-look of every frame, write the prompts into `prompts.md`, judge the takes the user brings back,
-and finish them in PhotoCraft with **the real product put back into every scene**, so its shape,
+The user's real product in scenes nobody photographed. The scenes are generated: by you with
+`generate_image` when this computer has a generator (skill `image-generation`), otherwise by the
+user in their own AI image tool (such as ArtCraft) from the prompts you hand over. Your work:
+pick the mode and the look of every frame, write the prompts into `prompts.md`, make or ask for
+the takes, judge them, and finish them in PhotoCraft with **the real product put back into every scene**, so its shape,
 color and label are the photo's, never the generator's. Each mode: [modes.md](modes.md). Light,
 shadow, material, the fixed prompt blocks and compositing: [craft.md](craft.md).
 
@@ -39,9 +40,12 @@ Shared rules: skill `craftcrew-basics` › Material, references and quick questi
 - **Worth asking for:** the label or packaging artwork as a flat file (the cleanest label to
   composite), where the frames run, who buys it, `brand.json` (skill `brand-kit`), a picture whose
   look the user likes, and for on-model frames photos of their model with a release.
-- **The tool is the user's.** Note which tool and model they use; if they have none, a free stock
-  background (`fetch_file` with source and license) with the real product composited by the same
-  step 6 replaces the generated scene.
+- **The generator.** `generate_image` when it is there: the cut-out (and the label close-up) go
+  as its `references`, and the takes land in `assets/generated/`. Without one the tool is the
+  user's: note which tool and model they use, and hand the prompts over (skill
+  `image-generation` › Without a generator). With neither, a free stock background (`fetch_file`
+  with source and license) with the real product composited by the same step 6 replaces the
+  generated scene.
 - Never stock, a look-alike or a generated product standing in for the real one.
 
 ## Rules for every frame
@@ -88,8 +92,10 @@ names below are examples; they change between versions).
    order (Image 1 = the cut-out, Image 2 = the label close-up…), and the prompt in English, in
    this order: the fidelity block, the mode's fields from [modes.md](modes.md), the set's look,
    the quality line, the avoid block (craft.md › Fixed blocks). Generate at the largest crop the
-   frame needs, with room around the product, so a crop never has to invent. Ask for 2–4 takes
-   per frame, named by frame id, in the material folder. Then tell the user what to run and wait.
+   frame needs, with room around the product, so a crop never has to invent. With
+   `generate_image`: 2 takes of a hero frame and 1 of the others, named by frame id, inside the
+   limit per message. By hand-off: ask for 2–4 takes per frame, named by frame id, in
+   `assets/takes/` in the session's folder, then tell the user what to run and wait.
 5. **Judge the takes.** Open each in PhotoCraft and `app_screenshot` it whole and zoomed on the
    product, hands and edges. Per take: does the generated product sit where the real one can go
    (angle, size, perspective); light direction and shadows match the look; a contact shadow;
@@ -98,8 +104,12 @@ names below are examples; they change between versions).
    is wrong and change one thing in the prompt; never ask for more takes without a reason.
 6. **Composite the real product (PhotoCraft)**, per chosen take (craft.md › Compositing):
    - open the take and save it at once as the master `<product>_<frame>_master.psd`;
-   - place the cut-out (`file.placeEmbedded` with `path`) over the generated product; line it up
-     with the layer at half opacity or in Difference (`layer.setProps` with `opacity`, `blend`);
+   - bring the cut-out in over the generated product: `app.open` the cut-out PNG (it opens as a
+     document of its own), `layer.copyToDocument` with `document` (the master's index), `source`
+     (the cut-out's) and `center` or `at`, then close the cut-out's document (skill
+     `craftcrew-basics` › Placing an image into PhotoCraft; the Place commands are refused under
+     automation). Line it up with the layer at half opacity or in Difference (`layer.setProps`
+     with `opacity` 0–1, `blend`);
      scale, rotate and move it. A few degrees of perspective may be fixed on the whole object
      (`edit.perspectiveWarp`); a bigger difference needs another photo or another take;
    - remove what shows of the generated product around it: select that area, expand it a few
@@ -133,7 +143,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | Phase | Deliverable | The user reviews | Done when |
 |---|---|---|---|
 | `brief` | the frame list: argument, mode, channel and angle per frame; the product notes; no app work | the frame list and the set's look in a few lines | every frame has a mode and an angle there is a real photo of |
-| `prompts` | the cut-outs and `prompts.md` with every frame's prompt, attachments and aspect ratio | `prompts.md` | the user has run the prompts and the takes are in the material folder |
+| `prompts` | the cut-outs and `prompts.md` with every frame's prompt, attachments and aspect ratio | `prompts.md` | the user has run the prompts and the takes are in `assets/takes/` |
 | `takes` | the takes judged, the chosen one per frame noted in `prompts.md` | a contact sheet of the chosen takes, with the rejected ones and why | every frame has a usable take, or a changed prompt the user agreed to |
 | `composite` | the real product composited and matched in every chosen take, layered masters | each master beside the original product photo, zoomed on the product | silhouette, color and label match the photo; no halo, shadows follow the light |
 | `finals` | text and callouts where planned, every crop per channel at its exact size, a contact sheet of the set | the final contact sheet | the checklist passes |
@@ -159,7 +169,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] One look across the set: light direction, temperature, grade, camera height.
 - [ ] Text and callouts set in the apps, in the planned fonts (no fallback font), claims from
       the user, readable at phone size, inside the safe zones.
-- [ ] Every crop its exact size, re-laid out, nothing stretched; resampled once.
+- [ ] Every crop its exact size (read with `image_info`), re-laid out, nothing stretched;
+      resampled once.
 - [ ] The takes and the original photos untouched; every result in the session's folder.
 
 ## At the end

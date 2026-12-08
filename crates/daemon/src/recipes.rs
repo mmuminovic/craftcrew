@@ -13,6 +13,13 @@
 //!   `app` step runs `app_execute` of the CraftCrew hub in an `app_command` task (the policy
 //!   decides, approvals included), a `transfer` step starts a transfer task. A `foreach` step does
 //!   this once per installed app of its list. Every task is in the run's batch (its id).
+//! - **Tool steps**: a `tool` step calls `media_run` or `image_info` of the hub, without an app
+//!   and without an agent, in one task for the whole step: every call of its `foreach` (one per
+//!   value or file) runs there, one after the other, so their results are in one folder. The
+//!   task may read the files and folders the run's `file` and `folder` variables name, and the
+//!   step's `folders`; the policy decides each call as it does an agent's.
+//! - **Conditions**: a step whose `when` does not hold is skipped, and with it the steps that
+//!   need it.
 //! - **Modes**: an explicit choice for the run (`PermissionArgs` of `craftcrew recipe run`) replaces
 //!   every step's; otherwise a step's `permission`, then the recipe's, at the recipe-step level of
 //!   `resolve_permission`, then the apps' defaults.
@@ -37,7 +44,7 @@ use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::{record_dangerous_run, resolve_permission};
 use craftcrew_core::repo::{
     NewRun, NewTask, Task, TaskOutcome, add_step_task, finish_task, get_run, get_task, insert_run, insert_task, list_events, list_runs, list_steps,
-    put_step, reset_unfinished, run_info, runs_in, set_run_state, set_step_state, set_task_state,
+    put_step, reset_unfinished, run_info, runs_in, set_run_state, set_step_state, set_task_folders, set_task_state,
 };
 use craftcrew_core::runner::{TaskSpec, task_dir};
 use craftcrew_proto::ipc::{
@@ -45,7 +52,7 @@ use craftcrew_proto::ipc::{
     RecipeStepEntry, RecipeStepInfo, RecipeStepPlan, RecipeVarInfo, TransferRequest,
 };
 use craftcrew_proto::{AgentEvent, CraftApp, PermissionMode, RecipeStepState, RunMode, TaskKind, TaskState, TransferAs};
-use craftcrew_recipes::resolve::{Env, Instance, Passed, instances};
+use craftcrew_recipes::resolve::{Env, Instance, Passed, instances, path_vars, when_holds};
 use craftcrew_recipes::{OnFail, Recipe, Step, StepKind, plan, skips};
 use serde_json::{Value, json};
 
@@ -90,12 +97,50 @@ fn info(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
 fn written_apps(s: &Step) -> Vec<String> {
     let mut apps: Vec<String> = s.apps.clone();
     apps.extend([&s.app, &s.from, &s.to].into_iter().flatten().cloned());
+    // An images step works with the app whose command line program does its operation.
+    if s.kind == StepKind::Images
+        && let Some(op) = s.command.as_deref().and_then(|c| c.trim().parse::<craftcrew_proto::images::BatchOp>().ok())
+    {
+        apps.push(op.app().as_str().to_owned());
+    }
     match &s.foreach {
         Some(craftcrew_recipes::Foreach::Apps(list)) => apps.extend(list.iter().map(|a| a.as_str().to_owned())),
         Some(craftcrew_recipes::Foreach::Every(_)) => apps.push("all installed".into()),
-        Some(craftcrew_recipes::Foreach::Values(_)) | None => {}
+        Some(craftcrew_recipes::Foreach::Values(_) | craftcrew_recipes::Foreach::Files(_)) | None => {}
     }
     apps
+}
+
+/// A tool step in a few words: `media_run caption`, `image_info`.
+fn tool_name(s: &Step) -> String {
+    let tool = s.tool.as_deref().unwrap_or("?");
+    s.run.as_deref().map_or_else(|| tool.to_owned(), |run| format!("{tool} {run}"))
+}
+
+/// What a recipe's agent steps choose must be there: each skill of `skills` and the `template`.
+/// Said before the run starts, not when the step is reached.
+fn check_choices(d: &Daemon, recipe: &Recipe) -> Result<(), String> {
+    for s in recipe.steps.iter().filter(|s| s.kind == StepKind::Agent) {
+        if !s.skills.is_empty() {
+            crate::skills::check_choice(d, s.skills.clone()).map_err(|e| format!("Step `{}`: {e}", s.id))?;
+        }
+        if let Some(template) = s.template.as_deref().map(str::trim) {
+            crate::templates::find(d, template).map_err(|e| format!("Step `{}`: {e}", s.id))?;
+        }
+    }
+    Ok(())
+}
+
+/// The skills the recipe step of `task` names, for an agent task of a run: they are given as a
+/// session's choice is. `None`: not a recipe's task, or its step names none.
+pub(crate) fn step_skills(d: &Daemon, task: &Task) -> Option<Vec<String>> {
+    let run_id = task.batch_id.as_deref()?;
+    let stored = d.db.with(|c| get_run(c, run_id)).ok().flatten()?;
+    let steps = d.db.with(|c| list_steps(c, run_id)).ok()?;
+    let step_id = &steps.iter().find(|s| s.tasks.contains(&task.id))?.id;
+    let (recipe, _) = craftcrew_recipes::load(&stored.source, None).ok()?;
+    let skills = &recipe.steps.iter().find(|s| &s.id == step_id)?.skills;
+    (!skills.is_empty()).then(|| skills.clone())
 }
 
 /// A run's steps as its recipe writes them, for the graph: edges, what each does (variables
@@ -124,6 +169,8 @@ fn plan_of(d: &Daemon, source: &str, vars: &BTreeMap<String, String>, explicit: 
                     )
                 }
                 StepKind::Summary => "summary of steps (without AI)".to_owned(),
+                StepKind::Tool => format!("{} (without AI)", tool_name(s)),
+                StepKind::Images => format!("{} images (without AI)", fill(s.command.as_deref().unwrap_or("?"))),
             };
             let mode = (s.kind != StepKind::Summary).then(|| resolve_permission(explicit, s.permission.or(recipe.permission), &known, &config));
             RecipeStepPlan {
@@ -154,6 +201,8 @@ pub fn start(d: &Daemon, req: RecipeRunRequest) -> Result<RecipeRunInfo, String>
         _ => return Err(checked.errors.iter().map(|e| format!("{where_}{e}")).collect::<Vec<_>>().join("\n")),
     };
     let vars = craftcrew_recipes::resolve::resolve_vars(&recipe, &req.vars)?;
+    path_vars(&recipe, &vars)?;
+    check_choices(d, &recipe)?;
     let kinds: BTreeMap<&str, &str> = recipe.steps.iter().map(|s| (s.id.as_str(), s.kind.as_str())).collect();
     let steps = plan::order(&recipe).into_iter().map(|id| (id.clone(), kinds.get(id.as_str()).copied().unwrap_or("agent").to_owned())).collect();
     let new = NewRun { name: recipe.name.clone(), source: req.source, path: req.path, vars, permission: req.permission, steps };
@@ -189,7 +238,13 @@ pub fn list_recipes(d: &Daemon) -> Result<Vec<RecipeEntry>, String> {
                 .map(|r| {
                     r.vars
                         .iter()
-                        .map(|(name, v)| RecipeVarInfo { name: name.clone(), description: v.description.clone(), default: v.default.clone() })
+                        .map(|(name, v)| RecipeVarInfo {
+                            name: name.clone(),
+                            description: v.description.clone(),
+                            default: v.default.clone(),
+                            kind: v.kind.as_str().to_owned(),
+                            choices: v.choices.clone(),
+                        })
                         .collect()
                 })
                 .unwrap_or_default();
@@ -265,6 +320,8 @@ pub fn preview(d: &Daemon, req: RecipeRunRequest) -> Result<RecipePreview, Strin
         _ => return Err(checked.errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")),
     };
     let vars = craftcrew_recipes::resolve::resolve_vars(&recipe, &req.vars)?;
+    path_vars(&recipe, &vars)?;
+    check_choices(d, &recipe)?;
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let passed = craftcrew_recipes::resolve::placeholders(&recipe);
     let workspace = d.paths.workspace().display().to_string();
@@ -285,6 +342,21 @@ pub fn preview(d: &Daemon, req: RecipeRunRequest) -> Result<RecipePreview, Strin
             steps.push(step);
             continue;
         }
+        // A condition on what an earlier step will pass on is decided in the run; one on the
+        // variables is known now.
+        match when_holds(s, &env) {
+            Ok(Some((false, made))) if !made.contains('‹') => {
+                step.skipped = Some(format!("`when` does not hold ({made})"));
+                steps.push(step);
+                continue;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                step.error = Some(e);
+                steps.push(step);
+                continue;
+            }
+        }
         match instances(s, &env) {
             Ok(list) if list.is_empty() => step.skipped = Some("`foreach` has no values".into()),
             Ok(list) => {
@@ -301,6 +373,11 @@ pub fn preview(d: &Daemon, req: RecipeRunRequest) -> Result<RecipePreview, Strin
                             s.as_.unwrap_or(TransferAs::Place).label()
                         ),
                         StepKind::Summary => format!("summary of steps {} in ‹first task folder›/summary.md (without AI)", s.needs.join(", ")),
+                        StepKind::Tool => i.call_text(),
+                        StepKind::Images => match crate::images::from_step(i.command.as_deref().unwrap_or_default(), &i.params) {
+                            Ok(batch) => format!("{} into ‹task folder›/{}/ (without AI)", batch.summary(), batch.folder()),
+                            Err(e) => format!("cannot run: {e}"),
+                        },
                     };
                     let agent = (s.kind == StepKind::Agent).then(|| s.agent.unwrap_or(config.default_agent));
                     step.instances.push(PreviewInstance {
@@ -461,19 +538,27 @@ struct StepWork<'a> {
     step_permission: Option<PermissionMode>,
     config: &'a Config,
     recipe_name: &'a str,
+    /// The files and folders the run's `file` and `folder` variables name: a tool step may
+    /// read them.
+    material: &'a [String],
 }
 
-/// The outputs of the steps that ended, for templates.
-fn passed(recipe: &Recipe, steps: &[RecipeStepInfo]) -> BTreeMap<String, Passed> {
+/// The outputs of the steps that ended, for templates. A step that failed with
+/// `on_fail = "continue"` passes on nothing but its folder: what it did write is there.
+fn passed(d: &Daemon, recipe: &Recipe, steps: &[RecipeStepInfo]) -> BTreeMap<String, Passed> {
+    let folder = |s: &RecipeStepInfo| {
+        let first = s.tasks.first().and_then(|id| d.db.with(|c| get_task(c, id)).ok().flatten());
+        first.map(|t| task_dir(&t, d.paths.workspace()).display().to_string()).unwrap_or_default()
+    };
     let mut out = BTreeMap::new();
     for s in steps {
         let continues = recipe.steps.iter().find(|r| r.id == s.id).is_some_and(|r| r.on_fail == OnFail::Continue);
         match s.state {
             RecipeStepState::Done => {
-                out.insert(s.id.clone(), Passed { output: s.output.clone().unwrap_or_default(), files: s.files.clone() });
+                out.insert(s.id.clone(), Passed { output: s.output.clone().unwrap_or_default(), files: s.files.clone(), folder: folder(s) });
             }
             RecipeStepState::Failed if continues => {
-                out.insert(s.id.clone(), Passed::default());
+                out.insert(s.id.clone(), Passed { folder: folder(s), ..Passed::default() });
             }
             _ => {}
         }
@@ -519,6 +604,8 @@ pub fn run(d: &Daemon, run_id: &str) {
     let installed = installed_apps(d);
     let per_app = usize::try_from(config.concurrency.per_app.max(1)).unwrap_or(1);
     let explicit = stored.summary.permission;
+    // Checked when the run started; a file moved away since fails the step that reads it.
+    let material = path_vars(&recipe, &stored.vars).unwrap_or_default();
     let _ = d.db.with(|c| set_run_state(c, run_id, TaskState::Running, None));
     push_run(d, run_id);
     log::info!("recipe {run_id}: \"{}\" starts", recipe.name);
@@ -552,9 +639,22 @@ pub fn run(d: &Daemon, run_id: &str) {
                         changed = true;
                         continue;
                     }
-                    let passed_on = passed(&recipe, &steps);
+                    let passed_on = passed(d, &recipe, &steps);
                     let workspace = d.paths.workspace().display().to_string();
                     let env = Env { vars: &stored.vars, passed: &passed_on, installed: &installed, workspace: &workspace };
+                    match when_holds(step, &env) {
+                        Ok(Some((false, made))) => {
+                            end_unrun(d, run_id, &steps, id, RecipeStepState::Skipped, &format!("Skipped: `when` does not hold ({made})"));
+                            changed = true;
+                            continue;
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            end_unrun(d, run_id, &steps, id, RecipeStepState::Failed, &e);
+                            changed = true;
+                            continue;
+                        }
+                    }
                     let list = match instances(step, &env) {
                         Ok(list) if list.is_empty() => {
                             let why = format!("Step `{id}`: `foreach` has no values, so the step is skipped");
@@ -593,6 +693,7 @@ pub fn run(d: &Daemon, run_id: &str) {
                         step_permission: step.permission.or(recipe.permission),
                         config: &config,
                         recipe_name: &recipe.name,
+                        material: &material,
                     };
                     let tx = tx.clone();
                     let id = id.clone();
@@ -674,8 +775,10 @@ fn waiting(d: &Daemon, run_id: &str, busy: &BTreeMap<String, Vec<CraftApp>>) {
 
 /// Carry out one step (every instance of it), blocking until its tasks end.
 fn exec(w: &StepWork<'_>) -> StepEnd {
-    if w.step.kind == StepKind::Summary {
-        return summary(w);
+    match w.step.kind {
+        StepKind::Summary => return summary(w),
+        StepKind::Tool => return tool(w),
+        StepKind::Agent | StepKind::App | StepKind::Transfer | StepKind::Images => {}
     }
     // Every instance is started first (a `foreach` step's agents work at once, each in its app),
     // then all are waited for; one that fails does not stop the others.
@@ -687,7 +790,8 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
             StepKind::Agent => agent(w, instance),
             StepKind::App => app_command(w, instance),
             StepKind::Transfer => transfer(w, instance),
-            StepKind::Summary => Ok(Vec::new()),
+            StepKind::Images => images(w, instance),
+            StepKind::Summary | StepKind::Tool => Ok(Vec::new()),
         };
         match result {
             Ok(ids) => started.push((instance.item.clone(), ids)),
@@ -795,6 +899,126 @@ fn note_task(w: &StepWork<'_>, task_id: &str) {
     push_step(w.d, w.run_id, &w.step.id);
 }
 
+/// A `tool` step: one task for the whole step, and in it one call of the hub's tool for each
+/// instance, one after the other (a media tool takes the machine's cores for itself). The task
+/// has no app and no agent; the hub decides every call by the task's mode, as it does an
+/// agent's, and records what it wrote. A call that needs the user's approval asks and waits for
+/// the answer, with the run named in the question. One call that fails does not stop the others.
+fn tool(w: &StepWork<'_>) -> StepEnd {
+    let fail = |why: String| StepEnd { state: Some(RecipeStepState::Failed), error: Some(why), ..StepEnd::default() };
+    let Some(first) = w.instances.first() else { return fail("the step has nothing to run".to_owned()) };
+    let (permission, source) = resolve_permission(w.explicit, w.step_permission, &[], w.config);
+    let more = match w.instances.len() {
+        1 => String::new(),
+        n => format!(" (and {} more)", n - 1),
+    };
+    let new = NewTask {
+        batch_id: Some(w.run_id.to_owned()),
+        kind: TaskKind::AppCommand,
+        mode: None,
+        apps: Vec::new(),
+        agent: None,
+        permission,
+        permission_source: Some(source.as_str().to_owned()),
+        prompt: format!("{}{more}", first.call_text()).chars().take(500).collect(),
+        workdir: None,
+        parent_task_id: None,
+    };
+    // What the task may read beside its own folder and the workspace: the run's file and
+    // folder variables and the step's `folders`, as far as they are there.
+    let mut material: Vec<std::path::PathBuf> = Vec::new();
+    for path in w.material.iter().chain(w.instances.iter().flat_map(|i| i.folders.iter())) {
+        let path = std::path::PathBuf::from(path);
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if path.is_absolute() && path.exists() && !material.contains(&path) {
+            material.push(path);
+        }
+    }
+    let made = w.d.db.transaction(|tx| {
+        let t = insert_task(tx, &new)?;
+        set_task_state(tx, &t.id, TaskState::Running)?;
+        set_task_folders(tx, &t.id, &material)?;
+        add_step_task(tx, w.run_id, &w.step.id, &t.id)?;
+        record_dangerous_run(tx, &t)?;
+        Ok(t)
+    });
+    let task = match made {
+        Ok(task) => task,
+        Err(e) => return fail(db_err(e)),
+    };
+    push_step(w.d, w.run_id, &w.step.id);
+    crate::runner::push_task(w.d, &task.id);
+    // A path that is not whole is taken from the task's folder: it is there before the first call.
+    let dir = w.d.paths.dir(Dir::Tasks).join(&task.id);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("task {}: {}: {e}", task.id, dir.display());
+    }
+    let total = w.instances.len();
+    let mut outputs: Vec<String> = Vec::new();
+    let mut problems: Vec<String> = Vec::new();
+    let mut stopped = false;
+    for (n, instance) in w.instances.iter().enumerate() {
+        // Cancelled (the run, or this task from the list of tasks): the calls left do not start.
+        let gone = w.d.db.with(|c| get_task(c, &task.id)).ok().flatten().is_none_or(|t| t.state.is_terminal());
+        if gone || cancelled(w.d, w.run_id) {
+            stopped = true;
+            break;
+        }
+        let (name, arguments) = instance.call();
+        let each = instance.item.as_deref().map(|item| std::path::Path::new(item).file_name().map_or(item, |n| n.to_str().unwrap_or(item)));
+        if total > 1 {
+            let text = format!("{}: {}", tool_name(w.step), each.unwrap_or_default());
+            let (done, of) = (u64::try_from(n).ok(), u64::try_from(total).ok());
+            crate::app_calls::record_event(w.d, &task.id, AgentEvent::Progress { text, done, total: of });
+        }
+        // What needs the user's approval is asked about as in any task, and the question names
+        // the run: the step waits for the answer (the run shows `waiting_approval`).
+        let who = format!("recipe \"{}\", step `{}`, run {}", w.recipe_name, w.step.id, w.run_id);
+        let result = crate::hub::for_task(w.d, &task.id).map(|(hub, mut backend)| hub.asking_for(who).call(&mut backend, &name, &arguments));
+        let label = each.map(|e| format!("{e}: ")).unwrap_or_default();
+        match result {
+            Ok(r) => {
+                let text = r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
+                let text = text.trim();
+                if r.is_error {
+                    problems.push(format!("{label}{text}"));
+                } else if !text.is_empty() {
+                    outputs.push(match &instance.item {
+                        Some(item) => format!("[{item}] {text}"),
+                        None => text.to_owned(),
+                    });
+                }
+            }
+            Err(e) => problems.push(format!("{label}{e}")),
+        }
+    }
+    let output = outputs.join("\n\n");
+    let error = (!problems.is_empty()).then(|| problems.join("; "));
+    let (state, step_state) = match (stopped, problems.is_empty()) {
+        (true, _) => (TaskState::Cancelled, RecipeStepState::Cancelled),
+        (false, true) => (TaskState::Done, RecipeStepState::Done),
+        (false, false) => (TaskState::Failed, RecipeStepState::Failed),
+    };
+    // A task cancelled from outside is ended already: its state stays.
+    let open = w.d.db.with(|c| get_task(c, &task.id)).ok().flatten().is_some_and(|t| !t.state.is_terminal());
+    if open {
+        let done = TaskOutcome { state, final_text: (!output.is_empty()).then(|| output.clone()), error: error.clone(), usage: None };
+        if let Err(e) = w.d.db.with(|c| finish_task(c, &task.id, &done)) {
+            log::warn!("task {}: {e}", task.id);
+        }
+    }
+    // The task's media server goes with it.
+    crate::media::end(w.d, &task.id);
+    crate::runner::push_task(w.d, &task.id);
+    let files = w.d.db.with(|c| get_task(c, &task.id)).ok().flatten().map(|t| written(w.d, &t)).unwrap_or_default();
+    StepEnd { state: Some(step_state), output, files, error: if stopped { Some("cancelled".to_owned()) } else { error } }
+}
+
+/// A step's `model` or `effort`, as a task takes it.
+fn choice(value: &Option<String>) -> Option<craftcrew_proto::ipc::AgentValue> {
+    value.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(|v| craftcrew_proto::ipc::AgentValue::One(v.to_owned()))
+}
+
 /// An agent step: tasks in the queue.
 fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
     let spec = TaskSpec {
@@ -804,22 +1028,26 @@ fn agent(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         prompt: i.prompt.clone().unwrap_or_default(),
         permission: w.explicit,
         max_turns: None,
-        model: None,
-        effort: None,
+        model: choice(&w.step.model),
+        effort: choice(&w.step.effort),
         batch_id: Some(w.run_id.to_owned()),
         parent: None,
         step_permission: w.step_permission,
         both: false,
         headless: w.step.headless,
         input: i.input.as_ref().map(std::path::PathBuf::from),
-        folders: Vec::new(),
+        folders: i.folders.iter().map(std::path::PathBuf::from).collect(),
     };
-    let tasks = crate::runner::submit(w.d, &spec)?;
-    let ids: Vec<String> = tasks.into_iter().map(|t| t.id).collect();
-    for id in &ids {
-        note_task(w, id);
-    }
-    Ok(ids)
+    // Noted on the step as they are added: what the agent is given (the step's skills, its
+    // template) is read from the step when the task starts.
+    let origin = craftcrew_core::runner::StepOrigin {
+        run_id: w.run_id,
+        step_id: &w.step.id,
+        template: w.step.template.as_deref().map(str::trim).filter(|t| !t.is_empty()),
+    };
+    let tasks = crate::runner::submit_for(w.d, &spec, Some(&origin))?;
+    push_step(w.d, w.run_id, &w.step.id);
+    Ok(tasks.into_iter().map(|t| t.id).collect())
 }
 
 /// An app step: `app_execute` of the hub in an `app_command` task of its own (the policy
@@ -872,12 +1100,13 @@ fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         }
         Err(e) => (TaskState::Failed, None, Some(e)),
     };
-    // A path the command wrote is a file of the step.
-    if let Some(path) =
-        text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).and_then(|v| v.get("path").and_then(Value::as_str).map(str::to_owned))
-        && std::path::Path::new(&path).is_file()
-    {
-        crate::app_calls::record_event(w.d, &task.id, AgentEvent::FileWritten { path });
+    // What the command wrote is a file of the step: its `path`, or each of its `files` (a batch
+    // export such as VectorCraft's `document.exportForScreens` answers with the list).
+    let reply = text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok());
+    let one = reply.as_ref().and_then(|v| v.get("path")).and_then(Value::as_str);
+    let many = reply.as_ref().and_then(|v| v.get("files")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    for path in one.into_iter().chain(many).filter(|p| std::path::Path::new(p).is_file()) {
+        crate::app_calls::record_event(w.d, &task.id, AgentEvent::FileWritten { path: path.to_owned() });
     }
     let done = TaskOutcome { state, final_text: text, error, usage: None };
     if let Err(e) = w.d.db.with(|c| finish_task(c, &task.id, &done)) {
@@ -885,6 +1114,15 @@ fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
     }
     crate::runner::push_task(w.d, &task.id);
     Ok(vec![task.id])
+}
+
+/// An images step: one operation on many image files, as a task of its own, done by the app's
+/// command line program. Nothing is made while the parameters are wrong or the program is missing.
+fn images(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
+    let batch = crate::images::from_step(i.command.as_deref().unwrap_or_default(), &i.params)?;
+    let permission = resolve_permission(w.explicit, w.step_permission, &[batch.op.app()], w.config);
+    let (id, _) = crate::images::as_task(w.d, &batch, permission, Some(w.run_id.to_owned()), &mut |id| note_task(w, id))?;
+    Ok(vec![id])
 }
 
 /// A transfer step: a transfer task (or an agent's, when it cannot be done without AI).
@@ -935,6 +1173,9 @@ fn written(d: &Daemon, task: &Task) -> Vec<String> {
             .filter(|e| e.payload.get("type").and_then(Value::as_str) == Some("file_written"))
             .filter_map(|e| e.payload.get("path").and_then(Value::as_str).map(str::to_owned))
             .collect();
+    // A file written twice (over itself, once the user allowed it) is one file of the step.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|path| seen.insert(path.clone()));
     let dir = task_dir(task, d.paths.workspace());
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut found: Vec<String> =

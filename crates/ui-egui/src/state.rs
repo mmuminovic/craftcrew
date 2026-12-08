@@ -14,6 +14,9 @@ use crate::task_detail::TaskDetail;
 
 /// Lines of a task's stream the window keeps.
 pub const STREAM_LINES: usize = 40;
+/// The most tasks the window keeps (newest first). Past it the oldest finished ones go: the
+/// history is asked from the daemon by the page, and a task that still runs or waits always stays.
+pub const TASKS_KEPT: usize = 500;
 
 /// The screens of the left menu.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -229,12 +232,32 @@ pub enum LinkEvent {
     Sessions(Vec<craftcrew_proto::ipc::SessionSummary>),
     /// `sessions.get`: the open session in full.
     SessionLoaded(Result<craftcrew_proto::ipc::SessionInfo, String>),
+    /// What a session's messages made and what else is in its folder, read by the link
+    /// ([`crate::link::DaemonLink::scan_session`]).
+    SessionFiles {
+        session: String,
+        listing: Box<crate::files::Listing>,
+    },
+    /// The open task's files, read again by the link ([`crate::link::DaemonLink::scan_task`]).
+    TaskFiles {
+        task_id: String,
+        found: crate::files::Scan,
+    },
     /// The answer to the prompt bar's `sessions.send`.
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
+    /// What the daemon said about a video or a sound (`media.*`).
+    Media(crate::media::MediaEvent),
     /// `skills.list` (for the Sessions screen).
     Skills(Vec<craftcrew_proto::ipc::SkillInfo>),
     /// `templates.list` (for the composer).
     Templates(Vec<craftcrew_proto::ipc::TemplateInfo>),
+    /// `skills.discover` (the user's own skill libraries).
+    SkillLibrary(craftcrew_proto::skills::SkillsFound),
+    /// `skills.preview` for the request `key` (`None`: it failed).
+    SkillsPreview {
+        key: String,
+        preview: Option<craftcrew_proto::skills::SkillsPreview>,
+    },
     /// The answer to "Retry"'s `sessions.send`.
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
@@ -252,6 +275,8 @@ pub enum LinkEvent {
     AgentDefaults(BTreeMap<AgentKind, AgentChoice>),
     /// The answer to `agents.install`.
     AgentInstalled(AgentKind, Result<craftcrew_proto::ipc::AgentInstall, String>),
+    /// An answer for Settings › Media tools (`deps.*`).
+    Deps(crate::media_tools_view::DepsEvent),
     /// The answer to `agents.sign_in`.
     AgentSignIn(AgentKind, Result<craftcrew_proto::ipc::AgentSignIn, String>),
 }
@@ -275,6 +300,10 @@ pub struct SearchState {
     pub open: bool,
     /// ⌘K asked for the field's focus.
     pub focus: bool,
+    /// The result the arrow keys are on (from the top); Enter opens it.
+    pub selected: usize,
+    /// Enter was pressed in the field: open the selected result.
+    pub choose: bool,
 }
 
 /// One result of the top bar's search.
@@ -303,6 +332,10 @@ pub struct Defaults {
     pub auto_accept: bool,
     /// Work in phases: the next phase starts after an approval (`sessions.auto_next`).
     pub auto_next: bool,
+    /// The agents may make pictures from a prompt (`images.generate`).
+    pub generate_images: bool,
+    /// How many pictures a message makes before the user is asked (`images.max_per_message`).
+    pub images_per_message: u32,
 }
 
 impl Default for Defaults {
@@ -316,6 +349,8 @@ impl Default for Defaults {
             session_mode: craftcrew_proto::SessionMode::PerApp,
             auto_accept: false,
             auto_next: false,
+            generate_images: true,
+            images_per_message: 8,
         }
     }
 }
@@ -489,6 +524,8 @@ pub struct HistoryState {
     pub stats: Option<TaskStats>,
     /// The filters changed (or tasks did): to ask again.
     pub dirty: bool,
+    /// Why the last `tasks.history` failed, in plain words; `None` once one worked.
+    pub error: Option<String>,
 }
 
 impl Default for HistoryState {
@@ -507,6 +544,7 @@ impl Default for HistoryState {
             result: None,
             stats: None,
             dirty: true,
+            error: None,
         }
     }
 }
@@ -618,6 +656,12 @@ pub struct PromptState {
     /// The session whose settings (`SessionSummary.settings`) the composer takes once it is
     /// loaded: what its messages were sent with stays until a message changes it.
     pub settings_for: Option<String>,
+    /// Options › Images, "Generate images" (`generate_images`); `None`: as the session's last
+    /// message, else the settings (`images.generate`).
+    pub generate_images: Option<bool>,
+    /// Options › Images, the pictures a message makes before the user is asked
+    /// (`images_per_message`); `None`: as the session's, else `images.max_per_message`.
+    pub images_per_message: Option<u32>,
 }
 
 /// A message being written in a session that is not the open one.
@@ -675,6 +719,8 @@ impl PromptState {
         self.plan_first_by_template = false;
         self.auto_accept = s.auto_accept;
         self.auto_next = s.auto_next;
+        self.generate_images = s.generate_images;
+        self.images_per_message = s.images_per_message;
     }
 
     /// Another agent: its own model and effort start from "Default".
@@ -800,6 +846,8 @@ pub enum Dialog {
     Install(InstallPlan),
     /// "Stop all": cancel every task that runs or waits.
     StopAll,
+    /// Stop the message the open session works on (its task, and what it is called).
+    StopMessage { task: String, title: String },
     /// A newer CraftCrew: what it is, and "Update and restart".
     SelfUpdate,
 }
@@ -858,17 +906,39 @@ pub struct Badge {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiState {
+    /// The user's skill libraries and the preview of a message's skills (`skills_view`).
+    pub skills_view: crate::skills_view::SkillsView,
     pub screen: Screen,
     /// The sidebar is folded to its icons.
     pub sidebar_folded: bool,
     pub connection: Connection,
     /// From `doctor`; empty until it answers.
     pub agents: Vec<AgentStatus>,
+    /// From `doctor`: each agent CLI against the versions CraftCrew was tested with.
+    pub cli_checks: Vec<craftcrew_proto::drift::CliCheck>,
+    /// What each agent can make from a prompt, from `doctor` (`DoctorReport.capabilities`); `None`
+    /// until it answers (or from a daemon from before it).
+    pub capabilities: Option<craftcrew_proto::capabilities::Capabilities>,
     pub apps: Vec<AppStatus>,
     /// Newest first.
     pub tasks: Vec<TaskSummary>,
-    /// The last error of something the window asked for.
-    pub notice: Option<String>,
+    /// What the window has to say about what it asked for: errors (they stay) and short
+    /// confirmations (they leave by themselves).
+    pub notices: crate::notices::Notices,
+    /// The time zone the times on screen are in (the computer's; a fixed one in tests).
+    pub clock: crate::clock::Clock,
+    /// The composer asks for the keyboard at its next frame (a new session, a session opened).
+    pub focus_composer: bool,
+    /// Where the Sessions screen's composer began in the last frame (its top, in points): the
+    /// notices sit above it there.
+    pub composer_top: Option<f32>,
+    /// What the daemon said about the videos and sounds on screen, and the sound playing.
+    pub media: crate::media::Media,
+    /// From `doctor`, and `Push::Settings` since: what Settings › Health says.
+    pub health: crate::health::Health,
+    /// The followed job (an export, a render) each working task is in, by task id: its last
+    /// progress report, until anything else comes from the task.
+    pub jobs: HashMap<String, crate::progress::Job>,
     /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
@@ -899,12 +969,14 @@ pub struct UiState {
     pub open_task: Option<String>,
     /// The open task, once loaded.
     pub detail: Option<TaskDetail>,
-    /// The screenshot shown large (Tasks screen).
-    pub zoom: Option<String>,
+    /// The picture viewer, while it is open ([`crate::viewer`]).
+    pub viewer: Option<crate::viewer::ViewerState>,
     /// The Tasks screen's history: filters, page, today's numbers.
     pub history: HistoryState,
     /// The audit log, once loaded.
     pub audit: Option<Vec<AuditRecord>>,
+    /// Why the audit log could not be loaded, in plain words (the screen shows it with "Retry").
+    pub audit_error: Option<String>,
     pub audit_filter: crate::audit_screen::AuditFilter,
     /// The Transfer screen.
     pub transfer: crate::transfer_screen::TransferState,
@@ -918,6 +990,8 @@ pub struct UiState {
     pub agent_defaults: BTreeMap<AgentKind, AgentChoice>,
     /// What Settings › Subscriptions was asked to do with each agent CLI (install, sign in).
     pub agent_jobs: BTreeMap<AgentKind, AgentJob>,
+    /// Settings › Media tools: the dependency registry's rows and what is being installed.
+    pub media_tools: crate::media_tools_view::MediaToolsState,
 }
 
 /// A model and an effort; empty: none chosen.
@@ -927,23 +1001,77 @@ pub struct AgentChoice {
     pub effort: String,
 }
 
+/// A chosen or dropped path as text, without the separator a chooser may leave at its end (`/`
+/// and `C:\` keep theirs).
+pub fn path_text(path: &std::path::Path) -> String {
+    let text = path.display().to_string();
+    let trimmed = text.trim_end_matches(['/', '\\']);
+    if trimmed.is_empty() || trimmed.ends_with(':') { text } else { trimmed.to_owned() }
+}
+
 /// "Codex · gpt-6-sol · high": the agent, and the model and effort when they are known.
 pub fn agent_label(agent: AgentKind, model: Option<&str>, effort: Option<&str>) -> String {
     [Some(agent_name(agent)), model.filter(|m| !m.is_empty()), effort.filter(|e| !e.is_empty())].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
+/// What the window calls an agent, everywhere. The third one is Antigravity, the name of the CLI
+/// it runs as (`agy`); "Gemini" is the family of its models (and the id in the protocol).
 pub const fn agent_name(agent: AgentKind) -> &'static str {
     match agent {
         AgentKind::Claude => "Claude",
         AgentKind::Codex => "Codex",
-        AgentKind::Gemini => "Gemini",
+        AgentKind::Gemini => "Antigravity",
     }
 }
+
+/// What an agent is, for a hover: the CLI it runs as and the subscription it uses.
+pub const fn agent_hint(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "Claude Code (the `claude` CLI), on your claude.ai subscription.",
+        AgentKind::Codex => "Codex (the `codex` CLI), on your ChatGPT subscription.",
+        AgentKind::Gemini => "Antigravity (the `agy` CLI), with Gemini models on your Google AI Pro/Ultra subscription.",
+    }
+}
+
+/// The three agents with their names, for a choice.
+pub const AGENT_NAMES: [(AgentKind, &str); 3] = [
+    (AgentKind::Claude, agent_name(AgentKind::Claude)),
+    (AgentKind::Codex, agent_name(AgentKind::Codex)),
+    (AgentKind::Gemini, agent_name(AgentKind::Gemini)),
+];
 
 impl UiState {
     /// A window without a daemon, saying why.
     pub fn unavailable(why: impl Into<String>) -> Self {
         Self { connection: Connection::Unavailable(why.into()), ..Self::default() }
+    }
+
+    /// A request failed. A list that has nothing to show yet says so in its own place, with
+    /// "Retry" (it would otherwise read "Loading…" for good); everything else is a notice.
+    fn failed(&mut self, method: &str, error: &str) {
+        let text = crate::notices::failure_text(method, error);
+        let in_place = match method {
+            "sessions.list" => {
+                self.sessions.list_error = Some(text);
+                self.sessions.list.is_none()
+            }
+            "recipes.list" => {
+                self.recipes.load_error = Some(text);
+                self.recipes.list.is_none()
+            }
+            "tasks.history" => {
+                self.history.error = Some(text);
+                self.history.result.is_none()
+            }
+            "audit.list" => {
+                self.audit_error = Some(text);
+                self.audit.as_ref().is_none_or(Vec::is_empty)
+            }
+            _ => false,
+        };
+        if !in_place {
+            self.notices.failed(method, error);
+        }
     }
 
     pub fn apply(&mut self, event: LinkEvent) {
@@ -952,11 +1080,22 @@ impl UiState {
             LinkEvent::Starting => self.connection = Connection::Starting,
             LinkEvent::Connected(hello) => {
                 self.connection = Connection::Connected { version: hello.version, pid: hello.pid };
-                self.notice = None;
+                self.notices.clear();
             }
-            LinkEvent::Unavailable(why) => self.connection = Connection::Unavailable(why),
+            LinkEvent::Unavailable(why) => {
+                self.connection = Connection::Unavailable(why);
+                self.media.disconnected();
+            }
             LinkEvent::Doctor(report) => {
+                self.health = crate::health::Health::of(&report);
+                self.settings_changed();
+                // What each agent can make from a prompt comes with the report (a daemon from before
+                // it says nothing, and the window shows "unknown").
+                if !report.capabilities.is_empty() {
+                    self.capabilities = Some(craftcrew_proto::capabilities::Capabilities { agents: report.capabilities.clone(), render: Vec::new() });
+                }
                 self.agents = report.agents;
+                self.cli_checks = report.cli_checks;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
                 // since then are newer.
                 if self.apps.is_empty() {
@@ -971,7 +1110,13 @@ impl UiState {
                 self.apps = apps;
                 self.seed_prompt_apps();
             }
-            LinkEvent::Tasks(tasks) => self.tasks = tasks,
+            LinkEvent::Tasks(tasks) => {
+                self.tasks = tasks;
+                self.trim_tasks();
+                // Streams are kept for what still works (the apps' cards show them).
+                let tasks = &self.tasks;
+                self.streams.retain(|id, _| tasks.iter().any(|t| t.id == *id && !t.state.is_terminal()));
+            }
             LinkEvent::Push(Push::Task(task)) => {
                 // The history and today's numbers change with it.
                 self.history.dirty = true;
@@ -979,13 +1124,18 @@ impl UiState {
                 self.transfer.task_changed(&task);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
                     if d.info.summary.state != task.state {
-                        d.rescan();
+                        d.stale = true;
                     }
                     d.info.summary = task.clone();
                 }
+                // A finished task's stream is not shown anywhere any more.
+                if task.state.is_terminal() {
+                    self.streams.remove(&task.id);
+                    self.jobs.remove(&task.id);
+                }
                 match self.tasks.iter_mut().find(|t| t.id == task.id) {
                     Some(t) => *t = task,
-                    None => self.tasks.insert(0, task),
+                    None => self.add_task(task),
                 }
             }
             LinkEvent::Push(Push::App(app)) => {
@@ -1004,11 +1154,24 @@ impl UiState {
                 }
                 self.transfer.task_event(&task_id, &event);
                 self.sessions.event(&task_id, &event);
+                // The job the task is in: its last report, until anything else comes.
+                let job = crate::progress::job(std::slice::from_ref(&event));
+                let ended_now = self.tasks.iter().any(|t| t.id == task_id && t.state.is_terminal());
+                match job {
+                    Some(job) if !ended_now => {
+                        self.jobs.insert(task_id.clone(), job);
+                    }
+                    _ => {
+                        self.jobs.remove(&task_id);
+                    }
+                }
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
                     d.push_event(event.clone());
                 }
                 let lines = stream_lines(&event);
-                if !lines.is_empty() {
+                // A line that comes after its task ended would start a stream nobody drops.
+                let ended = self.tasks.iter().any(|t| t.id == task_id && t.state.is_terminal());
+                if !lines.is_empty() && !ended {
                     let stream = self.streams.entry(task_id).or_default();
                     stream.extend(lines);
                     while stream.len() > STREAM_LINES {
@@ -1053,7 +1216,7 @@ impl UiState {
                 Ok(child) => {
                     self.open_task = Some(child.id.clone());
                     if !self.tasks.iter().any(|t| t.id == child.id) {
-                        self.tasks.insert(0, child);
+                        self.add_task(child);
                     }
                 }
                 Err(e) => {
@@ -1064,9 +1227,9 @@ impl UiState {
             },
             LinkEvent::TaskError { task_id, error } => match self.detail.as_mut().filter(|d| d.id() == task_id) {
                 Some(d) => d.message = Some((false, error)),
-                None => self.notice = Some(error),
+                None => self.notices.error(error, None),
             },
-            LinkEvent::Failed { method, error } => self.notice = Some(format!("{method}: {error}")),
+            LinkEvent::Failed { method, error } => self.failed(&method, &error),
             LinkEvent::Shot { app, path } => {
                 self.shots.entry(app).or_insert(path);
             }
@@ -1108,9 +1271,15 @@ impl UiState {
                     self.catalogs.insert(agent, Catalog::Failed(e));
                 }
             },
-            LinkEvent::Notice(text) => self.notice = Some(text),
-            LinkEvent::Audit(records) => self.audit = Some(records),
-            LinkEvent::History(page) => self.history.result = Some(page),
+            LinkEvent::Notice(text) => self.notices.ok(text),
+            LinkEvent::Audit(records) => {
+                self.audit = Some(records);
+                self.audit_error = None;
+            }
+            LinkEvent::History(page) => {
+                self.history.result = Some(page);
+                self.history.error = None;
+            }
             LinkEvent::Stats(stats) => self.history.stats = Some(stats),
             LinkEvent::Settings { path, config, limits, skills } => {
                 self.settings.path = Some(path);
@@ -1129,6 +1298,8 @@ impl UiState {
                     session_mode: s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
                     auto_accept: s.flag("sessions.auto_accept").unwrap_or(d.auto_accept),
                     auto_next: s.flag("sessions.auto_next").unwrap_or(d.auto_next),
+                    generate_images: s.flag("images.generate").unwrap_or(d.generate_images),
+                    images_per_message: s.number("images.max_per_message").and_then(|n| u32::try_from(n).ok()).unwrap_or(d.images_per_message),
                 };
             }
             LinkEvent::Tts(event) => self.settings.narrator.apply(event),
@@ -1137,6 +1308,9 @@ impl UiState {
                 // The Sessions screen's default skills follow.
                 if key == "skills.disabled" {
                     self.sessions.dirty = true;
+                }
+                if key.starts_with("skills.") {
+                    self.skills_view.settings_changed();
                 }
                 let shown = match result {
                     Ok(text) => (true, text),
@@ -1189,6 +1363,7 @@ impl UiState {
             }
             LinkEvent::Recipes(list) => {
                 self.recipes.list = Some(list);
+                self.recipes.load_error = None;
             }
             LinkEvent::RecipePreview(result) => {
                 self.recipes.busy = false;
@@ -1225,7 +1400,16 @@ impl UiState {
             }
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
-            LinkEvent::Sessions(list) => self.sessions.list = Some(list),
+            // `config.toml` became unusable or got unknown settings (or reads again): Settings ›
+            // Health shows it, and an unusable file is said on every screen.
+            LinkEvent::Push(Push::Settings(settings)) => {
+                self.health.settings = settings;
+                self.settings_changed();
+            }
+            LinkEvent::Sessions(list) => {
+                self.sessions.list = Some(list);
+                self.sessions.list_error = None;
+            }
             LinkEvent::SessionLoaded(result) => {
                 // A session just opened: the composer takes what its messages were sent with.
                 if let Ok(info) = &result
@@ -1237,8 +1421,21 @@ impl UiState {
                 }
                 self.sessions.loaded(result);
             }
+            LinkEvent::Media(event) => {
+                if let Some((text, details)) = self.media.apply(event) {
+                    self.notices.error(text, Some(details));
+                }
+            }
+            LinkEvent::SessionFiles { session, listing } => self.sessions.listed(&session, *listing),
+            LinkEvent::TaskFiles { task_id, found } => {
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
+                    d.scanned(found);
+                }
+            }
             LinkEvent::Skills(list) => self.sessions.skills = Some(list),
             LinkEvent::Templates(list) => self.sessions.templates = Some(list),
+            LinkEvent::SkillLibrary(found) => self.skills_view.found(found),
+            LinkEvent::SkillsPreview { key, preview } => self.skills_view.previewed(key, preview),
             LinkEvent::SessionChanged(result) => {
                 if let Err(e) = result {
                     self.sessions.message = Some((false, e));
@@ -1281,9 +1478,12 @@ impl UiState {
                         self.prompt.settings_for = None;
 
                         if !self.tasks.iter().any(|t| t.id == sent.task.id) {
-                            self.tasks.insert(0, sent.task.clone());
+                            self.add_task(sent.task.clone());
                         }
                         self.sessions.sent(&sent);
+                        // What its skills need and the computer lacks: the chat offers to install it.
+                        self.media_tools.wanted.clone_from(&sent.missing_deps);
+                        self.media_tools.wanted_in = Some(sent.session.id.clone());
                         // What may not be what was meant (a skill a template names that is not
                         // there, a model the CLI does not list) is said above the chat.
                         if !sent.warnings.is_empty() {
@@ -1301,13 +1501,16 @@ impl UiState {
                 if let Ok(sent) = &result
                     && !self.tasks.iter().any(|t| t.id == sent.task.id)
                 {
-                    self.tasks.insert(0, sent.task.clone());
+                    self.add_task(sent.task.clone());
                 }
                 self.sessions.retried(result);
             }
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
+            // An install of a media tool goes on (`deps.install`): Settings › Media tools shows it.
+            LinkEvent::Push(Push::Dep(p)) => self.media_tools.apply(crate::media_tools_view::DepsEvent::Progress(p)),
+            LinkEvent::Deps(event) => self.media_tools.apply(event),
             LinkEvent::TransferOptions(options) => {
                 self.transfer.options.insert(options.app, options);
             }
@@ -1317,7 +1520,7 @@ impl UiState {
                     Ok(started) => {
                         self.transfer.error = None;
                         if !self.tasks.iter().any(|t| t.id == started.task.id) {
-                            self.tasks.insert(0, started.task.clone());
+                            self.add_task(started.task.clone());
                         }
                         self.transfer.result = Some(crate::transfer_screen::TransferResult::new(started));
                     }
@@ -1418,6 +1621,16 @@ impl UiState {
         self.prompt.auto_next.unwrap_or(self.defaults.auto_next)
     }
 
+    /// "Generate images" of the next message.
+    pub fn prompt_generates(&self) -> bool {
+        self.prompt.generate_images.unwrap_or(self.defaults.generate_images)
+    }
+
+    /// How many pictures the next message makes before the user is asked.
+    pub fn prompt_image_limit(&self) -> u32 {
+        self.prompt.images_per_message.unwrap_or(self.defaults.images_per_message)
+    }
+
     /// The open session's work in phases, when it has one.
     pub fn open_project(&self) -> Option<&craftcrew_proto::ipc::ProjectInfo> {
         let open = self.sessions.open.as_deref()?;
@@ -1506,6 +1719,13 @@ impl UiState {
             params["auto_next"] = json!(self.prompt_auto_next());
         }
         params["talk"] = json!(self.prompt.talk);
+        // Options › Images, when chosen: the session keeps it for its next messages.
+        if let Some(on) = self.prompt.generate_images {
+            params["generate_images"] = json!(on);
+        }
+        if let Some(max) = self.prompt.images_per_message {
+            params["images_per_message"] = json!(max);
+        }
         // An answer to what the last message asked goes on in exactly its conversation.
         if let Some(task) = &self.prompt.reply_to {
             params["reply_to"] = json!(task);
@@ -1536,13 +1756,23 @@ impl UiState {
                 self.prompt.error = Some(format!("{} is not a file or folder: drop or pick the material again.", path.display()));
                 continue;
             }
-            let text = path.display().to_string();
-            let trimmed = text.trim_end_matches(['/', '\\']);
-            // `/` and `C:\` keep their separator.
-            let text = if trimmed.is_empty() || trimmed.ends_with(':') { text } else { trimmed.to_owned() };
+            let text = path_text(&path);
             if !self.prompt.folders.contains(&text) {
                 self.prompt.folders.push(text);
             }
+        }
+    }
+
+    /// Files or folders dropped on the window. On the Recipes screen the first one fills the
+    /// chosen recipe's path variable (the first empty one, else the first); anywhere else, and for
+    /// a recipe that takes no path, they are the prompt's material.
+    pub fn take_dropped(&mut self, paths: Vec<std::path::PathBuf>) {
+        let variable = (self.screen == Screen::Recipes).then(|| self.recipes.path_variable()).flatten();
+        match (variable, paths.first()) {
+            (Some(name), Some(path)) => {
+                self.recipes.vars.insert(name, path_text(path));
+            }
+            _ => self.add_material(paths),
         }
     }
 
@@ -1559,6 +1789,7 @@ impl UiState {
             control_port: None,
             channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,
@@ -1584,6 +1815,7 @@ impl UiState {
     /// "New session": the Sessions screen with no session open; the next message starts one.
     pub fn new_session(&mut self) {
         self.screen = Screen::Sessions;
+        self.focus_composer = true;
         let from = self.sessions.open.clone();
         self.prompt.switch_session(from.as_deref(), None);
         // A new session starts from the defaults.
@@ -1600,11 +1832,13 @@ impl UiState {
         self.sessions.view = None;
         self.sessions.renaming = None;
         self.sessions.message = None;
+        self.sessions.intent = None;
     }
 
     /// Open session `id` on the Sessions screen.
     pub fn open_session(&mut self, id: &str) {
         self.screen = Screen::Sessions;
+        self.focus_composer = true;
         if self.sessions.open.as_deref() != Some(id) {
             let from = self.sessions.open.clone();
             self.prompt.switch_session(from.as_deref(), Some(id));
@@ -1619,6 +1853,48 @@ impl UiState {
             self.sessions.message = None;
             self.sessions.reload = true;
         }
+    }
+
+    /// A task the window did not know, at the top (newest first), keeping the list bounded.
+    fn add_task(&mut self, task: TaskSummary) {
+        self.tasks.insert(0, task);
+        self.trim_tasks();
+    }
+
+    /// Drops the oldest finished tasks past [`TASKS_KEPT`]; what runs or waits always stays.
+    fn trim_tasks(&mut self) {
+        while self.tasks.len() > TASKS_KEPT {
+            let Some(oldest) = self.tasks.iter().rposition(|t| t.state.is_terminal()) else { return };
+            let gone = self.tasks.remove(oldest);
+            self.streams.remove(&gone.id);
+            self.jobs.remove(&gone.id);
+        }
+    }
+
+    /// The settings file's state changed: an unusable one is said once on every screen (the same
+    /// notice twice is one).
+    fn settings_changed(&mut self) {
+        if let Some((text, details)) = crate::health::settings_notice(&self.health.settings) {
+            self.notices.error(text, Some(details));
+        }
+    }
+
+    /// The tasks that work or wait now, newest first: what the sidebar's counter counts.
+    pub fn working_tasks(&self) -> Vec<&TaskSummary> {
+        self.tasks.iter().filter(|t| !t.state.is_terminal()).collect()
+    }
+
+    /// The shortcut that stops the open session's running message: asks first (the dialog).
+    /// `false` when no message of the session on screen is working.
+    pub fn ask_stop_message(&mut self) -> bool {
+        if self.screen != Screen::Sessions || self.dialog.is_some() {
+            return false;
+        }
+        let open = self.sessions.open.as_deref();
+        let Some(task) = self.sessions.view.as_ref().filter(|v| open == Some(v.id())).and_then(|v| v.running()) else { return false };
+        let title = task.title.lines().next().unwrap_or_default().to_owned();
+        self.dialog = Some(Dialog::StopMessage { task: task.id.clone(), title });
+        true
     }
 
     /// What the top bar's search finds for `query`: sessions by title, tasks by title (at most
@@ -1692,7 +1968,24 @@ impl UiState {
             })).collect::<Vec<_>>(),
             "apps": self.apps.iter().map(|a| json!({"app": a.app, "state": a.state, "version": a.version})).collect::<Vec<_>>(),
             "tasks": {"total": self.tasks.len(), "active": self.active_tasks()},
-            "notice": self.notice,
+            "dialog": self.dialog.as_ref().map(|d| match d {
+                Dialog::Restart(_) => "restart",
+                Dialog::Install(_) => "install",
+                Dialog::StopAll => "stop_all",
+                Dialog::StopMessage { .. } => "stop_message",
+                Dialog::SelfUpdate => "self_update",
+            }),
+            "viewer": self.viewer.as_ref().map(|v| json!({
+                "path": v.current(),
+                "index": v.index,
+                "count": v.paths.len(),
+                "compare": v.compare.as_ref().map(|c| json!({
+                    "with": c.with,
+                    "mode": match c.mode { crate::viewer::CompareMode::Side => "side", crate::viewer::CompareMode::Slider => "slider" },
+                })),
+            })),
+            "notice": self.notices.last_text(),
+            "notices": self.notices.iter().map(|n| json!({"tone": n.tone.id(), "text": n.text, "details": n.details})).collect::<Vec<_>>(),
             "prompt": {
                 "text": self.prompt.text,
                 "apps": self.prompt.apps,
@@ -1828,6 +2121,7 @@ mod tests {
             intent: None,
             phase: None,
             template: None,
+            end_reason: None,
         }
     }
 
@@ -1843,7 +2137,9 @@ mod tests {
     #[test]
     fn who_did_it_and_with_what() {
         assert_eq!(agent_label(AgentKind::Codex, Some("gpt-6-sol"), Some("high")), "Codex · gpt-6-sol · high");
-        assert_eq!(agent_label(AgentKind::Gemini, None, Some("low")), "Gemini · low");
+        assert_eq!(agent_label(AgentKind::Gemini, None, Some("low")), "Antigravity · low");
+        assert!(agent_hint(AgentKind::Gemini).contains("`agy`") && agent_hint(AgentKind::Gemini).contains("Gemini"));
+        assert_eq!(AGENT_NAMES.map(|(_, name)| name), ["Claude", "Codex", "Antigravity"]);
         assert_eq!(agent_label(AgentKind::Claude, Some(""), None), "Claude");
     }
 
@@ -1879,6 +2175,11 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            deps: vec![],
+            codex_user: Default::default(),
+            cli_checks: vec![],
+            capabilities: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();
@@ -1896,6 +2197,11 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            deps: vec![],
+            codex_user: Default::default(),
+            cli_checks: vec![],
+            capabilities: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report.clone()));
         assert_eq!(s.badges().len(), 2, "`agy` is not installed: no badge");
@@ -1921,9 +2227,50 @@ mod tests {
         let mut s = UiState::unavailable("no craftcrew");
         assert_eq!(s.to_json()["daemon"]["state"], "unavailable");
         s.apply(LinkEvent::Failed { method: "tasks.cancel_all".into(), error: "x".into() });
-        assert_eq!(s.notice.as_deref(), Some("tasks.cancel_all: x"));
-        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
-        assert!(s.connection.is_connected() && s.notice.is_none());
+        s.apply(LinkEvent::Failed { method: "sessions.rename".into(), error: "no such session".into() });
+        // Two failures are two notices, in plain words; what the daemon said is kept for "Details".
+        assert_eq!(s.notices.texts(), ["Could not stop the tasks: x.", "Could not rename the session: no such session."]);
+        assert_eq!(s.notices.iter().next().and_then(|n| n.details.as_deref()), Some("tasks.cancel_all: x"));
+        assert_eq!(s.to_json()["notice"], "Could not rename the session: no such session.");
+        assert_eq!(s.to_json()["notices"][0]["tone"], "error");
+        s.apply(LinkEvent::Notice("Tasks stopped: 2.".into()));
+        assert_eq!(s.notices.last().map(|n| n.tone), Some(crate::notices::NoticeTone::Ok));
+        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7, ..Default::default() }));
+        assert!(s.connection.is_connected() && s.notices.is_empty());
         assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
+    }
+
+    #[test]
+    fn the_tasks_and_their_streams_do_not_grow_without_end() {
+        let say = |id: &str, text: &str| LinkEvent::Push(Push::Event { task_id: id.into(), event: AgentEvent::Text { text: text.into() } });
+        let mut s = UiState::default();
+        // Two that keep working, then far more finished ones than are kept.
+        s.apply(LinkEvent::Push(Push::Task(task("run1", TaskState::Running))));
+        s.apply(LinkEvent::Push(Push::Task(task("wait1", TaskState::WaitingApproval))));
+        s.apply(say("run1", "still at it"));
+        for n in 0..TASKS_KEPT + 120 {
+            let id = format!("t{n}");
+            s.apply(LinkEvent::Push(Push::Task(task(&id, TaskState::Running))));
+            s.apply(say(&id, "working"));
+            assert_eq!(s.stream_tail(&id, 5).len(), 1);
+            s.apply(LinkEvent::Push(Push::Task(task(&id, TaskState::Done))));
+            // Finished: its stream is dropped, and a late line does not bring it back.
+            s.apply(say(&id, "a late line"));
+            assert!(!s.streams.contains_key(&id), "{id}");
+        }
+        assert_eq!(s.tasks.len(), TASKS_KEPT);
+        assert_eq!(s.streams.len(), 1, "only the task that still runs has a stream");
+        assert_eq!(s.stream_tail("run1", 5).len(), 1);
+        // The oldest finished ones went; what works stays however old, and the newest is first.
+        assert!(s.tasks.iter().any(|t| t.id == "run1") && s.tasks.iter().any(|t| t.id == "wait1"));
+        assert!(!s.tasks.iter().any(|t| t.id == "t0"));
+        assert_eq!(s.tasks.first().map(|t| t.id.as_str()), Some(format!("t{}", TASKS_KEPT + 119).as_str()));
+        assert_eq!(s.active_tasks(), 2);
+        // A whole list from the daemon is bounded the same way, and drops the streams it ends.
+        let mut all: Vec<TaskSummary> = (0..TASKS_KEPT + 10).map(|n| task(&format!("d{n}"), TaskState::Done)).collect();
+        all.push(task("run1", TaskState::Done));
+        s.apply(LinkEvent::Tasks(all));
+        assert_eq!(s.tasks.len(), TASKS_KEPT);
+        assert!(s.streams.is_empty());
     }
 }

@@ -23,7 +23,7 @@ Make a flat lay of `{{PRODUCT}}` by `{{BRAND}}`, seen exactly from above, with p
   - `product/` — a photo of the product taken exactly from above, lens parallel to the surface (required: a front photo cannot be laid flat).
   - `props.txt` — real objects the buyer owns, or the real contents of the box for knolling (optional).
   - `brand/` — the logo, `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`FL1_a.png`, `FL2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`FL1_a.png`, `FL2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -41,7 +41,7 @@ Make a flat lay of `{{PRODUCT}}` by `{{BRAND}}`, seen exactly from above, with p
 2. Read the product from the photo (product-scenes › Steps, step 2) and cut it out in PhotoCraft (step 3).
 3. Pick the props for `{{PROP_STORY}}`: an odd number (5 or 7), one owner's things, nothing branded; for knolling, only the real contents when the frame claims "what's in the box".
 4. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill): every object seen flat-on, shadows one way; note the chosen ones in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the top-down cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the product's hue; a contact shadow and a cast shadow of the same direction, length and softness as the props'.
 8. Set the headline in FigCraft (**Text**); lay out each size from its master; export.

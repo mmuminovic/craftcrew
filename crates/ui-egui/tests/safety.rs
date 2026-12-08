@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
 use craftcrew_proto::ipc::{ApprovalRequest, PROTOCOL_VERSION, Push, TaskSummary};
@@ -20,6 +20,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1400.0, 1000.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -28,19 +31,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 fn task(id: &str, state: &str, permission: &str) -> Value {
@@ -129,7 +119,7 @@ fn dangerous_runs_are_in_sight_and_stop_all_asks_first() {
     h.get_by_label("Stop all tasks (2)?");
     assert!(!daemon.asked.lock().unwrap().contains(&"tasks.cancel_all".to_owned()));
     h.get_by_role_and_label(Role::Button, "Stop all (2)").click();
-    until(&mut h, "stopped", |a| a.state.notice.as_deref() == Some("Tasks stopped: 2."));
+    until(&mut h, "stopped", |a| a.state.notices.last_text() == Some("Tasks stopped: 2."));
     handle.stop();
 }
 
@@ -152,7 +142,7 @@ fn notifications_only_when_turned_on_and_without_document_content() {
     handle.push(&Push::Approval(ApprovalRequest {
         id: 9,
         task_id: "t2".into(),
-        app: CraftApp::VectorCraft,
+        subject: CraftApp::VectorCraft.into(),
         action: "file.close".into(),
         params: json!({"document": "secret-contract.svg"}),
         reason: Some("Closes secret-contract.svg without saving".into()),
@@ -173,10 +163,24 @@ fn the_audit_screen() {
     let (_dir, _daemon, handle, mut h, _) = start(false);
     h.state_mut().state.screen = Screen::Audit;
     until(&mut h, "audit", |a| a.state.audit.as_ref().is_some_and(|r| r.len() == 4));
-    // By day; each event in words, its type and time.
+    // By day; each event in words, its type and time. The time is the computer's own: the
+    // records are from 18:34 UTC, which is 20:34 two hours east.
+    h.state_mut().state.clock = craftcrew_ui_egui::clock::Clock::fixed(2);
+    h.run_steps(2);
     h.get_by_label("12 Oct 2026");
     h.get_by_label("4 events");
-    h.get_by_label("18:34");
+    h.get_by_label("20:34");
+    assert!(h.query_by_label("18:34").is_none(), "not UTC");
+    h.get_by_label("TIME");
+    assert!(h.query_by_label_contains("UTC").is_none(), "UTC is on hover only");
+    // Nine hours east the same records are already on the next day.
+    h.state_mut().state.clock = craftcrew_ui_egui::clock::Clock::fixed(9);
+    h.run_steps(2);
+    h.get_by_label("13 Oct 2026");
+    h.get_by_label("03:34");
+    assert!(h.query_by_label("12 Oct 2026").is_none());
+    h.state_mut().state.clock = craftcrew_ui_egui::clock::Clock::fixed(2);
+    h.run_steps(2);
     h.get_by_label("Update");
     h.get_by_label("VectorCraft updated");
     h.get_by_label("0.9.0 → 0.10.0");

@@ -35,6 +35,24 @@ pub fn fake_craft_bin() -> Result<PathBuf, TestkitError> {
     .map_err(TestkitError::Build)
 }
 
+/// Path of the `fake-ffmpeg-skill` binary (the stand-in for the media tool pack's server, for
+/// `CRAFTCREW_MEDIA_SERVER`), built like [`fake_craft_bin`].
+pub fn fake_ffmpeg_skill_bin() -> Result<PathBuf, TestkitError> {
+    static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        escargot::CargoBuild::new()
+            .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .package("craftcrew-testkit")
+            .bin("fake-ffmpeg-skill")
+            .current_release()
+            .run()
+            .map(|run| run.path().to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .clone()
+    .map_err(TestkitError::Build)
+}
+
 /// Path of the `fake-agent` binary, built like [`fake_craft_bin`].
 pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
@@ -50,6 +68,23 @@ pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     })
     .clone()
     .map_err(TestkitError::BuildAgent)
+}
+
+/// Path of the `fake-browser` binary, built like [`fake_craft_bin`]: point `CRAFTCREW_BROWSER` at it.
+pub fn fake_browser_bin() -> Result<PathBuf, TestkitError> {
+    static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        escargot::CargoBuild::new()
+            .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .package("craftcrew-testkit")
+            .bin("fake-browser")
+            .current_release()
+            .run()
+            .map(|run| run.path().to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .clone()
+    .map_err(TestkitError::BuildBrowser)
 }
 
 /// A temporary folder with `claude`, `codex` and `agy`, all symlinks to `fake-agent`. Put it first
@@ -90,6 +125,8 @@ pub struct FakeCraftConfig {
     pub auth: Option<SpawnAuth>,
     /// The `command.run` channel (`FAKE_DIALECT=command-run`).
     pub command_run: bool,
+    /// More environment for the fake (`FAKE_JOB_MS`, `FAKE_REPLY_DEADLINE_MS`, …).
+    pub env: Vec<(String, String)>,
 }
 
 /// A way with tokens for [`FakeCraftConfig::auth`] (the fake's `FAKE_AUTH`).
@@ -118,7 +155,14 @@ impl FakeCraftConfig {
             args: Vec::new(),
             auth: None,
             command_run: false,
+            env: Vec::new(),
         }
+    }
+
+    /// One more environment variable for the fake (`FAKE_JOB_MS=3000`).
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.env.push((name.to_owned(), value.to_owned()));
+        self
     }
 
     pub fn version(mut self, version: &str) -> Self {
@@ -167,7 +211,11 @@ impl FakeCraftConfig {
             .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("FAKE_AUTH")
-            .env_remove("FAKE_DIALECT");
+            .env_remove("FAKE_DIALECT")
+            .env_remove("FAKE_JOB_MS")
+            .env_remove("FAKE_REPLY_DEADLINE_MS")
+            .env_remove("FAKE_JOB_FAIL");
+        cmd.envs(self.env.iter().map(|(name, value)| (name, value)));
         if self.command_run {
             cmd.env("FAKE_DIALECT", "command-run");
         }

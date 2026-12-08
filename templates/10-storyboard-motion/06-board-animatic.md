@@ -49,3 +49,4 @@ Make an animatic of the approved storyboard `{{STORYBOARD}}` in FilmCraft: every
 - The click starts on frame 0 and runs the whole length at `{{BPM}}`.
 - Watch frames exported at every cut: the right picture, the corner title right, no black frame between panels.
 - The MP4's resolution, fps and length read back from the file.
+- Every exported video read with CraftCrew's media tools, the readings in the summary: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, the summary says the file was not measured, never a guessed number.

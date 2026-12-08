@@ -53,4 +53,5 @@ Compose a quiet lo-fi bed in SoundCraft for the talking video `{{VIDEO}}` at `{{
 - The bed's integrated loudness is 16–20 LU below the voice's (both read from bounces of the same range).
 - No hit within a spoken word (the voice reference's waveform against the hits, in an Edit window screenshot).
 - The check bounce's readings: integrated LUFS, true peak, peak; no clipping. The voice muted in the bed's bounce.
+- Every bounced or recorded sound file read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (length, sample rate, channels) and with the tool `check` (`platform: "custom"`, `lufs`: this brief's target, `content: true`), which reads the loudness and the true peak and finds silence and dropouts. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: length, tempo, file, bed LUFS, voice LUFS, check LUFS, true peak, stems.

@@ -43,7 +43,7 @@ Make a playful 15 s AI commercial for `{{PRODUCT}}` by `{{BRAND}}`: the toy live
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) and `storyboard.md`; without the top-down photo of every piece the phase stops there and lists it; review: the concept, the board, the end card's age and every word on screen.
-2. **Still prompts** — one key-frame prompt per generated shot, the signature shot as one still per assembly step, and `handoff.md` with the takes and their names (`takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
+2. **Still prompts** — one key-frame prompt per generated shot, the signature shot as one still per assembly step, and `handoff.md` with the takes and their names (`assets/takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
 3. **Stills** — the best take per shot judged zoomed in against the photos (shape, color and count of every piece), the stills and contact sheet, the motion prompts (smooth motion; the step is added in the edit) and the clips in `handoff.md`; review: the contact sheet beside the top-down photo, then the user generates the clips.
 4. **Edit preview** — the chosen clips with the rejected takes and why, the stepped shots rendered from an EffectCraft comp at 12 fps (`comp.new` with `frameRate: 12`) and placed in the 24 or 30 fps sequence, the packshot animated, the 15 s assembled in FilmCraft with a rough sound bed, `{{SLUG}}_commercial_15s_preview_540x960.mp4`; review: the preview and a frame per shot.
 5. **Finals** — the score in SoundCraft with a pop on every step, the closing line with `narrate` when asked, both formats composed and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: the posters, the end card at phone size and `review.md`.
@@ -105,4 +105,5 @@ Straight top-down view: the pieces laid out in a neat circle on <the world's gro
 - The stepped shots stepped (each image held for 2 frames at 24 fps, 2 or 3 at 30 fps, read frame by frame), the others smooth.
 - The age on the end card matches `facts.md` word for word and is legible in a frame rendered 360 px wide.
 - Exported length measured: 15.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, generated shots, AI-content labels.

@@ -156,3 +156,51 @@ fn conflicting_flags_are_refused() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(!s.home().exists());
 }
+
+/// A daemon of another version of CraftCrew: it answers `hello` with its own protocol number,
+/// and `status` and `shutdown` as every version does.
+struct OtherVersion;
+
+impl craftcrew_ipc::Handler for OtherVersion {
+    fn handle(&self, ctx: &mut craftcrew_ipc::Ctx, method: &str, _: serde_json::Value) -> Result<serde_json::Value, String> {
+        use serde_json::json;
+        match method {
+            "hello" => Ok(json!({"protocol": 2, "version": "9.9.9", "pid": 4242})),
+            "status" => Ok(json!({"pid": 4242, "version": "9.9.9", "protocol": 2})),
+            "shutdown" => {
+                ctx.stop_after_reply();
+                Ok(json!({"stopping": true}))
+            }
+            other => Err(format!("unknown method \"{other}\"")),
+        }
+    }
+}
+
+/// With a daemon of another version on the socket, a command says so at once (it neither waits
+/// for a timeout nor starts a second daemon), `--status` shows which one runs, and `--stop`
+/// stops it.
+#[test]
+fn a_daemon_of_another_version_is_named_and_can_be_stopped() {
+    let s = Sandbox::new();
+    std::fs::create_dir_all(s.home()).unwrap();
+    let server = craftcrew_ipc::Server::bind(&s.socket()).unwrap();
+    let thread = std::thread::spawn(move || server.run(OtherVersion));
+
+    let started = Instant::now();
+    let out = s.craftcrew(&["config", "get", "default_permission"]);
+    assert!(!out.status.success());
+    assert_eq!(
+        stderr(&out),
+        "error: the running daemon speaks protocol 2 and this program protocol 1: they are different versions of CraftCrew. \
+         Stop the daemon with `craftcrew daemon --stop` (that works across versions) and run the command again\n"
+    );
+    assert!(started.elapsed() < Duration::from_secs(4), "no timeout: {:?}", started.elapsed());
+    assert!(!s.home().join("logs/daemon.log").exists(), "no second daemon was started");
+
+    let status = s.ok(&["daemon", "--status"]);
+    assert!(status.starts_with("daemon is running, but it is another version of CraftCrew\n"), "{status}");
+    assert!(status.contains("pid:         4242") && status.contains("version:     9.9.9 (protocol 2; this program speaks 1)"), "{status}");
+
+    assert_eq!(s.ok(&["daemon", "--stop"]), "daemon stopped (pid 4242)\n");
+    thread.join().unwrap().unwrap();
+}

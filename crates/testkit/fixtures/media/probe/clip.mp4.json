@@ -1,0 +1,50 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "h264",
+      "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+      "codec_type": "video",
+      "mime_codec_string": "avc1.64000a",
+      "width": 96,
+      "height": 64,
+      "pix_fmt": "yuv420p",
+      "r_frame_rate": "5/1",
+      "avg_frame_rate": "5/1",
+      "duration_ts": 10240,
+      "duration": "1.000000",
+      "bit_rate": "24224",
+      "nb_frames": "5"
+    },
+    {
+      "index": 1,
+      "codec_name": "aac",
+      "codec_long_name": "AAC (Advanced Audio Coding)",
+      "codec_type": "audio",
+      "mime_codec_string": "mp4a.40.2",
+      "sample_fmt": "fltp",
+      "sample_rate": "16000",
+      "channels": 1,
+      "channel_layout": "mono",
+      "bits_per_sample": 0,
+      "seek_preroll": 1024,
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "duration_ts": 16000,
+      "duration": "1.000000",
+      "bit_rate": "18772",
+      "nb_frames": "17"
+    }
+  ],
+  "format": {
+    "filename": "@FILE@",
+    "nb_streams": 2,
+    "nb_programs": 0,
+    "nb_stream_groups": 0,
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "format_long_name": "QuickTime / MOV",
+    "duration": "1.000000",
+    "size": "7219",
+    "bit_rate": "57752"
+  }
+}

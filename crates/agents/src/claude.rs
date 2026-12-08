@@ -20,14 +20,26 @@
 //!   Claude Code 2.1.296 (the option table has `--max-turns <turns>` with `.hideHelp()`;
 //!   `claude -p --max-turns 2` with no prompt says "Input must be provided…", while
 //!   `--max-turnz` is an unknown option), so turns are limited by the CLI itself.
+//! - **Pictures** (`AgentRunOptions::images`): the prompt is then one message of `--input-format
+//!   stream-json` on stdin ([`user_message`]): `{"type":"user","message":{"role":"user",
+//!   "content":[{"type":"text","text":"Picture 1: `<file>`"},{"type":"image","source":{"type":
+//!   "base64","media_type":"image/jpeg","data":"…"}},…,{"type":"text","text":"<prompt>"}]}}`.
+//!   Stdin ends after it, and Claude Code ends the run when the turn is done. Checked on Claude
+//!   Code 2.1.339 without sending anything: with an empty stdin the same flags exit with 0 and
+//!   print nothing, and a line that is not JSON gives "Error parsing streaming input line". The
+//!   message's shape is the Agent SDK's streaming input; a run with a picture was not recorded.
+//!   Without pictures the prompt stays plain text, as before.
 //! - Without `model` / `effort`, the CLI's own default (`claude --help`: `--effort <level>`, "low,
 //!   medium, high, xhigh, max").
 //!
 //! The parser turns `stream-json` into events: `system/init` → `SessionStarted`; `assistant`
 //! text → `Text`, `tool_use` → `ToolCall`; `user` `tool_result` → `ToolResult` (and
-//! `Screenshot` for the hub's `app_screenshot`); `rate_limit_event` `rejected` →
-//! `LimitReached`; `result` → `Usage` + `Done`. Anything else is ignored. A usage limit in a
-//! failed result is also found by the runner (`detect_limit`).
+//! `Screenshot` for the hub's `app_screenshot`, `FileWritten` for a finished call of one of
+//! [`WRITE_TOOLS`]); `rate_limit_event` `rejected` → `LimitReached`; `result` → `Usage` + `Done`,
+//! and before them one `Error` naming the tools in its `permission_denials`
+//! ([`crate::adapter::refused_event`]): with `--permission-prompts none` a refused tool does not
+//! fail the run, so without it nothing would say why the agent did less than asked. Anything
+//! else is ignored. A usage limit in a failed result is also found by the runner (`detect_limit`).
 //!
 //! Usage: the totals and the cache come from `result`; the context is the input of the last
 //! `assistant` request (`message.usage`: uncached + written to + read from the cache). Claude Code
@@ -36,11 +48,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::{Value, json};
 
-use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
+use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, PromptImage};
 use crate::permissions::{PermissionArgsOpts, permission_args};
 
 /// The exchange folder every agent may use besides its task folder: `~/CraftCrew/exchange`.
@@ -48,6 +61,12 @@ pub const EXCHANGE_DIR: &str = "exchange";
 
 /// The CraftCrew hub's tool that takes a screenshot (`mcp__craftcrew__app_screenshot`).
 pub const SCREENSHOT_TOOL: &str = "app_screenshot";
+
+/// Claude Code's own tools that write a file, and the parameters that name it. A finished call
+/// gives [`AgentEvent::FileWritten`], as the hub's tools do for what an app wrote. A file a shell
+/// command wrote is not known here: the session's results find it by its time.
+pub const WRITE_TOOLS: &[&str] = &["Write", "Edit", "MultiEdit", "NotebookEdit"];
+const WRITE_PATH_KEYS: &[&str] = &["file_path", "notebook_path"];
 
 /// A tool result's summary is at most this many characters.
 pub const SUMMARY_CHARS: usize = 300;
@@ -95,9 +114,17 @@ impl AgentAdapter for ClaudeAdapter {
         if opts.isolate_skills {
             args.extend(["--setting-sources".to_owned(), "project,local".to_owned()]);
         }
+        // Pictures go in the prompt itself, which then is one message of the stream-json input
+        // (stdin ends after it, and with it the run). Without pictures: the prompt as text.
+        let stdin = if opts.images.is_empty() {
+            opts.prompt.clone()
+        } else {
+            args.extend(["--input-format".to_owned(), "stream-json".to_owned()]);
+            user_message(&opts.prompt, &opts.images)
+        };
         // Last: `--allowedTools` takes every word after it.
-        args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
-        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(opts.prompt.clone()) }
+        args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
+        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(stdin) }
     }
 
     fn new_parser(&self, _opts: &AgentRunOptions) -> Box<dyn LineParser> {
@@ -106,13 +133,17 @@ impl AgentAdapter for ClaudeAdapter {
 }
 
 /// The MCP configuration with the CraftCrew hub as the only server: `craftcrew mcp --task <id>`.
-pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
-    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id]}}})
+/// `tool_deadline` is the server's `timeout` (milliseconds): the wall-clock limit of one call,
+/// and the least Claude Code waits for a server that says nothing (30 minutes for a stdio server
+/// otherwise), so a followed export is not given up on.
+pub fn mcp_config(craftcrew: &Path, task_id: &str, tool_deadline: Duration) -> Value {
+    let timeout = u64::try_from(tool_deadline.as_millis()).unwrap_or(u64::MAX);
+    json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", task_id], "timeout": timeout}}})
 }
 
 /// Write [`mcp_config`] to `<prompts_dir>/<task>.mcp.json` (only the user may read it) and
 /// return its path, for [`AgentRunOptions::mcp_config_path`].
-pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> std::io::Result<PathBuf> {
+pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path, tool_deadline: Duration) -> std::io::Result<PathBuf> {
     use std::io::Write as _;
     std::fs::create_dir_all(prompts_dir)?;
     let path = prompts_dir.join(format!("{task_id}.mcp.json"));
@@ -125,8 +156,37 @@ pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> 
         options.mode(0o600);
     }
     let mut file = options.open(&path)?;
-    file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id)).as_bytes())?;
+    file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id, tool_deadline)).as_bytes())?;
     Ok(path)
+}
+
+/// The prompt with its pictures as one line of `--input-format stream-json`:
+/// `{"type":"user","message":{"role":"user","content":[…]}}`, each picture after a line that
+/// says which file it is (`Picture 1: <path>`), then the prompt. The files are read here; one
+/// that cannot be read, or is not a PNG, JPEG or WebP after all, is named as not shown.
+pub fn user_message(prompt: &str, images: &[PromptImage]) -> String {
+    use base64::Engine as _;
+    let mut content = Vec::new();
+    for (n, image) in images.iter().enumerate() {
+        let label = format!("Picture {}: `{}`", n + 1, image.source.display());
+        let read = std::fs::read(&image.file).map_err(|e| e.to_string()).and_then(|bytes| match crate::adapter::image_media_type(&bytes) {
+            Some(media_type) => Ok((media_type, bytes)),
+            None => Err("not a PNG, JPEG or WebP picture".to_owned()),
+        });
+        match read {
+            Ok((media_type, bytes)) => {
+                let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                content.push(json!({"type": "text", "text": label}));
+                content.push(json!({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}));
+            }
+            Err(e) => {
+                log::warn!("claude: picture {}: {e}", image.file.display());
+                content.push(json!({"type": "text", "text": format!("{label} (could not be shown: {e}; open the file yourself)")}));
+            }
+        }
+    }
+    content.push(json!({"type": "text", "text": prompt}));
+    format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": content}}))
 }
 
 /// `claude -p --output-format stream-json` → events.
@@ -136,6 +196,8 @@ pub struct ClaudeParser {
     tools: HashMap<String, (String, Value)>,
     /// The input of the last request the agent itself made (not a subagent's).
     context_tokens: Option<u64>,
+    /// The CLI ended the run at `--max-turns` (`result` with `error_max_turns`).
+    out_of_turns: bool,
 }
 
 impl LineParser for ClaudeParser {
@@ -155,9 +217,16 @@ impl LineParser for ClaudeParser {
                 let info = &v["rate_limit_info"];
                 vec![AgentEvent::LimitReached { resets_at_ms: info["resetsAt"].as_i64().map(|s| s.saturating_mul(1000)), raw: info.to_string() }]
             }
-            Some("result") => result(&v, self.context_tokens),
+            Some("result") => {
+                self.out_of_turns = v["subtype"] == "error_max_turns";
+                result(&v, self.context_tokens)
+            }
             _ => Vec::new(),
         }
+    }
+
+    fn out_of_turns(&self) -> bool {
+        self.out_of_turns
     }
 }
 
@@ -205,9 +274,12 @@ impl ClaudeParser {
             let tool = item["tool_use_id"].as_str().and_then(|id| self.tools.remove(id));
             let ok = item["is_error"] != true;
             let full = result_text(&item["content"]);
-            let shot = tool.as_ref().filter(|_| ok).and_then(|(name, input)| screenshot(name, input, &full));
+            let done = tool.as_ref().filter(|_| ok);
+            let shot = done.and_then(|(name, input)| screenshot(name, input, &full));
+            let written = done.and_then(|(name, input)| crate::adapter::written_file(name, input, WRITE_TOOLS, WRITE_PATH_KEYS));
             events.push(AgentEvent::ToolResult { name: tool.map(|(name, _)| name), ok, summary: summarize(&full) });
             events.extend(shot);
+            events.extend(written);
         }
         events
     }
@@ -274,7 +346,12 @@ fn result(v: &Value, context_tokens: Option<u64>) -> Vec<AgentEvent> {
         let errors: Vec<&str> = v["errors"].as_array()?.iter().filter_map(Value::as_str).collect();
         (!errors.is_empty()).then(|| errors.join("; "))
     });
-    vec![
+    // The tools the permission mode refused (`permission_denials: [{tool_name, tool_use_id,
+    // tool_input}]`): said once, before the result, which stays what the CLI made of the run.
+    let refused: Vec<&str> =
+        v["permission_denials"].as_array().map(|d| d.iter().map(|d| d["tool_name"].as_str().unwrap_or("a tool")).collect()).unwrap_or_default();
+    let mut events: Vec<AgentEvent> = crate::adapter::refused_event(&refused).into_iter().collect();
+    events.extend([
         AgentEvent::Usage {
             // Everything read, cached or not.
             input_tokens: tokens(&["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]),
@@ -285,7 +362,8 @@ fn result(v: &Value, context_tokens: Option<u64>) -> Vec<AgentEvent> {
             context_tokens,
         },
         AgentEvent::Done { ok, final_text },
-    ]
+    ]);
+    events
 }
 
 #[cfg(test)]
@@ -356,8 +434,35 @@ mod tests {
         let args = ClaudeAdapter.build_command(&o).args;
         let added: Vec<&str> = args.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
         assert_eq!(added, ["/Users/ana/CraftCrew/exchange", "/Users/ana/Pictures/Concert"]);
-        // Edits stay limited to the workspace.
-        assert!(args.contains(&"Edit(//Users/ana/CraftCrew/**)".to_owned()) && !args.iter().any(|a| a.contains("Pictures/Concert/**")), "{args:?}");
+        // `--add-dir` makes the folder editable without a question under `acceptEdits`: a deny
+        // rule keeps the originals as they are, and the workspace stays the only place to edit.
+        let words = |flag: &str| -> Vec<&str> {
+            args.iter().skip_while(|a| *a != flag).skip(1).take_while(|a| !a.starts_with("--")).map(String::as_str).collect()
+        };
+        assert_eq!(words("--disallowedTools"), ["Bash", "Edit(//Users/ana/Pictures/Concert/**)", "Write(//Users/ana/Pictures/Concert/**)"]);
+        assert!(
+            words("--allowedTools").contains(&"Edit(//Users/ana/CraftCrew/**)") && !words("--allowedTools").iter().any(|a| a.contains("Pictures"))
+        );
+        assert_eq!(args.last().map(String::as_str), Some("mcp__craftcrew"), "the allow list stays last");
+        // The same on a resumed session, and for the secrets; nothing of it in the dangerous mode.
+        o.resume_session_id = Some("s1".into());
+        o.secret_dirs = vec!["/Users/ana/.craftcrew/tokens".into()];
+        o.secret_files = vec!["/Users/ana/.craftcrew/config.toml".into()];
+        let resumed = ClaudeAdapter.build_command(&o).args;
+        for rule in [
+            "Write(//Users/ana/Pictures/Concert/**)",
+            "Read(//Users/ana/.craftcrew/tokens/**)",
+            "Edit(//Users/ana/.craftcrew/tokens/**)",
+            "Read(//Users/ana/.craftcrew/config.toml)",
+            "Write(//Users/ana/.craftcrew/config.toml)",
+        ] {
+            assert!(resumed.contains(&rule.to_owned()), "{rule}: {resumed:?}");
+        }
+        o.permission = PermissionMode::Dangerous;
+        let dangerous = ClaudeAdapter.build_command(&o).args;
+        assert_eq!(dangerous.last().map(String::as_str), Some("--dangerously-skip-permissions"));
+        assert!(!dangerous.iter().any(|a| a.contains("disallowed") || a.contains('(')), "no rule at all: {dangerous:?}");
+        assert!(dangerous.windows(2).any(|w| w[0] == "--add-dir" && w[1] == "/Users/ana/Pictures/Concert"), "the material is still added");
     }
 
     #[test]
@@ -389,13 +494,20 @@ mod tests {
     #[test]
     fn the_hub_is_the_only_server() {
         let dir = tempfile::tempdir().unwrap();
-        let path =
-            write_mcp_config(&dir.path().join("prompts"), "abc123", Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew")).unwrap();
+        let path = write_mcp_config(
+            &dir.path().join("prompts"),
+            "abc123",
+            Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew"),
+            Duration::from_secs(3900),
+        )
+        .unwrap();
         assert_eq!(path, dir.path().join("prompts/abc123.mcp.json"));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(
             v,
-            json!({"mcpServers": {"craftcrew": {"command": "/Applications/CraftCrew.app/Contents/MacOS/craftcrew", "args": ["mcp", "--task", "abc123"]}}})
+            json!({"mcpServers": {"craftcrew": {
+                "command": "/Applications/CraftCrew.app/Contents/MacOS/craftcrew", "args": ["mcp", "--task", "abc123"], "timeout": 3_900_000,
+            }}})
         );
         use std::os::unix::fs::PermissionsExt as _;
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);

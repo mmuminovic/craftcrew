@@ -160,14 +160,29 @@ pub fn codex_catalog(json: &str) -> Result<AgentModels, String> {
     Ok(AgentModels { agent: AgentKind::Codex, models, efforts, default_effort, source: CatalogSource::Cli, cli_version: None, error: None })
 }
 
+/// Whether a line of a help text starts like an option: `-p`, `--print` (not a list item `- …`).
+fn starts_like_an_option(trimmed: &str) -> bool {
+    let name = trimmed.trim_start_matches('-');
+    let dashes = trimmed.len() - name.len();
+    (1..=2).contains(&dashes) && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+}
+
 /// The options of a `--help` text: each one's names (`-p`, `--print`) and its description, with
 /// the lines it is wrapped over joined.
+///
+/// An option starts a line at the options' own indent: the least indent of a line that starts
+/// like one, or four columns further for an option with a long name only (clap sets `--enable`
+/// under the `--config` of `-c, --config`). A deeper line that starts with a dash is a wrapped
+/// description that happens to mention an option (`claude --help`: "…continues that" /
+/// "--resume <session-id>, …"), and stays with the option it describes.
 pub fn help_options(help: &str) -> Vec<(Vec<String>, String)> {
+    let indent_of = |line: &str| line.len() - line.trim_start().len();
+    let own = help.lines().filter(|l| starts_like_an_option(l.trim_start())).map(indent_of).min().unwrap_or(0);
     let mut out: Vec<(Vec<String>, String, usize)> = Vec::new();
     for line in help.lines() {
         let trimmed = line.trim_start();
-        let indent = line.len() - trimmed.len();
-        if trimmed.starts_with('-') {
+        let indent = indent_of(line);
+        if starts_like_an_option(trimmed) && (indent == own || (indent == own + 4 && trimmed.starts_with("--"))) {
             let (head, description) = match trimmed.find("  ") {
                 Some(i) => (trimmed.get(..i).unwrap_or_default(), trimmed.get(i..).unwrap_or_default().trim()),
                 None => (trimmed, ""),
@@ -382,6 +397,34 @@ mod tests {
         assert_eq!(b.source, CatalogSource::Builtin);
         assert_eq!(ids(&b), CLAUDE_ALIASES);
         assert_eq!(b.efforts, CLAUDE_EFFORTS);
+    }
+
+    /// `claude --help` of 2.1.339 wraps descriptions at column 40, and a wrapped line may start
+    /// with an option it mentions; clap puts an option without a short name four columns in.
+    #[test]
+    fn a_wrapped_line_that_mentions_an_option_is_not_an_option() {
+        let help = "Options:\n  \
+            --bg                                  Start the session in the background. With\n                                        \
+            --resume <session-id>, continues that\n                                        \
+            session.\n  \
+            --effort <level>                      Effort level (only works with\n                                        \
+            --print) (low, medium, high)\n  \
+            -r, --resume [value]                  Resume a conversation by session ID\n  \
+            - a list item, not an option\n";
+        let opts = help_options(help);
+        let names: Vec<&[String]> = opts.iter().map(|(names, _)| names.as_slice()).collect();
+        assert_eq!(names, [&["--bg".to_owned()][..], &["--effort".to_owned()], &["-r".to_owned(), "--resume".to_owned()]]);
+        assert_eq!(opts[0].1, "Start the session in the background. With --resume <session-id>, continues that session.");
+        // The first `--resume` is the option, not the mention in the description of `--bg`.
+        assert_eq!(option_description(help, "--resume").as_deref(), Some("Resume a conversation by session ID"));
+        // The values are still the last parentheses, across the wrapped line.
+        assert_eq!(listed_values(&opts[1].1), ["low", "medium", "high"]);
+
+        let clap = "Options:\n  -c, --config <key=value>\n          Override a value: use\n          --config a=b twice\n      --enable <FEATURE>\n          Enable a feature\n  -m, --model <MODEL>\n          - on-request: ask\n";
+        let opts = help_options(clap);
+        assert_eq!(opts.iter().map(|(n, _)| n.join(" ")).collect::<Vec<_>>(), ["-c --config", "--enable", "-m --model"]);
+        assert_eq!(opts[0].1, "Override a value: use --config a=b twice");
+        assert_eq!(opts[2].1, "- on-request: ask");
     }
 
     #[test]

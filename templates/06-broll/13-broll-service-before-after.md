@@ -67,4 +67,5 @@ Lay cutaways of real results over the finished video `{{BASE_VIDEO}}`, in which 
 - The same grade on both halves of every pair; no retouching.
 - Every price and contact compared with `facts.md` and on the face.
 - Every cut between words; the coverage sum inside 35–45 %, or the reason stated; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, shot, file, job, and the coverage in %.

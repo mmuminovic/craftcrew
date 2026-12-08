@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server};
 use craftcrew_proto::TtsProvider;
@@ -19,6 +19,9 @@ use egui_kittest::kittest::{By, NodeT as _, Queryable as _};
 use egui_kittest::{Harness, Node};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 const GOOD_KEY: &str = "sk_good0narrator0key0for0tests0a1b2";
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
@@ -29,19 +32,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", h.state().state.settings.narrator.messages);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[derive(Clone, Default)]
@@ -341,7 +331,7 @@ fn the_elevenlabs_key_is_checked_masked_and_removed() {
     // Remove, after a confirmation.
     click(h, |h| h.get_by_role_and_label(Role::Button, "Remove"));
     assert!(lab.daemon.last("tts.clear_key").is_none(), "asks first");
-    h.get_by_label("Remove the key from this Mac?");
+    h.get_by_label(&format!("Remove the key from {}?", craftcrew_ui_egui::platform::this_computer()));
     click(h, |h| h.get_by_role_and_label(Role::Button, "Remove key"));
     until(h, "removed", |a| a.state.settings.narrator.status.as_ref().is_some_and(|s| !s.elevenlabs.key_set));
     assert!(lab.daemon.last("tts.clear_key").is_some());

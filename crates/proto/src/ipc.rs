@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! client → daemon   {"id": 1, "method": "hello", "params": {"protocol": 1, "client": "craftcrew 0.1.0"}}
-//! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242}}
+//! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242, "build": "0.1.0+9f3c…", "methods": ["agents.install", …]}}
 //! daemon → client   {"id": 2, "error": {"message": "unknown method \"x\""}}
 //! daemon → client   {"push": {"type": "task", "id": "abc123", …}}   (after `subscribe`)
 //! ```
@@ -19,8 +19,27 @@ use crate::{
     ProjectState, RecipeStepState, ReviewVerdict, Risk, TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
-/// Bumped when a message changes incompatibly; `hello` refuses a different one.
+/// The version of this protocol. A client and a daemon with different numbers cannot work
+/// together; with the same number they can, even when they are different builds.
+///
+/// **Bump it** when a client or daemon built before the change would misread one built after it:
+/// a method or field is removed or renamed; a field changes its type, unit or meaning; a param
+/// that was optional becomes required; a method starts to do something else under the same
+/// name; an enum that existing messages already carry gets a value older code cannot parse.
+///
+/// **Do not bump it** for what older code ignores or never meets: a new method (clients can look
+/// in [`HelloReply::methods`]), a new optional param or result field (`#[serde(default)]`), a new
+/// kind of [`Push`] (a client skips a line it does not understand).
+///
+/// `hello` never fails over the version: the reply carries the daemon's number and the client
+/// compares ([`HelloReply::protocol`]). On a connection that said another number the daemon
+/// answers only [`ANY_VERSION_METHODS`], so every version of `craftcrew` can see what runs and stop it.
 pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The methods the daemon answers whatever protocol the client speaks: enough to see which
+/// daemon runs and to stop it. Their params and the fields `pid`, `version` and `protocol` of
+/// their results never change.
+pub const ANY_VERSION_METHODS: [&str; 3] = [HELLO, "status", "shutdown"];
 
 /// The first request on a connection.
 pub const HELLO: &str = "hello";
@@ -90,6 +109,10 @@ pub enum Push {
     Session(SessionSummary),
     /// A session was deleted (its tasks and files stay).
     SessionDeleted { id: String },
+    /// An install of something the media tools need goes on (`deps.install`).
+    Dep(crate::deps::DepProgress),
+    /// `config.toml` became unusable, got settings CraftCrew does not know, or is fine again.
+    Settings(crate::settings::SettingsHealth),
 }
 
 /// What an install, update or rollback is doing now.
@@ -154,6 +177,12 @@ pub struct TaskSummary {
     /// own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Why its last run ended without finishing (`craftcrew_proto::ending`): on a task that
+    /// failed, was cancelled or waits for a limit, and on one that is back in the queue to go on
+    /// by itself (`queued` with `out_of_turns` or `interrupted`). None: it ended well, or has not
+    /// run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<crate::ending::EndReason>,
 }
 
 /// A task's part in its session's work in phases: a version of the plan (or its questions), a run
@@ -251,10 +280,16 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
-    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
-    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    /// Its brief has prompts for an AI image or video tool: the clips and the music the user makes
+    /// themselves from the prompts CraftCrew writes; the stills too, unless this computer has a
+    /// picture generator (`generator_note` says which it is).
     #[serde(default)]
     pub generator: bool,
+    /// With `generator`: what to tell the user of it, as things stand on this computer now
+    /// (`agents.capabilities`, `images.generate`): its pictures are made here, or everything is
+    /// theirs to generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator_note: Option<String>,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,
@@ -301,6 +336,11 @@ pub struct SessionSummary {
     /// What its messages are sent with until a message changes it (`sessions.send`).
     #[serde(default, skip_serializing_if = "SessionSettings::is_empty")]
     pub settings: SessionSettings,
+    /// How far its last message is, while that one works (`sessions.answer` has it for any
+    /// message): parts done, and what each of the others does or waits for. The seconds in it
+    /// are as of when this was sent: ask `sessions.answer` for them now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What a session's messages are sent with: the choices of its last message. A message that
@@ -334,6 +374,14 @@ pub struct SessionSettings {
     pub auto_accept: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with `generate_image`; `None`: as the settings say
+    /// (`images.generate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked; `None`:
+    /// `images.max_per_message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_per_message: Option<u32>,
 }
 
 impl SessionSettings {
@@ -466,6 +514,10 @@ pub struct MessageAnswer {
     /// Every task of the message, oldest first.
     #[serde(default)]
     pub tasks: Vec<TaskSummary>,
+    /// How far it is: the parts done and, while it is open, what each of the others does or
+    /// waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What `sessions.send` made: the session (new, when none was named) and the message's task.
@@ -476,6 +528,10 @@ pub struct SessionSent {
     /// What may not be what was meant, e.g. a model the CLI does not list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The media tools the message's skills or template need that are not on this computer
+    /// (one of `warnings` says so in words): what an Install action would install.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_deps: Vec<crate::deps::DepId>,
 }
 
 /// `tasks.enqueue`: the tasks made, and what may not be what was meant.
@@ -513,6 +569,10 @@ pub struct SessionInfo {
     #[serde(flatten)]
     pub summary: SessionSummary,
     pub messages: Vec<SessionMessage>,
+    /// The clips the user was asked to make in a tool of their own and what came back in
+    /// `assets/takes/` (`sessions.handoff`); `None`: the session hands nothing over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<crate::handoff::SessionHandoff>,
 }
 
 /// What an agent CLI reported a task used: its own numbers, never an amount of money (on a
@@ -634,6 +694,11 @@ pub struct AppStatus {
     pub channel: ChannelState,
     /// The official `<app>-cli` CraftCrew can use.
     pub cli_version: Option<String>,
+    /// Is that CLI from the release of the installed app ([`cli_matches`])? `Some(false)`: it is
+    /// not, so CraftCrew does not use it and the app's official tools are missing until the
+    /// matching one is installed. `None`: no app, no CLI, or a CLI whose version is not known.
+    #[serde(default)]
+    pub cli_matches: Option<bool>,
     /// Something wrong with the installation, for people.
     pub problem: Option<String>,
     /// CraftCrew started this process (not the user, and not one it only attached to), so
@@ -646,6 +711,17 @@ pub struct AppStatus {
     /// Built from source: the commit, short (7 characters).
     #[serde(default)]
     pub commit: Option<String>,
+}
+
+/// Is an `<app>-cli` of `cli_version` from the release of the app at `version`? An app and its
+/// CLI are built together and the CLI's tools follow the app's commands, so only the same
+/// version counts. `None` when either is unknown (a configured CLI outside a version folder is
+/// `"unknown"`).
+pub fn cli_matches(version: Option<&str>, cli_version: Option<&str>) -> Option<bool> {
+    match (version, cli_version) {
+        (Some(app), Some(cli)) if cli != "unknown" && !app.is_empty() => Some(app == cli),
+        _ => None,
+    }
 }
 
 /// What CraftCrew can do with an app right now.
@@ -677,7 +753,9 @@ pub enum ChannelState {
 pub struct ApprovalRequest {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
     pub action: String,
     pub params: Value,
     pub reason: Option<String>,
@@ -689,8 +767,11 @@ pub struct ApprovalRequest {
 pub struct ApprovalInfo {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
-    /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
+    /// The kind of action (`file.close`, `app.quit`, `apps.restart`; for a hub tool what it would
+    /// do, e.g. `cut.overwrite`).
     pub action: String,
     pub params: Value,
     /// What the agent wants, for the user.
@@ -713,17 +794,48 @@ impl ApprovalInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
-    /// Who is asking, e.g. `craftcrew 0.1.0`.
+    /// Who is asking: the program's name, then anything (`craftcrew 0.1.0`). The daemon keeps
+    /// the name (`craftcrew`, `craftcrew-app`, `craftcrew-mcp`, `hub:<task>`) for the connection
+    /// and writes it beside what the connection decides.
     pub client: String,
+    /// The task whose agent started this client ([`TASK_VAR`] of the client's environment);
+    /// `None`: a person's terminal or the window. Such a connection decides no approval and
+    /// changes no setting unless that task runs in Dangerous mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+}
+
+/// The environment variable every agent process of a task is started with: the task's id. What
+/// the agent starts inherits it, so `craftcrew` run by an agent says in `hello` whose it is.
+pub const TASK_VAR: &str = "CRAFTCREW_TASK";
+
+/// [`TASK_VAR`] of this process, when it is set to something.
+pub fn task_of_env() -> Option<String> {
+    std::env::var(TASK_VAR).ok().map(|id| id.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
 /// `hello` result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloReply {
+    /// The protocol the daemon speaks ([`PROTOCOL_VERSION`] of its build), whatever the client said.
     pub protocol: u32,
     /// The daemon's version.
     pub version: String,
     pub pid: u32,
+    /// Which build of the daemon's code runs: the same for every program built from the same
+    /// source, different after any change to it. Empty from a daemon older than this field.
+    #[serde(default)]
+    pub build: String,
+    /// The methods the daemon answers, sorted. Empty from a daemon older than this field.
+    #[serde(default)]
+    pub methods: Vec<String>,
+}
+
+impl HelloReply {
+    /// Whether the daemon answers `method`; `true` when it did not say (an older daemon).
+    pub fn has_method(&self, method: &str) -> bool {
+        self.methods.is_empty() || self.methods.iter().any(|m| m == method)
+    }
 }
 
 /// `apps.start` / `apps.restart` result.
@@ -1349,6 +1461,25 @@ pub struct DoctorReport {
     /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
     #[serde(default)]
     pub gemini_user_mcp_servers: Vec<String>,
+    /// The media tools' dependencies, as `deps.list`; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub deps: Vec<crate::deps::DepStatus>,
+    /// The user's own skills, plugins and MCP servers a Codex task would load, and whether the
+    /// settings leave them out; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub codex_user: crate::isolation::CodexUserExtras,
+    /// Each installed agent CLI against the versions CraftCrew was tested with, and whether it
+    /// still takes CraftCrew's arguments; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub cli_checks: Vec<crate::drift::CliCheck>,
+    /// What each agent can make from a prompt (`agents.capabilities`), in `agents`' order; absent in
+    /// answers of a daemon from before it.
+    #[serde(default)]
+    pub capabilities: Vec<crate::capabilities::AgentCapabilities>,
+    /// How `config.toml` stands: unusable (then no task starts), or with settings CraftCrew does
+    /// not know.
+    #[serde(default)]
+    pub settings: crate::settings::SettingsHealth,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.
@@ -1430,12 +1561,52 @@ pub struct AlwaysOn {
     pub vars: Vec<(String, String)>,
 }
 
+/// `shutdown` params. Without them (as every older client sends it) the daemon stops.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShutdownParams {
+    /// Stop only when nothing works: no task is queued, running or waiting for an approval and
+    /// no recipe runs. Otherwise the daemon stays and answers what works ([`ShutdownReply`]).
+    #[serde(default)]
+    pub if_idle: bool,
+}
+
+/// `shutdown` result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShutdownReply {
+    /// Whether the daemon stops now. `false` only for `if_idle` with work going on.
+    pub stopping: bool,
+    /// With `if_idle`, when it stays: the tasks that are queued, running or waiting for an approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<TaskSummary>,
+    /// With `if_idle`, when it stays: the ids of the recipe runs that work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipes: Vec<String>,
+}
+
+impl ShutdownReply {
+    /// What keeps the daemon running, for people: "2 tasks (ab12cd, ef34ab) and 1 recipe run (r1)".
+    pub fn working(&self) -> String {
+        let count = |n: usize, one: &str, many: &str, ids: Vec<&str>| format!("{n} {} ({})", if n == 1 { one } else { many }, ids.join(", "));
+        let mut parts = Vec::new();
+        if !self.running.is_empty() {
+            parts.push(count(self.running.len(), "task", "tasks", self.running.iter().map(|t| t.id.as_str()).collect()));
+        }
+        if !self.recipes.is_empty() {
+            parts.push(count(self.recipes.len(), "recipe run", "recipe runs", self.recipes.iter().map(String::as_str).collect()));
+        }
+        parts.join(" and ")
+    }
+}
+
 /// `status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
     pub pid: u32,
     pub version: String,
     pub protocol: u32,
+    /// The daemon's build ([`HelloReply::build`]).
+    #[serde(default)]
+    pub build: String,
     pub started_at: i64,
     pub uptime_ms: i64,
     pub socket: String,
@@ -1699,6 +1870,13 @@ pub struct RecipeVarInfo {
     /// `None`: it must be given.
     #[serde(default)]
     pub default: Option<String>,
+    /// What its value is, as the recipe says (`type`): `text`, `file`, `folder` or `choice`.
+    /// Empty from a daemon that does not say (the window then reads the name and description).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The values of a `choice`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// A step as the recipe writes it.
@@ -1826,6 +2004,9 @@ pub struct Said {
     pub audio: PathBuf,
     /// `<name>.srt`, when the provider told when the words are heard.
     pub srt: Option<PathBuf>,
+    /// `<name>.words.json` ([`crate::captions::Words`]): when each word is heard; with `srt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<PathBuf>,
     pub duration_ms: u64,
     pub provider: TtsProvider,
     pub voice: String,
@@ -1897,6 +2078,32 @@ mod tests {
 
     use super::*;
 
+    /// A CLI counts only when it is of the app's own version; what is not known is not judged.
+    #[test]
+    fn a_cli_matches_only_its_apps_version() {
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.22.0")), Some(true));
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.20.1")), Some(false));
+        assert_eq!(cli_matches(Some("0.22.0"), None), None, "no CLI");
+        assert_eq!(cli_matches(None, Some("0.20.1")), None, "no app");
+        assert_eq!(cli_matches(Some("0.22.0"), Some("unknown")), None, "a configured CLI outside a version folder");
+        // An older daemon does not say: read as unknown.
+        let old: AppStatus = serde_json::from_value(serde_json::json!({"app": "figcraft", "state": "not_running", "installed": true,
+            "path": null, "version": "0.19.0", "running": false, "pid": null, "control_port": 7982, "channel": "no_answer",
+            "cli_version": "0.18.1", "problem": null}))
+        .unwrap();
+        assert_eq!(old.cli_matches, None);
+    }
+
+    #[test]
+    fn shutdown_says_what_works() {
+        let idle = ShutdownReply { stopping: true, ..Default::default() };
+        assert_eq!(serde_json::to_value(&idle).unwrap(), serde_json::json!({"stopping": true}));
+        assert_eq!(serde_json::from_value::<ShutdownReply>(serde_json::json!({"stopping": true})).unwrap(), idle);
+        assert_eq!(serde_json::from_value::<ShutdownParams>(serde_json::json!({})).unwrap(), ShutdownParams { if_idle: false });
+        let busy = ShutdownReply { stopping: false, running: vec![], recipes: vec!["r1".into(), "r2".into()] };
+        assert_eq!(busy.working(), "2 recipe runs (r1, r2)");
+    }
+
     #[test]
     fn a_model_catalog_on_the_wire() {
         let catalog = AgentModels {
@@ -1934,6 +2141,7 @@ mod tests {
         let said = Said {
             audio: "/w/narration.wav".into(),
             srt: Some("/w/narration.srt".into()),
+            words: Some("/w/narration.words.json".into()),
             duration_ms: 1050,
             provider: TtsProvider::Edge,
             voice: "en-US-AriaNeural".into(),
@@ -1942,6 +2150,10 @@ mod tests {
             note: None,
         };
         assert_eq!(serde_json::from_value::<Said>(serde_json::to_value(&said).unwrap()).unwrap(), said);
+        // An answer from a daemon that wrote no words file still reads.
+        let mut old = serde_json::to_value(&said).unwrap();
+        old.as_object_mut().unwrap().remove("words");
+        assert_eq!(serde_json::from_value::<Said>(old).unwrap(), Said { words: None, ..said });
         // A doctor answer from before the narrator still reads.
         let old = json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []});
         assert_eq!(serde_json::from_value::<DoctorReport>(old).unwrap().narration, NarrationHealth::default());
@@ -1992,6 +2204,7 @@ mod tests {
                 intent: None,
                 phase: None,
                 template: None,
+                end_reason: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),
@@ -2015,6 +2228,7 @@ mod tests {
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
                 project: None,
                 settings: SessionSettings::default(),
+                progress: None,
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {
@@ -2028,6 +2242,7 @@ mod tests {
                 control_port: Some(7878),
                 channel: ChannelState::TokenMissing,
                 cli_version: None,
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: false,
                 source: crate::AppSource::Release,
@@ -2036,7 +2251,7 @@ mod tests {
             Push::Approval(ApprovalRequest {
                 id: 4,
                 task_id: "abc123".into(),
-                app: CraftApp::PhotoCraft,
+                subject: CraftApp::PhotoCraft.into(),
                 action: "app.quit".into(),
                 params: json!({}),
                 reason: Some("quitting".into()),

@@ -1,6 +1,6 @@
 ---
 name: promo-video
-description: Make a short promo or ad video for social media in EffectCraft or FilmCraft hook-first - 5+ hook candidates scored, the first 3 seconds designed frame by frame, re-hooks every 3-5 s, an edit with motion on every shot (punch-ins, camera moves, kinetic type, sound hits) instead of a slideshow of title cards - in 6 (bumper), 15, 30 and 60 second cuts and 2-3 hook variants for ads, with burned-in captions, each format framed for itself, then export MP4 and a poster frame. Use it when the user asks for a promo, teaser, ad, reel, trailer or launch video.
+description: For a promo, teaser, ad, reel, trailer or launch video for social media in EffectCraft or FilmCraft - hook-first, the first 3 seconds designed, motion on every shot, burned-in captions, 6, 15, 30 and 60 s cuts with 2-3 hook variants, each format framed for itself, MP4 and a poster frame.
 ---
 
 # Promo video
@@ -10,6 +10,10 @@ is built backwards from that: **the hook first, then the reason to stay, then th
 common failure is a slideshow: a logo, a title card that fades in, a still, another title card, each
 segment the same length, nothing moving. That is a presentation, not a video, and it is scrolled
 past. Every rule below exists to avoid it.
+
+How things move (the motion character, easing by role, durations, stagger, reading time,
+transitions and the "looks generated" list) is in the skill `motion-direction`, which comes with
+this one: its numbers are not repeated here.
 
 ## The mindset
 
@@ -72,6 +76,8 @@ the summary what material would make the next cut better. Never fake the product
    the picture comes from (footage, screen recording, still with a camera move, a generated clip).
    One clear action per shot. A **re-hook every 3–5 s**: a new question, a "but", a number, a
    surprising shot, a change of angle or pace. The shots' lengths add up to the cut: check the sum.
+   Every line said or shown is written and edited with the skill `copywriting`: in the
+   customer's words, one idea, short enough to be read in its shot.
    If a shot can go and the story still works, it goes. A 15 s cut, as beats:
 
    | Time | Beat | What it does |
@@ -107,20 +113,21 @@ the summary what material would make the next cut better. Never fake the product
    (`fonts.<role>.apps.<app>`). Missing in one of them: the role's `fallback` in both, so a role
    looks the same in every shot.
 7. **Text on screen moves with the voice and the beat.** Short phrases (1–4 words at a time),
-   appearing word by word or phrase by phrase on the spoken word or the beat, with a fast, snappy
-   motion (a 4–8 frame scale or slide with an ease-out, never a slow fade); the key word bigger or
-   in the accent color. Never a centered paragraph, never a whole sentence fading in at once. Words
+   appearing word by word or phrase by phrase on the spoken word or the beat, with the entrance
+   of its role from the skill `motion-direction` (it arrives fast and settles, never a slow
+   fade); the key word bigger or in the accent color. Never a centered paragraph, never a whole sentence fading in at once. Words
    per screen, time on screen and sizes for the format from the `typography` reference
    (› Hierarchy for video), inside the safe band (skill `social-formats`). Over footage Regular or
    heavier, never Light, Thin or hairline serifs, and always a panel, an outline or a soft shadow
    behind it (`typography` › Text over footage): in EffectCraft a shape layer under the text,
-   `stroke` and `strokeWidth` on `layer.setText`, or a shadow effect. One motion language for the
-   whole video (the same entrance and exit for the same role); still while it is read; it never
-   flickers or shows for a frame or two. The end card follows the skill `graphic-design`.
+   `stroke` and `strokeWidth` on `layer.setText`, or a shadow effect. One motion character for
+   the whole video (`motion-direction`, step 1); on screen for its reading time and still while
+   it is read; it never flickers or shows for a frame or two. The end card follows the skill `graphic-design`.
 8. **Captions** for speech in the `captions` font, one style for the whole video (`typography` ›
    Captions): one or two lines, white with a dark outline or the brand's text color on a band,
    above the bottom safe area, no animation in or out, each as long as its sentence. Captions are
    not the kinetic text: the hook lines are designed type, the captions transcribe the voice.
+   Page sizes, placement per format, side files and the active-word style: skill `captions`.
 
 ## Edit grammar: how it stops looking like a slideshow
 
@@ -128,15 +135,17 @@ the summary what material would make the next cut better. Never fake the product
 |---|---|
 | a still on screen with a fade in and out | a camera move on it: a slow push-in (100 → 110 % over the shot), a pan across, or a fast punch-in on the beat; parallax when it has a cut-out (subject and background on two layers moving at different speeds) |
 | a title card between parts | the words over the picture, kinetic, on the beat; the next shot already started |
-| every shot the same length | rhythm: fast cuts (0.4–1 s) in the hook and the escalation, one longer shot (2–3 s) where the payoff lands |
-| a straight cut between unrelated shots | a match cut (same shape or motion across the cut), a whip pan with motion blur, a zoom-through, or a cut on the action |
+| every shot the same length | rhythm: fast cuts in the hook and the escalation, one longer shot where the payoff lands (lengths: `motion-direction` › Rhythm) |
+| a straight cut between unrelated shots | a transition with a cause (`motion-direction` › Transitions with a cause): a match cut, a whip, a zoom through an object, or a cut on the action |
 | the product shown once, wide | a wide, then a punch-in on the detail that matters (130–150 % scale, 3–6 frames), then the result |
 | one speed | a speed ramp into the key moment (fast, then slowed at the reveal), a freeze frame with a word on it |
 | silence on the cuts | a whoosh on whips and fast moves, an impact on the reveal and the first frame, a riser into the CTA; the music's beat drives the cut points |
 | the logo first | the logo at the end card, the brand shown in use earlier (the product, the app's colors) |
+| a new price that simply appears | the price move: the old price struck through first, then the new one lands ([hooks.md](hooks.md) › The price move) |
+| an ending that just stops, where the video plays again by itself | a loop seam: the last frame leads into the first ([hooks.md](hooks.md) › The loop seam) |
 
-Keep it in the brand's tone: a calm brand gets slower moves and softer hits, but still motion on
-every shot and a hook in the first second. Overdoing it (a transition on every cut, shaking text)
+Keep it in the brand's tone: the motion character from `motion-direction` (a calm brand gets
+slower moves and softer hits), but still motion on every shot and a hook in the first second. Overdoing it (a transition on every cut, shaking text)
 is as amateur as doing nothing: one strong move per shot.
 
 ## Build
@@ -166,8 +175,9 @@ Check every command and its parameters with `app_commands` for the installed ver
     `color`, `background` and `backgroundColor` (a band) or `outline` and `outlineColor`,
     `anchor: "bottom"` and `margin` (a fraction of the frame height) that clears the bottom safe
     area. The same style on the caption track of every sequence, the size scaled to the format;
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
-    `burnCaptions: true` (otherwise the captions and their font are not in the video).
+  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `burnCaptions: true`
+    (otherwise the captions and their font are not in the video). CraftCrew follows the export:
+    the answer comes when the file is complete.
 - **Hook variants:** build the body once, then a composition or sequence per hook that starts with
   that hook and continues into the same body.
 - **Each format is framed for itself:** a composition or sequence per format, with the shots
@@ -194,8 +204,11 @@ Check every command and its parameters with `app_commands` for the installed ver
   track the user gives wins. Put the WAVs under the video — FilmCraft: `file.import` with `paths`,
   then `timeline.place` on an audio track; EffectCraft: `file.import` with `addToComp` — or move
   them with `transfer`.
-- Sound: music under voice (12–18 dB below it, ducked where the voice speaks), about −14 LUFS
-  overall; the video must still work muted.
+- Sound: music under voice (12–18 dB below it, ducked where the voice speaks: in FilmCraft
+  `essentialSound.generateDucking` with the music `clips`), about −14 LUFS overall
+  (`loudnessLufs: -14` on the export); the video must still work muted.
+- The half-resolution preview: in FilmCraft `scale: 0.5` on `file.exportMedia`, in EffectCraft
+  `resolution: "half"` on `renderQueue.add`.
 
 ## Phases
 
@@ -221,6 +234,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] A frame every second up to 6 s and the end: the product early, the brand in the first 3 s
       (before ~5 s in a skippable YouTube ad), a change every 1–2 s, no title card.
 - [ ] Every shot moves (footage, a camera move, kinetic text); no still that only fades.
+- [ ] The checklist of the skill `motion-direction` passes: one motion character, eases by role,
+      reading time, transitions with a cause, nothing from its "looks generated" list.
 - [ ] A re-hook at least every 5 s; the hook's promise is paid off before the end card.
 - [ ] Muted, the story is understood from the picture and the text alone; afterwards someone can
       say the message in one sentence.
@@ -243,6 +258,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       running past it); the voice stays clearly above it.
 - [ ] End card: logo, CTA verb, for at least 2 s.
 - [ ] Exact length and size per cut; MP4 H.264, 30 fps (or the footage's rate), AAC audio.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

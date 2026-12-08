@@ -127,12 +127,13 @@ pub fn project_of_plan_task(conn: &Connection, task_id: &str) -> Result<Option<P
     Ok(conn.prepare_cached("SELECT * FROM projects WHERE task_id = ?1")?.query_row([task_id], project_row).optional()?)
 }
 
-/// Store the changeable fields of `p` (`updated_at` is now).
+/// Store the changeable fields of `p` (`updated_at` is now). Its brief is one of them: what the
+/// user answers the planner, and attaches then, is the phases' request and material too.
 pub fn update_project(conn: &Connection, p: &Project) -> Result<(), DbError> {
     let changed = conn
         .prepare_cached(
             "UPDATE projects SET task_id = ?2, state = ?3, auto_accept = ?4, auto_next = ?5, plan_json = ?6, plan_version = ?7, \
-             plan_tries = ?8, error = ?9, stopped_reason = ?11, updated_at = ?10 WHERE id = ?1",
+             plan_tries = ?8, error = ?9, stopped_reason = ?11, brief_json = ?12, updated_at = ?10 WHERE id = ?1",
         )?
         .execute(params![
             p.id,
@@ -145,7 +146,8 @@ pub fn update_project(conn: &Connection, p: &Project) -> Result<(), DbError> {
             p.plan_tries,
             p.error,
             now_ms(),
-            p.stopped_reason
+            p.stopped_reason,
+            p.brief_json
         ])?;
     if changed == 0 { Err(DbError::ProjectNotFound(p.id.clone())) } else { Ok(()) }
 }
@@ -233,6 +235,15 @@ mod tests {
             p.stopped_reason = Some("phase 1 failed".into());
             update_project(c, &p)?;
             assert_eq!(get_project(c, &p.id)?.and_then(|x| x.stopped_reason).as_deref(), Some("phase 1 failed"));
+            // The brief changes when the user answers the planner; everything else stays.
+            p.brief_json = Some("{\"request\": \"A poster\\n\\nThe user then said: Bold\"}".into());
+            update_project(c, &p)?;
+            let read = get_project(c, &p.id)?.unwrap();
+            assert_eq!(read.brief_json, p.brief_json);
+            assert_eq!(
+                (read.state, read.task_id.as_deref(), read.plan_json.as_deref()),
+                (ProjectState::PlanReview, Some("plan1"), Some("{\"phases\": []}"))
+            );
             assert_eq!(phase_of_task(c, "t1")?.map(|x| (x.n, x.state, x.iteration)), Some((1, PhaseState::Review, 1)));
             // A new plan replaces the phases.
             set_phases(c, &p.id, &["only".into()])?;

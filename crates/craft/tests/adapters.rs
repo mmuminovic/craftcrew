@@ -12,7 +12,8 @@ use craftcrew_craft::capabilities;
 use craftcrew_craft::control::ControlClient;
 use craftcrew_proto::CraftApp;
 use craftcrew_testkit::FakeCraftConfig;
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::path::Path;
 
 use CraftApp::*;
 use Operation::{Export, ImportOrPlace, NewDoc, Open, SaveAs};
@@ -39,7 +40,7 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (PhotoCraft, Open, "", "photo.jpg", Does(&["app.open"], None)),
     (PhotoCraft, Export, "png", "photo", Does(&["app.save"], Some("photo.png"))),
     (PhotoCraft, Export, "tiff", "photo", Does(&["app.save"], Some("photo.tiff"))),
-    (PhotoCraft, ImportOrPlace, "", "logo.svg", Unsupported("automation refuses")),
+    (PhotoCraft, ImportOrPlace, "", "logo.svg", Does(&["app.open", "layer.copyToDocument", "document.activate", "file.close"], None)),
     (PhotoCraft, SaveAs, "", "photo.psd", Does(&["app.save"], Some("photo.psd"))),
     (LightCraft, NewDoc, "", "library", Does(&["app.newLibrary"], None)),
     (LightCraft, Open, "", "library", Does(&["app.openLibrary"], None)),
@@ -117,6 +118,11 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (PdfCraft, Export, "png", "brochure", Unsupported("works without its window")),
     (PdfCraft, ImportOrPlace, "", "cover.pdf", Unsupported("works without its window")),
     (PdfCraft, SaveAs, "", "brochure", Unsupported("works without its window")),
+    (AniCraft, NewDoc, "", "intro", Unsupported("works without its window")),
+    (AniCraft, Open, "", "intro.anicraft", Unsupported("works without its window")),
+    (AniCraft, Export, "gif", "intro", Unsupported("works without its window")),
+    (AniCraft, ImportOrPlace, "", "logo.svg", Unsupported("works without its window")),
+    (AniCraft, SaveAs, "", "intro", Unsupported("works without its window")),
     (CADCraft, NewDoc, "", "booth", Does(&["new"], None)),
     (CADCraft, Open, "", "booth.dxf", Does(&["open"], None)),
     (CADCraft, Export, "pdf", "booth", Does(&["exportpdf"], Some("booth.pdf"))),
@@ -149,13 +155,14 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (MaterialCraft, SaveAs, "", "brushed-steel", Does(&["file.saveAs"], Some("brushed-steel.sbs"))),
 ];
 
-/// The requests the fake ran: engine commands by id, methods by name (not the reads).
+/// The requests the fake ran: engine commands by id, methods by name (not the reads, nor the
+/// commands that ask how a job or a render is doing).
 fn ran(fake: &craftcrew_testkit::FakeCraft) -> Vec<String> {
     fake.requests()
         .unwrap()
         .iter()
         .filter_map(|r| match r["method"].as_str()? {
-            "engine.execute" => r["params"]["command"].as_str().map(str::to_owned),
+            "engine.execute" => r["params"]["command"].as_str().filter(|c| !matches!(*c, "jobs.list" | "renderQueue.list")).map(str::to_owned),
             // The `command.run` channel (TextureCraft, MaterialCraft).
             "command.run" => r["params"]["id"].as_str().map(str::to_owned),
             m @ ("app.open" | "app.save" | "app.export") => Some(m.to_owned()),
@@ -188,7 +195,9 @@ fn every_app_every_action() {
                     assert!(plan.is_supported(), "{row}: {plan:?}");
                     let before = ran(&fake).len();
                     let replies = run(&mut client, &plan).unwrap_or_else(|e| panic!("{row}: {e}"));
-                    assert_eq!(replies.len(), requests.len(), "{row}");
+                    // One reply per request; the looks at the open documents are not in `ran`.
+                    let Plan::Calls(calls) = &plan else { panic!("{row}: {plan:?}") };
+                    assert_eq!(replies.len(), calls.len(), "{row}");
                     assert_eq!(ran(&fake)[before..], requests.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>()[..], "{row}");
                     if let Some(file) = file {
                         assert!(dir.path().join(file).is_file(), "{row}: {file} not written");
@@ -200,6 +209,88 @@ fn every_app_every_action() {
         let e = run(&mut client, &Plan::Unsupported("none".into())).unwrap_err();
         assert_eq!(e.to_string(), "not supported: none");
     }
+}
+
+/// Placing into PhotoCraft, whose automation refuses the Place commands: the file is opened as a
+/// document of its own, its layers copied into the document that was active, and it is closed
+/// again; each request names its document by the index read from `ui.inspect`.
+#[test]
+fn placing_into_photocraft_opens_copies_and_closes() {
+    use craftcrew_craft::adapters::{Call, Doc, Docs};
+    let fake = FakeCraftConfig::new(PhotoCraft).spawn().unwrap();
+    let mut client = ControlClient::new(PhotoCraft, fake.port(), fake.token().map(str::to_owned));
+    let commands: BTreeSet<String> = capabilities::parse(PhotoCraft, &capabilities::fetch(&mut client).unwrap()).into_iter().map(|c| c.id).collect();
+    let session = |client: &mut ControlClient| client.call("ui.inspect", json!({})).unwrap()["session"].clone();
+    // Two documents, the first one active: the one opened lands after both.
+    client.call("engine.execute", json!({"command": "file.new", "params": {}})).unwrap();
+    client.call("engine.execute", json!({"command": "document.activate", "params": {"document": 0}})).unwrap();
+    assert_eq!((session(&mut client)["active"].clone(), session(&mut client)["documents"].as_array().unwrap().len()), (json!(0), 2));
+
+    let plan = check(PhotoCraft, adapter(PhotoCraft).import_or_place(Path::new("/x/exchange/logo-1.png")), &commands);
+    let replies = run(&mut client, &plan).unwrap();
+    assert_eq!(replies.len(), 6);
+    let sent: Vec<(String, Value)> = fake
+        .requests()
+        .unwrap()
+        .iter()
+        .filter(|r| r["method"] == "engine.execute")
+        .map(|r| (r["params"]["command"].as_str().unwrap().to_owned(), r["params"]["params"].clone()))
+        .collect();
+    assert_eq!(
+        sent[2..],
+        [
+            ("layer.copyToDocument".to_owned(), json!({"document": 0, "source": 2, "center": true})),
+            ("document.activate".to_owned(), json!({"document": 0})),
+            ("file.close".to_owned(), json!({"document": 2, "save": "discard"})),
+        ]
+    );
+    let after = session(&mut client);
+    assert_eq!(after["active"], 0, "{after}");
+    let names: Vec<&str> = after["documents"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Untitled", "Untitled-2"], "the opened file is closed again");
+    assert_eq!(after["documents"][0]["layers"], json!(["Background", "Background of logo-1.png"]));
+
+    // A version without `document.activate` goes without it; one without the copy cannot place.
+    let without: BTreeSet<String> = commands.iter().filter(|id| *id != "document.activate").cloned().collect();
+    let Plan::Calls(calls) = check(PhotoCraft, adapter(PhotoCraft).import_or_place(Path::new("/x/a.png")), &without) else { panic!() };
+    assert_eq!(calls.iter().filter_map(Call::command_id).collect::<Vec<_>>(), ["layer.copyToDocument", "file.close"]);
+    let old: BTreeSet<String> = commands.iter().filter(|id| *id != "layer.copyToDocument").cloned().collect();
+    assert_eq!(
+        check(PhotoCraft, adapter(PhotoCraft).import_or_place(Path::new("/x/a.png")), &old),
+        Plan::Unsupported("PhotoCraft has no command `layer.copyToDocument` in this version".into())
+    );
+
+    // What is read on the way. No document: nothing to place into.
+    let mut docs = Docs::default();
+    let none = docs.keep(PhotoCraft, Doc::Target, None, &json!({"session": {"active": 0, "documents": []}})).unwrap_err();
+    assert_eq!(none, "PhotoCraft has no open document to place into: open or make one first");
+    assert!(docs.fill(&json!({"document": Doc::Target.param()})).unwrap_err().contains("not known yet"));
+    // A tab that opened before the target moves the target up.
+    let two = json!({"session": {"active": 1, "documents": [{"name": "a.psd"}, {"name": "b.psd"}]}});
+    docs.keep(PhotoCraft, Doc::Target, None, &two).unwrap();
+    let front = json!({"session": {"active": 0, "documents": [{"name": "logo.png"}, {"name": "a.psd"}, {"name": "b.psd"}]}});
+    docs.keep(PhotoCraft, Doc::Opened, Some("/x/logo.png"), &front).unwrap();
+    assert_eq!((docs.index(Doc::Target), docs.index(Doc::Opened)), (Some(2), Some(0)));
+    assert_eq!(
+        docs.fill(&json!({"document": Doc::Target.param(), "source": Doc::Opened.param(), "at": [1, 2]})).unwrap(),
+        json!({"document": 2, "source": 0, "at": [1, 2]})
+    );
+    // The file did not open as a document of its own, or the user switched documents meanwhile:
+    // nothing is copied and nothing closed.
+    let mut docs = Docs::default();
+    docs.keep(PhotoCraft, Doc::Target, None, &two).unwrap();
+    assert!(
+        docs.keep(PhotoCraft, Doc::Opened, Some("/x/logo.png"), &two)
+            .unwrap_err()
+            .contains("did not open /x/logo.png as a document of its own (2 open before, 2 after)")
+    );
+    let switched = json!({"session": {"active": 0, "documents": [{"name": "a.psd"}, {"name": "b.psd"}, {"name": "logo.png"}]}});
+    let e = docs.keep(PhotoCraft, Doc::Opened, Some("/x/logo.png"), &switched).unwrap_err();
+    assert!(
+        e.contains("the active document of PhotoCraft is \"a.psd\", not /x/logo.png") && e.contains("Nothing was copied and nothing closed"),
+        "{e}"
+    );
+    assert_eq!(docs.index(Doc::Opened), None);
 }
 
 #[test]

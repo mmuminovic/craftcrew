@@ -27,25 +27,39 @@ The session's folder, where every file of the session is: `{folder}`.
 3. {min_phases} to {max_phases} phases; as few as the job needs. When a template lists more
    phases than {max_phases}, merge neighbours until they fit. Each one ends with something the
    user can look at quickly (a script, a contact sheet, a half-resolution preview, a PNG per slide)
-   and decide on. Put cheap previews before expensive finals. The phases run one after the other,
-   each as one agent's sitting: size a phase so it can be finished in one, and give the user's own
-   material (a photo shoot, footage they must film, numbers from a live campaign) no phase of its
-   own — name it under `missing` instead.
-4. For each phase:
-   - `id`: short kebab-case (`brief`, `rough-cut`), unique: it names the phase's folder;
+   and decide on. Put cheap previews before expensive finals. Give the user's own material (a
+   photo shoot, footage they must film, numbers from a live campaign) no phase of its own — name
+   it under `missing` instead.
+4. **A phase has a budget.** The phases run one after the other, each as one sitting of one agent:
+   at most {max_turns} turns (a turn is one message with tool calls; opening a document, every
+   change, every export and every look at the result take one or more). A phase that runs out of
+   turns is sent on by CraftCrew a few times in the same conversation, which costs time and
+   context; one that still does not finish fails. So give a phase what fits with room to spare:
+   one deliverable (a script; a set of
+   key frames; a rough cut; the finals), and a series (frames, sizes, variants) only when one
+   batch command or script makes it. A job that needs more gets more phases, not a bigger one.
+   Waiting for an export or a render costs almost nothing: CraftCrew's hub waits for it.
+5. For each phase:
+   - `id`: short kebab-case (`brief`, `rough-cut`), unique: it names the phase in the plan and in
+     CraftCrew's reports (`phases/01-brief/`), not a folder to save results in;
    - `title`: a few words for people;
-   - `deliverable`: exactly what it makes, with file names where you know them;
+   - `deliverable`: exactly what it makes, with file names where you know them. Results made in an
+     app go in that app's version folder (CraftCrew names it to the phase), what is only text (a
+     script, a brief, prompts) in `work/`, pieces to build from in `assets/`: name the file, the
+     phase is told the folder;
    - `review`: what the user looks at to decide;
    - `done`: the criteria that say it is done (at least one);
    - `apps`: the apps it works in (ids from the list above). Name every app the phase uses, and
      prefer one app per phase: with several, a coordinator has to split it among the apps' agents.
      `[]`: no app at all, for a phase that only writes (a brief, a script, prompts);
    - `needs`: the ids of earlier phases whose results it uses; `[]`: the phase before it;
-   - `preview`: the file the user looks at first, when there is one: a picture (PNG) the phase
-     makes, or the document itself.
-5. `missing`: the user's material that would make it much better and is not there (a product
+   - `preview`: the file the user looks at first, when there is one: a picture, a clip, a sound,
+     or the document itself (`script.md`). A clip comes with a poster frame: the phase saves one
+     telling frame of it as a PNG beside it (`preview.mp4` and `preview-poster.png`), so the user
+     sees what it is before playing it.
+6. `missing`: the user's material that would make it much better and is not there (a product
    photo, the logo, footage). `assumptions`: what you decided without asking.
-6. Write the plan in the language the user writes in; ids stay kebab-case English. Say in the
+7. Write the plan in the language the user writes in; ids stay kebab-case English. Say in the
    brief which language the results are in.
 
 ## Your answer
@@ -57,10 +71,10 @@ your assumptions. End it with the plan as one fenced block, nothing after it:
 ```craftcrew-plan
 {"brief": "A 15-second promo video for the new running shoe, for Reels.",
  "phases": [
-   {"id": "brief", "title": "Script and hooks", "deliverable": "script.md: 5 hooks scored, the shot list",
+   {"id": "brief", "title": "Script and hooks", "deliverable": "work/script.md: 5 hooks scored, the shot list",
     "review": "Read the hooks and the shot list", "done": ["One hook chosen", "Shot lengths add up to 15 s"],
     "apps": [], "needs": [], "preview": "script.md"},
-   {"id": "preview", "title": "Rough cut", "deliverable": "A half-resolution render of the main cut",
+   {"id": "preview", "title": "Rough cut", "deliverable": "preview.mp4, a half-resolution render of the main cut, with preview-poster.png",
     "review": "Watch the preview", "done": ["The first 3 s pass the slideshow test"],
     "apps": ["filmcraft"], "needs": ["brief"], "preview": "preview.mp4"}],
  "missing": ["Footage of the shoe in use"],

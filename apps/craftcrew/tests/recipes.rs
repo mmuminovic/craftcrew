@@ -10,7 +10,7 @@ use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::{RecipeRunInfo, RecipeRunSummary, RecipeStepInfo, TaskInfo};
 use craftcrew_proto::{CraftApp, PermissionMode, RecipeStepState, TaskState};
-use craftcrew_testkit::make_fake_app_bundle;
+use craftcrew_testkit::{fixture_commands, make_fake_app_bundle, set_fake_bundle_commands};
 use serde_json::{Value, json};
 
 /// The sandbox with VectorCraft, PhotoCraft and LightCraft installed, the daemon started with
@@ -128,7 +128,7 @@ fn list_show_and_dry_run() {
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("no recipe \"missing\" (there are: ")
             && String::from_utf8_lossy(&out.stderr).contains(
-                "better-of-two, broken, creative-audit, logo-everywhere, pitch-deck, poster, product-render, proposal-pdf, raw-to-pdf, report-pack, resize-for-platforms, same-prompt-everywhere)"
+                "better-of-two, broken, captions-and-loudness, convert-folder, creative-audit, folder-to-contact-sheet, logo-everywhere, pitch-deck, poster, product-render, proposal-pdf, raw-to-pdf, report-pack, resize-folder, resize-for-platforms, same-prompt-everywhere, video-to-shorts)"
             ),
         "{out:?}"
     );
@@ -494,11 +494,20 @@ fn raw_to_pdf_without_lightcraft_and_designcraft() {
     assert!(s.agent_calls().is_empty() && done_in_apps(&s).is_empty(), "nothing ran");
 }
 
-/// VectorCraft and PhotoCraft installed, the daemon started with `env`.
+/// VectorCraft and PhotoCraft installed, the daemon started with `env`. VectorCraft also has
+/// `document.exportForScreens`, which the fixture's short list leaves out.
 fn vc_and_pc(env: &[(&str, &str)]) -> (Sandbox, Client) {
     let (s, dir, _) = sandbox_with_apps();
     for app in [CraftApp::VectorCraft, CraftApp::PhotoCraft] {
-        make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+        let bundle = make_fake_app_bundle(&dir, app, "0.9.0").unwrap();
+        if app == CraftApp::VectorCraft {
+            let mut commands = fixture_commands(app);
+            commands.push(json!({
+                "id": "document.exportForScreens", "label": "Export for Screens", "menu": [], "shortcut": null, "enabled": true,
+                "params": "{folder?, name?, formats?: [{format, scale?, suffix?}]} one file per artboard and format → {files: [path…]}",
+            }));
+            set_fake_bundle_commands(&bundle, &commands).unwrap();
+        }
     }
     s.craftcrew(&["daemon", "--stop"]);
     let out = s.command(&["daemon"]).envs(env.iter().copied()).output().unwrap();
@@ -514,13 +523,14 @@ fn a_logo_in_every_format_without_ai() {
     let ws = s.workspace().display().to_string();
 
     let dry = s.ok(&["recipe", "run", "logo-everywhere", "--var", "name=jazz", "--dry-run"]);
-    assert!(dry.contains(&format!("command: document.export {{\"format\":\"svg\",\"path\":\"{ws}/exchange/logo/jazz.svg\"}}")), "{dry}");
-    assert!(dry.contains("[2] apps: VectorCraft"), "{dry}");
-    assert!(dry.contains(&format!("{{\"format\":\"png\",\"path\":\"{ws}/exchange/logo/jazz@2x.png\",\"scale\":2}}")), "{dry}");
+    assert!(dry.contains("command: document.exportForScreens {"), "{dry}");
+    assert!(dry.contains(&format!("\"folder\":\"{ws}/exchange/logo\"")) && dry.contains("\"name\":\"jazz\""), "{dry}");
+    assert!(dry.contains("{\"format\":\"png\",\"scale\":2,\"suffix\":\"@2x\"}"), "{dry}");
+    assert!(dry.contains("1. files · app command") && dry.contains("2. preview · transfer (after: files)"), "{dry}");
     assert!(dry.contains("transfer: VectorCraft → PhotoCraft, png, open as a new document"), "{dry}");
     assert!(!dry.contains("agent:"), "no agent: {dry}");
 
-    let out = s.ok(&["recipe", "run", "logo-everywhere", "--var", "name=jazz", "--var", "sizes=1, 2, 3"]);
+    let out = s.ok(&["recipe", "run", "logo-everywhere", "--var", "name=jazz"]);
     assert!(out.contains("[preview] done") && out.contains("Recipe \"Logo in every format\" is done ("), "{out}");
     let info = get(&c, &last_run(&c).id);
     assert_eq!(info.summary.state, TaskState::Done, "{:?}", info.steps);
@@ -528,17 +538,24 @@ fn a_logo_in_every_format_without_ai() {
     let mut files: Vec<String> = std::fs::read_dir(&logo).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     files.sort();
     assert_eq!(files, ["jazz.pdf", "jazz.svg", "jazz@1x.png", "jazz@2x.png", "jazz@3x.png"]);
-    assert_eq!(step(&info, "png").tasks.len(), 3, "one export per size");
-    // What VectorCraft was asked: the formats, the sizes as numbers.
-    let exports: Vec<Value> = done_in_apps(&s).into_iter().filter(|(w, _)| w == "document.export").map(|(_, p)| p).collect();
-    let pngs: Vec<(String, Value)> =
-        exports.iter().filter(|p| p["format"] == "png").map(|p| (p["path"].as_str().unwrap().to_owned(), p["scale"].clone())).collect();
-    assert!(pngs.contains(&(logo.join("jazz@2x.png").display().to_string(), json!(2))), "{pngs:?}");
-    assert!(exports.iter().any(|p| p["format"] == "svg") && exports.iter().any(|p| p["format"] == "pdf"));
+    // One step, one command: every file comes from one export, and all of them are the step's files.
+    let export = step(&info, "files");
+    assert_eq!(export.tasks.len(), 1, "one export for every format");
+    let mut written: Vec<&str> = export.files.iter().filter_map(|f| f.rsplit('/').next()).collect();
+    written.sort_unstable();
+    assert_eq!(written, files);
+    // What VectorCraft was asked: the folder, the base name, a row per format and size.
+    let exports: Vec<Value> = done_in_apps(&s).into_iter().filter(|(w, _)| w == "document.exportForScreens").map(|(_, p)| p).collect();
+    let [p] = exports.as_slice() else { panic!("{exports:?}") };
+    assert_eq!((p["folder"].as_str(), p["name"].as_str()), (Some(logo.display().to_string().as_str()), Some("jazz")));
+    let rows: Vec<(&str, Value)> = p["formats"].as_array().unwrap().iter().map(|r| (r["format"].as_str().unwrap(), r["scale"].clone())).collect();
+    assert_eq!(rows, [("svg", Value::Null), ("pdf", Value::Null), ("png", json!(1)), ("png", json!(2)), ("png", json!(3))]);
     // The preview: a PNG opened as a new PhotoCraft document.
     let preview = step(&info, "preview").files.first().cloned().unwrap();
     assert!(preview.ends_with(".png"), "{preview}");
     assert!(done_in_apps(&s).iter().any(|(w, p)| w == "app.open" && p["path"] == preview.as_str()), "{:?}", done_in_apps(&s));
+    // The only single-file export is the transfer's: no export per format.
+    assert_eq!(done_in_apps(&s).iter().filter(|(w, _)| w == "document.export").count(), 1);
     // No agent, no subscription.
     assert!(s.agent_calls().iter().all(|a| !a["args"].as_array().unwrap().iter().any(|x| x == "-p" || x == "exec")));
 }
@@ -549,13 +566,11 @@ fn a_logo_with_nothing_open_stops_with_a_message() {
     let out = s.craftcrew(&["recipe", "run", "logo-everywhere"]);
     assert!(!out.status.success());
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(stdout.contains("[svg] failed: Open the logo in VectorCraft and run again (") && stdout.contains("no document open)"), "{stdout}");
+    assert!(stdout.contains("[files] failed: Open the logo in VectorCraft and run again (") && stdout.contains("no document open)"), "{stdout}");
     assert!(stderr.contains("Open the logo in VectorCraft and run again"), "{stderr}");
     let info = get(&c, &last_run(&c).id);
     assert_eq!(info.summary.state, TaskState::Failed);
-    for id in ["pdf", "png", "preview"] {
-        assert_eq!(step(&info, id).state, RecipeStepState::Skipped, "{id}");
-    }
+    assert_eq!(step(&info, "preview").state, RecipeStepState::Skipped);
     // Nothing chosen by itself, nothing opened.
     assert!(!done_in_apps(&s).iter().any(|(w, _)| w == "app.open" || w == "document.open"));
     assert!(!s.workspace().join("exchange/logo/logo.pdf").exists());

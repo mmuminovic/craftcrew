@@ -18,9 +18,10 @@ use crate::state::{AppOp, UiState};
 use crate::task_detail::size_text;
 use crate::theme::{RADIUS, TOKENS, font, mix};
 
-/// Updates and installs waiting: the number on the menu.
+/// Upgrades waiting: the number on the menu. An app that is simply not installed is not one
+/// (the screen says "up to date" then, and so does the menu).
 pub fn available(state: &UiState) -> usize {
-    state.updates.iter().filter(|u| matches!(u.state, UpdateState::UpdateAvailable | UpdateState::Available)).count()
+    state.updates.iter().filter(|u| u.state == UpdateState::UpdateAvailable).count()
 }
 
 fn now_ms() -> i64 {
@@ -285,6 +286,20 @@ fn row(ui: &mut Ui, state: &UiState, app: CraftApp, widths: &[f32], more: f32, l
         });
         // The CLI.
         cell(ui, w(3), ROW_HEIGHT, |ui| match (&status.cli_version, status.installed) {
+            // From another release than the app: not used, so the matching one is offered.
+            (Some(v), _) if status.cli_matches == Some(false) => {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (label, hint) = crate::apps_screen::cli_mismatch(&status).unwrap_or_default();
+                warning_mark(ui, &label, &hint);
+                if ui
+                    .add_enabled(enabled, Button::secondary("Install matching").small())
+                    .on_hover_text(format!("{}-cli from the release of the installed version", app.as_str()))
+                    .clicked()
+                {
+                    actions.push(Action::App(app, AppOp::Prepare(InstallAction::InstallCli)));
+                }
+                ui.add(egui::Label::new(kit::text(format!("{}-cli {v}", app.as_str()), font::mono(), t.warn)).truncate()).on_hover_text(hint);
+            }
             (Some(v), _) => {
                 ui.add(egui::Label::new(kit::text(format!("{}-cli {v}", app.as_str()), font::mono(), t.muted)).truncate());
             }
@@ -524,7 +539,7 @@ fn more_menu(ui: &mut Ui, state: &UiState, app: CraftApp, update: &AppUpdate, en
             }
         }
         if let Some(path) = status.path.clone() {
-            if menu_item(ui, Icon::Folder, "Reveal in Finder", true).on_hover_text(&path).clicked() {
+            if menu_item(ui, Icon::Folder, &crate::platform::in_file_manager("Reveal"), true).on_hover_text(&path).clicked() {
                 actions.push(Action::Reveal(path.clone()));
                 ui.close();
             }

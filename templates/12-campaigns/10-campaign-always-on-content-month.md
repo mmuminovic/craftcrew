@@ -2,10 +2,10 @@
 name: Always-on content month
 category: Full campaigns
 description: A month of regular posts from little filming, planned first and made phase by phase with a review after each: content pillars and a measurement plan, a calendar in GridCraft, a shoot list, templates, four weeks of posts in two batches, a numbers sheet, handoff pack.
-skills: campaign-plan, brand-kit, ad-creative, carousel, promo-video, broll-cutaways, music-for-video, graphic-design, social-formats, data-report, creative-review, campaign-pack
+skills: campaign-plan, brand-kit, ad-creative, carousel, promo-video, broll-cutaways, music-for-video, graphic-design, social-formats, data-report, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make four weeks of content for `{{BRAND}}`, starting `{{START_DATE}}`: one message for `{{AUDIENCE}}` held through three or four content pillars, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, published at the rhythm in `{{CADENCE}}`, with the same material reused across formats instead of filming again. Use campaign-plan for the pillars, cadence and measurement; data-report in GridCraft for the calendar and the numbers sheet; brand-kit and ad-creative for the system and the hooks; carousel, graphic-design and social-formats in FigCraft for the posts and stories; promo-video and broll-cutaways in FilmCraft with music-for-video in SoundCraft for the reels; creative-review and campaign-pack at the end.
+Plan and make four weeks of content for `{{BRAND}}`, starting `{{START_DATE}}`: one message for `{{AUDIENCE}}` held through three or four content pillars, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, published at the rhythm in `{{CADENCE}}`, with the same material reused across formats instead of filming again. Use campaign-plan for the pillars, cadence and measurement; data-report in GridCraft for the calendar and the numbers sheet; brand-kit and ad-creative for the system and the hooks; carousel, graphic-design and social-formats in FigCraft for the posts and stories; promo-video and broll-cutaways in FilmCraft with music-for-video in SoundCraft for the reels; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
@@ -88,3 +88,4 @@ Before a phase ends, run its part of **Checks**. A change asked at a review is a
 - The numbers sheet's formulas tested on a filled sample row, then cleared.
 - The app's missing-fonts check on every project: no fallback font.
 - Every date in every file matched to the calendar; every link has a UTM row.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

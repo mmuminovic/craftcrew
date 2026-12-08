@@ -5,7 +5,7 @@
 //! indicator, the permission mode as one pill — amber when it skips every question — and "Stop
 //! all").
 
-use craftcrew_proto::{AgentKind, ApprovalDecision, CraftApp, PermissionMode};
+use craftcrew_proto::{ApprovalDecision, CraftApp, PermissionMode};
 use egui::{
     Align, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
@@ -72,6 +72,8 @@ pub enum Action {
     Reveal(String),
     /// Open a folder in Finder (`open`).
     OpenFolder(String),
+    /// Open a file with the system's program for it: a video in the player.
+    Open(String),
     /// `updates.list {refresh: true}`: ask GitHub again.
     CheckUpdates,
     /// `config.unset key`: the default applies again.
@@ -84,6 +86,8 @@ pub enum Action {
     LoadAudit,
     /// Ask for files or folders with the system's chooser (the prompt's material).
     PickMaterial(Pick),
+    /// "Browse…" beside a recipe's variable that is a path: the chooser's answer fills it.
+    PickRecipeVar(String, Pick),
     /// Send the prompt to a session: `sessions.send` with these params.
     SendSession(serde_json::Value),
     /// "Retry" under a failed message: `sessions.send` with its params; the prompt bar is left as is.
@@ -115,6 +119,8 @@ pub enum Action {
     SignInAgent(craftcrew_proto::AgentKind),
     /// `doctor` again: how each agent CLI is signed in now.
     RecheckAgents,
+    /// A request of Settings › Media tools (`deps.*`).
+    Deps(crate::media_tools_view::DepsCall),
     /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
     LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
 }
@@ -166,21 +172,53 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     let margin = if edge_to_edge { Margin::ZERO } else { Margin { left: 24, right: 24, top: 20, bottom: 16 } };
     egui::CentralPanel::default().frame(Frame::NONE.fill(t.bg).inner_margin(margin)).show(ui, |ui| screen(ui, state, thumbs, markdown, &mut actions));
     search_results(ui.ctx(), state);
-    notice(ui.ctx(), state);
+    notices(ui.ctx(), state);
     crate::apps_screen::dialog(ui.ctx(), state, &mut actions);
     actions
 }
 
-/// ⌘N: a new session; ⌘K: the search.
+/// The keys of the screens with the command key, in the sidebar's order (⌘1 is Sessions, ⌘8
+/// Audit).
+pub const SCREEN_KEYS: [(Key, Screen); 8] = [
+    (Key::Num1, Screen::Sessions),
+    (Key::Num2, Screen::Tasks),
+    (Key::Num3, Screen::Recipes),
+    (Key::Num4, Screen::Transfer),
+    (Key::Num5, Screen::Apps),
+    (Key::Num6, Screen::Updates),
+    (Key::Num7, Screen::Settings),
+    (Key::Num8, Screen::Audit),
+];
+
+/// A screen's shortcut as people read it (`⌘2`); Settings has `⌘,` too.
+pub fn screen_keys(screen: Screen) -> String {
+    let number = SCREEN_KEYS.iter().position(|(_, s)| *s == screen).map_or(0, |i| i + 1);
+    let keys = crate::platform::keys(&number.to_string());
+    if screen == Screen::Settings { format!("{keys} or {}", crate::platform::keys(",")) } else { keys }
+}
+
+/// The window's shortcuts, all with the command key: N a new session (the composer takes the
+/// keyboard), K the search, 1–8 the screens, `,` the settings, `.` stops the message the open
+/// session works on (it asks first).
 fn shortcuts(ctx: &egui::Context, state: &mut UiState) {
-    let new = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
-    let find = KeyboardShortcut::new(Modifiers::COMMAND, Key::K);
-    if ctx.input_mut(|i| i.consume_shortcut(&new)) && state.connection.shows_content() {
+    let pressed = |key: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, key)));
+    if pressed(Key::N) && state.connection.shows_content() {
         state.new_session();
     }
-    if ctx.input_mut(|i| i.consume_shortcut(&find)) {
+    if pressed(Key::K) {
         state.search.focus = true;
         state.search.open = true;
+    }
+    for (key, screen) in SCREEN_KEYS {
+        if pressed(key) {
+            state.screen = screen;
+        }
+    }
+    if pressed(Key::Comma) {
+        state.screen = Screen::Settings;
+    }
+    if pressed(Key::Period) {
+        state.ask_stop_message();
     }
 }
 
@@ -210,11 +248,11 @@ fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
     });
     ui.add_space(12.0);
     let enabled = state.connection.shows_content();
-    let hint = "A new, independent session with its own folder; the next message starts it (⌘N).";
+    let hint = format!("A new, independent session with its own folder; the next message starts it ({}).", crate::platform::keys("N"));
     let new = if folded {
         ui.add_enabled(enabled, IconButton::new(Icon::Plus, "New session").size(40.0).filled())
     } else {
-        ui.add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd("⌘N").width(ui.available_width()))
+        ui.add_enabled(enabled, Button::primary("New session").icon(Icon::Plus).kbd(crate::platform::keys("N")).width(ui.available_width()))
     };
     if new.on_hover_text(hint).clicked() {
         state.new_session();
@@ -238,8 +276,15 @@ fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
         |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for screen in TOP {
-                if menu_item(ui, state.screen == screen, screen, count(screen), folded).clicked() {
+                // The count of what works is a button of its own (the list of it, with the way
+                // to each session); folded, it stays the dot and the hover.
+                let own_counter = screen == Screen::Tasks && !folded && active > 0;
+                let item = menu_item(ui, state.screen == screen, screen, count(screen).filter(|_| !own_counter), folded);
+                if item.clicked() {
                     state.screen = screen;
+                }
+                if own_counter {
+                    crate::running::counter(ui, state, item.rect);
                 }
             }
         },
@@ -286,11 +331,12 @@ fn menu_item(ui: &mut egui::Ui, selected: bool, screen: Screen, count: Option<us
                 painter.text(response.rect.right_center() - vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, n.to_string(), font::small(), t.faint);
             }
         });
+    let keys = screen_keys(screen);
     if folded {
         let label = count.map_or_else(|| screen.label().to_owned(), |n| format!("{} · {n}", screen.label()));
-        response.on_hover_text(label)
+        response.on_hover_text(format!("{label} ({keys})"))
     } else {
-        response
+        response.on_hover_text(keys)
     }
 }
 
@@ -322,35 +368,57 @@ fn daemon_line(ui: &mut egui::Ui, state: &UiState, folded: bool) {
     response.on_hover_text(if more.is_empty() { state.connection.describe() } else { format!("{title} · {more}\n{}", state.connection.describe()) });
 }
 
+/// Below this width of the bar the update button is only its icon, so the search keeps its room.
+const TOP_BAR_COMPACT_BELOW: f32 = 940.0;
+/// The search field's widest and narrowest.
+const SEARCH_WIDTH: std::ops::RangeInclusive<f32> = 180.0..=360.0;
+
+/// The search on the left; on the right the update button, the agents, the permission mode and
+/// "Stop all". The right side is laid out first and the search takes what is left, so on a
+/// narrow window the search shrinks instead of being covered.
 fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    ui.horizontal_centered(|ui| {
-        search_field(ui, state);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let active = state.active_tasks();
-            let enabled = state.connection.shows_content() && active > 0;
-            let hint = if !state.connection.shows_content() {
-                "The daemon is not connected.".to_owned()
-            } else if active == 0 {
-                "No task is running or waiting.".to_owned()
-            } else {
-                format!("Cancel every task that is running or waiting ({active}); asks first.")
-            };
-            let stop = ui.add_enabled(enabled, Button::new(kit::Kind::Danger, "Stop all").icon(Icon::Stop));
-            if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
-                state.dialog = Some(crate::state::Dialog::StopAll);
-            }
-            permission_chip(ui, state, actions);
-            agents_pill(ui, state, actions);
-            self_update_button(ui, state);
-        });
-    });
+    let bar = ui.available_rect_before_wrap();
+    let compact = bar.width() < TOP_BAR_COMPACT_BELOW;
+    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
+    {
+        let ui = &mut right;
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let active = state.active_tasks();
+        let enabled = state.connection.shows_content() && active > 0;
+        let hint = if !state.connection.shows_content() {
+            "The daemon is not connected.".to_owned()
+        } else if active == 0 {
+            "No task is running or waiting.".to_owned()
+        } else {
+            format!("Cancel every task that is running or waiting ({active}); asks first.")
+        };
+        let stop = ui.add_enabled(enabled, Button::new(kit::Kind::Danger, "Stop all").icon(Icon::Stop));
+        if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
+            state.dialog = Some(crate::state::Dialog::StopAll);
+        }
+        permission_chip(ui, state, actions);
+        agents_pill(ui, state, actions);
+        self_update_button(ui, state, compact);
+    }
+    let room = (right.min_rect().left() - 12.0 - bar.left()).max(0.0);
+    let width = (bar.width() * 0.4).clamp(*SEARCH_WIDTH.start(), *SEARCH_WIDTH.end()).min(room);
+    let place = Rect::from_min_size(bar.min, vec2(width, bar.height()));
+    let mut left = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)));
+    search_field(&mut left, state, width);
+    ui.allocate_rect(bar, Sense::hover());
 }
 
+/// What the search field says it searches: exactly what [`UiState::search_results`] looks in
+/// (titles of the sessions and of the tasks the window holds; not messages, not files).
+pub const SEARCH_HINT: &str = "Search sessions and tasks by title";
+/// The search field's id (who has the keyboard).
+pub const SEARCH_FIELD: &str = "craftcrew-search";
+/// The most sessions and the most tasks the search shows.
+const SEARCH_LIMIT: usize = 6;
+
 /// The search field (⌘K); its results open under it ([`search_results`]).
-fn search_field(ui: &mut egui::Ui, state: &mut UiState) {
+fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
     let t = TOKENS;
-    let width = (ui.available_width() * 0.4).clamp(220.0, 360.0);
     let frame = Frame::NONE
         .fill(t.raised)
         .stroke(Stroke::new(1.0, t.line_strong))
@@ -362,11 +430,35 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState) {
             ui.set_height(32.0);
             ui.horizontal_centered(|ui| {
                 icons::show(ui, Icon::Search, 16.0, t.faint);
+                // The arrows move through the results and Enter opens the one they are on; taken
+                // before the field, which would end its editing on Enter.
+                let field_id = egui::Id::new(SEARCH_FIELD);
+                // Escape closes the results; egui has taken the keyboard from the field by now (it
+                // does so at the start of the frame), so who has it is not asked.
+                if state.search.open && ui.input(|i| i.key_pressed(Key::Escape)) {
+                    state.search.open = false;
+                }
+                if state.search.open && ui.memory(|m| m.has_focus(field_id)) {
+                    let count = state.search_results(&state.search.query, SEARCH_LIMIT).len();
+                    let key = |key: Key| ui.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+                    if count > 0 {
+                        let at = state.search.selected.min(count - 1);
+                        if key(Key::ArrowDown) {
+                            state.search.selected = (at + 1) % count;
+                        }
+                        if key(Key::ArrowUp) {
+                            state.search.selected = (at + count - 1) % count;
+                        }
+                        if key(Key::Enter) {
+                            state.search.choose = true;
+                        }
+                    }
+                }
                 let edit = egui::TextEdit::singleline(&mut state.search.query)
-                    .id(egui::Id::new("craftcrew-search"))
-                    .hint_text(kit::text("Search sessions, tasks and files", font::body(), t.faint))
+                    .id(field_id)
+                    .hint_text(kit::text(SEARCH_HINT, font::body(), t.faint))
                     .frame(egui::Frame::NONE)
-                    .desired_width(width - 90.0)
+                    .desired_width((width - 90.0).max(40.0))
                     .font(font::body());
                 let field = ui.add(edit);
                 if state.search.focus {
@@ -376,12 +468,11 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState) {
                 if field.changed() || field.gained_focus() {
                     state.search.open = true;
                 }
-                if field.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
-                    state.search.open = false;
-                    field.surrender_focus();
+                if field.changed() {
+                    state.search.selected = 0;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    kit::kbd(ui, "⌘K");
+                    kit::kbd(ui, &crate::platform::keys("K"));
                 });
             });
         })
@@ -396,8 +487,10 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
         return;
     }
     let Some(anchor) = ctx.data(|d| d.get_temp::<Rect>(egui::Id::new("craftcrew-search-rect"))) else { return };
-    let hits = state.search_results(&state.search.query, 6);
-    let mut chosen = None;
+    let hits = state.search_results(&state.search.query, SEARCH_LIMIT);
+    let selected = state.search.selected.min(hits.len().saturating_sub(1));
+    // Enter in the field: the result the arrows are on.
+    let mut chosen = if std::mem::take(&mut state.search.choose) { hits.get(selected).cloned() } else { None };
     let area = egui::Area::new(egui::Id::new("craftcrew-search-results"))
         .order(egui::Order::Foreground)
         .fixed_pos(anchor.left_bottom() + vec2(0.0, 6.0))
@@ -410,7 +503,7 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                     ui.add_space(4.0);
                 }
                 let mut last = "";
-                for hit in &hits {
+                for (n, hit) in hits.iter().enumerate() {
                     let (group, icon, title, sub) = match hit {
                         SearchHit::Session { title, messages, .. } => (
                             "Sessions",
@@ -431,8 +524,8 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                         last = group;
                     }
                     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-                    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &title));
-                    if response.hovered() {
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, n == selected, &title));
+                    if response.hovered() || n == selected {
                         ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), t.hover);
                     }
                     icons::paint(ui.painter(), Rect::from_min_size(rect.left_center() + vec2(10.0, -8.0), Vec2::splat(16.0)), icon, t.muted, 1.6);
@@ -443,12 +536,19 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
                         chosen = Some(hit.clone());
                     }
                 }
+                if !hits.is_empty() {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(kit::text("↑ ↓ to move · Enter to open · Esc to close", font::caption_regular(), t.faint));
+                    });
+                }
             });
         });
     // A click elsewhere closes it.
     if ctx.input(|i| i.pointer.any_click())
         && !area.response.hovered()
-        && !ctx.memory(|m| m.has_focus(egui::Id::new("craftcrew-search")))
+        && !ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_FIELD)))
         && chosen.is_none()
     {
         state.search.open = false;
@@ -463,6 +563,9 @@ fn search_results(ctx: &egui::Context, state: &mut UiState) {
         }
         state.search.open = false;
         state.search.query.clear();
+        state.search.selected = 0;
+        // The keyboard goes with the choice (a session: to its composer).
+        ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_FIELD)));
     }
 }
 
@@ -509,11 +612,7 @@ fn agents_pill(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
                 BadgeState::Ok => (t.ok, t.text),
                 BadgeState::Problem => (t.danger, t.danger_text),
             };
-            let name = match badge.agent {
-                AgentKind::Claude => "Claude",
-                AgentKind::Codex => "Codex",
-                AgentKind::Gemini => "Gemini",
-            };
+            let name = crate::state::agent_name(badge.agent);
             let (row, item) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
             item.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &badge.text));
             ui.painter().circle_filled(pos2(row.left() + 14.0, row.top() + 13.0), 4.0, dot);
@@ -555,9 +654,11 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
         (false, 0) => mode.label().to_owned(),
         (false, n) => format!("{} · {n} skip", mode.label()),
     };
-    let warn = dangerous || running > 0;
+    // The mode's own colour (red), the same as its badge on a task and in the audit log.
+    let skips = dangerous || running > 0;
+    let look = crate::danger_badge::look();
     let (fill, stroke, color, icon) =
-        if warn { (t.warn_soft, mix(t.warn, t.bg, 0.45), t.warn_text, Icon::Alert) } else { (t.panel, t.line_strong, t.text, Icon::Shield) };
+        if skips { (look.fill, look.stroke, look.text, Icon::Alert) } else { (t.panel, t.line_strong, t.text, Icon::Shield) };
     let galley = ui.painter().layout_no_wrap(label.clone(), font::small_strong(), Color32::PLACEHOLDER);
     let w = 12.0 + 14.0 + 8.0 + galley.size().x + 6.0 + 14.0 + 10.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
@@ -565,7 +666,7 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(RADIUS), if response.hovered() { mix(fill, t.hover, 0.5) } else { fill });
     painter.rect_stroke(rect, CornerRadius::same(RADIUS), Stroke::new(1.0, stroke), StrokeKind::Inside);
-    let accent = if warn { t.warn } else { t.muted };
+    let accent = if skips { look.strong } else { t.muted };
     icons::paint(painter, Rect::from_center_size(pos2(rect.left() + 19.0, rect.center().y), Vec2::splat(14.0)), icon, accent, 1.8);
     painter.galley(pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0), galley, color);
     icons::paint(painter, Rect::from_center_size(pos2(rect.right() - 17.0, rect.center().y), Vec2::splat(14.0)), Icon::ChevronDown, color, 1.6);
@@ -589,7 +690,7 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
             if item.hovered() || selected {
                 ui.painter().rect_filled(rect, CornerRadius::same(RADIUS), if selected { t.accent_soft } else { t.hover });
             }
-            let color = if option.is_dangerous() { t.warn_text } else { t.text };
+            let color = if option.is_dangerous() { look.text } else { t.text };
             ui.painter().text(rect.left_top() + vec2(10.0, 7.0), egui::Align2::LEFT_TOP, option.label(), font::body_strong(), color);
             ui.painter().text(
                 rect.left_bottom() + vec2(10.0, -7.0),
@@ -628,13 +729,20 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
 
 /// "Update to 0.2.0" when CraftCrew has a newer release (it never updates by itself); "Updating…"
 /// while it does.
-fn self_update_button(ui: &mut egui::Ui, state: &mut UiState) {
+/// "Update to 0.2.0" when CraftCrew has a newer release; `compact`: only its icon (the same name,
+/// and the words on hover).
+fn self_update_button(ui: &mut egui::Ui, state: &mut UiState, compact: bool) {
     let Some(update) = state.self_update.as_ref().filter(|u| u.newer) else { return };
     let Some(latest) = update.latest.clone() else { return };
     let updating = update.state == craftcrew_proto::ipc::SelfUpdateState::Updating;
     let text = if updating { "Updating CraftCrew…".to_owned() } else { format!("Update to {latest}") };
     let hint = format!("CraftCrew {latest} is out (this is {}). Click to see what is new and update.", update.current);
-    if ui.add(Button::primary(text).icon(Icon::Download)).on_hover_text(hint).clicked() {
+    let clicked = if compact {
+        ui.add(IconButton::new(Icon::Download, text.clone()).size(32.0).filled()).on_hover_text(format!("{text}\n{hint}")).clicked()
+    } else {
+        ui.add(Button::primary(text).icon(Icon::Download)).on_hover_text(hint).clicked()
+    };
+    if clicked {
         state.dialog = Some(crate::state::Dialog::SelfUpdate);
     }
     if updating {
@@ -683,27 +791,76 @@ fn screen(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, markd
     }
 }
 
-/// The last notice (a failed request, a hint) as a toast at the bottom right, until dismissed.
-fn notice(ctx: &egui::Context, state: &mut UiState) {
+/// How wide a notice's inside is.
+const NOTICE_WIDTH: f32 = 380.0;
+
+/// The notices at the bottom right, the newest lowest: what was done (green, leaves by itself),
+/// something to know (leaves by itself) and errors (red, until dismissed, with what the daemon
+/// said under "Details").
+fn notices(ctx: &egui::Context, state: &mut UiState) {
+    use crate::notices::NoticeTone;
     let t = TOKENS;
-    let Some(text) = state.notice.clone() else { return };
-    let mut close = false;
-    egui::Area::new(egui::Id::new("craftcrew-notice")).order(egui::Order::Foreground).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -20.0)).show(
+    // The ones whose time is over go; the window wakes when the next one is due.
+    if let Some(left) = state.notices.expire(std::time::Instant::now()) {
+        ctx.request_repaint_after(left);
+    }
+    if state.notices.is_empty() {
+        return;
+    }
+    let shown: Vec<crate::notices::Notice> = state.notices.iter().cloned().collect();
+    let (mut dismiss, mut toggle) = (None, None);
+    // At the bottom right; on the Sessions screen above the composer, so Send is never covered.
+    let composer = state.composer_top.filter(|_| state.screen == Screen::Sessions && state.connection.shows_content());
+    let up = composer.map_or(20.0, |top| (ctx.content_rect().bottom() - top).max(0.0) + 8.0);
+    egui::Area::new(egui::Id::new("craftcrew-notices")).order(egui::Order::Foreground).anchor(egui::Align2::RIGHT_BOTTOM, vec2(-24.0, -up)).show(
         ctx,
         |ui| {
-            kit::popup().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
-                ui.set_max_width(420.0);
-                ui.horizontal(|ui| {
-                    icons::show(ui, Icon::Info, 16.0, t.warn);
-                    ui.add(egui::Label::new(kit::text(&text, font::body(), t.text)).wrap());
-                    if ui.add(kit::IconButton::new(Icon::X, "Dismiss").size(24.0)).clicked() {
-                        close = true;
-                    }
-                });
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                for n in &shown {
+                    let (icon, color, name) = match n.tone {
+                        NoticeTone::Ok => (Icon::CheckCircle, t.ok, "Done"),
+                        NoticeTone::Info => (Icon::Info, t.info, "Note"),
+                        NoticeTone::Error => (Icon::Alert, t.danger, "Error"),
+                    };
+                    let frame = kit::popup().inner_margin(Margin::symmetric(14, 10));
+                    let frame = if n.tone == NoticeTone::Error { frame.stroke(Stroke::new(1.0, mix(t.danger, t.panel, 0.45))) } else { frame };
+                    frame.show(ui, |ui| {
+                        // Every notice is as wide as the next: the tone, the words, "Dismiss".
+                        ui.set_width(NOTICE_WIDTH);
+                        ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
+                        // Left to right whatever the stack's own alignment is.
+                        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+                            icons::show(ui, icon, 16.0, color).on_hover_text(name);
+                            let text = if n.times > 1 { format!("{} (×{})", n.text, n.times) } else { n.text.clone() };
+                            ui.vertical(|ui| {
+                                ui.set_width(NOTICE_WIDTH - 16.0 - 24.0 - 20.0);
+                                ui.add(egui::Label::new(kit::text(&text, font::body(), t.text)).wrap());
+                                if let Some(details) = &n.details {
+                                    let word = if n.expanded { "Hide details" } else { "Details" };
+                                    ui.spacing_mut().button_padding = vec2(0.0, 2.0);
+                                    let link = egui::Button::new(kit::text(word, font::small(), t.muted).underline()).frame(false);
+                                    if ui.add(link).on_hover_text("What the daemon said, as it said it.").clicked() {
+                                        toggle = Some(n.id);
+                                    }
+                                    if n.expanded {
+                                        ui.add(egui::Label::new(kit::text(details, font::mono(), t.faint)).wrap().selectable(true));
+                                    }
+                                }
+                            });
+                            if ui.add(kit::IconButton::new(Icon::X, "Dismiss").size(24.0)).clicked() {
+                                dismiss = Some(n.id);
+                            }
+                        });
+                    });
+                }
             });
         },
     );
-    if close {
-        state.notice = None;
+    if let Some(n) = toggle.and_then(|id| state.notices.get_mut(id)) {
+        n.expanded = !n.expanded;
+    }
+    if let Some(id) = dismiss {
+        state.notices.dismiss(id);
     }
 }

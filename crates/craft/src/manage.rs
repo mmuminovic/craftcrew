@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::catalog::{Quit, TokenStyle, entry};
 use crate::discover::Found;
-use crate::probe::{Auth, CallError, call, probe};
+use crate::probe::{Auth, CallError, Readiness, call, readiness};
 use crate::process::{create_private_dir, create_private_file, is_alive, own_process_group, random_bytes, run_words, taskkill_command, terminate};
 use crate::scan::{ScanConfig, status_of};
 
@@ -266,11 +266,19 @@ fn wait_for_channel(
         // An app that makes its own token writes it as its channel starts: read it each time.
         let own = if app_makes { scan.token_at(app, port).flatten() } else { None };
         let auth = Auth::of(app, own.as_deref().or(token));
-        if probe(port, auth, Duration::from_millis(500)) == ChannelState::Responds {
+        // A channel that listens while the app still starts ("… is still starting; send the
+        // request again") is not ready: the first command would fail.
+        let state = readiness(port, auth, Duration::from_millis(500));
+        if state == Readiness::Ready {
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
             return Err(ManageError::ExitedEarly { app, status: status.to_string(), log: log.to_owned() });
+        }
+        // Still starting when the time is up: the channel is there, and the client waits on.
+        if state == Readiness::Starting && started.elapsed() >= cfg.channel_timeout {
+            log::warn!("{} still says it is starting after {} s; going on", app.display_name(), cfg.channel_timeout.as_secs());
+            return Ok(());
         }
         if started.elapsed() >= cfg.channel_timeout {
             return Err(ManageError::ChannelTimeout { app, port, secs: cfg.channel_timeout.as_secs(), log: log.to_owned() });
@@ -656,7 +664,7 @@ mod tests {
 
     #[test]
     fn wmctrl_windows_and_close_commands() {
-        let out = "0x03a00003  0 4242   host VectorCraft — logo.vcraft\n\
+        let out = "0x03a00003  0 4242   host VectorCraft — logo.vectorcraft\n\
                    0x03a0000a -1 4242   host Save changes?\n\
                    0x01200007  0 77     host Terminal\n\
                    0x01400001  0 0      host  \n\
@@ -740,6 +748,7 @@ mod tests {
             control_port: Some(7878),
             channel: ChannelState::Responds,
             cli_version: None,
+            cli_matches: None,
             problem: None,
             started_by_craftcrew: false,
             source: craftcrew_proto::AppSource::Release,
