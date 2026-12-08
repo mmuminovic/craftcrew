@@ -9,7 +9,7 @@ runs in their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 |---|---|---|
 | Claude Code | 2.1.296 | 2026-10-12, `cargo xtask record-fixtures` |
 | Codex | codex-cli 0.162.1 | 2026-10-12, `cargo xtask record-fixtures` |
-| Gemini (`agy`, Antigravity CLI) | — | not recorded: `gemini/` is written from the docs (below) |
+| Gemini (`agy`, Antigravity CLI) | — | a run is not recorded: `gemini/` is written from the docs (below); `models/agy-*.txt` are from agy 1.4.3 |
 
 When a CLI updates, run `cargo xtask record-fixtures` again (it uses a little of the subscription
 and is not part of `ci`). Then run `cargo test -p craftcrew-testkit --test agent_fixtures`: if the
@@ -61,8 +61,9 @@ new output lacks a field a hand-written fixture uses, the test says so.
     available");
   - `limit` — `result` `ERROR` with "You have exhausted your quota on this model. Your quota will
     reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
-  Once `agy` is installed, record its real output (`cargo xtask record-fixtures` does not do it yet)
-  and compare.
+  `agy` has been installed since (the `models/` files below are from agy 1.4.3), but what a run
+  prints is still not recorded: `cargo xtask record-fixtures` does not do it yet. When it does,
+  compare.
 - `models/` — what each CLI says it offers (`craftcrew_agents::models`), answered by `fake-agent`:
   - `codex-debug-models.json` — `codex debug models` of codex-cli 0.163.0 on 2026-10-21, cut down:
     five models (two `visibility: "hide"`), only the fields CraftCrew reads plus a few, and

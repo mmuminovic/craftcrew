@@ -41,15 +41,17 @@ commands:
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
-           of the subscription; by hand, not part of ci), plus the command lists of the newer
-           apps read headless from their CLIs (no window) → result in docs/SMOKE.md
+           of the subscription; by hand, not part of ci; Gemini/agy is not in it yet), plus the
+           command lists of the newer apps read headless from their CLIs (no window) → result in
+           docs/SMOKE.md
   record-fixtures
            record what the real claude and codex print for one read-only prompt (spends a little
-           of the subscription; by hand, not part of ci) → crates/testkit/fixtures/real/
+           of the subscription; by hand, not part of ci; agy is not recorded yet) →
+           crates/testkit/fixtures/real/
   recipe-schema
            write recipes/schema.json (JSON Schema of recipes, for completion in the editor)
-  no-api   subscription only: no package with `anthropic`/`openai` in its name, no API host
-           in the code, claude/codex start only through spawn_agent_process
+  no-api   subscription only: no package with `anthropic`/`openai`/`gemini`/`genai` in its name,
+           no API host in the code, claude/codex/agy start only through spawn_agent_process
 ";
 
 fn main() -> ExitCode {

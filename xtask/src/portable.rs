@@ -56,15 +56,16 @@ const LINUX_README: &str = "CraftCrew for Linux (64-bit, x86_64; Ubuntu 20.04 or
 3. craftcrew is the command line (craftcrew --help).
 
 The ArtCraft apps are installed from the Apps screen or with `craftcrew install <app>` (into
-~/.craftcrew/apps). Claude Code and Codex are installed and signed in to on their own. Quitting
-an app cleanly when it has no control channel uses wmctrl (sudo apt install wmctrl).
+~/.craftcrew/apps). Claude Code, Codex and Gemini (Google's Antigravity CLI, agy) are installed
+and signed in to on their own. Quitting an app cleanly when it has no control channel uses
+wmctrl (sudo apt install wmctrl).
 ";
 
 /// The menu entry; `install.sh` points `Exec` at the installed program.
 const LINUX_DESKTOP: &str = "[Desktop Entry]
 Type=Application
 Name=CraftCrew
-Comment=One window for the ArtCraft apps, Claude Code and Codex
+Comment=One window for the ArtCraft apps, Claude Code, Codex and Gemini
 Exec=craftcrew-app
 Icon=craftcrew
 Terminal=false
