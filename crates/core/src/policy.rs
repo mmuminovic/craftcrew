@@ -9,7 +9,10 @@
 //! | `dangerous` | allowed | allowed | allowed | allowed |
 //!
 //! A call is a control-channel method (`ui.inspect`, `app.quit`, …) or a command
-//! (`engine.execute` / `ui.menu.invoke` with `command`). Its classification comes from the
+//! (`engine.execute` / `ui.menu.invoke` with `command`). The apps take a command in other
+//! spellings too (`{id}`, the method `command`, `command.run {id}`): [`normalize`] turns each
+//! into the one form before anything is decided or sent, and refuses a command call that names
+//! no command. Its classification comes from the
 //! app's command list (`capabilities`); without one it is classified by its name
 //! (`craftcrew_craft::capabilities::classify`). That classification ignores parameters, so here:
 //!
@@ -21,8 +24,9 @@
 //!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file anywhere, is a change.
 //!    A write whose target cannot be checked (no path, a relative one, `$1.path`) stays as
 //!    classified.
-//! 3. **Batches** (`command.batch {commands: [{command, params}]}` and `steps: [{id, params}]`):
-//!    every step is decided, and the strictest decision wins.
+//! 3. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
+//!    `calls: […]`): every step is decided, a batch inside a batch too, and the strictest
+//!    decision wins. A batch with a step that names no command is refused.
 //!
 //! The command list a classification comes from carries the user's reviews: a command new in a
 //! version, suspicious by its name and not reviewed yet is `Risky` with `Risk::Unreviewed` there
@@ -153,8 +157,21 @@ impl Policy {
         if mode == PermissionMode::Dangerous {
             return Decision::Allow;
         }
+        // Decided as the one form, whichever spelling the caller used.
+        let (method, params) = match normalize(app, call.method, call.params) {
+            Ok(normalized) => normalized,
+            Err(reason) => return Decision::Deny { reason },
+        };
+        let call = &AppCall::new(&method, &params);
         let (id, params) = call.target();
         let name = app.display_name();
+        if is_batch(id)
+            && let Some(n) = nameless_step(params)
+        {
+            return Decision::Deny {
+                reason: format!("{name}: step {n} of `{id}` names no command (`command` or `id`), so it cannot be checked; nothing was sent"),
+            };
+        }
         let class = match class {
             Some(c) => c.clone(),
             None if mode == PermissionMode::Read && call.command().is_some() => {
@@ -255,7 +272,7 @@ impl Policy {
         if !path.is_absolute() {
             return Write::Unverifiable;
         }
-        let path = normalize(path);
+        let path = lexical(path);
         if resolve(&path).starts_with(resolve(&self.workspace)) {
             return Write::Safe;
         }
@@ -430,6 +447,23 @@ const PARAM_RULES: &[ParamRule] = {
             note: "",
         },
         ParamRule { app: Some(FilmCraft), command: "file.exportFrame", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        // These write where they are told only with the path (the thumbnails return the picture without it).
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "graphics.template.thumbnail",
+            risky_when: |p| has(p, "path"),
+            effect: OnlyRiskyWhen(Read),
+            note: "",
+        },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "lumetri.presetThumbnails",
+            risky_when: |p| has(p, "path"),
+            effect: OnlyRiskyWhen(Read),
+            note: "",
+        },
+        ParamRule { app: Some(FilmCraft), command: "tts.preview", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule { app: Some(FilmCraft), command: "clip.extractAudio", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Modify), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.close", risky_when: |p| flag(p, "force"), effect: OnlyRiskyWhen(Modify), note: "" },
         // Without `path` these return the file as base64 and write nothing.
         ParamRule { app: Some(FigCraft), command: "file.save", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
@@ -527,24 +561,136 @@ fn write_targets<'a>(id: &str, params: &'a Value, overwrite: bool) -> Vec<Target
     out
 }
 
-/// The steps of a batch: `commands: [{command, params}]` (VectorCraft `command.batch`) or
-/// `steps: [{id, params}]`.
+// ---- one form for every spelling ----------------------------------------------------------------
+
+/// Channel methods that run a command by its id (`docs/APPS.md` › Common protocol: `command` is
+/// an alias of `engine.execute` in most apps, `command.run` is TextureCraft's and MaterialCraft's).
+const EXECUTE_METHODS: &[&str] = &["engine.execute", "command", "command.run"];
+/// A command as a menu choice: it may open a dialog, so it stays its own method.
+const MENU_INVOKE: &str = "ui.menu.invoke";
+/// The keys the apps take a command's id in; `command` is the one CraftCrew uses.
+const ID_KEYS: &[&str] = &["command", "id", "command_id"];
+
+/// `method params` in the one form the policy decides and the hub sends: a command is
+/// `engine.execute {command, params}` (or `ui.menu.invoke {command, …}`), whichever alias it came
+/// in (`{id}`, the method `command`, `command.run {id}`). Any other method is returned as it is.
+/// A command call that names no command, or two different ones, is an error: what would run
+/// could not be checked.
+pub fn normalize(app: CraftApp, method: &str, params: &Value) -> Result<(String, Value), String> {
+    let menu = method == MENU_INVOKE;
+    if !menu && !EXECUTE_METHODS.contains(&method) {
+        return Ok((method.to_owned(), params.clone()));
+    }
+    let name = app.display_name();
+    let needs =
+        || format!("{name}: `{method}` needs the command's id in `command` (e.g. {{\"command\": \"file.new\", \"params\": {{}}}}); nothing was sent");
+    let map = match params {
+        Value::Object(map) => map,
+        Value::Null => return Err(needs()),
+        _ => return Err(format!("{name}: the parameters of `{method}` must be an object; nothing was sent")),
+    };
+    let mut id: Option<&str> = None;
+    for key in ID_KEYS {
+        match map.get(*key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(given)) => match id {
+                None => id = Some(given),
+                Some(first) if first == given => {}
+                Some(first) => {
+                    return Err(format!("{name}: `{method}` names two commands (`{first}` and `{given}`); give one, in `command`; nothing was sent"));
+                }
+            },
+            // Only `command` must be the id; another key may be a parameter of the app's own.
+            Some(_) if *key == "command" => return Err(needs()),
+            Some(_) => {}
+        }
+    }
+    let id = id.filter(|id| !id.trim().is_empty()).ok_or_else(needs)?;
+    let mut out = serde_json::Map::new();
+    out.insert("command".to_owned(), Value::String(id.to_owned()));
+    for (key, value) in map {
+        let alias = ID_KEYS.contains(&key.as_str()) && (value.is_string() || value.is_null());
+        if !alias {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Ok((if menu { MENU_INVOKE } else { "engine.execute" }.to_owned(), Value::Object(out)))
+}
+
+// ---- batches ------------------------------------------------------------------------------------
+
+/// Where the apps take the steps of a batch: `commands` (VectorCraft `command.batch`, the
+/// official `batch` tools), `steps` (`command_batch`), `calls` (SoundCraft's `batch`).
+const STEP_KEYS: &[&str] = &["commands", "steps", "calls"];
+/// A batch inside a batch is followed this deep; deeper steps count as naming no command.
+const BATCH_DEPTH: usize = 8;
+
+/// A command (or official tool) that runs several commands: `command.batch`, `engine.batch`.
+fn is_batch(id: &str) -> bool {
+    id.rsplit('.').next() == Some("batch")
+}
+
+fn step_lists(params: &Value) -> impl Iterator<Item = &Value> {
+    STEP_KEYS.iter().filter_map(|key| params.get(key).and_then(Value::as_array)).flatten()
+}
+
+/// One step: its command id and parameters. A step is `{command | id, params}`, a request
+/// (`{method: "engine.execute", params: {command, params}}`, or any other method), or just an id.
+fn step_of(step: &Value) -> Option<(&str, &Value)> {
+    const NONE: &Value = &Value::Null;
+    if let Some(id) = step.as_str() {
+        return Some((id, NONE));
+    }
+    let params = step.get("params").unwrap_or(NONE);
+    if let Some(id) = ID_KEYS.iter().find_map(|key| step.get(*key).and_then(Value::as_str)) {
+        return Some((id, params));
+    }
+    let method = step.get("method").and_then(Value::as_str)?;
+    if method == MENU_INVOKE || EXECUTE_METHODS.contains(&method) {
+        let id = ID_KEYS.iter().find_map(|key| params.get(*key).and_then(Value::as_str))?;
+        return Some((id, params.get("params").unwrap_or(NONE)));
+    }
+    Some((method, params))
+}
+
+/// The steps of a batch, in order: `commands: [{command, params}]` (VectorCraft
+/// `command.batch`), `steps: [{id, params}]` or `calls: […]`, and the steps of every batch
+/// among them.
 pub fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
-    ["commands", "steps"]
-        .iter()
-        .filter_map(|key| params.get(key).and_then(Value::as_array))
-        .flatten()
-        .filter_map(|step| {
-            let id = step.get("command").or_else(|| step.get("id")).and_then(Value::as_str)?;
-            Some((id, step.get("params").unwrap_or(&Value::Null)))
-        })
-        .collect()
+    let mut out = Vec::new();
+    collect_steps(params, BATCH_DEPTH, &mut out);
+    out
+}
+
+fn collect_steps<'a>(params: &'a Value, depth: usize, out: &mut Vec<(&'a str, &'a Value)>) {
+    if depth == 0 {
+        return;
+    }
+    for step in step_lists(params) {
+        if let Some((id, step_params)) = step_of(step) {
+            out.push((id, step_params));
+            collect_steps(step_params, depth - 1, out);
+        }
+    }
+}
+
+/// The number (from 1) of the first step that names no command, itself or in a batch under it;
+/// a batch nested deeper than [`BATCH_DEPTH`] counts.
+fn nameless_step(params: &Value) -> Option<usize> {
+    step_lists(params).position(|step| !named(step, BATCH_DEPTH - 1)).map(|n| n + 1)
+}
+
+/// `step` names a command, and so does every step of a batch under it (`depth` more levels).
+fn named(step: &Value, depth: usize) -> bool {
+    let Some((_, inner)) = step_of(step) else { return false };
+    let mut steps = step_lists(inner).peekable();
+    steps.peek().is_none() || (depth > 0 && steps.all(|s| named(s, depth - 1)))
 }
 
 // ---- paths ------------------------------------------------------------------------------------
 
 /// `path` without `.` and `..` (lexically; `..` at the root stays at the root).
-fn normalize(path: &Path) -> PathBuf {
+fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -584,8 +730,8 @@ mod tests {
 
     #[test]
     fn paths_are_normalized_and_resolved() {
-        assert_eq!(normalize(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
-        assert_eq!(normalize(Path::new("/../a")), PathBuf::from("/a"));
+        assert_eq!(lexical(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+        assert_eq!(lexical(Path::new("/../a")), PathBuf::from("/a"));
         let tmp = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(tmp.path()).unwrap();
         assert_eq!(resolve(&tmp.path().join("missing/x.png")), real.join("missing/x.png"));
@@ -619,5 +765,66 @@ mod tests {
         let p = json!({"commands": [{"command": "file.close"}, {"command": "shape.rect", "params": {"w": 1}}], "steps": [{"id": "app.quit"}]});
         let ids: Vec<&str> = batch_steps(&p).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ["file.close", "shape.rect", "app.quit"]);
+    }
+
+    #[test]
+    fn batch_steps_inside_a_batch_and_other_shapes() {
+        let ids = |p: &Value| batch_steps(p).into_iter().map(|(id, _)| id.to_owned()).collect::<Vec<_>>();
+        // A batch as a step of a batch, two deep; SoundCraft's `calls`; a request; a bare id.
+        let nested = json!({"steps": [
+            {"id": "shape.rect"},
+            {"id": "command.batch", "params": {"commands": [{"command": "layer.new"}, {"command": "command.batch", "params": {"steps": [{"id": "app.quit"}]}}]}},
+        ]});
+        assert_eq!(ids(&nested), ["shape.rect", "command.batch", "layer.new", "command.batch", "app.quit"]);
+        assert_eq!(ids(&json!({"calls": [{"command": "transport.record"}, "mix.solo"]})), ["transport.record", "mix.solo"]);
+        let requests =
+            json!({"commands": [{"method": "engine.execute", "params": {"id": "file.close", "params": {"force": true}}}, {"method": "app.quit"}]});
+        assert_eq!(batch_steps(&requests), [("file.close", &json!({"force": true})), ("app.quit", &Value::Null)]);
+        assert_eq!(nameless_step(&nested), None);
+        assert_eq!(nameless_step(&json!({"steps": [{"id": "a"}, {"params": {}}]})), Some(2));
+        assert_eq!(nameless_step(&json!({"steps": [{"id": "a", "params": {"commands": [{"x": 1}]}}]})), Some(1));
+        assert_eq!(nameless_step(&json!({"path": "/x"})), None);
+    }
+
+    #[test]
+    fn every_spelling_of_a_command_is_one_form() {
+        let app = CraftApp::VectorCraft;
+        let one = ("engine.execute".to_owned(), json!({"command": "file.close", "params": {"force": true}}));
+        for (method, params) in [
+            ("engine.execute", json!({"command": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"id": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"command_id": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"command": "file.close", "id": "file.close", "params": {"force": true}})),
+            ("command", json!({"id": "file.close", "params": {"force": true}})),
+            ("command.run", json!({"id": "file.close", "params": {"force": true}})),
+        ] {
+            assert_eq!(normalize(app, method, &params).unwrap(), one, "{method} {params}");
+        }
+        // A menu choice stays one; what else the call carries stays.
+        assert_eq!(
+            normalize(app, "ui.menu.invoke", &json!({"id": "file.close", "wait": false})).unwrap(),
+            ("ui.menu.invoke".to_owned(), json!({"command": "file.close", "wait": false}))
+        );
+        assert_eq!(
+            normalize(app, "engine.execute", &json!({"command": "layer.select", "id": 5})).unwrap().1,
+            json!({"command": "layer.select", "id": 5})
+        );
+        // Any other method is not touched.
+        assert_eq!(normalize(app, "ui.click", &json!({"id": "button:ok"})).unwrap(), ("ui.click".to_owned(), json!({"id": "button:ok"})));
+        // No command, or two: refused.
+        for (method, params) in [
+            ("engine.execute", json!({})),
+            ("engine.execute", Value::Null),
+            ("engine.execute", json!({"params": {"path": "/x"}})),
+            ("engine.execute", json!({"command": 7})),
+            ("engine.execute", json!({"command": " "})),
+            ("command", json!({"name": "file.close"})),
+            ("command.run", json!([1])),
+            ("ui.menu.invoke", json!({})),
+        ] {
+            assert!(normalize(app, method, &params).unwrap_err().contains("nothing was sent"), "{method} {params}");
+        }
+        let two = normalize(app, "engine.execute", &json!({"command": "layers.list", "id": "app.quit"})).unwrap_err();
+        assert!(two.contains("names two commands (`layers.list` and `app.quit`)"), "{two}");
     }
 }

@@ -143,6 +143,20 @@ fn the_table() {
             RISKY,
             "export into a folder, conflict=overwrite",
         ),
+        // FilmCraft's export queue and quick export write media like file.exportMedia
+        (FilmCraft, command("export.queue.add", json!({"path": out("exists.svg"), "format": "h264"})), RISKY, "queued export over an existing file"),
+        (FilmCraft, command("export.queue.add", json!({"path": out("new.mp4")})), CHANGE, "queued export to a new file"),
+        (FilmCraft, command("export.queue.add", json!({"path": ws("cut.mp4"), "start": true})), CHANGE, "queued export into ~/CraftCrew"),
+        (FilmCraft, command("export.quick", json!({"preset": "h264", "path": out("exists.svg")})), RISKY, "quick export over an existing file"),
+        (FilmCraft, command("export.quick", json!({"path": ws("cut.mp4")})), CHANGE, "quick export into ~/CraftCrew"),
+        (FilmCraft, command("export.quick", json!({})), RISKY, "quick export without a path: where is unknown"),
+        (FilmCraft, command("tts.preview", json!({"text": "Hi", "path": out("exists.svg")})), RISKY, "a preview written over a file"),
+        (FilmCraft, command("tts.preview", json!({"text": "Hi"})), CHANGE, "a preview that is only played"),
+        (FilmCraft, command("graphics.template.thumbnail", json!({"template": "t"})), READ, "a thumbnail returned, nothing written"),
+        (FilmCraft, command("clip.extractAudio", json!({})), CHANGE, "extracting audio beside the media"),
+        (EffectCraft, command("renderQueue.setOutput", json!({"path": out("exists.svg")})), RISKY, "a render output over an existing file"),
+        (EffectCraft, command("renderQueue.setOutput", json!({"path": ws("out.mp4")})), CHANGE, "a render output in ~/CraftCrew"),
+        (EffectCraft, command("renderQueue.add", json!({"comp": "Main", "output": out("exists.svg")})), RISKY, "queued render over an existing file"),
         // Risky: deleting files
         (VectorCraft, command("library.delete", json!({})), RISKY, "deleting the library"),
         (FilmCraft, command("media.makeOffline", json!({"deleteFiles": true})), RISKY, "deletes media"),
@@ -186,6 +200,33 @@ fn the_table() {
             CHANGE,
             "batch, changes only",
         ),
+        // …also a batch inside a batch, and a batch called as a method
+        (
+            VectorCraft,
+            command(
+                "command.batch",
+                json!({"commands": [{"command": "shape.rect"}, {"command": "command.batch", "params": {"commands": [{"command": "file.close"}]}}]}),
+            ),
+            RISKY,
+            "a batch inside a batch with file.close",
+        ),
+        (VectorCraft, method("command.batch", json!({"steps": [{"id": "layers.list"}, {"id": "app.quit"}]})), RISKY, "a batch as a method"),
+        (SoundCraft, method("batch", json!({"calls": [{"command": "transport.record"}]})), RISKY, "SoundCraft's calls"),
+        // A batch whose step names no command cannot be checked: refused, except in Dangerous
+        (
+            VectorCraft,
+            command("command.batch", json!({"commands": [{"command": "shape.rect"}, {"params": {}}]})),
+            ['D', 'D', 'D', 'A'],
+            "a nameless step",
+        ),
+        // A command call that names no command, or two
+        (VectorCraft, ("engine.execute".into(), json!({"params": {}}), false), ['D', 'D', 'D', 'A'], "engine.execute without a command"),
+        (
+            VectorCraft,
+            ("engine.execute".into(), json!({"command": "layers.list", "id": "app.quit"}), false),
+            ['D', 'D', 'D', 'A'],
+            "two commands in one call",
+        ),
     ];
     for (app, call, expect, what) in rows {
         check(&lab, app, call, expect, what);
@@ -220,6 +261,58 @@ fn a_command_waiting_for_review() {
     assert_eq!(decide(PermissionMode::Standard), Decision::NeedsApproval { reason: reason.into(), risk: Some(craftcrew_proto::Risk::Unreviewed) });
     assert_eq!(decide(PermissionMode::Dangerous), Decision::Allow);
     assert_eq!(policy.decide(PermissionMode::Standard, PhotoCraft, &call, Some(&modify)), Decision::Allow);
+}
+
+/// Every spelling of a command (`{id}`, the method `command`, `command.run`, a menu choice by
+/// `id`) is decided as `engine.execute {command}` in all four modes: a documented risky command,
+/// one waiting for review, an edit, a save over a file and a batch inside a batch.
+#[test]
+fn every_alias_is_decided_as_the_command() {
+    let lab = lab();
+    let policy = Policy::new(&lab.workspace);
+    let waiting = Classification {
+        kind: craftcrew_proto::CommandKind::Risky,
+        risk: Some(craftcrew_proto::Risk::Unreviewed),
+        note: Some("new in 0.15.1 and not reviewed yet".into()),
+    };
+    let nested = json!({"commands": [{"command": "layer.new"}, {"id": "command.batch", "params": {"steps": [{"id": "layer.purgeAll"}]}}]});
+    // (command, its parameters, the classification the app's list gives it, read/standard/auto/dangerous)
+    let cases: Vec<(&str, Value, Option<Classification>, &str)> = vec![
+        ("app.quit", json!({}), Some(classify(PhotoCraft, "app.quit").into()), "DNDA"),
+        ("file.close", json!({}), None, "DNDA"),
+        ("layer.purgeAll", json!({}), Some(waiting.clone()), "DNDA"),
+        ("layer.new", json!({}), Some(classify(PhotoCraft, "layer.new").into()), "DAAA"),
+        ("layers.list", json!({}), Some(classify(PhotoCraft, "layers.list").into()), "AAAA"),
+        ("file.saveAs", json!({"path": lab.outside.join("exists.svg")}), Some(classify(PhotoCraft, "file.saveAs").into()), "DNDA"),
+        ("command.batch", nested, Some(classify(PhotoCraft, "command.batch").into()), "DNDA"),
+    ];
+    let steps = |id: &str| (id == "layer.purgeAll").then(|| waiting.clone());
+    for (id, params, class, expected) in cases {
+        let spellings: Vec<(&str, Value)> = vec![
+            ("engine.execute", json!({"command": id, "params": params})),
+            ("engine.execute", json!({"id": id, "params": params})),
+            ("engine.execute", json!({"command_id": id, "params": params})),
+            ("command", json!({"command": id, "params": params})),
+            ("command", json!({"id": id, "params": params})),
+            ("command.run", json!({"id": id, "params": params})),
+            ("ui.menu.invoke", json!({"command": id, "params": params})),
+            ("ui.menu.invoke", json!({"id": id, "params": params})),
+        ];
+        for (method, call_params) in &spellings {
+            let call = AppCall::new(method, call_params);
+            let got: String =
+                PermissionMode::ALL.iter().map(|m| letter(&policy.decide_with(*m, PhotoCraft, &call, class.as_ref(), &steps))).collect();
+            assert_eq!(got, expected, "{id} as {method} {call_params}");
+            // What the hub sends after `normalize` is decided the same way.
+            let (method, call_params) = craftcrew_core::policy::normalize(PhotoCraft, method, call_params).unwrap();
+            assert_eq!(call_params["command"], id, "{method}");
+            assert!(call_params.get("id").is_none() && call_params.get("command_id").is_none(), "{call_params}");
+            let call = AppCall::new(&method, &call_params);
+            let again: String =
+                PermissionMode::ALL.iter().map(|m| letter(&policy.decide_with(*m, PhotoCraft, &call, class.as_ref(), &steps))).collect();
+            assert_eq!(again, expected, "{id} as {method} {call_params} (normalized)");
+        }
+    }
 }
 
 #[test]

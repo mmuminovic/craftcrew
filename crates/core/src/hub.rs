@@ -149,12 +149,16 @@ impl Official {
     }
 }
 
-/// Official tools that run a command of the app by id: decided as that command.
-const COMMAND_TOOLS: &[&str] = &["command_run", "run_command", "invoke_menu", "command", "exec"];
+/// Official tools that run a command of the app by id: decided as that command. (The names the
+/// installed CLIs use: `command_run` and `run_command` in most, `execute` in CADCraft, DesignCraft,
+/// SolidCraft, SoundCraft and WordCraft, `execute_command` in EffectCraft and GridCraft,
+/// `ui_menu_invoke` in MaterialCraft, PhotoCraft and TextureCraft.)
+const COMMAND_TOOLS: &[&str] = &["command_run", "run_command", "invoke_menu", "ui_menu_invoke", "command", "exec", "execute", "execute_command"];
 /// Official tools that run several commands: decided step by step.
 const BATCH_TOOLS: &[&str] = &["command_batch", "batch"];
-/// Official tools that call any channel method: decided as that method.
-const CHANNEL_TOOLS: &[&str] = &["ui_control"];
+/// Official tools that call any channel method: decided as that method (`ui_control` is
+/// FilmCraft's, `control_call` PhotoCraft's).
+const CHANNEL_TOOLS: &[&str] = &["ui_control", "control_call"];
 
 /// The task the hub serves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -435,7 +439,23 @@ impl Hub {
                 Ok(compact_text(&commands_answer(app, &list, filter.as_deref())))
             }
             HubCall::Channel { app, method, params } => {
-                let class = AppCall::new(&method, &params).command().and_then(|(id, _)| self.classification(backend, app, id));
+                // One form for every spelling of a command (`{id}`, `command`, `command.run`): what
+                // is decided is what is sent.
+                let (method, params) = match crate::policy::normalize(app, &method, &params) {
+                    Ok(normalized) => normalized,
+                    // Dangerous: nothing is checked, so the call goes as the agent wrote it.
+                    Err(_) if backend.mode(app) == PermissionMode::Dangerous => (method, params),
+                    Err(e) => return Err(e),
+                };
+                let class = match AppCall::new(&method, &params).command() {
+                    Some((id, _)) => self.classification(backend, app, id),
+                    // A method no rule knows may be a command of the app (GridCraft takes any
+                    // command id as a method): then its list says what it is.
+                    None if craftcrew_craft::capabilities::classify(app, &method).basis == craftcrew_craft::capabilities::UNKNOWN => {
+                        self.classification(backend, app, &method)
+                    }
+                    None => None,
+                };
                 let read_only = self.allowed(backend, app, &method, &params, class.as_ref())?;
                 let reply = backend.call(app, &method, params, read_only)?;
                 Ok(json_text(&reply))
@@ -452,6 +472,9 @@ impl Hub {
                 let (method, params, class) = if COMMAND_TOOLS.contains(&tool.as_str()) {
                     let id =
                         ["id", "command", "command_id"].iter().find_map(|k| arguments.get(*k).and_then(Value::as_str)).unwrap_or_default().to_owned();
+                    if id.trim().is_empty() && backend.mode(app) != PermissionMode::Dangerous {
+                        return Err(format!("{app}__{tool} needs the command's id (see the tool's arguments); nothing was sent"));
+                    }
                     let params = json!({"command": id, "params": arguments.get("params").cloned().unwrap_or_else(|| json!({}))});
                     let class = self.classification(backend, app, &id);
                     ("engine.execute".to_owned(), params, class)
@@ -759,8 +782,11 @@ impl Hub {
         class: Option<&Classification>,
     ) -> Result<bool, String> {
         let mode = backend.mode(app);
+        // As the policy decides it: a command by its id, whichever spelling it came in.
+        let normalized = crate::policy::normalize(app, method, params).ok();
         let call = AppCall::new(method, params);
-        let (key, step_params) = call.command().unwrap_or((method, params));
+        let known = normalized.as_ref().map(|(m, p)| AppCall::new(m, p));
+        let (key, step_params) = known.as_ref().unwrap_or(&call).command().unwrap_or((method, params));
         // A batch's steps as the app's list classifies them (with the user's reviews).
         let list = if crate::policy::batch_steps(step_params).is_empty() { None } else { backend.commands(app, None).ok() };
         let steps = |id: &str| list.as_ref().and_then(|l| l.commands.iter().find(|c| c.id == id)).map(Classification::from);
@@ -1244,6 +1270,204 @@ mod tests {
 
     fn text_of(r: &ToolResult) -> String {
         r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect()
+    }
+
+    /// A backend with one running app: it records what reached the app and what the user was
+    /// asked (and says no), and offers official tools that run commands.
+    struct Recording {
+        mode: PermissionMode,
+        sent: Vec<(String, Value)>,
+        asked: Vec<String>,
+        official: Vec<(String, Value)>,
+    }
+
+    impl Recording {
+        fn new(mode: PermissionMode) -> Self {
+            Self { mode, sent: vec![], asked: vec![], official: vec![] }
+        }
+    }
+
+    impl HubBackend for Recording {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            self.mode
+        }
+        fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
+            Ok(AppStatus {
+                app,
+                state: AppState::RunningWithChannel,
+                installed: true,
+                path: Some("/Applications/X.app".into()),
+                version: Some("1.0.0".into()),
+                running: true,
+                pid: Some(1),
+                control_port: Some(7979),
+                channel: craftcrew_proto::ipc::ChannelState::Responds,
+                cli_version: Some("1.0.0".into()),
+                problem: None,
+                started_by_craftcrew: true,
+                source: craftcrew_proto::AppSource::Release,
+                commit: None,
+            })
+        }
+        fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Ok(())
+        }
+        fn call(&mut self, _: CraftApp, method: &str, params: Value, _: bool) -> Result<Value, String> {
+            self.sent.push((method.to_owned(), params));
+            Ok(json!({"ok": true}))
+        }
+        fn commands(&mut self, app: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            let mut waiting = command("layer.purgeAll", "Purge All", "risky");
+            waiting.risk = Some(craftcrew_proto::Risk::Unreviewed);
+            waiting.note = Some("new in 1.0.0 and not reviewed yet".into());
+            let commands =
+                vec![command("file.new", "New", "modify"), command("layers.list", "Layers", "read"), command("sheet.wipe", "Wipe", "risky"), waiting];
+            Ok(AppCommands { app, version: "1.0.0".into(), fetched_at: 0, total: commands.len(), commands })
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no window".into())
+        }
+        fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            self.asked.push(ask.action.clone());
+            Ok((self.asked.len() as i64, ApprovalDecision::Denied))
+        }
+        fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no restarts here".into())
+        }
+        fn event(&mut self, _: AgentEvent) {}
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            let tool = |name: &str| json!({"name": name, "description": "", "inputSchema": {"type": "object"}});
+            Official::Tools(["execute", "execute_command", "ui_menu_invoke", "control_call", "batch"].into_iter().map(tool).collect())
+        }
+        fn official_call(&mut self, _: CraftApp, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+            self.official.push((tool.to_owned(), arguments.clone()));
+            Ok(ToolResult::text("done"))
+        }
+        fn headless_app(&self, _: CraftApp) -> bool {
+            false
+        }
+        fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+            Err("no narrator".into())
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Ok(vec![])
+        }
+    }
+
+    /// Every spelling of a command through `app_call` is decided as `app_execute` decides it, and
+    /// what reaches the app is the one form.
+    #[test]
+    fn an_alias_of_a_command_gets_the_commands_decision() {
+        let hub = Hub::new(task(&[CraftApp::GridCraft], Path::new("/w/tasks/t")));
+        let spellings = |id: &str| {
+            vec![
+                ("app_execute", json!({"app": "gridcraft", "command": id, "params": {"n": 1}})),
+                ("app_call", json!({"app": "gridcraft", "method": "engine.execute", "params": {"command": id, "params": {"n": 1}}})),
+                ("app_call", json!({"app": "gridcraft", "method": "engine.execute", "params": {"id": id, "params": {"n": 1}}})),
+                ("app_call", json!({"app": "gridcraft", "method": "command", "params": {"id": id, "params": {"n": 1}}})),
+                ("app_call", json!({"app": "gridcraft", "method": "command.run", "params": {"id": id, "params": {"n": 1}}})),
+            ]
+        };
+        // (command, the mode, asked of the user, sent to the app)
+        let cases = [
+            // By its documented name, by its name alone, waiting for review, risky in the app's list only.
+            ("app.quit", PermissionMode::Standard, true, false),
+            ("file.close", PermissionMode::Standard, true, false),
+            ("layer.purgeAll", PermissionMode::Standard, true, false),
+            ("sheet.wipe", PermissionMode::Standard, true, false),
+            ("app.quit", PermissionMode::Auto, false, false),
+            ("layer.purgeAll", PermissionMode::Auto, false, false),
+            ("file.new", PermissionMode::Read, false, false),
+            ("layers.list", PermissionMode::Read, false, true),
+            ("file.new", PermissionMode::Standard, false, true),
+            ("file.new", PermissionMode::Auto, false, true),
+            ("app.quit", PermissionMode::Dangerous, false, true),
+        ];
+        for (id, mode, asked, sent) in cases {
+            for (tool, args) in spellings(id) {
+                let mut backend = Recording::new(mode);
+                let r = hub.call(&mut backend, tool, &args);
+                assert_eq!(!r.is_error, sent, "{id} in {mode} as {args}: {}", text_of(&r));
+                assert_eq!(backend.asked, if asked { vec![id.to_owned()] } else { vec![] }, "{id} in {mode} as {args}");
+                let expected = if sent { vec![("engine.execute".to_owned(), json!({"command": id, "params": {"n": 1}}))] } else { vec![] };
+                assert_eq!(backend.sent, expected, "{id} in {mode} as {args}");
+            }
+        }
+        // A menu choice stays a menu choice, by `command` or by `id`.
+        for params in [json!({"command": "app.quit"}), json!({"id": "app.quit"})] {
+            let mut backend = Recording::new(PermissionMode::Standard);
+            let r = hub.call(&mut backend, "app_call", &json!({"app": "gridcraft", "method": "ui.menu.invoke", "params": params}));
+            assert!(r.is_error && backend.asked == ["app.quit"] && backend.sent.is_empty(), "{params}: {}", text_of(&r));
+            let mut backend = Recording::new(PermissionMode::Dangerous);
+            hub.call(&mut backend, "app_call", &json!({"app": "gridcraft", "method": "ui.menu.invoke", "params": params}));
+            assert_eq!(backend.sent, [("ui.menu.invoke".to_owned(), json!({"command": "app.quit"}))]);
+        }
+        // GridCraft takes a command id as a method: decided as the app's list classifies it.
+        let mut backend = Recording::new(PermissionMode::Standard);
+        let r = hub.call(&mut backend, "app_call", &json!({"app": "gridcraft", "method": "sheet.wipe"}));
+        assert!(r.is_error && backend.asked == ["sheet.wipe"] && backend.sent.is_empty(), "{}", text_of(&r));
+        // A batch inside a batch is decided by its strictest step.
+        let nested = json!({"app": "gridcraft", "method": "command.batch",
+            "params": {"steps": [{"id": "file.new"}, {"id": "command.batch", "params": {"commands": [{"command": "layer.purgeAll"}]}}]}});
+        let mut backend = Recording::new(PermissionMode::Standard);
+        let r = hub.call(&mut backend, "app_call", &nested);
+        assert!(r.is_error && backend.asked == ["command.batch"] && backend.sent.is_empty(), "{}", text_of(&r));
+    }
+
+    #[test]
+    fn a_command_call_without_a_command_is_refused() {
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], Path::new("/w/tasks/t")));
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Auto] {
+            for (method, params) in [("engine.execute", json!({})), ("command", json!({"params": {}})), ("command.run", json!({"name": "x"}))] {
+                let mut backend = Recording::new(mode);
+                let r = hub.call(&mut backend, "app_call", &json!({"app": "vectorcraft", "method": method, "params": params}));
+                assert!(r.is_error && text_of(&r).contains("needs the command's id in `command`"), "{method} in {mode}: {}", text_of(&r));
+                assert!(backend.sent.is_empty() && backend.asked.is_empty());
+            }
+            let mut backend = Recording::new(mode);
+            let two = json!({"app": "vectorcraft", "method": "engine.execute", "params": {"command": "layers.list", "id": "app.quit"}});
+            assert!(text_of(&hub.call(&mut backend, "app_call", &two)).contains("names two commands"));
+            assert!(backend.sent.is_empty());
+        }
+        // Dangerous checks nothing: the call goes as the agent wrote it.
+        let mut backend = Recording::new(PermissionMode::Dangerous);
+        hub.call(&mut backend, "app_call", &json!({"app": "vectorcraft", "method": "engine.execute", "params": {"x": 1}}));
+        assert_eq!(backend.sent, [("engine.execute".to_owned(), json!({"x": 1}))]);
+    }
+
+    /// The official tools that run a command, a batch or a channel method are decided as what
+    /// they run, under every name the CLIs give them.
+    #[test]
+    fn official_tools_that_run_commands_are_decided_as_the_command() {
+        let hub = Hub::new(task(&[CraftApp::SoundCraft], Path::new("/w/tasks/t")));
+        let risky = [
+            ("soundcraft__execute", json!({"command": "app.quit"})),
+            ("soundcraft__execute_command", json!({"id": "app.quit", "params": {}})),
+            ("soundcraft__ui_menu_invoke", json!({"id": "app.quit"})),
+            ("soundcraft__control_call", json!({"method": "app.quit"})),
+            ("soundcraft__control_call", json!({"method": "command", "params": {"id": "app.quit"}})),
+            ("soundcraft__batch", json!({"calls": [{"command": "mix.solo"}, {"command": "app.quit"}]})),
+            ("soundcraft__batch", json!({"commands": [{"command": "batch", "params": {"calls": [{"command": "app.quit"}]}}]})),
+        ];
+        for (tool, args) in &risky {
+            let mut backend = Recording::new(PermissionMode::Standard);
+            let r = hub.call(&mut backend, tool, args);
+            assert!(r.is_error && backend.asked.len() == 1 && backend.official.is_empty(), "{tool} {args}: {}", text_of(&r));
+            let mut backend = Recording::new(PermissionMode::Auto);
+            assert!(hub.call(&mut backend, tool, args).is_error && backend.asked.is_empty() && backend.official.is_empty(), "{tool} {args} in auto");
+            // Dangerous: the tool runs with the arguments as they came.
+            let mut backend = Recording::new(PermissionMode::Dangerous);
+            assert!(!hub.call(&mut backend, tool, args).is_error, "{tool} {args} in dangerous");
+            assert_eq!(backend.official, [(tool.trim_start_matches("soundcraft__").to_owned(), args.clone())]);
+        }
+        let mut backend = Recording::new(PermissionMode::Standard);
+        assert!(!hub.call(&mut backend, "soundcraft__execute", &json!({"command": "mix.solo", "params": {"track": 1}})).is_error);
+        assert_eq!(backend.official.len(), 1);
+        let r = hub.call(&mut backend, "soundcraft__execute", &json!({"params": {}}));
+        assert!(r.is_error && text_of(&r).contains("needs the command's id"), "{}", text_of(&r));
+        let r = hub.call(&mut backend, "soundcraft__batch", &json!({"calls": [{"params": {}}]}));
+        assert!(r.is_error && text_of(&r).contains("names no command"), "{}", text_of(&r));
+        assert_eq!(backend.official.len(), 1);
     }
 
     #[test]

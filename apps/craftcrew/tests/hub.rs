@@ -202,6 +202,57 @@ fn every_call_goes_through_the_policy() {
     c.close();
 }
 
+/// A command in another spelling (`{id}`, the method `command`) is decided as the command it
+/// is, and the app receives the one form.
+#[test]
+fn an_alias_of_a_command_goes_through_the_policy_and_is_sent_in_one_form() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    s.ok(&["daemon", "--stop"]); // the next start gets FAKE_CRAFT_LOG
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+
+    // Quitting needs the user's approval however it is spelled; nobody answers.
+    for (method, params) in [("engine.execute", json!({"id": "app.quit"})), ("command", json!({"id": "app.quit"}))] {
+        let quit = c.call_tool("app_call", json!({"app": "vectorcraft", "method": method, "params": params})).unwrap();
+        assert!(quit.is_error && text(&quit).contains("needs the user's approval") && text(&quit).contains("NOT done"), "{method}: {}", text(&quit));
+    }
+    assert_eq!(json_of(&c.call_tool("apps_list", json!({})).unwrap())["apps"][0]["running"], true, "not quit");
+    // An edit goes through, in every spelling.
+    for (method, params) in [
+        ("engine.execute", json!({"id": "file.new", "params": {"name": "a"}})),
+        ("command", json!({"id": "file.new", "params": {"name": "b"}})),
+        ("command.run", json!({"id": "file.new", "params": {"name": "c"}})),
+    ] {
+        let r = c.call_tool("app_call", json!({"app": "vectorcraft", "method": method, "params": params})).unwrap();
+        assert!(!r.is_error, "{method}: {}", text(&r));
+    }
+    let r = c.call_tool("app_ui", json!({"app": "vectorcraft", "action": "menu", "command": "file.new"})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    // A command call that names no command reaches nothing.
+    let none = c.call_tool("app_call", json!({"app": "vectorcraft", "method": "engine.execute", "params": {"params": {}}})).unwrap();
+    assert!(none.is_error && text(&none).contains("needs the command's id in `command`"), "{}", text(&none));
+    c.close();
+
+    let requests: Vec<Value> = s.app_requests().into_iter().map(|r| r["request"].clone()).collect();
+    let commands: Vec<&Value> = requests.iter().filter(|r| r["method"] == "engine.execute").map(|r| &r["params"]).collect();
+    assert_eq!(
+        commands,
+        [
+            &json!({"command": "file.new", "params": {"name": "a"}}),
+            &json!({"command": "file.new", "params": {"name": "b"}}),
+            &json!({"command": "file.new", "params": {"name": "c"}})
+        ]
+    );
+    assert!(!requests.iter().any(|r| matches!(r["method"].as_str(), Some("command" | "command.run" | "app.quit"))), "{requests:?}");
+    let menu: Vec<&Value> = requests.iter().filter(|r| r["method"] == "ui.menu.invoke").map(|r| &r["params"]).collect();
+    assert_eq!(menu, [&json!({"command": "file.new", "id": "file.new"})]);
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["app.quit", "app.quit"]);
+}
+
 #[test]
 fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let (s, apps, _) = sandbox_with_apps();

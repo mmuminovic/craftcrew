@@ -342,6 +342,16 @@ pub fn wire<'a>(dialect: Dialect, method: &'a str, params: &Value) -> (&'a str, 
             ("command.run", Some(run))
         }
         (Dialect::CommandRun, "engine.commands") => ("command.list", None),
+        // A menu choice is `{command}` here; PhotoCraft, TextureCraft and MaterialCraft document
+        // `{id}`, the others take either: the request carries both.
+        (_, "ui.menu.invoke") => match (params.get("command"), params.get("id")) {
+            (Some(command @ Value::String(_)), None) => {
+                let mut both = params.clone();
+                both["id"] = command.clone();
+                (method, Some(both))
+            }
+            _ => (method, None),
+        },
         _ => (method, None),
     }
 }

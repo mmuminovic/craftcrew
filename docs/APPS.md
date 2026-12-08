@@ -482,7 +482,7 @@ This is done by `crates/core/src/policy.rs`; the mode table is in `docs/ARCHITEC
   - VectorCraft: `file.revert {confirmed:true}`;
   - PhotoCraft: `edit.keyboardShortcuts {reset:true}`, `layer.layerStyle.contours.load {mode:"replace"}` (without `mode`, or with `"append"`, it adds contours and keeps the saved ones);
   - LightCraft: `library.import {mode:"move"}`, `library.xmpPreferences {autoWrite}`;
-  - FilmCraft: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate {force:true}`, `file.import {replace:true}`, `media.makeOffline {deleteFiles:true}`, `file.projectManager {overwrite:true}`, `file.exportFrame {path}`;
+  - FilmCraft: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate {force:true}`, `file.import {replace:true}`, `media.makeOffline {deleteFiles:true}`, `file.projectManager {overwrite:true}`, `file.exportFrame {path}`, `graphics.template.thumbnail {path}`, `lumetri.presetThumbnails {path}`, `tts.preview {path}`, `clip.extractAudio {dir}`;
   - FigCraft: `file.save`, `file.export`, `file.exportSvg`, `file.exportFramesPdf`, `variable.export`, `codeConnect.export`, `component.playground` with `path`, `file.exportLayers {dir}` (without them they return the data), `file.close {force:true}`.
 
   PhotoCraft and LightCraft `ui.screenshot` (and LightCraft `ui.render`) without `path` stay read.
@@ -495,7 +495,8 @@ This is done by `crates/core/src/policy.rs`; the mode table is in `docs/ARCHITEC
   - a folder outside `~/CraftCrew` is risky only with `conflict:"overwrite"` or `overwrite:true`;
   - in `~/CraftCrew`, or a new file anywhere: edit;
   - without a path, with a relative path or with a reference like `$1.path` it can't be checked, so the command stays risky as classified (e.g. `file.save` in place).
-- **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`): each step is decided separately, and the strictest decision wins. VectorCraft batch steps go straight to the engine and close without asking.
+- **One form for a command** (`craftcrew_core::policy::normalize`): the apps take a command as `engine.execute {command}`, with `id` (or `command_id`) for `command`, as the method `command`, and TextureCraft and MaterialCraft as `command.run {id}`. Before anything is decided or sent the hub turns each into `engine.execute {command, params}` (`ui.menu.invoke {command, …}` stays a menu choice; on the wire it also carries `id`, which PhotoCraft, TextureCraft and MaterialCraft document). A command call that names no command, or two different ones, is refused in every mode but Dangerous, where the call goes as the agent wrote it. A method no rule knows that is a command of the app's list (GridCraft takes any command id as a method) is classified as that command.
+- **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`, `calls:[…]`; a step may also be a request `{method, params}` or a bare id): each step is decided separately, a batch inside a batch too (eight deep), and the strictest decision wins. A batch (`command.batch`, `engine.batch`, the official `batch` tools) with a step that names no command is refused. VectorCraft batch steps go straight to the engine and close without asking.
 - **Click by coordinates** (`ui.click {x, y}`) can't be checked by the policy: it is an edit.
 
 ## How CraftCrew forwards the official MCP
@@ -509,7 +510,7 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
   - a risky word in the name (quit, close, delete, save, export, plugin, script, install, print…) makes it risky; for save/export the policy also checks the path;
   - `readOnlyHint` or a tool from the read list (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) makes it read;
   - everything else is an edit. The CLIs mark almost everything as `destructive` (including `ui_click`), so `destructiveHint` alone does not mean risky;
-  - `command_run`/`run_command`/`invoke_menu` are decided as the command they run, `command_batch` step by step, `ui_control` as a channel method.
+  - `command_run`/`run_command`/`invoke_menu`/`ui_menu_invoke`/`execute`/`execute_command` are decided as the command they run (refused without its id), `command_batch`/`batch` step by step, `ui_control`/`control_call` as a channel method.
 - **An app used only headless** (`CraftApp::works_headless()`): its official tools come from the task's own headless session (`<app>-cli mcp` with automation roots on the task folder, one process per task, ended with the task), never from a server shared through its window, and `app_execute` / `app_inspect` go to the session's tools too (`crates/daemon/src/hub.rs::headless_call`). See `docs/ARCHITECTURE.md` › Apps used only headless.
 - **Verified 2026-10-12:** the real `vectorcraft-cli` 0.9.0 provides 32 tools (same as the table above), all are in the hub's `tools/list`, and `doc_inspect` reaches the app.
 
@@ -1989,6 +1990,7 @@ Installed now: 0.16.0 (`/Applications/EffectCraft.app`). Releases in between: 0.
 **Writing over an existing file**
 - `file.save`, `file.saveAs` and `file.saveCopy` write without a check and have no `overwrite` (`effectcraft/crates/engine/src/commands/file.rs:104-122`; `effectcraft/crates/engine/src/commands/file_more.rs:79-82`). The write is atomic: a temporary file, then a rename (`effectcraft/docs/preferences.md:211-212`).
 - Render outputs aren't checked either; `skipExisting` only skips existing frames of a sequence (`effectcraft/crates/engine/src/commands/render_queue.rs:1002`; `effectcraft/crates/export/src/lib.rs:267`).
+- `renderQueue.setOutput {item?|index?, module?, path}` names the file a later `renderQueue.render` writes (0.25.1 `engine.commands`); the policy checks its `path` like a save. `renderQueue.add`, `render.addOutputModule` and `render.preRender` name it in `output`, which is always checked.
 - `file.incrementAndSave` finds a free name by itself (`effectcraft/crates/engine/src/commands/file.rs:124-128`).
 - `templates.saveAs` has `overwrite`, default `true` (`effectcraft/crates/engine/src/templates.rs:820-822`, `:930`).
 
@@ -2242,6 +2244,8 @@ Installed now: 0.12.0 (`/Applications/FilmCraft.app`; `filmcraft --version` prin
   - an extension that doesn't match the format gets a new one (`out.mp4` in APV becomes `out.mp4.mov`, `filmcraft/crates/engine/src/export_tools.rs:360-374`);
   - a path to a folder gives `<folder>/<sequence name>.<ext>` (`filmcraft/crates/engine/src/export_tools.rs:396`).
 - `file.exportFrame` without `path` picks a free name `<name>.StillNNN.<ext>`, and with `path` it overwrites (`filmcraft/crates/engine/src/keyboard.rs:620-631`).
+- `export.queue.add {…, path}` and `export.quick {preset?, path?}` write media as `file.exportMedia` does, with no check whether the file exists (0.20.1 `engine.commands`: `export.queue.add {…settings params, "path": str|dir?, "start"?, "wait"?}`, `export.quick {"preset"?, "path"?, "wait"?}`; `filmcraft/crates/engine/src/export_tools.rs:1080-1097`). The policy treats both as writing over a file and checks `path`; without one (where `export.quick` then writes is not documented) the call stays risky.
+- Writing only with a path (0.20.1 `engine.commands`): `graphics.template.thumbnail {path?}` and `lumetri.presetThumbnails {path?}` write a PNG there (else they return it), `tts.preview {path?}` writes the audio there, `clip.extractAudio {dir?}` writes the extracted audio files into `dir`.
 - The only `overwrite` parameters:
   - `file.projectManager`, default `false`; otherwise the error "already exists" (`filmcraft/crates/engine/src/project_manager.rs:197-198`);
   - `export.presets.save`, default `true` (`filmcraft/crates/engine/src/export_tools.rs:1070`).
