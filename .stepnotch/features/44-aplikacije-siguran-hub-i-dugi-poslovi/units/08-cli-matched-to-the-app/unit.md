@@ -4,7 +4,7 @@ id: 5344b510-b394-4502-84a6-c5dc751b83b9
 slug: cli-matched-to-the-app
 title: '`<app>-cli` usklađen s verzijom aplikacije'
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 227b23b7cbe421f2450e03f67552a6294b661d6c
 git_base: 227b23b7cbe421f2450e03f67552a6294b661d6c
