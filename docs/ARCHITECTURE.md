@@ -785,7 +785,12 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `SessionSummary.progress` (while the last message is open; so `Push::Session`, sent whenever a
   task of the session changes state, carries the count: 1/3, 2/3, 3/3). The seconds are as of
   when it was built: `sessions.answer` gives them now, and tool calls come live as the task's
-  events. `MessageProgress::lines` words it for the window and the terminal (`craftcrew session
+  events. It is true at every moment between two moves, which a reader may hit: a step that has
+  ended and whose successor is not made yet leaves that one a part with no task and nothing it
+  waits for ("about to start"), and of two such steps of one app only the first is (the second
+  waits for the app, `by` nobody yet); a task is in the runner's list from the moment it is
+  `running` (the scheduler holds the list over the claim), so a running part always has its
+  `idle_s`. `MessageProgress::lines` words it for the window and the terminal (`craftcrew session
   list` prints the lines under a session that works).
   A sign of life is any event of the task (`app_calls::record_event` → `Runner::sign` →
   `watch::Watch`): the agent's own and the hub's for it, so a job the hub follows, which reports

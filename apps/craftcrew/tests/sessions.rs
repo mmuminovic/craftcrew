@@ -732,13 +732,18 @@ fn answer_when(c: &Client, session: &str, what: &str, ready: impl Fn(&MessageAns
 fn a_part_whose_agent_goes_silent_is_marked_as_stalled_with_its_last_tool_call() {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
-    // The run says three lines (the third: a call of `app_execute`), is silent for 3 s, goes on.
+    // The run says three lines (the third: a call of `app_execute`) and is silent until the test
+    // lets it go on (`go`), then a moment more (`FAKE_IDLE_MS`): nothing here is read against
+    // a clock.
+    const TOOL: &str = "mcp__craftcrew__app_execute";
+    let go = s.tmp.path().join("go");
     let c = daemon(
         &s,
         &[
             ("FAKE_FIXTURE_CLAUDE", agent_fixture(AgentKind::Claude, "mcp-tools").display().to_string()),
             ("FAKE_WAIT_AFTER_CLAUDE", "3".into()),
-            ("FAKE_IDLE_MS_CLAUDE", "3000".into()),
+            ("FAKE_WAIT_FILE_CLAUDE", go.display().to_string()),
+            ("FAKE_IDLE_MS_CLAUDE", "100".into()),
             ("CRAFTCREW_STALL_MS", "700".into()),
         ],
     );
@@ -747,7 +752,10 @@ fn a_part_whose_agent_goes_silent_is_marked_as_stalled_with_its_last_tool_call()
     let sent = send(&c, json!({"prompt": "A new document", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
     let sid = sent.session.id.clone();
 
-    let stalled = answer_when(&c, &sid, "marked as stalled", |a| a.progress.as_ref().is_some_and(MessageProgress::stalled));
+    // Stalled after its tool call. (On a slow machine the agent may take longer than the limit to
+    // say its first line, and is marked before it: that mark goes with the line, and is not this.)
+    let after_the_call = |p: &MessageProgress| p.parts.first().is_some_and(|part| part.stalled && part.tool.as_deref() == Some(TOOL));
+    let stalled = answer_when(&c, &sid, "marked as stalled after its tool call", |a| a.progress.as_ref().is_some_and(after_the_call));
     let progress = stalled.progress.unwrap();
     assert!(stalled.open && (progress.done, progress.total) == (0, 1), "{progress:?}");
     let [part] = progress.parts.as_slice() else { panic!("{progress:?}") };
@@ -755,45 +763,42 @@ fn a_part_whose_agent_goes_silent_is_marked_as_stalled_with_its_last_tool_call()
         (part.task.as_deref(), part.name.as_str(), part.app, part.state),
         (Some(sent.task.id.as_str()), "message", Some(CraftApp::VectorCraft), TaskState::Running)
     );
-    assert_eq!((part.tool.as_deref(), part.in_call, part.stalled), (Some("mcp__craftcrew__app_execute"), true, true), "{part:?}");
+    assert_eq!((part.tool.as_deref(), part.in_call, part.stalled), (Some(TOOL), true, true), "{part:?}");
     assert!(part.idle_s.is_some() && part.waits.is_none(), "{part:?}");
     assert!(
         part.line().starts_with("message (VectorCraft): stalled — no sign for ")
             && part.line().ends_with(", last tool call mcp__craftcrew__app_execute")
     );
-    // The session's summary says the same, asked for and pushed.
+    // The session's summary says the same, asked for and pushed: the agent is silent until the
+    // test lets it go on, so the mark stays for as long as these take.
     let info: SessionInfo = c.call("sessions.get", &json!({"id": sid})).unwrap();
     let in_summary = info.summary.progress.unwrap();
-    assert!(in_summary.stalled() && in_summary.parts[0].tool == part.tool, "{in_summary:?}");
-    let pushed = |stalled: bool| {
+    assert!(after_the_call(&in_summary), "{in_summary:?}");
+    let pushed = |what: &str, is: &dyn Fn(&MessageProgress) -> bool| {
         let started = Instant::now();
         loop {
-            match pushes.recv_timeout(Duration::from_secs(10)) {
-                Ok(Push::Session(summary)) if summary.id == sid && summary.progress.as_ref().is_some_and(|p| p.stalled() == stalled) => {
-                    return summary;
-                }
-                Ok(_) => assert!(started.elapsed() < Duration::from_secs(20), "no push of the session with stalled = {stalled}"),
-                Err(e) => panic!("no push of the session with stalled = {stalled}: {e}"),
+            match pushes.recv_timeout(Duration::from_secs(20)) {
+                Ok(Push::Session(summary)) if summary.id == sid && summary.progress.as_ref().is_some_and(is) => return,
+                Ok(_) => assert!(started.elapsed() < Duration::from_secs(30), "no push of the session {what}"),
+                Err(e) => panic!("no push of the session {what}: {e}"),
             }
         }
     };
-    let summary = pushed(true);
-    assert_eq!(summary.progress.unwrap().parts[0].tool.as_deref(), Some("mcp__craftcrew__app_execute"));
+    pushed("stalled after its tool call", &after_the_call);
     // It was only slow: its next line takes the mark off, and it ends as any other.
-    pushed(false);
+    std::fs::write(&go, "").unwrap();
+    pushed("with the mark off", &|p| !p.stalled());
     done(&c, &sent.task.id);
     let ended = answer_when(&c, &sid, "answered", |a| !a.open);
     assert_eq!(ended.progress, Some(MessageProgress { done: 1, total: 1, parts: Vec::new() }));
     let info: SessionInfo = c.call("sessions.get", &json!({"id": sid})).unwrap();
     assert_eq!(info.summary.progress, None, "a message that has answered has no progress to tell");
-    // The task was told, once, in its own events.
+    // The task was told in its own events. (That a silence is told once is `watch.rs`'s test: here
+    // a slow machine may put a second silence between two lines.)
     let events: Vec<Value> = c.call("tasks.events", &json!({"id": sent.task.id})).unwrap();
     let told: Vec<&str> = events.iter().filter(|e| e["event"]["type"] == "progress").filter_map(|e| e["event"]["text"].as_str()).collect();
-    let [told] = told.as_slice() else { panic!("{told:?}") };
-    assert!(
-        told.starts_with("Stalled: no sign of life from the agent for ") && told.contains("Its last tool call: mcp__craftcrew__app_execute."),
-        "{told}"
-    );
+    assert!(told.iter().all(|t| t.starts_with("Stalled: no sign of life from the agent for ")), "{told:?}");
+    assert!(told.iter().any(|t| t.contains(&format!("Its last tool call: {TOOL}."))), "{told:?}");
 }
 
 /// `sessions.max_minutes`: a part whose run takes longer is stopped — failed, not cancelled, with
@@ -808,14 +813,16 @@ fn a_part_that_runs_too_long_is_stopped_as_timed_out_and_can_go_on() {
             ("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string()),
             ("FAKE_WAIT_AFTER_CLAUDE", "1".into()),
             ("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go").display().to_string()),
-            ("CRAFTCREW_MAX_RUN_MS", "900".into()),
+            // Long enough for the agent to start and say which session it is, also on a busy
+            // machine, and for its second run (which is let through) to end.
+            ("CRAFTCREW_MAX_RUN_MS", "3000".into()),
         ],
     );
     let sent = send(&c, json!({"prompt": "Draw for hours", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
     let t = ended(&c, &sent.task.id);
     assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::TimedOut)));
     let error = t.error.unwrap();
-    assert!(error.starts_with("The run took longer than 0 s (`sessions.max_minutes`) and was stopped."), "{error}");
+    assert!(error.starts_with("The run took longer than 3 s (`sessions.max_minutes`) and was stopped."), "{error}");
     assert!(error.contains(&format!("`craftcrew resume {}`", sent.task.id)), "{error}");
     assert_eq!(t.session_id.as_deref(), Some(CLAUDE_SESSION), "the conversation it had is kept");
     let answer = answer_when(&c, &sent.session.id, "answered", |a| !a.open);

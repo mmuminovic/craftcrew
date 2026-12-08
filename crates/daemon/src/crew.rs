@@ -594,6 +594,8 @@ pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgr
     let steps = plan.zip(brief).and_then(|(c, brief)| parse_plan(c.final_text.as_deref().unwrap_or_default(), &brief.apps).ok()).unwrap_or_default();
     let mut progress = MessageProgress { done: 0, total: u32::try_from(steps.len()).unwrap_or(u32::MAX), parts: Vec::new() };
     progress.parts.extend(coordinators.iter().filter(|c| busy(c.state)).map(|c| part(c, "plan".to_owned())));
+    // The apps of the steps that are made next: one step of an app at a time, in the plan's order.
+    let mut next_in: Vec<CraftApp> = Vec::new();
     for step in &steps {
         let name = format!("step {}", step.id);
         match step_task(tasks, &step.id) {
@@ -603,12 +605,19 @@ pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgr
             None => {
                 let unmet: Vec<String> =
                     step.needs.iter().filter(|n| !step_task(tasks, n).is_some_and(|t| t.state == TaskState::Done)).cloned().collect();
-                // One step of an app at a time (`advance_batch`).
+                // One step of an app at a time (`advance_batch`): the app has a step at work, or
+                // a step before this one in the plan is made first (between two moves of the
+                // crew neither has a task yet, and only the first is about to start).
                 let in_app = || tasks.iter().find(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state));
-                let waits = if unmet.is_empty() {
-                    in_app().map(|t| Waits::App { app: step.app, by: Some(t.id.clone()) })
-                } else {
+                let waits = if !unmet.is_empty() {
                     Some(Waits::Steps { ids: unmet })
+                } else if let Some(t) = in_app() {
+                    Some(Waits::App { app: step.app, by: Some(t.id.clone()) })
+                } else if next_in.contains(&step.app) {
+                    Some(Waits::App { app: step.app, by: None })
+                } else {
+                    next_in.push(step.app);
+                    None
                 };
                 progress.parts.push(PartProgress {
                     task: None,
@@ -831,6 +840,138 @@ mod tests {
     use super::*;
 
     const BOTH: &[CraftApp] = &[CraftApp::VectorCraft, CraftApp::PhotoCraft];
+
+    /// A task of a crew's message, made at `at`.
+    fn part(id: &str, role: &str, step: Option<&str>, app: Option<CraftApp>, state: TaskState, at: i64) -> Task {
+        Task {
+            id: id.into(),
+            batch_id: Some("c1".into()),
+            kind: TaskKind::Agent,
+            mode: None,
+            apps: app.into_iter().collect(),
+            agent: Some(AgentKind::Claude),
+            permission: PermissionMode::Standard,
+            permission_source: None,
+            prompt: String::new(),
+            state,
+            session_id: None,
+            workdir: None,
+            parent_task_id: None,
+            created_at: at,
+            started_at: None,
+            finished_at: None,
+            final_text: None,
+            error: None,
+            usage: None,
+            model: None,
+            effort: None,
+            max_turns: None,
+            headless: false,
+            folders: Vec::new(),
+            crew_session: Some("s1".into()),
+            fresh_reason: None,
+            crew_role: Some(role.into()),
+            crew_step: step.map(str::to_owned),
+            crew_json: None,
+            lane: None,
+            intent: None,
+            phase: None,
+            template: None,
+            end_reason: None,
+            auto_continued: 0,
+        }
+    }
+
+    /// The progress of a crew's message at every point between its moves: also where a step has
+    /// ended and the next one's task is not made yet, or is made and not started.
+    #[test]
+    fn the_progress_of_a_crew_between_its_moves() {
+        use CraftApp::{PhotoCraft, VectorCraft};
+        let plan = r#"```json
+{"steps": [
+  {"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo.", "needs": []},
+  {"id": "icon", "app": "vectorcraft", "prompt": "Draw the icon.", "needs": []},
+  {"id": "poster", "app": "photocraft", "prompt": "Place both.", "needs": ["logo", "icon"]}
+]}
+```"#;
+        let coordinator = |state: TaskState| {
+            let mut c = part("c1", COORDINATOR, None, None, state, 1);
+            c.crew_json = serde_json::to_string(&Brief { apps: BOTH.to_vec(), permission: None, model: None, effort: None }).ok();
+            c.final_text = (state == TaskState::Done).then(|| plan.to_owned());
+            c
+        };
+        let as_part = |t: &Task, name: String| PartProgress {
+            task: Some(t.id.clone()),
+            name,
+            app: t.apps.first().copied(),
+            agent: t.agent,
+            state: t.state,
+            tool: None,
+            in_call: false,
+            idle_s: None,
+            stalled: false,
+            waits: None,
+        };
+        // (name, has a task, its state, what it waits for) of each part that has not ended.
+        let told = |tasks: &[Task]| {
+            let p = progress(tasks, &as_part);
+            let parts: Vec<(String, bool, TaskState, Option<Waits>)> =
+                p.parts.into_iter().map(|p| (p.name, p.task.is_some(), p.state, p.waits)).collect();
+            (p.done, p.total, parts)
+        };
+        let steps = |ids: Vec<&str>| Some(Waits::Steps { ids: ids.into_iter().map(str::to_owned).collect() });
+        let in_vector = |by: Option<&str>| Some(Waits::App { app: VectorCraft, by: by.map(str::to_owned) });
+        let (queued, running, done) = (TaskState::Queued, TaskState::Running, TaskState::Done);
+        let step = |id: &str, app: CraftApp, state: TaskState, at: i64| part(id, STEP, Some(id), Some(app), state, at);
+
+        // The plan is being made: no steps to count.
+        assert_eq!(told(&[coordinator(running)]), (0, 0, vec![("plan".to_owned(), true, running, None)]));
+        // The plan is done and no step is made yet: the first of an app is about to start, the
+        // second of that app waits for it — never both "about to start".
+        assert_eq!(
+            told(&[coordinator(done)]),
+            (
+                0,
+                3,
+                vec![
+                    ("step logo".to_owned(), false, queued, None),
+                    ("step icon".to_owned(), false, queued, in_vector(None)),
+                    ("step poster".to_owned(), false, queued, steps(vec!["logo", "icon"])),
+                ]
+            )
+        );
+        // The first step is made and waits in the queue, then runs: the app is its.
+        for state in [queued, running] {
+            assert_eq!(
+                told(&[coordinator(done), step("logo", VectorCraft, state, 2)]),
+                (
+                    0,
+                    3,
+                    vec![
+                        ("step logo".to_owned(), true, state, None),
+                        ("step icon".to_owned(), false, queued, in_vector(Some("logo"))),
+                        ("step poster".to_owned(), false, queued, steps(vec!["logo", "icon"])),
+                    ]
+                )
+            );
+        }
+        // It has ended and the next one is not made yet: counted, and the next is about to start.
+        assert_eq!(
+            told(&[coordinator(done), step("logo", VectorCraft, done, 2)]),
+            (1, 3, vec![("step icon".to_owned(), false, queued, None), ("step poster".to_owned(), false, queued, steps(vec!["icon"]))])
+        );
+        assert_eq!(
+            told(&[coordinator(done), step("logo", VectorCraft, done, 2), step("icon", VectorCraft, running, 3)]),
+            (1, 3, vec![("step icon".to_owned(), true, running, None), ("step poster".to_owned(), false, queued, steps(vec!["icon"]))])
+        );
+        // Every step is done: the answer is not made yet, then it is written.
+        let all =
+            vec![coordinator(done), step("logo", VectorCraft, done, 2), step("icon", VectorCraft, done, 3), step("poster", PhotoCraft, done, 4)];
+        assert_eq!(told(&all), (3, 3, Vec::new()));
+        let mut merging = all;
+        merging.push(part("m1", MERGE, None, None, running, 5));
+        assert_eq!(told(&merging), (3, 3, vec![("answer".to_owned(), true, running, None)]));
+    }
 
     #[test]
     fn a_plan_from_the_last_json_block() {

@@ -872,8 +872,11 @@ fn a_daemon_that_stops_under_a_plan_or_a_phase_goes_on_at_its_next_start() {
         claude("work-1", "Never said.", true),
         claude("work-1", &report("The brief is written.", &[]), true),
     ]);
-    hold(&s, 1);
-    hold(&s, 3);
+    // Every run is held: the two the daemon stops under, and the two that go on after its next
+    // start, until the test has read how that start left the work.
+    for run in 1..=4 {
+        hold(&s, run);
+    }
     let c = start(&s, 20, 1);
     let sent = send_plan_first(&c, "single");
     let sid = sent.session.id.clone();
@@ -885,6 +888,7 @@ fn a_daemon_that_stops_under_a_plan_or_a_phase_goes_on_at_its_next_start() {
     // Not failed, and not started over: the same task writes on.
     let p = project(&c, &sid);
     assert_eq!((p.state, p.error.as_deref(), p.plan_task.as_deref()), (ProjectState::Planning, None, Some(sent.task.id.as_str())));
+    release(&s, 2);
     let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
     assert_eq!(p.plan_task.as_deref(), Some(sent.task.id.as_str()));
     let t = task(&c, &sent.task.id);
@@ -901,6 +905,7 @@ fn a_daemon_that_stops_under_a_plan_or_a_phase_goes_on_at_its_next_start() {
     let p = project(&c, &sid);
     let ph = p.phases.first().unwrap();
     assert_eq!((p.state, ph.state, ph.iteration, ph.task.as_deref()), (ProjectState::Running, PhaseState::Running, 1, Some(work.as_str())));
+    release(&s, 4);
     let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
     let ph = p.phases.first().unwrap();
     assert_eq!((ph.state, ph.iteration, ph.task.as_deref()), (PhaseState::Review, 1, Some(work.as_str())), "still its first run: {ph:#?}");
