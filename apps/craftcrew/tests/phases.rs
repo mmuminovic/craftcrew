@@ -680,6 +680,43 @@ fn the_plan_may_ask_first_and_be_improved() {
     assert!(std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("plan-")));
 }
 
+/// What the user answers the planner, and attaches with the answer, is the phases' request and
+/// material too: it is stored with the project, not only shown to the planner.
+#[test]
+fn the_answer_to_the_planner_and_its_material_reach_the_phases() {
+    let quiz = "One question first.\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"look\", \"question\": \"Which look?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", quiz, true),
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            claude("work-1", &report("The brief is in assets/brief.md.", &[]), true),
+        ],
+        20,
+    );
+    let material = s.tmp.path().join("Material");
+    std::fs::create_dir_all(&material).unwrap();
+    std::fs::write(material.join("logo.svg"), "<svg/>").unwrap();
+    let material = material.canonicalize().unwrap();
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the questions", |p| p.asking);
+    let answered: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Bold, with our logo from the folder", "folders": [material]})).unwrap();
+    assert_eq!(answered.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan));
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    // The phase is asked for what the user said both times…
+    let run = run_with(&runs(&s), "This is phase 1 of 1");
+    let prompt = run["stdin"].as_str().unwrap();
+    assert!(prompt.contains("> A fox logo and a poster with it\n"), "{prompt}");
+    assert!(prompt.contains("The user then said (to the plan's questions):") && prompt.contains("Bold, with our logo from the folder"), "{prompt}");
+    // …and works from what they attached with the answer.
+    let phase1 = task(&c, p.phases.first().and_then(|ph| ph.task.as_deref()).unwrap());
+    assert_eq!(phase1.folders, [material.display().to_string()]);
+    assert!(prompt.contains(&material.display().to_string()), "its note names the material: {prompt}");
+}
+
 /// `ids` in a straight line: each builds on the one before.
 fn line(ids: &[&str]) -> Value {
     Value::Array(ids.iter().map(|id| phase(id, &[], &[])).collect())
