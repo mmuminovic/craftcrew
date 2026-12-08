@@ -2,17 +2,19 @@
 schema_version: 1
 id: bdeceb9a-f11d-47e9-816f-ce7749b7ffe5
 slug: guard-rails-and-build-identity
-title: "Ograde za nove crate-ove i servise; identitet gradnje"
+title: Ograde za nove crate-ove i servise; identitet gradnje
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Crate koji nije u tabeli obara `layers` (test)"
-  - "Testni fajl s hostom servisa za generisanje obara `no-api` (test)"
-  - "`craftcrew --version` ispisuje `0.9.0 (<commit>)`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - Crate koji nije u tabeli obara `layers` (test)
+  - Testni fajl s hostom servisa za generisanje obara `no-api` (test)
+  - '`craftcrew --version` ispisuje `0.9.0 (<commit>)`'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: normal
 tags:
   - quality
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-16, QA-18: `layers` zna samo pravila UI-ja (nov crate ili zavisnost od testkita prolazi neprovjereno); `no-api` zna četiri
 hosta i nijedan servis za generisanje slika ili videa, a ovaj plan upravo dodaje AI generisanje (koje smije ići samo kroz CLI

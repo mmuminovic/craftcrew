@@ -23,7 +23,7 @@ Make an infographic for `{{PRODUCT}}` by `{{BRAND}}`: a calm frame of the produc
   - `product/` — a sharp photo of the real product from an angle where every labelled part is visible at once (required).
   - `callouts.txt` — the callouts, the part each names, and each claim's source (required).
   - `brand/` — `brand.json`, the logo, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`I1_a.png`, `I1_b.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`I1_a.png`, `I1_b.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -42,7 +42,7 @@ Make an infographic for `{{PRODUCT}}` by `{{BRAND}}`: a calm frame of the produc
 2. Read the product from the photo (product-scenes › Steps, step 2) and cut it out in PhotoCraft (step 3).
 3. Lay out the callouts in FigCraft on the cut-out for both sizes (**Layout**); this fixes where the callout zones must be in the frame.
 4. Write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md` and the layout; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md` and the layout; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill): an even backdrop, every part visible, no text or lines generated; note the chosen one in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of the take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers, never the hue; a short soft contact shadow.
 8. Place the master under the FigCraft layout, adjust the lines to the composited product, export both sizes.

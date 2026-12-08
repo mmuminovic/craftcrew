@@ -2,17 +2,21 @@
 schema_version: 1
 id: 049a59bf-8187-49d7-84db-0941f513befd
 slug: per-message-facts
-title: "Činjenice jedne poruke izvan instrukcija razgovora"
+title: Činjenice jedne poruke izvan instrukcija razgovora
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: decccd962105769c705c9f1799824e6df4bb867a
+git_base: decccd962105769c705c9f1799824e6df4bb867a
 acceptance:
-  - "Sesija s jednim agentom čija druga poruka doda PhotoCraft: drugi prompt ima PhotoCraftovu bilješku (test)"
-  - "Druga poruka koordinatora s drugom aplikacijom imenuje njen id (test)"
-  - "Narator promijenjen između poruka je u sljedećoj bilješci (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Sesija s jednim agentom čija druga poruka doda PhotoCraft: drugi prompt ima
+    PhotoCraftovu bilješku (test)
+  - Druga poruka koordinatora s drugom aplikacijom imenuje njen id (test)
+  - Narator promijenjen između poruka je u sljedećoj bilješci (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: normal
 tags:
   - sessions
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-10: instrukcije se šalju samo kad razgovor počne, a tri stvari u njima pripadaju jednoj poruci: bilješke aplikacija (sesija
 koja počne bez PhotoCrafta nikad ne sazna njegovu bilješku), koordinatorovi `{apps}` / `{app_ids}` / `{results}`, i narator.

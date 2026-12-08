@@ -146,7 +146,7 @@ above the title.
 - **One ask** at the end: the next video, by its promise. Not three asks.
 - **The sting**, if the channel has one, is 2–4 seconds and comes **after the hook**, never
   before it: a channel intro in the first seconds is where viewers leave. Built in EffectCraft
-  (skill `motion-direction`): the mark lands on the sound's hit, to the frame, then rests.
+  (skill `logo-sting`): the mark lands on the sound's hit, to the frame, then rests.
   Without a sting the video loses nothing.
 
 ## Before the shoot: the script

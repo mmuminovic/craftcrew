@@ -96,6 +96,17 @@ You → craftcrew (window) / craftcrew (terminal)
   macOS `.app`; it comes as a separate `<app>-cli-<ver>-macos-universal.zip` in the same
   release. CraftCrew installs it into `~/.craftcrew/bin/<app>/<ver>/` and forwards its richer
   tools.
+- **Every MCP server CraftCrew starts** (`craftcrew-mcp`'s `McpProcess`: the official servers,
+  the media engine) runs in a process group of its own and is stopped with its group (Windows:
+  `taskkill /T`), so nothing it started goes on working after it. A call has the server's usual
+  timeout (10 minutes for the official servers) or its own (`CallOptions::timeout`), and is
+  given up when its task is cancelled. Giving a call up tells the server
+  (`notifications/cancelled`); a server that still answers a `ping` within 3 s is kept, one that
+  does not is stopped with its group and started again on the next call. A call that carries a
+  listener gets a `progressToken`, and the server's `notifications/progress` reach it; for a
+  task's call (an official tool, a media tool) they become the task's `AgentEvent::Progress`, at
+  most one every 2 s (`official::report_progress`), and a media tool that writes says so before
+  it starts.
 - **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
   apps). The hub enforces the permission mode, asks for approvals and logs every call. Claude gets
   it in `~/.craftcrew/prompts/<id>.mcp.json` (`--strict-mcp-config`), Codex with `-c
@@ -142,6 +153,29 @@ You → craftcrew (window) / craftcrew (terminal)
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
   notes (`runner::APP_NOTES`: how PhotoCraft saves files under automation; how FilmCraft's, EffectCraft's and SoundCraft's exports, renders and bounces are followed without `wait: true`) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
+- **The tool list has a size.** An app's official MCP server may offer hundreds of tools; the hub
+  lists a ranked few per app (`[hub]` `official_tools` = 12, `official_tools_kb` = 16) and reaches
+  the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
+  descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
+  permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
+  for one reply. The control client starts it without waiting and follows it by asking
+  (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a
+  SoundCraft bounce, PhotoCraft's jobs), so `app_execute` and a transfer answer with the finished
+  file and no request is sent twice; a failed or cancelled job is an error. The task gets
+  `AgentEvent::Progress {text, done?, total?}` at each look. A job is followed for `[hub]`
+  `job_minutes` = 60; past that the answer says how to go on, and `app_wait {app, job?, path?,
+  timeout_s?}` follows work that already runs (`docs/APPS.md` › Long jobs).
+- **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
+  (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
+  characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and
+  `screenshot_kb` = 400 kilobytes). A longer reply of an app (or of an official tool) is cut: the answer
+  says so, what the reply holds and where all of it is, `<task>/replies/NN-<app>-<command>.json`.
+  Data an app sends as base64 (`ui.screenshot` or `ui.render` without a path, FigCraft's exports) is
+  written to a file there instead, and a PNG among it is shown. `app_screenshot` saves the whole
+  window in `<task>/screenshots/` and carries a copy scaled to fit (`craftcrew_daemon::shrink`);
+  `region` and `scale` show a part in more detail, and the answer's `shown` says how the copy maps
+  to the saved picture.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
 
@@ -208,6 +242,27 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
+- **Where a new file goes:** a new file inside `~/CraftCrew` or anywhere a person keeps files
+  (`~/Pictures`, the folder with the user's material) is a plain change. A new file where it
+  changes how the computer or its programs behave is risky like an overwrite: among the home
+  folder's dot-files (`~/.zshrc`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.config`, `~/.craftcrew`),
+  in `~/Library/LaunchAgents`, in CraftCrew's own folder wherever `CRAFTCREW_HOME` puts it, in
+  `/Applications` and in the system's folders (`/System`, `/Library`, `/usr`, `/etc`, `/opt`, …;
+  on Windows the Windows, Program Files and ProgramData folders). Standard asks ("… is among the
+  home folder's dot-files"), Auto refuses, Dangerously skip permissions is unchanged
+  (`craftcrew_core::policy::Policy::sensitive`). A link that leads into such a place counts as
+  the place.
+- **Real input:** `ui.key` and `ui.click` (and the official servers' `key`, `press_key`,
+  `click` tools) do whatever is on the screen, so they are decided by what they stand for. A
+  quit or close shortcut (Cmd+Q, Ctrl+Q, Alt+F4; Cmd+W, Ctrl+W, Ctrl+F4, with Shift or Alt too)
+  is risky as quitting or closing is, and so is a click that names the button that drops unsaved
+  work. Before any other key press or click by coordinates the hub reads `ui.inspect` (Standard
+  and Auto only): while the app's prompt about unsaved changes is open, the input may be its
+  answer, so it is asked about or refused; Escape goes through.
+- **Folders that are not there yet:** before an allowed call is sent, the hub makes the folder
+  of each file it writes inside `~/CraftCrew` (and each folder it writes into). An app does not
+  make folders, and a missing one was the most common failed call. Outside `~/CraftCrew` nothing
+  is made.
 - **New commands not reviewed yet:** a command new in an installed version that the rules take
   for an edit only by default, with a suspicious word in its id or parameters (`delete`,
   `replace`, `load`, `publish`, …; `docs/APPS.md` § How CraftCrew knows what each version can do),
@@ -829,7 +884,10 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   0.171.0 with `codex debug prompt-input` (the prompt as it would be sent, without sending it):
   395 skills without the settings (19 of the user's, 372 of plugins), the 4 system ones with them.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
-  scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
+  scripts: agents still work only through the CraftCrew tools, and never run a program
+  themselves. Media programs (FFmpeg) run only through the hub's media tools (`media_tools`,
+  `media_run`; § Media tools: the media engine): a skill names those tools and their arguments,
+  never a command line. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
 - **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
@@ -837,12 +895,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`) and the two others it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
-  `typography` with every skill that puts text on a piece, `copywriting` with the ten that write
+  `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`), `motion-direction` with the video skills (`promo-video`, `spec-ad`,
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
+  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
   one of them), `captions` with the editing skills. A line there holds at most four, as many as
@@ -1246,6 +1306,132 @@ must be, after links and `..` are resolved, inside the workspace or one of the t
 an image is an entry with `error`. It changes nothing, so it is allowed in every permission mode,
 `read` too, starts no app and asks no approval; like every hub tool it is offered to a task with apps.
 
+## Media tools: the dependency registry
+
+The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
+need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
+`craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (one lookup from
+before it is still to move over: `media_info`'s own, § Media info and posters). The daemon gives
+`deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
+`deps::media_path(d)`, the `PATH` every media process is started with.
+
+| id | Needed for | Counts as there when |
+|---|---|---|
+| `ffmpeg` (with `ffprobe`), required | every media tool | version 6.1 or newer and every filter and encoder in `REQUIRED_FILTERS` / `REQUIRED_ENCODERS` is in its own `-filters` and `-encoders` listings, with `ffprobe` beside it |
+| `python`, required | running the tool pack | `--version` says 3.10 or newer |
+| `ffmpeg-skill` 4.40.11, required | the tools themselves | `mcp/server.py` in `~/.craftcrew/tools/ffmpeg-skill/<version>/`, or in the folder `CRAFTCREW_FFMPEG_SKILL` names |
+| `whisper`, optional | captions from speech | `whisper-cli` (or `whisper-cpp`) is a program |
+| `whisper-model`, optional | the same | a `ggml-*.bin` in `~/.craftcrew/tools/whisper/` or `~/.cache/whisper.cpp/` |
+| `caption-font`, optional (macOS, Linux) | the default face of captions and titles | `DejaVuSans.ttf` in a fonts folder |
+| `homebrew`, macOS only | installing the rows above | `brew` in a Homebrew prefix |
+
+- **A capability check, not a file check.** Homebrew's plain `ffmpeg` has no `drawtext`, `subtitles`
+  or `vidstab*`, so it reads `incomplete` and the row names what is not in it; only a build with
+  everything (Homebrew's `ffmpeg-full`) reads `ok`. States: `ok`, `missing`, `too_old`, `incomplete`,
+  `unknown` (found, but its answer could not be read: never reported as missing).
+- **Where programs are looked for**, the first usable one winning: the exact program a variable names
+  (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`, `CRAFTCREW_PYTHON`, `CRAFTCREW_WHISPER`,
+  `CRAFTCREW_WHISPER_MODEL`, `CRAFTCREW_CAPTION_FONT`, `CRAFTCREW_FFMPEG_SKILL`, `CRAFTCREW_BREW`);
+  `~/.craftcrew/tools/<tool>/`; `<Homebrew prefix>/opt/ffmpeg-full/bin` (keg-only, never on `PATH`);
+  the daemon's `PATH`; the Homebrew prefixes' `bin`; the usual install folders. A daemon started from
+  the Dock has only `/usr/bin:/bin:/usr/sbin:/sbin`, which is why `PATH` alone is not enough. The login
+  shell is asked for its `PATH` only when a program is not found without it (a slow profile makes that
+  question take seconds), once per daemon. Apple's `/usr/bin/python3` stub is not run unless the
+  command line tools are installed (it would open their install prompt).
+  `CRAFTCREW_DEPS_SEARCH=<folders>` replaces `PATH`, the shell's `PATH` and the usual folders (empty:
+  none); the tests set it so they never find what is really installed.
+- **Kept and refreshed.** What was found is kept for the daemon's life. `deps.check` looks again; a
+  row that was not usable is looked for again when it is asked for 30 s later, and one whose file is
+  gone at once.
+- **IPC and CLI.** `deps.list` (from what is kept), `deps.check {ids?, deep?}` (`deep` also runs the
+  tool pack's own `_contract.py doctor --json`, asks Homebrew its version and whether whisper starts);
+  both give `[DepStatus {id, title, purpose, optional, state, path, version, lacking, problem, recipe,
+  checked_at, deep}]`, where `recipe` is how the row would be installed on this system (a package
+  manager command, a command for a terminal, a checked download, or advice). `craftcrew deps`,
+  `craftcrew deps check [ID…] [--deep] [--json]` (exit code 1 when a required row cannot be used);
+  `craftcrew doctor` has a "Media tools" part (`DoctorReport.deps`).
+- **Installing what is missing** (`craftcrew_daemon::deps::install`; hard rule 4: first the plan,
+  then the user's yes, then the work, with its steps shown). `deps.prepare {ids}` gives `DepPlan
+  {ids, steps, commands, size, needs_admin, opens_terminal, warnings}` and runs nothing but detection;
+  `deps.install {ids}` plans again and runs the steps in order (`homebrew`, `ffmpeg`, `python`,
+  `ffmpeg-skill`, `whisper`, `whisper-model`, `caption-font`), one install at a time, and gives one
+  `DepInstalled {id, ran, opened_terminal, log, error, status}` per step. A recipe is one of four kinds:
+  - a package manager command CraftCrew runs itself (`brew install ffmpeg-full`, `winget install …`,
+    `scoop install …`): none asks for a password;
+  - a command opened in a terminal window the user sees (anything with `sudo`, Homebrew's own
+    installer): CraftCrew never types a password and does not wait for the window; the row is checked
+    again by the user. `CRAFTCREW_TERMINAL=<program>` is started with the command instead;
+  - a download with `curl` (https only, never more than a little over the pinned size) whose SHA-256
+    is checked before anything is unpacked: `ffmpeg-skill` 4.40.11 from the npm registry into
+    `~/.craftcrew/tools/ffmpeg-skill/4.40.11/` (unpacked beside it and swapped in whole), whisper.cpp's
+    `ggml-base.bin` (148 MB, pinned to a commit of its repository) into `~/.craftcrew/tools/whisper/`.
+    A download that differs is thrown away;
+  - advice only, which is never a step (the plan says what the user can do).
+  A row that needs Homebrew is not a step while Homebrew is missing: the plan says so and never adds
+  Homebrew's installer by itself; `homebrew` is asked for by name. Each step pushes `Push::Dep(DepProgress
+  {id, step, done, total})` (the installer's current line, the bytes downloaded), writes
+  `~/.craftcrew/logs/deps/<id>-install.log` and one audit row `dep_install {id, kind, command, success,
+  opened_terminal, log}`, may take 60 minutes, and ends with the row detected again: a step that
+  "worked" while the row is still not `ok` is an error. A failed step changes nothing and gives the
+  installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
+  once and prints the steps as they happen.
+- **The user's own copy of the tool pack.** `[media] skill_dir` in `config.toml` (or
+  `CRAFTCREW_FFMPEG_SKILL`) names a folder used instead of the pinned copy, e.g.
+  `~/.claude/skills/ffmpeg-skill`; CraftCrew only reads it. A folder without `mcp/server.py` reads
+  `missing` (it is not replaced by the pinned copy behind the user's back).
+
+## Media tools: the media engine
+
+No agent can run a media program itself (Claude has no Bash, `agy` refuses a shell, skills carry no
+scripts). The hub does it for them, for every agent, in every mode, with or without an app:
+
+- **Two hub tools** (`craftcrew_core::media`), also for a task without apps:
+  `media_tools {tool?}` lists every tool of the tool pack in one line with its role (`reads`,
+  `looks`, `writes`), or gives one tool's arguments (its input schema) and examples;
+  `media_run {tool, arguments}` runs one. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
+  caption, audio, loudness, graphics, export, render and about thirty more).
+- **The engine** (`craftcrew_daemon::media`) is the pack's own MCP server, one per task, started on
+  first use as `<python> -B <tool pack>/mcp/server.py` in the task's folder (in a session: the
+  session's) and stopped with the task (`McpProcess`: its own process group, § How CraftCrew talks
+  to the ArtCraft apps); none is started for a task that has ended. Its environment is the agents' (no API keys), with `PATH` from the
+  dependency registry (`deps::media_path`), `FFMPEG_SKILL_ROOTS` (the task's folders, the material
+  and the workspace), `FFMPEG_SKILL_TIMEOUT` (9 minutes per FFmpeg run), `FFMPEG_SKILL_MCP_FULL=1`
+  and `PYTHONDONTWRITEBYTECODE=1`. A call may take 10 minutes and is given up when the task is
+  cancelled. `CRAFTCREW_MEDIA_SERVER` names a program started instead (the tests'
+  `fake-ffmpeg-skill`).
+- **Paths are the hub's to check**, before the server hears of the call: the pack's schemas do not
+  say which argument is a path, so an argument in `media::OUTPUT_KEYS` (or `write_…`, `…_out`) is
+  written, one in `media::INPUT_KEYS` is read, and any other absolute path is read. A relative path
+  of a listed argument is taken from the task's folder and sent absolute. A raw `argv` is refused
+  (it cannot be checked). A tool that writes and is given no `output` would write next to its
+  input: when that input is not in the task's folders, the call is refused and asks for `output`.
+  A `look` without `output` goes to `<task>/screenshots/NN-look.png` and comes back as images.
+- **The policy** (`Policy::media`, a tool without an app; the strictest mode of the task's apps, a
+  task without apps: its own):
+
+  | Mode | Reads (`probe`, `check`) | `look` into `screenshots/` | A new file in the task's folders | Over a file, or outside the task's folders | Reading outside the task's folders, the material and the workspace |
+  |---|---|---|---|---|---|
+  | `read` | allowed | allowed | refused | refused | refused |
+  | `standard` | allowed | allowed | allowed | risky: refused for now, with what to do instead | refused |
+  | `auto` | allowed | allowed | allowed | refused | refused |
+  | `dangerous` | allowed | allowed | allowed | allowed | allowed |
+
+  In `dangerous` nothing is fenced (no `FFMPEG_SKILL_ROOTS`, a raw `argv` is taken), and every call
+  is in the audit. The approvals of a risky media call (`standard`) are a later unit; until then it
+  is refused and the agent is told to write a new file in the task's folders.
+- **What a call leaves:** `ToolCall` and `ToolResult` events as for every hub tool; a `FileWritten`
+  event per file the call wrote (the outputs its arguments named and the files its answer names,
+  when they are new); one audit record `media_run {tool, mode, fenced, role, ok, files}` per call
+  that is not a plain reading.
+- **A missing dependency** (FFmpeg, Python or the tool pack, by the registry) is a sentence for the
+  agent (what is missing, that the user installs it in Settings › Media tools or with `craftcrew
+  deps install --missing`, and not to try another way) and, once per task, an `Error` event of the
+  task for the user.
+- **Known limits:** a side file a tool names after one of its inputs (not after its output) may
+  land next to that input, inside the folders the server may touch; a call longer than 10 minutes
+  needs the background jobs that come later.
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,
@@ -1258,7 +1444,7 @@ an image is an entry with `error`. It changes nothing, so it is allowed in every
   built from, `craftcrew_craft::source`: `git clone`, the release's tag, `cargo build --release
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
   build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `cache/` (downloads, voice lists, and `posters/`: the pictures `media.poster` makes of videos), `logs/`,
-  `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
+  `prompts/`, `recipes/` and `skills/` (the user's own), `tools/` (what CraftCrew downloads for the media tools: `ffmpeg-skill/<version>/`, `whisper/`; § Media tools). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
 - `config.toml` says when it is wrong (`craftcrew_proto::settings::SettingsHealth`, the daemon's
   `settings` module). A setting it does not know is accepted (a newer version may have written
   it) but named, with the nearest known one (`config::unknown_settings`, `config::nearest_key`):

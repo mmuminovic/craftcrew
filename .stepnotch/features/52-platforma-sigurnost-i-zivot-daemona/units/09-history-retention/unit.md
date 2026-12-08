@@ -2,17 +2,21 @@
 schema_version: 1
 id: e7545845-f142-4e30-a3f8-742c5701a6ef
 slug: history-retention
-title: "Historija koja ne raste zauvijek"
+title: Historija koja ne raste zauvijek
 order: 9
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "Testna baza sa starim redovima se smanji poslije čišćenja i zadrži zadnje poruke sesija i audit"
-  - "`tasks.list` pušta jedan ograničen upit (test)"
-  - "Suhi prolaz ispisuje šta bi otišlo"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    Testna baza sa starim redovima se smanji poslije čišćenja i zadrži zadnje
+    poruke sesija i audit
+  - '`tasks.list` pušta jedan ograničen upit (test)'
+  - Suhi prolaz ispisuje šta bi otišlo
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-14, PLT-15, SES-19: ništa se ne čisti. Stvarni podaci nakon sedam sedmica: baza 131 MB (događaji 79 MB), 2 436 fajlova u
 `prompts/` (20 MB), jedan nerotiran `daemon.log`.

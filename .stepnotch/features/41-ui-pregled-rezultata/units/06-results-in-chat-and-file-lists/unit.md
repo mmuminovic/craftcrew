@@ -2,17 +2,19 @@
 schema_version: 1
 id: c37d7237-cd12-427d-8e6d-c3c3293fe357
 slug: results-in-chat-and-file-lists
-title: "Slike rezultata u razgovoru i sličice u listama fajlova"
+title: Slike rezultata u razgovoru i sličice u listama fajlova
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "kittest: poruka s rezultatom `poster.png` prikazuje sliku s tim imenom"
-  - "Fajl u podfolderu se vidi; deset rezultata daje šest i \"+4 more\""
-  - "Nema `read_dir` u UI niti"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - 'kittest: poruka s rezultatom `poster.png` prikazuje sliku s tim imenom'
+  - Fajl u podfolderu se vidi; deset rezultata daje šest i "+4 more"
+  - Nema `read_dir` u UI niti
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-01, UI-10: gotova poruka pokazuje najviše 6 pločica s imenom fajla koje otvaraju Finder; slika se nikad ne vidi. Od talasa 1
 postoje sličice za sve formate (task 01) i `sessions.results` (sessions): tipizirana lista onoga što je poruka napravila.

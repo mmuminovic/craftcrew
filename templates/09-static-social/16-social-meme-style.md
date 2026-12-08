@@ -49,7 +49,7 @@ Deliberately plain: a white bar, a black sans, an unfiltered image. The logo sma
 
 ## Scene prompt
 
-Only with no suitable photo. In `prompts.md`: the scene of `{{SITUATION}}` as an ordinary phone photo (flat indoor light, slight noise), in the format's aspect ratio, with nothing recognizable: no people's faces (an animal or objects carry the reaction), no brands, no readable text. 2–4 takes named `meme_<n>.png` into `{{MATERIAL_FOLDER}}/takes/`. `handoff.md` says which prompt, how many takes, where they go, whether the platform asks for an AI-generated label, and that placing the take and the final export are the next job.
+Only with no suitable photo. In `prompts.md`: the scene of `{{SITUATION}}` as an ordinary phone photo (flat indoor light, slight noise), in the format's aspect ratio, with nothing recognizable: no people's faces (an animal or objects carry the reaction), no brands, no readable text. 2–4 takes named `meme_<n>.png` into `assets/takes/` in the session's folder. `handoff.md` says which prompt, how many takes, where they go, whether the platform asks for an AI-generated label, and that placing the take and the final export are the next job.
 
 ## Craft rules
 

@@ -71,7 +71,7 @@ fn cli_check(d: &Daemon, status: &AgentStatus) -> CliCheck {
 /// `client_env`: names of the variables in the asking client's environment.
 pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String> {
     // The agents' questions take a moment each; ask them while the apps are scanned.
-    let (agents, apps) = std::thread::scope(|s| {
+    let (agents, apps, deps) = std::thread::scope(|s| {
         let threads: Vec<_> = AgentKind::ALL
             .iter()
             .map(|agent| {
@@ -83,6 +83,8 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
                 (*agent, asked)
             })
             .collect();
+        // The first look for the media tools' programs may ask the login shell, which can be slow.
+        let deps = s.spawn(|| crate::deps::list(d));
         let apps = crate::methods::scan_apps(d);
         let agents: Vec<(AgentStatus, CliCheck)> = threads
             .into_iter()
@@ -94,7 +96,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
                 })
             })
             .collect();
-        (agents, apps)
+        (agents, apps, deps.join().unwrap_or_default())
     });
     let (agents, cli_checks): (Vec<AgentStatus>, Vec<CliCheck>) = agents.into_iter().unzip();
     for a in agents.iter().filter(|a| !a.ok()) {
@@ -119,6 +121,7 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
         narration: crate::narration::health(d),
         gemini_user_mcp_servers: std::env::home_dir().map(|h| craftcrew_agents::gemini::user_mcp_servers(&h)).unwrap_or_default(),
+        deps,
         codex_user: codex_user(d),
         cli_checks,
     })

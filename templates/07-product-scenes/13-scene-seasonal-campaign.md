@@ -26,7 +26,7 @@ Make a seasonal campaign for `{{OCCASION}}` in `{{MARKET}}` for `{{BRAND}}` with
   - `occasion.txt` — the occasion's dates for this year with the official source, and the terms and greeting the community uses (required when any text names a date or a greeting).
   - `symbols/` — any sacred or cultural symbol, script or text the user wants, as a verified file with its source (optional).
   - `brand/` — the logo, `brand.json`, the fonts.
-  - `takes/` — the takes the user generates from `prompts.md` (`C1v_a.png`, `C1w_a.png` … `C4w_d.png`); empty until the prompts phase.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`C1v_a.png`, `C1w_a.png` … `C4w_d.png`); empty until the prompts phase.
 
 ## Deliverables
 
@@ -43,7 +43,7 @@ Make a seasonal campaign for `{{OCCASION}}` in `{{MARKET}}` for `{{BRAND}}` with
 ## Phases
 
 1. **Concepts** — delivers `brief.md` (the occasion's dates and terms from their official source, the offer from `offer.txt`, MISSING for every gap) and `concepts.md` with three concepts written with ad-creative; review: the user picks one concept or asks for changes.
-2. **Prompts** — delivers the cut-outs, the chosen concept's look written once in physical terms, `prompts.md` with the eight prompts in the skill's order (product-scenes craft.md › Fixed blocks), and `handoff.md`; review: the user runs the prompts in their own tool and puts the takes in `takes/`.
+2. **Prompts** — delivers the cut-outs, the chosen concept's look written once in physical terms, `prompts.md` with the eight prompts in the skill's order (product-scenes craft.md › Fixed blocks), and `handoff.md`; review: the user runs the prompts in their own tool and puts the takes in `assets/takes/`.
 3. **Takes** — delivers the takes judged (product-scenes › Steps, step 5), a contact sheet of the chosen take per prompt with the rejected ones and why; review: the chosen takes, or a changed prompt the user agrees to.
 4. **Composite** — delivers the four masters: each product's real cut-out over its stand-in, lined up at half opacity or in Difference, the stand-in's remains filled, the season's light matched with clipped adjustment layers without shifting a product's hue, contact and cast shadows from the real silhouettes, symbols from `symbols/` composited as their verified files (step 6 of the skill); review: each master beside the original photos, zoomed on every product.
 5. **Finals** — delivers the text set in FigCraft, the 16 finals laid out from the masters, the contact sheet, `posting-plan.md` and `review.md`; review: the contact sheet and the posting plan.
