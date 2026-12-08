@@ -2,17 +2,23 @@
 schema_version: 1
 id: 513a4830-e2ff-44da-86e5-cc2d1403fdee
 slug: safe-install-and-native-folders
-title: "Sigurna instalacija u dijeljeni folder i prirodni folder za Codex"
+title: Sigurna instalacija u dijeljeni folder i prirodni folder za Codex
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test s dvije niti koje instaliraju u jedan folder dok treća čita svaki `SKILL.md` nikad ne vidi fajl koji nedostaje"
-  - "Fajlovi nepromijenjenog skilla zadržavaju mtime (test)"
-  - "Prompt Codex taska nema listu po skillu; `.agents/skills/<name>/.craftcrew-managed` postoji (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - >-
+    Test s dvije niti koje instaliraju u jedan folder dok treća čita svaki
+    `SKILL.md` nikad ne vidi fajl koji nedostaje
+  - Fajlovi nepromijenjenog skilla zadržavaju mtime (test)
+  - >-
+    Prompt Codex taska nema listu po skillu;
+    `.agents/skills/<name>/.craftcrew-managed` postoji (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: normal
 tags:
   - skills-engine
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-09 i SES-18: svaki start taska briše i ponovo piše svaki folder skilla u `<sesija>/.claude/skills`, folderu u kojem u tom
 trenutku rade drugi koraci poruke. XMP-04: Codex dobija skillove kao listu u promptu (oko 18,5 KB) koja pokazuje u `.claude/skills`,

@@ -1,6 +1,6 @@
 ---
 name: business-documents
-description: Write and lay out a business document in WordCraft - a proposal or quote, a creative or project brief, a case study, a one-pager, a report, a letter - with a clear structure, styles instead of hand formatting, a contents list, headers and page numbers, pictures and tables, checked page by page and handed over as .docx and .pdf. Use it when the user asks for a proposal, an offer, a brief, a report, a case study, a one-pager, a letter or any Word document; for a document that is more design than text (a brochure, a magazine page) use DesignCraft instead.
+description: For a proposal, quote, brief, report, case study, one-pager, letter or any Word document in WordCraft - a clear structure, styles, contents, headers and page numbers, pictures and tables, checked page by page, handed over as .docx and .pdf. With more design than text, use DesignCraft.
 ---
 
 # Business documents
@@ -15,7 +15,9 @@ and the details where the headings say they are.
    (skill `brand-kit`); every fact, price and date from the user's material, never invented —
    unknowns stay as marked `[TBD]` placeholders.
 2. **The outline** in `document.md` in the task or session folder: headings (level 1–3) with one
-   line each on what the section says. The summary or the offer comes first.
+   line each on what the section says. The summary or the offer comes first. The text itself
+   follows the skill `copywriting`: the reader, what they believe now and the one action, then
+   its editing sweeps and its self-check of generated patterns.
 3. **Set up WordCraft** (`app_commands` with `"file layout styles"` for the parameters):
    `file.new {template: "blank"}` (or `file.open` the user's template), `layout.size {name: "A4"}`,
    `layout.margins`, `file.properties {title, author, subject}`.

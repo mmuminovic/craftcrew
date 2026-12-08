@@ -71,24 +71,46 @@ fn report(summary: &str, files: &[&str]) -> String {
 }
 
 /// A sandbox with VectorCraft and PhotoCraft, whose `claude` answers `runs` one after the other,
-/// each line after `delay_ms`.
+/// each line after `delay_ms`. Run `n` (from 1) answers only while `go/NN` is there
+/// (`FAKE_WAIT_FILE`): [`hold`] takes it away before the run starts, [`release`] puts it back, so
+/// a test does something while the agent "works" without racing its delay.
 fn phases_daemon(runs: &[String], delay_ms: u64) -> (Sandbox, Client) {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
     let fixtures = s.tmp.path().join("answers");
     answers(&fixtures, runs);
+    std::fs::create_dir_all(s.tmp.path().join("go")).unwrap();
+    for n in 1..=runs.len() {
+        release(&s, n);
+    }
     s.craftcrew(&["daemon", "--stop"]);
     let out = s
         .command(&["daemon"])
         .env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl"))
         .env("FAKE_FIXTURE_DIR_CLAUDE", &fixtures)
         .env("FAKE_DELAY_MS_CLAUDE", delay_ms.to_string())
+        .env("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go/{run}"))
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
     (s, c)
+}
+
+/// The file run `n` of the sandbox's `claude` waits for.
+fn gate(s: &Sandbox, n: usize) -> PathBuf {
+    s.tmp.path().join(format!("go/{n:02}"))
+}
+
+/// Run `n` (not started yet) will wait until [`release`].
+fn hold(s: &Sandbox, n: usize) {
+    std::fs::remove_file(gate(s, n)).unwrap();
+}
+
+/// Run `n` may answer.
+fn release(s: &Sandbox, n: usize) {
+    std::fs::write(gate(s, n), "").unwrap();
 }
 
 fn send_plan_first(c: &Client, mode: &str) -> SessionSent {
@@ -197,6 +219,8 @@ fn a_plan_then_its_phases_one_by_one() {
     assert!(plan_md.starts_with("Here is the plan in 2 phases.") && plan_md.contains("```craftcrew-plan"), "{plan_md}");
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
+    // It is told how much fits in a phase: the turns each phase gets.
+    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 40 turns") && !planner.contains("{max_turns}"), "{planner}");
     // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
     // The plan's task carries what it is, so nothing has to read it off its prompt.
@@ -334,8 +358,12 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
             claude("other", "Done.", true),
             claude("other", "Done.", true),
         ],
-        250,
+        20,
     );
+    // Runs 2 and 3 answer once their file is saved, run 6 never: it is cancelled while it works.
+    for run in [2, 3, 6] {
+        hold(&s, run);
+    }
     let sent = send_plan_first(&c, "per_app");
     let sid = sent.session.id.clone();
     let folder = PathBuf::from(&sent.session.workdir);
@@ -344,6 +372,7 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     // v1, in VectorCraft's lane: the agent saves into vectorcraft/v1.
     decide(&c, &sid, json!("plan"), "approve", None).unwrap();
     write_when_there(&folder, "vectorcraft/v1", "logo.svg");
+    release(&s, 2);
     let p = wait(&c, &sid, "v1", state_is(ProjectState::PhaseReview));
     let v1 = task(&c, p.phases[0].task.as_deref().unwrap());
     assert_eq!((v1.summary.apps.as_slice(), v1.summary.crew_role.as_deref()), (&[CraftApp::VectorCraft][..], None), "its app's lane");
@@ -352,6 +381,7 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     let p = decide(&c, &sid, json!(1), "improve", Some("Make it red")).unwrap();
     assert_eq!((p.state, p.phases[0].iteration), (ProjectState::Running, 2));
     write_when_there(&folder, "vectorcraft/v2", "logo.svg");
+    release(&s, 3);
     let p = wait(&c, &sid, "v2", state_is(ProjectState::PhaseReview));
     assert_eq!(p.phases[0].report_file.as_deref(), Some("phases/01-logo/report-v2.md"));
     assert!(folder.join("phases/01-logo/report-v1.md").is_file(), "the report before stays");
@@ -386,6 +416,12 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     // Cancelling the phase's task fails the phase; the project waits.
     let p = decide(&c, &sid, json!(1), "improve", Some("Once more")).unwrap();
     let id = p.phases[0].task.clone().unwrap();
+    // Cancelled while its agent works: run 6 has started and waits for a file that never comes.
+    let started = Instant::now();
+    while runs(&s).len() < 6 {
+        assert!(started.elapsed() < Duration::from_secs(30), "run 6 never started: {} runs", runs(&s).len());
+        std::thread::sleep(Duration::from_millis(20));
+    }
     c.call::<_, Value>("tasks.cancel", &json!({"id": id})).unwrap();
     let p = wait(&c, &sid, "cancelled", |p| p.state == ProjectState::PhaseReview && p.phases[0].iteration == 5);
     assert_eq!(p.phases[0].state, PhaseState::Failed);
@@ -680,6 +716,85 @@ fn the_plan_may_ask_first_and_be_improved() {
     assert!(std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("plan-")));
 }
 
+/// What the user answers the planner, and attaches with the answer, is the phases' request and
+/// material too: it is stored with the project, not only shown to the planner.
+#[test]
+fn the_answer_to_the_planner_and_its_material_reach_the_phases() {
+    let quiz = "One question first.\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"look\", \"question\": \"Which look?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", quiz, true),
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            claude("work-1", &report("The brief is in assets/brief.md.", &[]), true),
+        ],
+        20,
+    );
+    let material = s.tmp.path().join("Material");
+    std::fs::create_dir_all(&material).unwrap();
+    std::fs::write(material.join("logo.svg"), "<svg/>").unwrap();
+    let material = material.canonicalize().unwrap();
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the questions", |p| p.asking);
+    let answered: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Bold, with our logo from the folder", "folders": [material]})).unwrap();
+    assert_eq!(answered.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan));
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    // The phase is asked for what the user said both times…
+    let run = run_with(&runs(&s), "This is phase 1 of 1");
+    let prompt = run["stdin"].as_str().unwrap();
+    assert!(prompt.contains("> A fox logo and a poster with it\n"), "{prompt}");
+    assert!(prompt.contains("The user then said (to the plan's questions):") && prompt.contains("Bold, with our logo from the folder"), "{prompt}");
+    // …and works from what they attached with the answer.
+    let phase1 = task(&c, p.phases.first().and_then(|ph| ph.task.as_deref()).unwrap());
+    assert_eq!(phase1.folders, [material.display().to_string()]);
+    assert!(prompt.contains(&material.display().to_string()), "its note names the material: {prompt}");
+}
+
+/// What a phase's report calls a result and a preview is that in the message's results manifest,
+/// with the phase and the run that made it.
+#[test]
+fn a_phases_report_names_its_results_and_previews_in_the_manifest() {
+    let said = "The brief is written.";
+    let answer = format!(
+        "{said}\n\n```craftcrew-phase\n{}\n```",
+        json!({"summary": said, "done": ["It is there"], "not_done": [], "files": ["assets/brief.md"], "previews": ["work/brief.png"], "notes": []})
+    );
+    let (_s, c) = phases_daemon(&[claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true), claude("work-1", &answer, true)], 300);
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    let folder = PathBuf::from(&sent.session.workdir);
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    // While the phase's agent works (a file from before its task started is not its own).
+    let p = wait(&c, &sid, "phase 1 to start", |p| p.phases.first().is_some_and(|ph| ph.task.is_some()));
+    let running = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let started = Instant::now();
+    while task(&c, &running).summary.state == TaskState::Queued {
+        assert!(started.elapsed() < Duration::from_secs(30), "the phase never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(20));
+    write_when_there(&folder, "assets", "brief.md");
+    write_when_there(&folder, "work", "brief.png");
+    write_when_there(&folder, "work", "notes.txt");
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let task_id = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let results: craftcrew_proto::results::SessionResults = c.call("sessions.results", &json!({"id": sid, "message": task_id})).unwrap();
+    let files = &results.manifests[0].files;
+    let of =
+        |path: &str| files.iter().find(|f| f.path == path).map(|f| (f.role, f.named, f.phase, f.run, f.task.as_deref() == Some(task_id.as_str())));
+    use craftcrew_proto::results::FileRole;
+    assert_eq!(of("assets/brief.md"), Some((FileRole::Result, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/brief.png"), Some((FileRole::Preview, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/notes.txt"), Some((FileRole::Work, false, Some(1), Some(1), true)), "{files:#?}");
+    // The journal names what the report named first.
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.contains("**Files:** `assets/brief.md`, `work/brief.png`, `work/notes.txt`\n"), "{journal}");
+}
+
 /// `ids` in a straight line: each builds on the one before.
 fn line(ids: &[&str]) -> Value {
     Value::Array(ids.iter().map(|id| phase(id, &[], &[])).collect())
@@ -837,7 +952,7 @@ fn auto_accept_from_the_settings_waits_to_start_the_next_until_auto_next_is_on()
 #[test]
 fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_file() {
     let quiz = "Before I go on:\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"tone\", \"question\": \"Which tone?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
-    let (_s, c) = phases_daemon(
+    let (s, c) = phases_daemon(
         &[
             claude("plan-1", &plan(line(&["brief", "poster"])), true),
             claude("w-1", "the agent stopped", false),
@@ -846,8 +961,10 @@ fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_fil
             claude("w-1", &report("Brief.", &["assets/brief.md"]), true),
             claude("w-2", &report("Poster.", &[]), true),
         ],
-        150,
+        20,
     );
+    // Phase 2 (run 6) answers once the locked file was changed under it.
+    hold(&s, 6);
     let sent = send_auto(&c, Some(true), Some(true));
     let sid = sent.session.id.clone();
     let folder = PathBuf::from(&sent.session.workdir);
@@ -867,6 +984,7 @@ fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_fil
     let p = wait(&c, &sid, "phase 2 running", |p| p.phases.get(1).is_some_and(|ph| ph.state == PhaseState::Running));
     assert_eq!((p.phases[0].state, p.phases[0].locked.as_slice()), (PhaseState::Approved, &["assets/brief.md".to_owned()][..]));
     std::fs::write(folder.join("assets/brief.md"), "changed while phase 2 works").unwrap();
+    release(&s, 6);
     let p = wait(&c, &sid, "the locked file", stopped_with("locked file changed: assets/brief.md"));
     assert_eq!(p.phases[1].state, PhaseState::Review, "not approved by itself");
     assert_eq!(p.phases[1].report.as_ref().unwrap().notes, ["Locked file changed: assets/brief.md"]);

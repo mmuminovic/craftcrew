@@ -69,6 +69,9 @@ base64 = "0.22"
 egui_commonmark = { version = "0.25", default-features = false, features = [
     "pulldown_cmark",
 ] }
+# Thumbnails and previews of what agents made (`crates/ui-egui/src/thumbs.rs`): only the decoders
+# of the still-image formats the apps export. Video posters come from the daemon.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 # The history table (`TableBuilder`).
 egui_extras = { version = "0.36", default-features = false }
 # macOS notifications of the desktop app (only when `ui.notifications` is on).
@@ -89,7 +92,7 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 # CraftCrew never crashes: shipped code returns `Result`/`Option` instead of panicking (see
-# AGENTS.md › Pravila). Tests may unwrap (clippy.toml).
+# AGENTS.md › Rules). Tests may unwrap (clippy.toml).
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

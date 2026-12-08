@@ -2,15 +2,19 @@
 schema_version: 1
 id: a9e85f26-6719-46e4-8e69-534986dc6a8c
 slug: mcp-reconnects
-title: "`craftcrew mcp` se sam ponovo spaja"
+title: '`craftcrew mcp` se sam ponovo spaja'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test: poziv, `daemon --stop`, `daemon`, poziv: drugi put stiže normalan odgovor"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    Test: poziv, `daemon --stop`, `daemon`, poziv: drugi put stiže normalan
+    odgovor
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -19,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-09: `craftcrew mcp` drži jednu vezu i nikad se ne spaja ponovo; poslije bilo kog restarta daemona svaki alat odgovara "the
 daemon closed the connection" dok se MCP klijent ne restartuje.

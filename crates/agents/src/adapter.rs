@@ -19,9 +19,18 @@ pub struct AgentRunOptions {
     /// More folders the agent may use besides `cwd`.
     pub extra_dirs: Vec<PathBuf>,
     /// Folders the agent reads but does not change (the task's material). Claude gets them with
-    /// `--add-dir` (its edits stay limited by the permission mode); Codex's sandbox already reads
-    /// everywhere, and its `--add-dir` would make them writable, so it gets nothing.
+    /// `--add-dir` and, in every mode but dangerous, a rule that denies editing in each (`--add-dir`
+    /// alone makes a folder editable without a question under `acceptEdits`); Codex's sandbox
+    /// already reads everywhere, and its `--add-dir` would make them writable, so it gets nothing;
+    /// Gemini gets `--add-dir` and a deny rule in its workspace settings.
     pub read_dirs: Vec<PathBuf>,
+    /// Folders no agent reads or changes outside the dangerous mode, with everything in them
+    /// (`~/.craftcrew/tokens`: the narrator's key, the control tokens). Deny rules for Claude and
+    /// Gemini ([`crate::permissions::Protected`]).
+    pub secret_dirs: Vec<PathBuf>,
+    /// Files no agent reads or changes outside the dangerous mode (`~/.craftcrew/config.toml`,
+    /// where the default permission mode is).
+    pub secret_files: Vec<PathBuf>,
     /// Continue this session instead of starting one.
     pub resume_session_id: Option<String>,
     pub max_turns: Option<u32>,
@@ -36,10 +45,22 @@ pub struct AgentRunOptions {
     /// start of the prompt of a new session).
     pub instructions: Option<String>,
     /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
+    /// Claude: `--strict-mcp-config`; Codex: each of [`Self::codex_user_mcp_servers`] turned off;
+    /// Gemini has no way to leave its user's servers out.
     pub isolate_mcp: bool,
-    /// Load none of the user's own Claude Code settings, skills, CLAUDE.md or plugins (config
-    /// `isolate_skills`): the agent sees the skills CraftCrew put in its folder.
+    /// Load none of the user's own skills, settings, instruction files or plugins (config
+    /// `isolate_skills`): the agent sees the skills CraftCrew put in its folder and the CLI's
+    /// own. Claude: `--setting-sources project,local`; Codex: plugins off and each of
+    /// [`Self::codex_user_skills`] turned off.
     pub isolate_skills: bool,
+    /// Every `SKILL.md` Codex would load of the user's own (`~/.agents/skills`, `~/.codex/skills`
+    /// without `.system`), found by the runner ([`crate::codex::user_extras`]). Used only with
+    /// `isolate_skills`.
+    pub codex_user_skills: Vec<PathBuf>,
+    /// The MCP servers named in the user's `~/.codex/config.toml`, found by the runner. Used only
+    /// with `isolate_mcp`. Each must exist there: Codex refuses to start when a server that is
+    /// not configured is turned off.
+    pub codex_user_mcp_servers: Vec<String>,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -59,6 +80,8 @@ impl AgentRunOptions {
             permission,
             extra_dirs: Vec::new(),
             read_dirs: Vec::new(),
+            secret_dirs: Vec::new(),
+            secret_files: Vec::new(),
             resume_session_id: None,
             max_turns: None,
             model: None,
@@ -68,6 +91,8 @@ impl AgentRunOptions {
             instructions: None,
             isolate_mcp: true,
             isolate_skills: true,
+            codex_user_skills: Vec::new(),
+            codex_user_mcp_servers: Vec::new(),
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,

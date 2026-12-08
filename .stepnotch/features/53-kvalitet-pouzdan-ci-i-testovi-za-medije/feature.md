@@ -2,9 +2,9 @@
 schema_version: 1
 id: bb159dc9-30d4-493d-a06c-a1b959bfc25f
 slug: kvalitet-pouzdan-ci-i-testovi-za-medije
-title: "Kvalitet: pouzdan CI, testovi bez tajminga i testkit za medije"
+title: 'Kvalitet: pouzdan CI, testovi bez tajminga i testkit za medije'
 order: 53
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

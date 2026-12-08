@@ -20,16 +20,19 @@ mod fetch;
 mod hub;
 mod install;
 mod media;
+mod media_info;
 mod methods;
 mod narration;
 mod official;
 mod phases;
 mod probe;
 mod recipes;
+mod render;
 mod reviews;
 mod runner;
 mod self_update;
 mod sessions;
+mod settings;
 mod started;
 mod templates;
 mod transfer;
@@ -53,6 +56,15 @@ pub use methods::builtin;
 
 /// The daemon's version (the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Which build of the daemon's code this is (`build.rs`): the version and a hash of the source
+/// the daemon is built from. The same in `craftcrew` and `craftcrew-app` built together.
+pub const BUILD_ID: &str = env!("CRAFTCREW_BUILD_ID");
+
+/// [`BUILD_ID`], or `CRAFTCREW_BUILD_ID` from the environment (tests stand in for another build).
+pub fn build_id() -> String {
+    std::env::var("CRAFTCREW_BUILD_ID").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| BUILD_ID.to_owned())
+}
 
 /// How often the daemon checks that its socket is still there.
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(1);
@@ -140,6 +152,14 @@ pub struct Daemon {
     crew_lock: Mutex<()>,
     /// Work in phases goes one move at a time (`phases::advance`, the user's decisions).
     phases_lock: Mutex<()>,
+    /// One sender at a time per session ([`Daemon::session_lock`]).
+    session_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// One writer at a time of a message's results manifest (`sessions::journal`): a crew's steps
+    /// end at once and share one.
+    results_lock: Mutex<()>,
+    /// The crew messages that were cancelled (their coordinators' ids): nothing more of them
+    /// starts, whatever ends afterwards (`crew::cancel_message`).
+    crew_cancelled: Mutex<std::collections::HashSet<String>>,
     /// CraftCrew's own newest release and an update the user asked for (`self_update`).
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
@@ -158,6 +178,8 @@ pub struct Daemon {
     deps: deps::State,
     /// The media engine's server per task (`media`).
     media: media::State,
+    /// What was last said about `config.toml` (`settings`).
+    settings: settings::State,
     methods: Vec<String>,
 }
 
@@ -165,6 +187,14 @@ impl Daemon {
     /// The methods the daemon answers, sorted.
     pub fn methods(&self) -> &[String] {
         &self.methods
+    }
+
+    /// The lock of session `id`: whoever adds a message to a session (`sessions.send`, a task
+    /// resumed, a decision on its work in phases) holds it from the check that the session is free
+    /// to the new task, so two clients at once cannot both find it free. The server answers each
+    /// connection on a thread of its own.
+    pub(crate) fn session_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        Arc::clone(self.session_locks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default())
     }
 }
 
@@ -199,6 +229,17 @@ struct Service {
 
 impl Handler for Service {
     fn handle(&self, ctx: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        use craftcrew_proto::ipc::{ANY_VERSION_METHODS, PROTOCOL_VERSION};
+        // A client of another version may see what runs and stop it, nothing else: every other
+        // message could mean something different to it.
+        if let Some(theirs) = ctx.protocol.filter(|p| *p != PROTOCOL_VERSION)
+            && !ANY_VERSION_METHODS.contains(&method)
+        {
+            return Err(format!(
+                "this client speaks protocol {theirs} and the daemon (CraftCrew {VERSION}) protocol {PROTOCOL_VERSION}: they are different versions of CraftCrew. \
+                 The daemon answers it only `status` and `shutdown`; stop the daemon with `craftcrew daemon --stop` and run the command again"
+            ));
+        }
         let Some(m) = self.registry.methods.get(method) else {
             return Err(format!("unknown method \"{method}\""));
         };
@@ -243,6 +284,9 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         apps_lock: Mutex::new(()),
         crew_lock: Mutex::new(()),
         phases_lock: Mutex::new(()),
+        session_locks: Mutex::new(HashMap::new()),
+        results_lock: Mutex::new(()),
+        crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
@@ -252,6 +296,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         narration: narration::State::default(),
         deps: deps::State::default(),
         media: media::State::default(),
+        settings: settings::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
@@ -308,15 +353,24 @@ fn spawn_watchdog(socket: PathBuf, inode: u64, server: ServerHandle) {
     });
 }
 
+/// The variable the log level is read from: `CRAFTCREW_LOG`, or `ORK_LOG` (its old name) when
+/// only that one is set.
+fn log_variable(is_set: impl Fn(&str) -> bool) -> &'static str {
+    if is_set("CRAFTCREW_LOG") || !is_set("ORK_LOG") { "CRAFTCREW_LOG" } else { "ORK_LOG" }
+}
+
 /// Log to `~/.craftcrew/logs/daemon.log`, and to stderr too when it is a terminal
-/// (`craftcrew daemon --foreground` by hand). The level comes from `ORK_LOG` (default `info`).
+/// (`craftcrew daemon --foreground` by hand). The level comes from `CRAFTCREW_LOG` (default
+/// `info`; the syntax of `env_logger`, e.g. `debug` or `craftcrew_daemon=debug`), or from `ORK_LOG`,
+/// the name it had before, when that one is not set.
 pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     paths.ensure(Dir::Logs)?;
     let path = log_file(paths);
     let file = OpenOptions::new().create(true).append(true).open(&path).map_err(|source| DaemonError::Io { path: path.clone(), source })?;
     let tee = Tee { file, stderr: std::io::stderr().is_terminal() };
     // Already set up in this process (tests): keep the first logger.
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or("ORK_LOG", "info"))
+    let variable = log_variable(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or(variable, "info"))
         .target(env_logger::Target::Pipe(Box::new(tee)))
         .format_timestamp_millis()
         .try_init();
@@ -339,5 +393,18 @@ impl Write for Tee {
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.file.flush()
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::log_variable;
+
+    #[test]
+    fn the_log_level_comes_from_craftcrew_log_and_the_old_name_still_works() {
+        assert_eq!(log_variable(|_| false), "CRAFTCREW_LOG");
+        assert_eq!(log_variable(|name| name == "CRAFTCREW_LOG"), "CRAFTCREW_LOG");
+        assert_eq!(log_variable(|name| name == "ORK_LOG"), "ORK_LOG");
+        assert_eq!(log_variable(|_| true), "CRAFTCREW_LOG", "the new name wins");
     }
 }

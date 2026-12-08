@@ -422,7 +422,8 @@ pub fn follow(client: &Client, pushes: &mpsc::Receiver<Push>, run_id: &str) -> R
         }
         state => {
             let why = s.error.clone().unwrap_or_else(|| state.label().to_owned());
-            Err(format!("recipe \"{}\": {} ({why}); resume: `craftcrew recipe resume {}`", s.name, state.label(), s.id))
+            let failed = format!("recipe \"{}\": {} ({why}); resume: `craftcrew recipe resume {}`", s.name, state.label(), s.id);
+            Err(crate::exit::with(crate::exit::Exit::TaskFailed, failed))
         }
     }
 }

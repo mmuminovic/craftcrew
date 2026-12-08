@@ -186,6 +186,105 @@ pub fn fake_afplay(dir: &Path) -> Result<PathBuf, TestkitError> {
     write_script(&dir.join("fake-afplay"), &script)
 }
 
+/// A stand-in for `ffmpeg` in `dir` (`dir/ffmpeg`), so a test of media work needs no ffmpeg:
+///
+/// - every run appends its arguments to `dir/ffmpeg.log`, one line for each run, a tab after each
+///   argument ([`crate::media::media_calls`] reads it);
+/// - `-version` answers with a version line;
+/// - the last argument is the output: a fixture of its kind is copied there (`.png`, `.jpg` /
+///   `.jpeg`, `.webp`: the picture; `.wav`: the tone; `.mp4` / `.mov` / `.m4v`: the clip, see
+///   [`crate::media`]); another extension gets an empty file; `-` or an option: nothing is written;
+/// - as the real one, it fails (exit 1) when an input after `-i` is not there, when the output's
+///   folder is not there, and when the output exists and `-y` was not given;
+/// - `dir/ffmpeg.fail` ([`crate::media::fail_next`]) makes the next run fail with that text.
+///
+/// It does not look at filters, codecs or times: the output is always the whole fixture.
+pub fn fake_ffmpeg(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let script = format!(
+        r#"#!/bin/sh
+# Stand-in ffmpeg (craftcrew-testkit): records its arguments, copies a fixture to its output.
+dir={dir}
+fixtures={fixtures}
+{{ for a in "$@"; do printf '%s\t' "$a"; done; printf '\n'; }} >> "$dir/ffmpeg.log"
+case "$1" in -version|--version) echo "ffmpeg version 7.1-craftcrew-fake Copyright (c) the FFmpeg developers"; exit 0 ;; esac
+if [ -f "$dir/ffmpeg.fail" ]; then cat "$dir/ffmpeg.fail" >&2; echo >&2; rm -f "$dir/ffmpeg.fail"; exit 1; fi
+out=""; yes=0; prev=""; lavfi=0
+for a in "$@"; do [ "$a" = "lavfi" ] && lavfi=1; done
+for a in "$@"; do
+  [ "$a" = "-y" ] && yes=1
+  if [ "$prev" = "-i" ] && [ "$lavfi" -eq 0 ] && [ ! -e "$a" ]; then
+    echo "Error opening input file $a: No such file or directory" >&2; exit 1
+  fi
+  prev="$a"; out="$a"
+done
+case "$out" in -*|"") exit 0 ;; esac
+if [ -e "$out" ] && [ "$yes" -eq 0 ]; then echo "File '$out' already exists. Exiting." >&2; exit 1; fi
+case "$out" in
+  *.png) src=image.png ;;
+  *.jpg|*.jpeg) src=image.jpg ;;
+  *.webp) src=image.webp ;;
+  *.wav) src=tone.wav ;;
+  *.mp4|*.mov|*.m4v) src=clip.mp4 ;;
+  *) src="" ;;
+esac
+if [ -z "$src" ]; then
+  ( : > "$out" ) 2>/dev/null || {{ echo "Error opening output file $out: No such file or directory" >&2; exit 1; }}
+  exit 0
+fi
+/bin/cp -f "$fixtures/$src" "$out" 2>/dev/null || {{ echo "Error opening output file $out: No such file or directory" >&2; exit 1; }}
+exit 0
+"#,
+        dir = sh_quote(&dir.to_string_lossy()),
+        fixtures = sh_quote(&crate::media::media_fixtures_dir().to_string_lossy()),
+    );
+    write_script(&dir.join("ffmpeg"), &script)
+}
+
+/// A stand-in for `ffprobe` in `dir` (`dir/ffprobe`):
+///
+/// - every run appends its arguments to `dir/ffprobe.log`, like [`fake_ffmpeg`];
+/// - `-version` answers with a version line;
+/// - the last argument is the file asked about. It must be there; the answer is what the real
+///   `ffprobe -print_format json -show_format -show_streams` says about the fixture of that kind
+///   (`fixtures/media/probe/`), with the file's own path as `format.filename`. It always answers
+///   in that JSON, whatever format was asked for, and never reads the file itself;
+/// - `dir/ffprobe.out`, when there, is printed instead (an answer of the test's own; it stays);
+/// - `dir/ffprobe.fail` ([`crate::media::fail_next`]) makes the next run fail with that text.
+pub fn fake_ffprobe(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let script = format!(
+        r#"#!/bin/sh
+# Stand-in ffprobe (craftcrew-testkit): records its arguments, answers with a fixture's data.
+dir={dir}
+fixtures={fixtures}
+{{ for a in "$@"; do printf '%s\t' "$a"; done; printf '\n'; }} >> "$dir/ffprobe.log"
+case "$1" in -version|--version) echo "ffprobe version 7.1-craftcrew-fake Copyright (c) the FFmpeg developers"; exit 0 ;; esac
+if [ -f "$dir/ffprobe.fail" ]; then cat "$dir/ffprobe.fail" >&2; echo >&2; rm -f "$dir/ffprobe.fail"; exit 1; fi
+if [ -f "$dir/ffprobe.out" ]; then cat "$dir/ffprobe.out"; exit 0; fi
+in=""
+for a in "$@"; do in="$a"; done
+if [ ! -e "$in" ]; then echo "$in: No such file or directory" >&2; exit 1; fi
+case "$in" in
+  *.png) src=image.png ;;
+  *.jpg|*.jpeg) src=image.jpg ;;
+  *.webp) src=image.webp ;;
+  *.wav) src=tone.wav ;;
+  *.mp4|*.mov|*.m4v) src=clip.mp4 ;;
+  *) echo "$in: Invalid data found when processing input" >&2; exit 1 ;;
+esac
+while IFS= read -r line; do
+  case "$line" in
+    *@FILE@*) printf '%s%s%s\n' "${{line%%@FILE@*}}" "$in" "${{line#*@FILE@}}" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done < "$fixtures/probe/$src.json"
+exit 0
+"#,
+        dir = sh_quote(&dir.to_string_lossy()),
+        fixtures = sh_quote(&crate::media::media_fixtures_dir().to_string_lossy()),
+    );
+    write_script(&dir.join("ffprobe"), &script)
+}
+
 fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
     use std::os::unix::fs::PermissionsExt;
     let io = |source| TestkitError::Io { path: path.to_owned(), source };

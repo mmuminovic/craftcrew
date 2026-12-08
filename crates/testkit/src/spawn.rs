@@ -70,6 +70,23 @@ pub fn fake_agent_bin() -> Result<PathBuf, TestkitError> {
     .map_err(TestkitError::BuildAgent)
 }
 
+/// Path of the `fake-browser` binary, built like [`fake_craft_bin`]: point `CRAFTCREW_BROWSER` at it.
+pub fn fake_browser_bin() -> Result<PathBuf, TestkitError> {
+    static BIN: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    BIN.get_or_init(|| {
+        escargot::CargoBuild::new()
+            .manifest_path(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+            .package("craftcrew-testkit")
+            .bin("fake-browser")
+            .current_release()
+            .run()
+            .map(|run| run.path().to_owned())
+            .map_err(|e| e.to_string())
+    })
+    .clone()
+    .map_err(TestkitError::BuildBrowser)
+}
+
 /// A temporary folder with `claude`, `codex` and `agy`, all symlinks to `fake-agent`. Put it first
 /// on `PATH` (`format!("{}:/usr/bin:/bin", dir.path().display())`) so nothing reaches the real
 /// CLIs; `FAKE_AUTH` (or `FAKE_AUTH_CLAUDE` / `FAKE_AUTH_CODEX`, `FAKE_AUTH_FILE`) picks how

@@ -91,6 +91,7 @@ fn pick_folders(h: &mut Harness<'static, CraftCrewApp>) {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn folders_chosen_shown_sent_and_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let (concert, notes) = (dir.path().join("Concert"), dir.path().join("Notes"));
@@ -149,7 +150,7 @@ fn folders_chosen_shown_sent_and_cleared() {
 
     // Sent with the message, then cleared.
     h.state_mut().state.prompt.text = "Retouch every photo".into();
-    h.get_by_role_and_label(Role::Button, "Send  ⌘ Enter").click();
+    h.get_by_role_and_label(Role::Button, &format!("Send  {}", craftcrew_ui_egui::prompt_bar::SEND_KEYS)).click();
     until(&mut h, "sent", |_| !daemon.sent.lock().unwrap().is_empty());
     assert_eq!(daemon.sent.lock().unwrap()[0]["folders"], json!([c]));
     until(&mut h, "cleared", |a| a.state.prompt.folders.is_empty() && a.state.sessions.open.as_deref() == Some("s1"));

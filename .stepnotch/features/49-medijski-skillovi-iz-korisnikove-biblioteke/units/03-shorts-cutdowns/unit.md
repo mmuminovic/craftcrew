@@ -2,17 +2,19 @@
 schema_version: 1
 id: f291fe4e-9cf7-4090-b949-7bc7ce6f2994
 slug: shorts-cutdowns
-title: "Skill `shorts-cutdowns`"
+title: Skill `shorts-cutdowns`
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Ništa se ne reže prije korisnikovog izbora (faze)"
-  - "Kandidati nose vremenske raspone iz transkripta"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - Ništa se ne reže prije korisnikovog izbora (faze)
+  - Kandidati nose vremenske raspone iz transkripta
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: normal
 tags:
   - ext-skills-media
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-02: jedan dug video postaje mnogo objava; nijedan skill to ne radi.
 

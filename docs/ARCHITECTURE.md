@@ -30,13 +30,23 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
    `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
    `GOOGLE_CLOUD_LOCATION` (and every `GEMINI_*KEY|TOKEN|BASE_URL`, `GOOGLE_GEMINI_BASE_URL`,
-   `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`; `craftcrew_agents::env`). Before a run it checks:
+   `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`, and the other ways to another endpoint or
+   credential: `CLAUDE_CODE_API_BASE_URL`, `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR`,
+   `ANTHROPIC_UNIX_SOCKET`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_IDENTITY_TOKEN_FILE`,
+   `OPENAI_IDENTITY_TOKEN_FILE`, `CODEX_REFRESH_TOKEN_URL_OVERRIDE`, `ANTIGRAVITY_PROJECT_ID`; names
+   are compared without regard to case; `craftcrew_agents::env`). Before a run it checks:
    `claude auth status --json` → `loggedIn: true` and `authMethod: "claude.ai"`;
-   `codex login status` → "Logged in using ChatGPT"; `agy` has no status command and keeps its
-   tokens in the system keyring, which CraftCrew never reads: `~/.gemini/antigravity-cli/` must
-   exist and its `settings.json` must not choose a Gemini API key (`modelProvider: "gemini"`,
-   `auth.type` `gemini-api-key` / `agent-platform`); a run that is not signed in ends with
-   "authentication required" (`craftcrew_agents::auth`).
+   `codex login status` → "Logged in using ChatGPT"; `agy usage --json` → exit 0 and
+   `status: "SUCCESS"` (signed out it says "Please sign in to view account usage" and exits with
+   1; it sends no prompt and opens no sign-in). `agy` keeps its tokens in the system keyring,
+   which CraftCrew never reads, and its folder `~/.gemini/antigravity-cli/` proves nothing (a
+   signed-out `agy` makes it too): the folder must exist for `agy` to be asked at all, its
+   `settings.json` must not choose a Gemini API key (`modelProvider: "gemini"`, `auth.type`
+   `gemini-api-key` / `agent-platform`), and an `agy` whose `--help` names no `usage` (before
+   1.5) is not asked and does not run. A run that starts signed out all the same waits a minute
+   for a sign-in and ends with "authentication failed or timed out" on stdout and
+   "Authentication required" on stderr: both become "Gemini … is not signed in", and the passed
+   check is forgotten so the next task is checked, not started (`craftcrew_agents::auth`).
 3. **The user chooses permissions, including "Dangerously skip permissions".** The mode is
    chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
    it is only clearly marked (red badge) and written to the audit log.
@@ -106,10 +116,15 @@ You → craftcrew (window) / craftcrew (terminal)
   `agy` always loads the user's own servers from `~/.gemini/config/mcp_config.json` (where `agy mcp
   add` writes; agy 1.4.3) and has nothing like `--strict-mcp-config`; CraftCrew never changes that
   file, and `craftcrew doctor` names its servers (`DoctorReport.gemini_user_mcp_servers`).
+  **Codex** has no "only these servers" either, but a server can be turned off by name: with
+  `isolate_mcp` the runner reads the names in the user's `~/.codex/config.toml` (`$CODEX_HOME`)
+  and sends `-c mcp_servers.<name>.enabled=false` for each but `craftcrew`, on a new and on a
+  resumed run (only names that are in the file: Codex refuses to start for any other).
   **Skills** are kept the same way for Claude (`isolate_skills`, default on): `--setting-sources
   project,local` leaves out the user's `~/.claude` (their skills, settings, `CLAUDE.md`, plugins),
   so the agent sees only the skills CraftCrew copied into its working folder and Claude Code's
-  built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it).
+  built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it). For
+  Codex see § Skills › What else an agent would load.
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
   starts an app with its channel (or asks to restart one opened without it) the first time a tool
   names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
@@ -133,7 +148,7 @@ You → craftcrew (window) / craftcrew (terminal)
   Without a filter the hub (`app_commands`) gives the agent only ids by kind, and descriptions
   and parameters with `filter` (one or more words, at most 60 commands): the full list with
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
-  notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
+  notes (`runner::APP_NOTES`: how PhotoCraft saves files under automation; how FilmCraft's, EffectCraft's and SoundCraft's exports, renders and bounces are followed without `wait: true`) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
   channel only after confirmation.
@@ -168,14 +183,32 @@ release without the zip names no command: the release page has the installer.
 
 | Mode | Agent (Claude / Codex) | Gemini (`agy`) | Apps (CraftCrew MCP hub) |
 |---|---|---|---|
-| `read` — Read only | `--permission-mode plan --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
-| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
-| `auto` — Auto | `--permission-mode auto --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
+| `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
+| `auto` — Auto | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill WebSearch WebFetch Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
   the skills in the task's folder (§ Skills).
+- **What every agent is kept away from, in every mode but dangerous** (`<deny>` in the table; `craftcrew_agents::permissions`,
+  `Protected`): the task's material may be read and never written (§ Material folders), and
+  CraftCrew's secrets are neither read nor written: `~/.craftcrew/tokens/` (the narrator's key, the
+  control tokens) and `~/.craftcrew/config.toml` (where the default permission mode is). Each
+  path gets a rule as the daemon has it and as it really is when a link leads to it. What each
+  agent gets:
+
+  | | Material (`--folder`) | `~/.craftcrew/tokens/**`, `config.toml` |
+  |---|---|---|
+  | Claude (`read`, `standard`, `auto`) | `--add-dir <folder>` and, in `--disallowedTools`, `Edit(//<folder>/**) Write(//<folder>/**)` | in `--disallowedTools`: `Read(…) Edit(…) Write(…)` for `//<home>/.craftcrew/tokens/**` and for `//<home>/.craftcrew/config.toml` (Claude applies `Read` rules to `Grep` and `Glob` too) |
+  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | nothing: its sandbox cannot write there, but **can read** it (Codex has no path rule in these flags) |
+  | Gemini (`read`, `standard`, `auto`) | `--add-dir <folder>` and `write_file(<folder>)` under `deny` in the task's `.agents/settings.json` | `read_file(<path>)` and `write_file(<path>)` under `deny` there |
+  | any agent, `dangerous` | Claude and Gemini: `--add-dir <folder>`; **no rule** | **no rule** |
+
+  A deny rule wins over every allow and over the mode. A material folder the agent's own folder
+  (or the exchange folder) is in gets no rule, for the rule would refuse the task's own files; the
+  daemon log says so. In `auto` Claude may still run a shell command its classifier lets through;
+  path rules do not reach into a shell.
 - **The web, in every mode:** Claude has `WebSearch` and `WebFetch` (read only), Codex gets `-c
   web_search="live"` (on `exec` and `exec resume`; `--search` is not taken by `resume`), `agy` its own
   search. An agent finds a reference, a template, a mock-up, stock, a sound or a font there; files are
@@ -207,7 +240,8 @@ release without the zip names no command: the release page has the installer.
   <id>`). A headless `agy` silently denies a tool that would ask ("soft-denied", exit 0), so the
   task's `.agents/settings.json` allows the `craftcrew` MCP server in every mode
   (`craftcrew_agents::gemini::workspace_settings`: `{"permissions": {"allow": ["mcp(craftcrew/*)"]}}`,
-  plus `deny` rules for the material folders) — the hub enforces the apps' permissions itself.
+  plus `deny` rules for the material folders and CraftCrew's secrets, none of them in dangerous
+  mode) — the hub enforces the apps' permissions itself.
   That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
   (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
 
@@ -332,8 +366,13 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 
 - TOML (`craftcrew-recipes`): `name`, `description`, `permission`, `[vars.<name>]` (`description`,
   `default`) and `[[steps]]` with `id`, `kind = "agent" | "app" | "transfer"`, `needs`, `permission`
-  (and `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (a list of apps or
-  `"installed"`) and the fields of its kind: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
+  (and `dangerous`), `on_fail = "stop" | "continue"`, `fail_message` (told to the user when the
+  step fails, before the reason), `foreach` (a list of apps or `"installed"`: one instance per
+  app, `{{app}}`; or a text of values separated by commas, usually a variable such as
+  `"{{vars.sizes}}"`: one instance per value, `{{item}}`) and the fields of its kind: agent
+  `apps`, `mode`, `agent` (`claude`, `codex` or `gemini`; default `default_agent`), `prompt`,
+  `headless` (in headless sessions of the official `<app>-cli`, on copies in the task folder) and
+  `input` (a file copied into the task folder, so the agent works on the copy); app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
 - `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
@@ -348,7 +387,10 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
   earlier steps' files, and writes only in its task folder.
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
-  (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
+  (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
+  `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
+  `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
+  and `{{item}}` cannot be used in `foreach` itself.
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors
   are an unknown field or value, a cycle in `needs`, a missing step, an unknown template or
   variable. Warnings: an app that isn't installed (the step is skipped), an empty `foreach`, a
@@ -418,7 +460,10 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   instructions when it starts and take no new ones when it is resumed (Claude Code's system
   prompt snapshot; Codex and Gemini get them at the start of the first prompt). So the
   instructions of a session's conversation hold only what is true for all its messages: the
-  rules (`prompts/agent.md`), how the folder is sorted (`layout::instructions`), the lane's role,
+  rules (`prompts/agent.md`; its `## Long work` says how minutes of export fit in `max_turns`
+  turns: the hub waits for exports and renders — never `wait: true`, `app_wait` instead —, the
+  file is checked when the job has ended, many files are made in few calls, and the work is saved
+  before the turns run out), how the folder is sorted (`layout::instructions`), the lane's role,
   the journal from before it, how talk is told from work and how a quiz is asked — for every kind
   of message the conversation may get (the user's own words today, a step of a crew's plan or a
   phase tomorrow). What holds for one message goes under its prompt, for a new conversation and a
@@ -459,6 +504,23 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   made, named after the prompt's first line. Every message is "one agent for all" (no per-app, no
   "Both"); `apps` empty means every installed app (they start only when used, above). While the
   last message is not finished (or is `Limited`), the next is refused.
+- **One sender per session, and a task's end written once.** The server answers each connection
+  on a thread of its own, so whatever adds a task to a session holds the session's lock
+  (`Daemon::session_lock`) from the check that it is free to the new task: `sessions.send` (with
+  the start of work in phases and a message about it), `phases.decide`, `phases.start_next` and
+  `tasks.resume` (refused while another message of the session works). Task states change through
+  guarded statements (`repo::tasks`): the scheduler starts only a task it took with `claim_task`
+  (`queued` | `limited` → `running`), `finish_task` writes how a task ended only while it has not
+  ended (a cancelled task is not done afterwards; `finish_task_from` names the state for the one
+  exception, a crew's finished plan cancelled with its message), an approval moves the task to
+  `waiting_approval` only from `running` and back only from `waiting_approval`, and `requeue_task`
+  takes only a failed, cancelled or limited task. `runner::cancel_one` and the scheduler's claim
+  share one lock, so a task cancelled in the queue never starts. `tasks.cancel_all` cancels a
+  crew's message through its coordinator (`crew::cancel_message`, which marks the message
+  cancelled first so nothing of it starts afterwards) and goes on past a task it cannot cancel.
+  No approval waits for a task that ended: an ended task asks nobody, a task that ends has its
+  waiting requests refused (`approvals::deny_for_ended`), and so have, at the daemon's start,
+  those of the tasks it stopped under (`approvals::deny_unowned`).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
@@ -491,7 +553,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, effort
      `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
      `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
-     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
+     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, a step's
+     budget — the turns each step gets, the message's `max_turns` —, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
      journal entries its conversation does not remember and the files of the session folder; no
      skills. Its conversation goes on from message to message (the last coordinator or answer of
@@ -538,19 +601,46 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   waiting and one interrupted when the daemon stopped), the daemon appends one entry
   (`sessions::journal`, called before the end is stored, so the next message finds it): a marker
   `<!-- craftcrew task <id> -->`, then `## Message <n> · <local time> · <agent> · <apps> · <state>`,
-  `**Asked:**` (≤ 300 characters), `**Result:**` (the final text, ≤ 1200, or "did not finish:
-  <error>") and `**Files:**` — the files of the folder changed since the task started, relative,
-  sorted, without folders starting with a dot, `screenshots/` and `crew.md`, at most 30 ("… and N
-  more"). A new journal starts with a `# Session journal` header. The daemon is its only writer and
+  `**Asked:**` (≤ 600 characters), `**Result:**` (the final text, its beginning and its end,
+  ≤ 1600, or "did not finish: <error>") and `**Files:**` — the task's own files in its message's
+  results manifest (below; `results::files_line`): the results by name first (at most 30), then
+  the rest by folder, named where a folder has up to four and counted otherwise ("300 files in
+  `assets/`"), so no result is lost behind a long list. A new journal starts with a
+  `# Session journal` header. The daemon is its only writer and
   only appends: a note the user writes between entries stays (an entry ends with its `**Files:**`
   line; what follows up to the next marker belongs to no entry). A journal that cannot be written
   is logged; the task does not fail for it.
 - What an agent is told of the journal: `session_context` gets its text and the tasks the agent
   remembers (this one, and the earlier messages with the same agent `session_id`), and adds
   `## Session journal` with the newest entries of the others (`journal::tail`, at most
-  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
+  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). A task that ended more than once
+  (stopped by a limit and gone on, resumed) is told once, as it ended last; the decisions on it
+  (work in phases) all stay. The question/answer recap above is
   kept only for earlier messages the journal has no entry for, so a session from before the
   journal works as it did.
+- **What a message made, as data** (`craftcrew_core::results`, types in
+  `craftcrew_proto::results`). When a task of a session ends, `sessions::journal` writes its files
+  into the manifest of its message, `.craftcrew/results/<n>.json` in the session folder (`n`: the
+  message's number; a crew's plan, steps and answer share one; written whole and renamed, one
+  writer at a time, `Daemon::results_lock`): `ResultsManifest {schema, session, message, tasks,
+  updated_at, files}`, each file a `ResultFile {path, kind, bytes, mtime, app, version, role,
+  named, task, phase, run}`. `kind` is the extension's (`image` | `video` | `audio` | `document` |
+  `project` | `other`; `FileKind::of`); `app`, `version` and `role` come from the place
+  (`layout::place`: `result` in `<app>/v<K>/`, `asset` in `assets/`, `work` in `work/`, else
+  `other`), and a phase report's `files` and `previews` make what they name a `result` or a
+  `preview` (`named: true`), wherever it is and whenever it was made. A task's files are the ones
+  changed since it started (`results::scan`: no dot folders, no `screenshots/`, not `crew.md`) —
+  but in an app's folder only when the task works in that app, so two steps of a crew working at
+  once never list each other's version folders, and a file another task of the message recorded
+  and nobody changed since stays that task's. Files gone since (an empty version removed, a
+  declined one moved) leave the manifest at the next write. What is in a file (dimensions,
+  duration) is not read here: `image_info` and `media.info` do that.
+  `sessions.results {id, message?}` → `SessionResults {session, manifests}`: the manifest of the
+  message named (its number, or the id of one of its tasks), or of every message that has one,
+  oldest first, each with only the files that are still there, as they are on disk now. Messages
+  from before the manifests have none. A crew's step is shown the files of the steps it needs
+  from the manifest (each step's own), and the coordinator's `## Files in the session folder` is
+  `results::overview`: the newest results by name (at most 60), everything else by folder.
 - **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every app's
   files: `<app>/v<K>/` the results made in that app, one version per message that made something
   in it (`photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest
@@ -635,18 +725,78 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **Where they come from:** the built-in ones are in the binary (`skills/<name>/` in the repo,
   `skills::BUILTIN`); the user's own are in `~/.craftcrew/skills/<name>/SKILL.md`, and one named like
   a built-in replaces it. `SKILL.md` starts with frontmatter `name` (the folder's name, lowercase
-  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024, one line); a user's skill that does
-  not parse is left out with a warning.
-- **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
-  `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
-  session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own
-  copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
-  marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
-  is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
-  description, path of each `SKILL.md`) and reads them itself. Gemini's copies also go to
-  `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
-  rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
-  that fails is logged.
+  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024; a folded or block scalar and a
+  value going on over indented lines are read as one line; only keys at the left edge count). A
+  link inside a user's skill is followed once when it stays in the skill's folder (the folder
+  itself may be a link); one that leaves it or leads nowhere, like a skill that does not parse,
+  leaves the skill out, named with why by `skills.problems` and `craftcrew skills list`.
+- **Which ones a task gets** (`skills::choose`; the runner logs the list): not all of them, since
+  an agent reads the description of every skill it is given before it opens one, and Claude Code
+  shows about 8,000 characters of descriptions and drops the rest.
+  - *Named:* the session's choice and the skills of the message's template, whole, also ones
+    `[skills] disabled` names.
+  - *By default* (the session chose none): `skills::CORE` (`craftcrew-basics`); `voice-over` in a
+    session with a narrator; the user's own skills; and, when no template names what is needed,
+    up to 7 built-in ones for the task: those that share an app with it (`skills::APPS`, the apps
+    each skill's work is done in) and those for any app that two or more of the prompt's words
+    fit (words of its name and description), the closest fit first — words, then the task's apps
+    it is for, then how few apps it is for.
+  - *Companions:* the skills those name (`skills::companions`: every other skill whose name
+    stands in backticks in one of its files, by how often, and the ones `skills::COMPANIONS`
+    lists, first), the most named first, leaving out one for apps the task may not use: up to 11
+    built-in skills in all for a default choice, 4 more beside a session's or a template's. A
+    test fails when a skill names another that is not its companion, or calls something a skill
+    that is none.
+  - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
+    the named ones and the core stops when the descriptions reach 6,000 characters
+    (`skills::LISTING_BUDGET`). Built-in descriptions are at most 300 characters, say first
+    what the skill is for (`skills::MAX_BUILTIN_DESCRIPTION`) and stand on one line as plain YAML
+    (no `: ` and no ` #` in them: Codex and Claude Code read the frontmatter with a YAML parser);
+    tests keep both. Claude's environment gets `SLASH_COMMAND_TOOL_CHAR_BUDGET=16000` unless the
+    user set their own (`craftcrew_agents::env::skill_listing_budget`), so Claude Code lists every
+    skill it was given.
+  - Every built-in skill has its line in `skills::APPS` (a test); one with no apps there is for
+    any app.
+- **How agents get them:** before an agent starts, the runner copies the chosen skills into the
+  working folder — the task's, or the session's for a session
+  message — where that agent finds a folder's skills by itself (`skills::install_held`):
+  `.claude/skills/<name>/` for Claude Code (`Skill` is among its allowed tools in every mode),
+  `.agents/skills/<name>/` for Codex and for Gemini (`agy`). Claude and Codex list them
+  themselves, so their instructions carry no list: Codex gets one line under `## Skills` saying
+  where they are (`skills::pointer_text_in`); Gemini's `## Skills` names each with its
+  description and the path of its `SKILL.md` (`skills::index_text_in`). A task works without
+  them: a copy that fails is logged.
+- **Copies in a shared folder:** every copy carries the marker `.craftcrew-managed`, written
+  first, with a hash of the skill's files in its last line once the copy is whole. Only
+  CraftCrew's own copies are refreshed or removed (a skill no longer chosen); a folder without the
+  marker, or a link, is the user's and stays, also under the name of a chosen skill. The tasks of
+  one session share the folder, so a copy is never taken away to be put back: a new one is put
+  together in `.craftcrew-skills-staging` beside the skills folder and moved in with one rename,
+  one whose hash and files are as they should be is not touched (its files keep their time), and
+  one that changed gets only the files that differ, each by a rename. Installs of one daemon go
+  one after another. The tasks of a session are given different skills (each for its apps): a
+  copy a running task was given is not removed by another (`skills::Held`, kept by the runner
+  until the task ends), so the folder holds both sets while two run and the last one's when it
+  runs alone. A crew's answer keeps the template skills its coordinator planned with. The
+  licences (`NOTICE.md`) are in a skills folder once: the `NOTICE.md` of each skill that carries
+  them is a hard link to `<skills folder>/NOTICE.md` (a file of that name with another text is
+  left alone, and the skills then have their own copies).
+- **What else an agent would load, and what `isolate_skills` / `isolate_mcp` (both on by default)
+  leave out:**
+
+  | | The user's own skills | The user's plugins | The user's MCP servers | Stays in every task |
+  |---|---|---|---|---|
+  | Claude Code | `~/.claude/skills`, with the settings and `CLAUDE.md` there: out (`--setting-sources project,local`) | out (the same flag) | out (`--strict-mcp-config`) | the folder's `.claude/skills`, the CLI's built-in skills |
+  | Codex | `~/.agents/skills` (however deep, through links) and `~/.codex/skills`: out, one `-c skills.config=[{path="…/SKILL.md",enabled=false},…]` naming every file the runner found | out with `isolate_skills`: `-c features.plugins=false` (what `--disable plugins` sets), with their skills, their hooks (`SessionStart`, …) and their MCP servers | each server in `~/.codex/config.toml` out with `isolate_mcp`: `-c mcp_servers.<name>.enabled=false` | the folder's skills, the CLI's own in `~/.codex/skills/.system` (`imagegen`: pictures through the subscription), the hub |
+  | Gemini (`agy`) | no switch; `agy` reads a workspace's `.agents/skills` (and, not verified, the user's) | no switch | no switch: always loaded, `doctor` names them | the folder's `.agents/skills`, its built-in skills |
+
+  Codex's settings go with a new and with a resumed run (`craftcrew_agents::codex`,
+  `codex::user_extras` reads the user's folders, nothing there is changed). With a switch off,
+  nothing of it is sent and Codex loads everything it finds. `craftcrew doctor` says how many
+  skills, which plugins and which servers of the user's a Codex task leaves out, or loads when a
+  switch is off (`DoctorReport.codex_user`, `craftcrew_proto::isolation`). Checked on codex-cli
+  0.171.0 with `codex debug prompt-input` (the prompt as it would be sent, without sending it):
+  395 skills without the settings (19 of the user's, 372 of plugins), the 4 system ones with them.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools, and never run a program
   themselves. Media programs (FFmpeg) run only through the hub's media tools (`media_tools`,
@@ -657,20 +807,29 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
-- **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
-  brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
-  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
-  `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
-  brings `typography`, so a session that chose only `promo-video` still gets the font rules it
-  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
-  `## Skills`), not to the session's choice; it is the user's skill of that name when there is
-  one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
-  off). The runner logs "skill typography added for promo-video".
-- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
-  default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
-  session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt
-  tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,
-  `craftcrew session send --skills a,b` (`none`: no skills).
+- **Companions** (`skills::companions`): a skill that points to another brings it along, so a
+  session that chose only `promo-video` still gets the font rules (`typography`), how things move
+  (`motion-direction`) and the two others it names most. `skills::COMPANIONS` lists the ones a
+  skill needs whether its text names them or not, and they come before any that is only named:
+  `typography` with every skill that puts text on a piece, `copywriting` with the ten that write
+  the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
+  `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
+  `ui-screens`), `motion-direction` with the video skills (`promo-video`, `spec-ad`,
+  `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
+  `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
+  one of them), `captions` with the editing skills. A line there holds at most four, as many as
+  come with a session's choice, so every one of a line does come (a test). The companion is
+  added to what the agent gets (its folder, Gemini's `## Skills`), not to the session's choice;
+  it is the user's skill of that name when there is one, nothing when there is none, and never
+  one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
+  added for promo-video". A skill that only came along does not make a message one with a
+  voice-over (› Narration).
+- `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
+  task gets it"); the Settings screen turns each on or off by default, the Sessions screen
+  chooses per session ("Skills · N": folded by default and when another session opens; open, it
+  lists the skills the agent gets, "Show all N" every skill, at most 200 pt tall with the rest
+  scrolled, "Hide" folds it); `craftcrew skills list`, `craftcrew session send --skills a,b`
+  (`none`: no skills).
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by
@@ -688,7 +847,7 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   nothing invented that can be checked in the real world; where the brief says to wait for the
   user, ask only if the message may ask; copy in the request's language). A crew's steps and the
   phases of work in phases carry it too. The template's skills go with those tasks
-  (`templates::with_skills`), not into the session's choice; an unknown skill is a warning
+  (`daemon::templates::skills_of`, which `skills::choose` takes whole), not into the session's choice; an unknown skill is a warning
   (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
   such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
   a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
@@ -715,7 +874,11 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   project is; a second project in one session keeps its own cards.
 - **The plan** is written by the planner (`prompts/planner.md`; no app, `read`, lane `plan`): its
   answer ends with a ```craftcrew-plan block, 1 to 12 phases; `apps: []` means no app (a phase
-  that only writes). The last block that parses is the plan. A block that is not valid is sent
+  that only writes). The planner is told a phase's budget (the turns each phase gets, the
+  message's `max_turns`) and what a preview is, as a phase is (`prompts/phase.md`): a picture, a
+  clip with its poster frame (a PNG beside it, `preview.mp4` and `preview-poster.png`), a sound or
+  a document; results go in the app's version folder, text in `work/`, and `plan.md` and
+  `phases/` are CraftCrew's. The last block that parses is the plan. A block that is not valid is sent
   back once, a second fails the project. An answer with no block is the planner talking (a quiz,
   or words): `ProjectInfo.asking`, and the session's next message goes on with it.
 - **A phase's run** (`phases::run_phase`) is a message of the session: in no app or with one
@@ -756,10 +919,14 @@ Finder's chooser through `osascript` on macOS, Explorer's dialogs through `rfd` 
 `kdialog` on Linux). The daemon checks each one (an existing file or
 folder; for VectorCraft and PhotoCraft inside their `automation_read_roots`, by default the
 home folder) and stores them with the task (`tasks.folders_json`); a continuation keeps them. The
-agent gets them read-only (for a file, its folder: Claude `--add-dir`; Codex's sandbox reads everywhere and gets no
+agent gets them read-only (for a file, its folder: Claude `--add-dir` and the deny rules
+`Edit(//<folder>/**) Write(//<folder>/**)` in `--disallowedTools`, since Claude auto-approves edits
+"inside your working directory or `additionalDirectories`" and `acceptEdits` would change the
+originals without a question; Codex's sandbox reads everywhere and gets no
 `--add-dir`, which would make them writable; Gemini `--add-dir`, because `agy` reads nothing outside
 its workspace otherwise, and a deny rule `write_file(<folder>)` for each in `.agents/settings.json`,
-since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking) and a listing of their files in its instructions
+since `--add-dir` adds the folder to its workspace, where `accept-edits` writes without asking; in
+dangerous mode no agent gets a deny rule, § Permission modes) and a listing of their files in its instructions
 (`## Material`, at most 80 files per folder; a file with its size), with the rule to save results in the task folder. The
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.
@@ -767,7 +934,7 @@ approval. A headless task gets copies in `<task folder>/material/`.
 ## Narration
 
 CraftCrew can speak a text an agent wrote: the narrator (`craftcrew-tts`) turns it into a WAV with
-SRT subtitles in the task's or session's folder, and the agent puts that file on an audio track
+SRT subtitles and the words' timings in the task's or session's folder, and the agent puts that file on an audio track
 (FilmCraft `file.import` + `timeline.place` with `audioTrack`, or an EffectCraft composition) and
 turns the music down under the voice.
 
@@ -795,7 +962,10 @@ turns the music down under the voice.
   `Date` (kept for later calls), a second 403 points to `narration.edge.client_version`. Text over
   4000 escaped bytes goes in several turns, cut after a sentence or a word, and the later words
   are moved by the earlier parts (their last word's end, or the MP3's length at 48 kbit/s when
-  longer).
+  longer; `audio::MP3_BYTES_PER_MS` is the one place that knows that rate). A turn that fails with
+  a network error within 20 s (no connection, a socket dropped without a close frame) is spoken
+  once more from its start after 0.4 s (`craftcrew_tts::retry_network`); a timeout, a refusal and
+  every ElevenLabs call (paid) are not tried again.
 - **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
   call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
   `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,
@@ -821,7 +991,11 @@ turns the music down under the voice.
   {provider?, voice?, language?, text?}` (an ElevenLabs voice without text plays its `preview_url`,
   no credits; otherwise a short sentence, English or Bosnian for bs/sr/hr, at most 300 characters,
   into `cache/tts/preview/`) and `tts.preview_stop`. A preview plays with `afplay` in its own
-  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. Clients are made
+  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. The daemon keeps
+  the player's process itself (`PreviewSlot`, not its id) and reaps it only under that lock: a
+  player that ended is forgotten within 200 ms and never signalled afterwards, so a process id the
+  system gave to something else is never hit (`tts.preview_stop` then answers `stopped: false`).
+  Clients are made
   from `[narration]` at every call; `curl`, `afconvert` and `afplay` can be replaced with
   `CRAFTCREW_CURL`, `CRAFTCREW_AFCONVERT` and `CRAFTCREW_AFPLAY` (tests). `synthesize_to` (shared
   with the hub) picks the provider, voice and language (the request, then the settings; an Edge
@@ -840,10 +1014,16 @@ turns the music down under the voice.
   `afplay` found (`DoctorReport.narration`, from what the daemon knows, nothing is asked).
 - **Hub tools** (every task with apps, headless ones too; not a session's coordinator):
   `narrate {text, name?, voice?, language?, provider?, rate?, speed?}` speaks into
-  `<task folder>/<name>.wav` (and `.srt`) through `HubBackend::narrate` → `narration::synthesize_to`,
-  never over a file, and answers `{audio, srt, duration_s, provider, voice, language, chars, note?}`;
+  `<task folder>/<name>.wav` (and `.srt`, `.words.json`) through `HubBackend::narrate` →
+  `narration::synthesize_to`, never over a file, and answers `{audio, srt, words, duration_s,
+  provider, voice, language, chars, note?}`;
   `narration_voices {language?, provider?}` lists at most 60 voices (id, name, language, gender,
-  description). Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
+  description); `captions_merge {clips: [{srt, at_s}], name?}` (`craftcrew_core::captions`) reads
+  the clips' `.srt` files (absolute or relative to the assets folder, only inside the task's own
+  folders, at most 200 files of 2 MiB), moves each by its clip's start in the cut, sorts them,
+  ends a subtitle where the next one starts, numbers them from 1 and writes a new
+  `<assets>/<name>.srt` (default `captions`, never over a file): `{srt, subtitles, clips, end_s,
+  shortened?, note?}`; refused in `read` mode like `narrate`. Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
   its voice and language only for its own provider), then `[narration]`; a voice may also be named by
   its exact name. `parse` refuses an empty or too long text, a `name` that is not letters, digits,
   `-`, `_`, an unknown provider, a bad `rate` or a `speed` outside 0.7–1.2 before anything is spoken.
@@ -854,8 +1034,44 @@ turns the music down under the voice.
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
   Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,
-  at most 42 characters and 3.5 s each, broken at sentence ends).
+  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
+  word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
+  `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
+  [{text, start_ms, end_ms}]}`, the provider's own timings, for word-by-word captions and cuts on
+  words). The last two exist only when the provider told when the words are heard. SRT reading,
+  writing and merging is in `craftcrew_proto::captions` (plain text, no I/O).
+
+## Media info and posters
+
+A finished video or sound file is more than a tile with its extension: the daemon reads what it
+holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`, types in
+`craftcrew_proto::media`).
+
+- **`media.info {path}`** → `MediaInfo {kind, width?, height?, duration_s?, fps?, video_codec?,
+  audio_codec?, channels?, bytes}` through `ffprobe -print_format json -show_format -show_streams`
+  (20 s at most). `kind` is `video`, `audio` (a cover picture inside a sound file does not make it
+  a video) or `image` (one still picture: no length, no frame rate). Width and height are as shown:
+  a video stored on its side (a phone held upright, `rotation` ±90) has them swapped. What the
+  file does not have is left out of the answer.
+- **`media.poster {path, max_px?}`** → `MediaPoster {png_path}`: one frame from a tenth into the
+  video (the first frame when the file cannot be sought), its longer side at most `max_px`
+  (default 640, kept within 64–2048, never enlarged), through `ffmpeg` (60 s at most). A sound
+  file answers the error "no picture: … is a sound file". Posters are kept in
+  `~/.craftcrew/cache/posters/<key>.png`, the key 128 bits of FNV-1a over the file's real path, its
+  time of change, its size and `max_px`: asked again, neither program runs; a changed file gets a
+  new picture. A picture is written beside its place and renamed; at most 500 are kept (the oldest
+  go).
+- **Which files:** only inside the workspace or what any task was given as material
+  (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
+  links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
+  and the folders given as material").
+- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
+  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
+  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
+  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
+  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
+  dependency registry (`craftcrew_core::deps`) replaces this lookup.
 
 ## References from the web
 
@@ -863,21 +1079,130 @@ The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`,
 `craftcrew_daemon::fetch`): an agent that found a reference, template, mock-up, stock photo or video,
 texture, sound or font saves it into `references/` of the assets folder (a session's
 `assets/references/`), to open and edit in the apps. Only `http(s)`, never `localhost`, `*.local` or
-an IP of this computer or a private network (the apps' channels listen there); the system `curl`
-(`--proto =http,https`, at most 5 redirects, 180 s, 200 MB) writes a hidden `.part`; its first bytes
+an IP of this computer or a private network (the apps' channels listen there). The host must be a
+plain name or an address written the usual way: `2130706433`, `127.1`, `0x7f.0.0.1` and hosts with
+`{…}` or `[…]` are refused. The daemon resolves the name itself, refuses it unless every address is
+public, and runs the system `curl` pinned to those addresses (`--resolve`, `-g`, `--proto
+=http,https`, 180 s, 200 MB, no `-L`): a redirect comes back to the daemon and passes the same check,
+at most 5 times. curl writes a hidden `.part`; its first bytes
 (the `Content-Type` only for SVG) must be an image, audio, video, font or PDF, or it is removed ("the
 address is a web page…"); then it gets `<name>.<ext>` (never over a file: `-2`, …), a line in
-`SOURCES.md` there (address, page, license) and an audit entry (`fetch_file`). Refused in `read` mode.
+`SOURCES.md` there (address, page, license; always one line, `source` and `license` without control
+characters) and an audit entry (`fetch_file`). `references/` and `SOURCES.md` are never written
+through a symbolic link: a linked folder or list is refused before the download. Refused in `read` mode.
 The agent's instructions (`## Material that makes it better`) and the skill `craftcrew-basics` say
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
+
+## AI generation
+
+Pictures and video are only ever made by an agent CLI's own built-in tool, on its subscription
+(hard rule 2): CraftCrew calls no image or video service and holds no key for one.
+
+- **What each agent can make** (`craftcrew_agents::capabilities`, `craftcrew_proto::capabilities`):
+  - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
+    `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
+    may be several words); that line is the check, asked with the cleaned environment and
+    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
+    the command fails or prints nothing recognizable → `unknown`.
+  - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
+    Google account → `image: yes`, `checked: assumed`.
+  - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
+  - `video` is `no` for all three: no agent CLI makes a clip on a subscription. Video stays a
+    hand-off (the prompts are written for the user's own tool).
+- **`agents.capabilities {agent?, refresh?}`** → `Capabilities {agents: [AgentCapabilities {agent,
+  image, video, how, reason, checked: cli|assumed|known, cli_version}], render: [RenderTool {name,
+  path, note}]}`. The sign-in is asked each time; Codex's feature list is kept in
+  `cache/agents/codex-features.json` for a day and for the same CLI version (`refresh` asks again),
+  and only an answer that could be read is kept. `render` lists the programs that turn code into a
+  picture: `chromium` (Chrome, Chromium, Edge or Brave; `CRAFTCREW_BROWSER`, when set, is the only
+  one considered) and `node`.
+- `craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]`; `doctor` carries the
+  same list (`DoctorReport.capabilities`) and prints a line per agent. Nothing is spent: no prompt
+  is sent, only `--version`, the sign-in and `features list` are asked.
+- **Pictures from code** (hub tool `render_html {path, width, height, name?}`;
+  `craftcrew_core::render` has the rules, `craftcrew-daemon`'s `render` runs the browser). What an
+  agent without an image tool can still deliver: it writes an HTML or SVG file and gets a PNG.
+  - The page is a `.html`, `.htm`, `.xhtml` or `.svg` file inside the task's folders (the task or
+    session folder, its results, assets and exchange), checked after symlinks are followed; at
+    most 20 MB. The size is 16–8192 px a side and at most 40 million pixels.
+  - A page that names a network address where a browser would load it (a tag's attribute, a
+    `<style>`, a `<script>`, an `<?xml-stylesheet?>`; `http`, `https`, `ws`, `wss`, `ftp` and
+    `//host`) is refused before a browser starts. Text between tags, comments, the doctype,
+    `xmlns…` and `rdf:…` attributes, `<a href>` and names under `http://www.w3.org/` load nothing
+    and pass.
+  - One render is one headless process of the browser found (`--headless=new --screenshot`), with
+    a profile of its own under `cache/render/<id>/` (removed afterwards; the user's profile is
+    never used), `--window-size=<w>,<h>` at device scale 1, 3 s of virtual time for the page's
+    timers, and the network closed for what the scan cannot see: `--host-resolver-rules="MAP *
+    ~NOTFOUND"`, `--proxy-server=http://127.0.0.1:9` and `--proxy-bypass-list=<-loopback>` (this
+    computer's own ports too, so a page cannot reach an app's control channel).
+  - 45 s at most (`CRAFTCREW_RENDER_TIMEOUT_MS`), then the process is stopped. The picture is
+    written to the scratch folder first and gets its name in the assets folder only when it is a
+    PNG: `<name>.png`, `-2`, … when taken, never over a file. `FileWritten`, an audit entry
+    (`render_html`), and the answer carries the path, the real size and the picture itself (up to
+    3 MB). Refused in the Read only mode. No browser: "No Chromium browser was found on this
+    computer…", and nothing else is tried.
+- **The video hand-off** (`craftcrew_core::handoff`, `craftcrew_proto::handoff`). No CLI makes a
+  video on a subscription, so the agent writes the prompts and the user brings the clips:
+  - `handoff.md`, written by the agent anywhere in the session's folder (the one changed last
+    counts; `_declined/`, `exchange/`, `screenshots/` and hidden folders are not looked in). Each
+    clip or still to bring is a section: a heading whose first word is the name its file gets
+    (`## clip01 — the pour`), and the prompt in a fenced block marked `prompt`. The section's
+    other lines are its notes (tool, settings, start frame). Sections without such a block are
+    for people only, and a hand-off with none of them is not a video hand-off.
+  - `assets/takes/` is the inbox the hand-off names (`layout::takes_dir`; the note with every
+    `generator` template, the session's folder instructions and the skills `video-prompts` and
+    `ai-commercial` say so). A file there is a clip's take when its name starts with the clip's
+    name and ends there (`clip01.mp4`, `clip01_takeB.mov`; with two clips that fit, the longer
+    name wins). Pictures, video and sound count; hidden files, empty files and unfinished
+    downloads (`.part`, `.crdownload`, …) do not.
+  - `sessions.handoff {id}` and `SessionInfo.handoff` → `SessionHandoff {file?, inbox, clips:
+    [{id, title, prompt, notes?, takes}], other_takes, expected, received, new_takes, state:
+    waiting|new_takes|complete, status, continue_message?}`; `null` when the session asks for no
+    clip and its inbox is empty. `status` is the line for people ("Waiting for your clips (0 of
+    6)"), `prompt` is what "Copy prompt" copies, `inbox` what "Reveal folder" shows (made when
+    clips are asked for).
+  - A take is **new** when it came into the inbox after the session's last message started (the
+    later of the file's last change and of when it was put there: the inode's change time on
+    Unix, the creation time on Windows). New takes give `state: new_takes` and, once that message
+    is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
+    (the files that came in, and the clips still to come). The message it sends has then seen
+    them. Nothing is watched: the state is read from the folder when asked.
+- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
+  tool, which event carries the picture, where the file lands and whether a permission is asked.
+  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
+  picture to the real CLI and records the command, the events, the pictures that appeared, the
+  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
+  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
+  agent. `generate_image` is built on those answers.
+## Reading image files
+
+The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent
+checks its exports and the user's material ("exact pixel size, sRGB, 300 ppi, under 500 KB") without a
+shell tool, which `standard` mode does not give it. Per file `{path, width, height, format, mode, bits,
+ppi, icc, alpha, bytes}`, a JPEG also `subsampling`, and `orientation` (the EXIF number) when a viewer
+turns the picture; `width` and `height` are the pixels as stored. Read from the header in Rust, with a
+few small reads however large the file is and no other program: PNG (`IHDR`, `pHYs`, `iCCP`, `sRGB`,
+`tRNS`), JPEG (the frame header, JFIF, EXIF, the ICC segments), WebP (`VP8 `, `VP8L`, `VP8X`), TIFF (the
+first directory; BigTIFF is refused), GIF, PSD/PSB (the header and the resolution and profile
+resources), AVIF and HEIC (the primary item's `ispe`, `clap`, `irot`, `pixi`, `colr`). `icc` is the
+embedded profile's own description, or what the file says without one, marked so (`sRGB (tagged, no
+profile)`), or `null`; nothing is assumed for an untagged file. A camera RAW file is refused by its
+extension (its header holds a preview). `paths` are files or folders (a folder: its images in name
+order, subfolders included, hidden names and links left out), at most 500 files in one answer; each
+must be, after links and `..` are resolved, inside the workspace or one of the task's material folders
+(`HubBackend::material_folders`), otherwise the call is refused and nothing is read. A file that is not
+an image is an entry with `error`. It changes nothing, so it is allowed in every permission mode,
+`read` too, starts no app and asks no approval; like every hub tool it is offered to a task with apps.
 
 ## Media tools: the dependency registry
 
 The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
 need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
 `craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
-the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper`. The daemon gives
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (one lookup from
+before it is still to move over: `media_info`'s own, § Media info and posters). The daemon gives
 `deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
 `deps::media_path(d)`, the `PATH` every media process is started with.
 
@@ -1008,8 +1333,18 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   Portable installs; builds from source as `apps/<app>/<version>-src/`), `src/` (the clones apps are
   built from, `craftcrew_craft::source`: `git clone`, the release's tag, `cargo build --release
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
-  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
+  build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `cache/` (downloads, voice lists, and `posters/`: the pictures `media.poster` makes of videos), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own), `tools/` (what CraftCrew downloads for the media tools: `ffmpeg-skill/<version>/`, `whisper/`; § Media tools). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
+- `config.toml` says when it is wrong (`craftcrew_proto::settings::SettingsHealth`, the daemon's
+  `settings` module). A setting it does not know is accepted (a newer version may have written
+  it) but named, with the nearest known one (`config::unknown_settings`, `config::nearest_key`):
+  in `doctor` (`DoctorReport::settings`), in the daemon's log once per change, and in the answer
+  of `config.set` (`unknown`). A file that cannot be used (it does not parse, or a known setting
+  has an invalid value) starts no task: the scheduler says so once (log, `Push::Settings`),
+  `doctor` carries the reason and the number of tasks that wait, and the tasks start when the
+  file is fixed (the scheduler looks every 500 ms). A task's bridge (`craftcrew mcp --task`)
+  waits for one tool call `approval_timeout_s` plus the 11 minutes an app call may take, read
+  when the bridge starts.
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
@@ -1028,13 +1363,60 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
   `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
   system `afconvert` (MP3 → WAV).
-- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked on Windows only with `cargo check --target x86_64-pc-windows-msvc`. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
+- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked for Windows only by building: `cargo xtask check-windows` (clippy for `x86_64-pc-windows-gnu`); nothing has run there. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
-  `egui_kittest`; the CraftCrew app's own control channel `--control 7990` with
+  `egui_kittest`; the CraftCrew app's own control channel `--control <port>` with
   `ui.screenshot`, modeled on the Craft apps.
+- Quality check: `cargo xtask ci` = fmt + `layers` + `no-api` + clippy `-D warnings` + tests
+  (`--no-fail-fast`); every step runs, and the end lists each step's time and the failed tests.
+  `-p <crate>` narrows clippy and tests to that crate. Two whole runs on one machine wait for
+  each other (`/tmp/craftcrew-ci.lock`).
+- The window's control channel (`crates/ui-egui/src/control.rs`, served on 127.0.0.1 by
+  `apps/craftcrew-app/src/control_server.rs`), one JSON object per line: `ui.state`,
+  `ui.set {screen, task}`, `ui.prompt`, `ui.click`, `ui.move`, `ui.wheel`, `ui.resize`, `ui.focus`,
+  `ui.screenshot {path?, data?}`; for the keyboard `ui.key {key, modifiers?}` (a key pressed and
+  released, named as egui names it: `N`, `1`, `Enter`, `ArrowDown`, `Escape`, `Comma`, `Period`;
+  modifiers `command` (⌘ on a Mac, Ctrl elsewhere), `ctrl`, `shift`, `alt`, as a list or joined
+  with `+`) and `ui.text {text}` (typed into whatever has the keyboard; line breaks are dropped,
+  Enter is a key); `ui.notify {tone?, text, details?}` shows a notice (`ok`, `info`, `error`).
+  `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
+  minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
+  every other request after 60 s.
+- The window's shortcuts, with ⌘ on a Mac and Ctrl elsewhere (`crates/ui-egui/src/shell.rs`
+  `shortcuts`; how they and the file manager's name are written per platform is in
+  `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
+  results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
+  the open session's running message after asking, Enter sends the message.
 - Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
   `no-api`.
+
+## The local protocol's version
+
+`craftcrew_proto::ipc::PROTOCOL_VERSION` (1) is the version of the JSON-lines protocol between the
+daemon and its clients; the build id (`craftcrew_daemon::build_id`, the version and a hash of the
+source the daemon is built from, made by `crates/daemon/build.rs`) says which build of the daemon runs.
+
+- **When the number goes up**: a client or daemon built before the change would misread one built
+  after it: a method or field removed or renamed; a field with another type, unit or meaning; an
+  optional param made required; a method that does something else under the same name; a new value
+  of an enum that existing messages already carry and older code cannot parse.
+- **When it stays**: a new method, a new optional param or result field (`#[serde(default)]`), a new
+  kind of push (a client skips a line it does not understand).
+- **`hello`** is never refused over the version. Its reply carries the daemon's `protocol`,
+  `version`, `pid`, `build` and `methods` (sorted); the client compares
+  (`craftcrew_ipc::Client::hello` → `IpcError::Protocol`). A daemon from before this (it refused in
+  words) is recognised through `status`.
+- **A connection that said another number** is answered only `hello`, `status` and `shutdown`
+  (`ANY_VERSION_METHODS`; their params and the fields `pid`, `version`, `protocol` never change), so
+  `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every
+  other method is refused with the two numbers and what to do. `craftcrew` never starts a second
+  daemon beside one of another version (`daemon_client::find`).
+- **One line holds at most 32 MiB** (`craftcrew_ipc::frame::MAX_LINE`). The writer refuses a longer
+  message before any of it is sent (`IpcError::TooLong`); the daemon answers a longer request with an
+  error under the request's id (read from how the line starts), logs it, skips the line and keeps the
+  connection; an answer that would be longer goes out as an error for that id; a push that would be
+  longer is sent to nobody and logged.
 
 ## Platforms
 
@@ -1053,7 +1435,7 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Home (`~`) | `$HOME` | `$HOME` | `%USERPROFILE%` (`std::env::home_dir`) |
 | Apps | `.app` from the DMG | portable `tar.gz` in `~/.craftcrew/apps` | portable zip in `~/.craftcrew/apps` |
 | Process group of apps and agents | `setpgid` | same | `CREATE_NEW_PROCESS_GROUP` |
-| Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T`, then `/F` |
+| Stopping an agent | SIGINT → SIGTERM → SIGKILL to its group | same | `taskkill /T` for the process tree; when it cannot close it (a console program: "can only be terminated forcefully") `taskkill /F /T` at once, otherwise after the same waits while `tasklist` still shows the process (built and unit-tested, never run on Windows) |
 | Is an app running, `--force` | `ps`, `kill` | same | PowerShell `Get-CimInstance Win32_Process` (kept 0.8 s), `tasklist`, `taskkill /F` |
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |
@@ -1098,10 +1480,16 @@ egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the
 crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
-The desktop app owns the daemon's life while its window is open: it stops a running daemon when it
-opens (one left from an older build would not know newer methods), starts its own, and stops it
-when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`). It does that
-through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
+The daemon is shared by the window, `craftcrew` in a terminal and `craftcrew mcp`, so the desktop
+app does not end other clients' work: when it opens it stops a running daemon only if that one is
+another build (`craftcrew daemon --stop --other-build`, by the build id in `hello`; one left from an
+older build would not know newer methods) and starts its own when none runs; when it quits it stops
+the daemon only if nothing works (`craftcrew daemon --stop --if-idle` → `shutdown {if_idle: true}`,
+which answers `{stopping: false, running: [tasks], recipes: [ids]}` and stays while a task is queued,
+running or waiting for an approval or a recipe runs; `apps/craftcrew-app/src/daemon_start.rs`). A task
+that was running when a daemon did stop is failed as "interrupted" at the next start and names
+`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session.
+It does that through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
 the window's build. The window itself still reaches the daemon only through the socket.
@@ -1113,8 +1501,8 @@ writes `app_stop` to `audit`. A row holds while its pid still runs the app's exe
 otherwise; `AppStatus.started_by_craftcrew` carries it to the CLI and the window
 (`crates/daemon/src/started.rs`; `docs/APPS.md` › Apps CraftCrew started).
 `[apps_lifecycle]` decides when the daemon does it by itself: `quit_on_daemon_stop` (default `true`)
-when it stops, after the scheduler has stopped the tasks (so closing the desktop app, which runs
-`craftcrew daemon --stop`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
+when it stops, after the scheduler has stopped the tasks (so closing the desktop app with nothing
+working, which runs `craftcrew daemon --stop --if-idle`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
 (default `0`, never) from the scheduler's tick, once no task is queued, running or waiting for an
 approval, no job runs, and nothing started an app for that long; the next task starts them again
 through the hub. They are asked at once and given `STOP_TIMEOUT` (30 s) together; one still asking

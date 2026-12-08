@@ -2,17 +2,19 @@
 schema_version: 1
 id: bccdb57f-6fe9-4b10-8b79-d9a312348e92
 slug: gemini-sign-in-check
-title: "Provjera prijave za Antigravity koja pita CLI"
+title: Provjera prijave za Antigravity koja pita CLI
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Home s folderom ali bez prijave daje `NotLoggedIn` (test)"
-  - "Snimljeni izlaz odjavljenog CLI-ja daje `GEMINI_NOT_LOGGED_IN` (test)"
-  - "Lažni agent odgovara na `agy usage`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Home s folderom ali bez prijave daje `NotLoggedIn` (test)
+  - Snimljeni izlaz odjavljenog CLI-ja daje `GEMINI_NOT_LOGGED_IN` (test)
+  - Lažni agent odgovara na `agy usage`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-01, AGT-02: provjera kaže "subscription" čim postoji `~/.gemini/antigravity-cli/`, pa odjavljen `agy` izgleda prijavljen, a
 task zatim visi 60 s; greška odjavljenog CLI-ja se ne prepoznaje.

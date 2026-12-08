@@ -2,17 +2,19 @@
 schema_version: 1
 id: f192f54a-b2ef-41aa-a78d-6a339ae396e4
 slug: cli-scripts-can-trust
-title: "CLI kojem skripte mogu vjerovati"
+title: CLI kojem skripte mogu vjerovati
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`craftcrew tasks --json | true` izlazi 0 (test)"
-  - "CLI testovi za svaki izlazni kod"
-  - "S `--json` greška je JSON objekat na stdout (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - '`craftcrew tasks --json | true` izlazi 0 (test)'
+  - CLI testovi za svaki izlazni kod
+  - S `--json` greška je JSON objekat na stdout (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-12, PLT-19: 92 poziva `println!` paniče kad se stdout zatvori (`craftcrew tasks --json | true` izlazi 101 s Rust panikom);
 izlazni kodovi su 0, 1, 2 i 130, pa skripta ne razlikuje "daemon nedostupan" od "task pao"; s `--json` greška je običan tekst na

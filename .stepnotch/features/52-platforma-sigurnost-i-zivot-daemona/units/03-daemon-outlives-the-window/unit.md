@@ -2,17 +2,21 @@
 schema_version: 1
 id: 1742c08d-4351-4ff1-bb1e-a41c66eac317
 slug: daemon-outlives-the-window
-title: "Daemon koji nadživi prozor kad posao radi"
+title: Daemon koji nadživi prozor kad posao radi
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test pokreće task lažnog agenta iz CLI-ja, pušta startni put prozora protiv istog builda, i task završi"
-  - "S drugim build id-jem daemon se zamijeni (test)"
-  - "`craftcrew resume` vraća prekinut task u red (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    Test pokreće task lažnog agenta iz CLI-ja, pušta startni put prozora protiv
+    istog builda, i task završi
+  - S drugim build id-jem daemon se zamijeni (test)
+  - '`craftcrew resume` vraća prekinut task u red (test)'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: high
 tags:
   - platform
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-08 (high), PLT-10: prozor gasi daemon kad se otvori i kad se zatvori, ne gledajući taskove koji rade; taskovi pokrenuti iz
 CLI-ja ili MCP klijenta završe kao "interrupted". Greška preporučuje `tasks.resume`, a nijedan klijent ga ne zove.

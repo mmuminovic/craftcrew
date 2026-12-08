@@ -2,10 +2,10 @@
 name: Mobile app launch campaign
 category: Full campaigns
 description: A launch campaign for a mobile app or a major new version, planned first and made phase by phase with a review after each: strategy and measurement plan, store assets, 6/15/30 s videos from real screen recordings, statics, carousel, variants, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, app-store-assets, promo-video, music-for-video, voice-over, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, app-store-assets, promo-video, music-for-video, voice-over, graphic-design, social-formats, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the launch campaign for the app `{{PRODUCT}}` by `{{BRAND}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through the store listings, short videos, statics and a carousel, all built from the app's real screens. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; app-store-assets in FigCraft for the stores; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft (and voice-over only when narration is asked) for the videos; graphic-design, social-formats and carousel for the statics; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for the app `{{PRODUCT}}` by `{{BRAND}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through the store listings, short videos, statics and a carousel, all built from the app's real screens. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; app-store-assets in FigCraft for the stores; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft (and voice-over only when narration is asked) for the videos; graphic-design, social-formats and carousel for the statics; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

@@ -2,17 +2,21 @@
 schema_version: 1
 id: fdcc8dbe-9f40-4fd6-a674-0a383bea8e3b
 slug: loader-accepts-real-skills
-title: "Učitavanje: presavijen opis, linkovi i lista problema"
+title: 'Učitavanje: presavijen opis, linkovi i lista problema'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Skill s presavijenim i s blok opisom se učitava (test)"
-  - "`skills.problems` imenuje pokvaren folder s razlogom (test)"
-  - "Linkovan fajl unutar skilla se učita; link koji izlazi iz foldera se odbija s razlogom"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - Skill s presavijenim i s blok opisom se učitava (test)
+  - '`skills.problems` imenuje pokvaren folder s razlogom (test)'
+  - >-
+    Linkovan fajl unutar skilla se učita; link koji izlazi iz foldera se odbija
+    s razlogom
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: high
 tags:
   - skills-engine
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-04, SKL-05, SKL-16 i XSM-05: skill čiji frontmatter ima presavijen ili blok opis (`description: >` / `|`) se odbija ("the
 description must be on one line"): 57 od 254 korisnikovih skillova bi palo, 44 zbog toga. Linkovani fajlovi i podfolderi se

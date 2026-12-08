@@ -1,6 +1,6 @@
 ---
 name: typography
-description: Choose and check the fonts for any image, video or screen - text roles, font pairing, size hierarchy per format, text over footage and captions - and check that every app really used the font (the apps silently draw a missing font in a fallback). Use it whenever you put text on an image, a video or a UI screen, together with the skill for the piece itself.
+description: For any text on an image, a video or a UI screen, together with the skill for the piece itself - text roles, font pairing, size hierarchy per format, text over footage and captions, and the check that every app really used the font (a missing font is silently drawn in a fallback).
 ---
 
 # Typography

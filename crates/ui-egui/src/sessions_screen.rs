@@ -28,7 +28,7 @@ use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
 use crate::task_detail::{FileEntry, event_app, list_files, size_text};
 use crate::tasks_screen::{SHOT_SIZE, approval_card, duration, short_tokens};
 use crate::theme::{RADIUS, TOKENS, font, mix};
-use crate::thumbs::Thumbnails;
+use crate::thumbs::{Preview, Thumbnails};
 
 /// The session list (left) and the files (right) of the three columns.
 const LIST_WIDTH: f32 = 280.0;
@@ -45,6 +45,8 @@ const APPROVALS_MAX_HEIGHT: f32 = 320.0;
 pub struct SessionsState {
     /// `sessions.list`, the one used last first; `None` until loaded.
     pub list: Option<Vec<SessionSummary>>,
+    /// Why the last `sessions.list` failed, in plain words; `None` once one worked.
+    pub list_error: Option<String>,
     /// The open session; `None`: a new one, made by the next message.
     pub open: Option<String>,
     /// The open session, once loaded.
@@ -134,6 +136,15 @@ impl SessionView {
         items(&self.info.messages).iter().any(|item| match item {
             Item::One(m) => busy(m.task.summary.state),
             Item::Crew(crew) => crew.open(),
+        })
+    }
+
+    /// The message the session works on now (for a crew its first task, which stands for the
+    /// whole message): what "Cancel" on it stops.
+    pub fn running(&self) -> Option<&TaskSummary> {
+        items(&self.info.messages).iter().rev().find_map(|item| match item {
+            Item::One(m) => busy(m.task.summary.state).then_some(&m.task.summary),
+            Item::Crew(crew) => crew.open().then(|| crew.first().map(|m| &m.task.summary)).flatten(),
         })
     }
 
@@ -528,9 +539,10 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// The list's group of a session last used at `ms`: Today, Yesterday, This week, Last week, Earlier.
-pub fn date_group(ms: i64, now: i64) -> &'static str {
-    match (now - ms).max(0) / 86_400_000 {
+/// The list's group of a session last used at `ms`: Today, Yesterday, This week, Last week,
+/// Earlier, by calendar days of `clock` ("Today" starts at the local midnight, not 24 hours ago).
+pub fn date_group(ms: i64, now: i64, clock: &crate::clock::Clock) -> &'static str {
+    match (clock.day(now) - clock.day(ms)).max(0) {
         0 => "Today",
         1 => "Yesterday",
         2..=6 => "This week",
@@ -576,11 +588,13 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
     // The composer under the chat (drawn while the open session is still in the state, which
     // "Send" checks).
     if state.connection.shows_content() {
-        egui::Panel::bottom("craftcrew-composer")
+        let composer = egui::Panel::bottom("craftcrew-composer")
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE.inner_margin(margin(10, 16)))
             .show(ui, |ui| crate::prompt_bar::composer(ui, state, actions));
+        // The notices stay above it: nothing may cover Send.
+        state.composer_top = Some(composer.response.rect.top());
     }
     let mut view = state.sessions.view.take().filter(|v| open.as_deref() == Some(v.id()));
     egui::CentralPanel::default().frame(Frame::NONE.inner_margin(margin(22, 0))).show(ui, |ui| match view.as_mut() {
@@ -685,7 +699,18 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
     });
     ui.add_space(12.0);
     let Some(sessions) = sessions else {
-        ui.label(kit::text("Loading…", font::small(), t.muted));
+        // Not loaded: it is on its way, or it failed and says so (with a way to ask again).
+        match state.sessions.list_error.clone() {
+            Some(error) => {
+                if kit::load_error(ui, &error) {
+                    state.sessions.list_error = None;
+                    state.sessions.dirty = true;
+                }
+            }
+            None => {
+                ui.label(kit::text("Loading…", font::small(), t.muted));
+            }
+        }
         return;
     };
     if sessions.is_empty() {
@@ -703,7 +728,7 @@ fn list(ui: &mut egui::Ui, state: &mut UiState) {
         ui.spacing_mut().item_spacing.y = 2.0;
         let mut group = "";
         for s in shown {
-            let g = date_group(s.updated_at, now);
+            let g = date_group(s.updated_at, now, &state.clock);
             if g != group {
                 if !group.is_empty() {
                     ui.add_space(14.0);
@@ -1222,10 +1247,11 @@ fn message(
         _ => None,
     };
     // A message waiting for the plan's limit can be cancelled too: it holds the session meanwhile.
+    let stop_hint = format!("Stops the agent ({} asks first, then stops it).", crate::platform::keys("."));
     let cancel = busy(task.state).then_some(if task.state == TaskState::Limited {
         "Cancels this message instead of waiting for the limit to reset, so the session can take another one (e.g. to the other agent)."
     } else {
-        "Stops the agent."
+        stop_hint.as_str()
     });
     answer_header(ui, state, task, label, role, task.state, cancel, actions);
     answer_card(ui, |ui| {
@@ -1339,7 +1365,10 @@ fn result_files(ui: &mut egui::Ui, m: &SessionMessage, files: &[FileEntry], acti
                 })
                 .response
                 .interact(Sense::click());
-            if r.on_hover_text(format!("{} — show in Finder", f.path)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            if r.on_hover_text(format!("{} — show in {}", f.path, crate::platform::file_manager()))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
                 actions.push(Action::Reveal(f.path.clone()));
             }
         }
@@ -1532,9 +1561,10 @@ fn more_menu(ui: &mut egui::Ui, state: &mut UiState, view: &SessionView, summary
             ui.close();
         }
         let files = if state.sessions.files_open { "Hide files".to_owned() } else { format!("Show files · {}", view.files.len()) };
-        let files_button = ui
-            .add(Button::ghost(files).icon(Icon::Panel).width(208.0))
-            .on_hover_text("The files of the session's folder, on the right: a tile by type, the size; Transfer to… and Show in Finder.");
+        let files_button = ui.add(Button::ghost(files).icon(Icon::Panel).width(208.0)).on_hover_text(format!(
+            "The files of the session's folder, on the right: a tile by type, the size; Transfer to… and {}.",
+            crate::platform::in_file_manager("Show")
+        ));
         if files_button.clicked() {
             state.sessions.files_open = !state.sessions.files_open;
             ui.close();
@@ -2008,17 +2038,24 @@ pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnai
         Stroke::new(1.0, if response.hovered() { t.accent } else { t.line }),
         egui::StrokeKind::Inside,
     );
-    match thumbs.get(ui.ctx(), path) {
-        Some(texture) => {
+    let failed = match thumbs.preview(ui.ctx(), path, crate::thumbs::MAX_WIDTH) {
+        Preview::Ready(texture) => {
             let inner = rect.shrink(1.0);
             let uv = crate::apps_screen::cover_uv(texture.size_vec2(), inner.size());
             egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
+            false
         }
-        None => {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", font::small(), t.muted);
+        Preview::Loading => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, false);
+            false
         }
-    }
-    if response.on_hover_text(format!("{name} — click to enlarge")).clicked() {
+        Preview::Failed => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, true);
+            true
+        }
+    };
+    let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
+    if response.on_hover_text(hint).clicked() {
         state.zoom = Some(path.to_owned());
     }
 }
@@ -2046,7 +2083,11 @@ fn files(ui: &mut egui::Ui, entries: &[FileEntry], workdir: &str, state: &mut Ui
         .show_separator_line(false)
         .frame(Frame::NONE.inner_margin(Margin { left: 0, right: 0, top: 8, bottom: 0 }))
         .show(ui, |ui| {
-            if ui.add(Button::secondary("Open folder in Finder").icon(Icon::Folder).width(ui.available_width())).on_hover_text(workdir).clicked() {
+            if ui
+                .add(Button::secondary(crate::platform::in_file_manager("Open folder")).icon(Icon::Folder).width(ui.available_width()))
+                .on_hover_text(workdir)
+                .clicked()
+            {
                 actions.push(Action::OpenFolder(workdir.to_owned()));
             }
         });
@@ -2088,7 +2129,7 @@ fn file_row(ui: &mut egui::Ui, f: &FileEntry, state: &mut UiState, actions: &mut
     if hovered {
         child.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if ui.add(IconButton::new(Icon::Reveal, "Show in Finder").size(28.0)).clicked() {
+            if ui.add(IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(28.0)).clicked() {
                 actions.push(Action::Reveal(f.path.clone()));
             }
             if !f.dir && ui.add(IconButton::new(Icon::Swap, "Transfer to…").size(28.0)).clicked() {
@@ -2366,11 +2407,22 @@ mod tests {
     #[test]
     fn days_group_the_list() {
         let day = 86_400_000;
-        let now = 100 * day;
-        assert_eq!(date_group(now - 1_000, now), "Today");
-        assert_eq!(date_group(now - day - 1_000, now), "Yesterday");
-        assert_eq!(date_group(now - 3 * day, now), "This week");
-        assert_eq!(date_group(now - 8 * day, now), "Last week");
-        assert_eq!(date_group(now - 40 * day, now), "Earlier");
+        let utc = crate::clock::Clock::fixed(0);
+        // Noon of day 100.
+        let now = 100 * day + day / 2;
+        assert_eq!(date_group(now - 1_000, now, &utc), "Today");
+        assert_eq!(date_group(now - day - 1_000, now, &utc), "Yesterday");
+        assert_eq!(date_group(now - 3 * day, now, &utc), "This week");
+        assert_eq!(date_group(now - 8 * day, now, &utc), "Last week");
+        assert_eq!(date_group(now - 40 * day, now, &utc), "Earlier");
+        // Calendar days, not 24-hour windows: 13 hours ago was yesterday at noon, and 23 hours
+        // ago is still today one minute before midnight.
+        assert_eq!(date_group(now - 13 * 3_600_000, now, &utc), "Yesterday");
+        let late = 100 * day + day - 60_000;
+        assert_eq!(date_group(late - 23 * 3_600_000, late, &utc), "Today");
+        // And the day is the zone's: 23:30 UTC is already tomorrow two hours east.
+        let evening = 100 * day + 23 * 3_600_000 + 1_800_000;
+        assert_eq!(date_group(evening - 3 * 3_600_000, evening, &utc), "Today");
+        assert_eq!(date_group(evening - 3 * 3_600_000, evening, &crate::clock::Clock::fixed(2)), "Yesterday");
     }
 }

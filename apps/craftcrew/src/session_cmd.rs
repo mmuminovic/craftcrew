@@ -3,7 +3,7 @@
 //! live like `craftcrew run`.
 //! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
 //! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
-//! `craftcrew skills list` (`skills.list`), `craftcrew templates list` / `show` (`templates.list`,
+//! `craftcrew skills list` (`skills.list`, `skills.problems`), `craftcrew templates list` / `show` (`templates.list`,
 //! `templates.get`).
 
 use std::time::{Duration, Instant};
@@ -14,21 +14,22 @@ use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
 use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TaskState, TtsProvider};
 use serde_json::{Value, json};
 
+use crate::exit::{self, Exit};
 use crate::run::{follow, prefix, state_label};
 
 /// `craftcrew session list`.
 pub fn list(client: &Client, json: bool) -> Result<(), String> {
     let sessions: Vec<SessionSummary> = client.call("sessions.list", &Value::Null).map_err(|e| e.to_string())?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&sessions).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&sessions).map_err(|e| e.to_string())?);
         return Ok(());
     }
     if sessions.is_empty() {
-        println!("No sessions yet: `craftcrew session send \"<PROMPT>\"` starts one.");
+        outln!("No sessions yet: `craftcrew session send \"<PROMPT>\"` starts one.");
     }
     for s in &sessions {
         let state = s.state.map_or("empty", state_label);
-        println!("{}  {:<40}  {} messages, {state}  {}", s.id, s.title, s.message_count, s.workdir);
+        outln!("{}  {:<40}  {} messages, {state}  {}", s.id, s.title, s.message_count, s.workdir);
     }
     Ok(())
 }
@@ -47,10 +48,12 @@ pub fn set_mode(client: &Client, id: &str, mode: &str) -> Result<(), String> {
     let mode = parse_mode(mode)?;
     let s: SessionSummary = client.call("sessions.set_mode", &json!({"id": id, "mode": mode})).map_err(|e| e.to_string())?;
     match s.mode {
-        SessionMode::Single => println!("session {} \"{}\": one agent for every app from its next message on", s.id, s.title),
-        SessionMode::PerApp => println!(
+        SessionMode::Single => outln!("session {} \"{}\": one agent for every app from its next message on", s.id, s.title),
+        SessionMode::PerApp => outln!(
             "session {} \"{}\": an agent per app from its next message on; name one app per message: `craftcrew session send --id {} --app <APP> \"…\"`",
-            s.id, s.title, s.id
+            s.id,
+            s.title,
+            s.id
         ),
     }
     Ok(())
@@ -76,7 +79,7 @@ pub fn set_narrator(client: &Client, id: &str, provider: &str, voice: Option<Str
     let narrator = narrator(provider, voice, language)?;
     let s: SessionSummary = client.call("sessions.set_narrator", &json!({"id": id, "narrator": narrator})).map_err(|e| e.to_string())?;
     match &s.narrator {
-        None => println!("session {} \"{}\": the narrator of the settings from its next message on", s.id, s.title),
+        None => outln!("session {} \"{}\": the narrator of the settings from its next message on", s.id, s.title),
         Some(n) => {
             let mut what = n.provider.display_name().to_owned();
             if let Some(voice) = &n.voice {
@@ -85,7 +88,7 @@ pub fn set_narrator(client: &Client, id: &str, provider: &str, voice: Option<Str
             if let Some(language) = &n.language {
                 what.push_str(&format!(", language {language}"));
             }
-            println!("session {} \"{}\": narrator {what} from its next message on", s.id, s.title);
+            outln!("session {} \"{}\": narrator {what} from its next message on", s.id, s.title);
         }
     }
     Ok(())
@@ -96,25 +99,22 @@ pub fn agents(client: &Client, id: &str, json: bool) -> Result<(), String> {
     let info: SessionInfo = client.call("sessions.get", &json!({"id": id})).map_err(|e| e.to_string())?;
     let s = info.summary;
     if json {
-        println!("{}", serde_json::to_string_pretty(&s.agents).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&s.agents).map_err(|e| e.to_string())?);
         return Ok(());
     }
     if s.mode == SessionMode::Single {
-        println!(
-            "session {} \"{}\" has one agent for every app; `craftcrew session mode {} per-app` gives it an agent per app.",
-            s.id, s.title, s.id
-        );
+        outln!("session {} \"{}\" has one agent for every app; `craftcrew session mode {} per-app` gives it an agent per app.", s.id, s.title, s.id);
         return Ok(());
     }
     if s.agents.is_empty() {
-        println!("No agent has worked in session {} yet: `craftcrew session send --id {} --app <APP> \"…\"`.", s.id, s.id);
+        outln!("No agent has worked in session {} yet: `craftcrew session send --id {} --app <APP> \"…\"`.", s.id, s.id);
         return Ok(());
     }
-    println!("{:<12} {:<7} {:>8} {:>8}  STATE", "APP", "AGENT", "MESSAGES", "CONTEXT");
+    outln!("{:<12} {:<7} {:>8} {:>8}  STATE", "APP", "AGENT", "MESSAGES", "CONTEXT");
     for a in &s.agents {
         let context = a.context_tokens.map_or_else(|| "—".to_owned(), short_tokens);
         let state = a.state.map_or("—", state_label);
-        println!("{:<12} {:<7} {:>8} {:>8}  {state}", a.app.display_name(), a.agent.as_str(), a.messages, context);
+        outln!("{:<12} {:<7} {:>8} {:>8}  {state}", a.app.display_name(), a.agent.as_str(), a.messages, context);
     }
     Ok(())
 }
@@ -135,18 +135,23 @@ fn short_tokens(n: u64) -> String {
 pub fn skills(client: &Client, json: bool) -> Result<(), String> {
     let skills: Vec<SkillInfo> = client.call("skills.list", &Value::Null).map_err(|e| e.to_string())?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&skills).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&skills).map_err(|e| e.to_string())?);
         return Ok(());
     }
     if skills.is_empty() {
-        println!("No skills.");
+        outln!("No skills.");
     }
     for s in &skills {
         let mark = if s.enabled { "on " } else { "off" };
         let from = if s.builtin { "built-in" } else { "yours" };
-        println!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
+        outln!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
     }
-    println!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
+    outln!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
+    // The user's folders that are not skills: named, with why, instead of silently missing.
+    let problems: Vec<String> = client.call("skills.problems", &Value::Null).unwrap_or_default();
+    for problem in &problems {
+        eprintln!("⚠ not a skill: {problem}");
+    }
     Ok(())
 }
 
@@ -162,29 +167,29 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
         })
         .collect();
     if json {
-        println!("{}", serde_json::to_string_pretty(&shown).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&shown).map_err(|e| e.to_string())?);
         return Ok(());
     }
     if shown.is_empty() {
-        println!("No templates{}.", if words.is_empty() { "" } else { " match" });
+        outln!("No templates{}.", if words.is_empty() { "" } else { " match" });
     }
     let mut category = None;
     for t in &shown {
         if category != Some(&t.category) {
             if category.is_some() {
-                println!();
+                outln!();
             }
-            println!("{}", t.category);
+            outln!("{}", t.category);
             category = Some(&t.category);
         }
         let from = if t.builtin { "" } else { "  (yours)" };
         let tool = if t.generator { "  *" } else { "" };
-        println!("  {:<44} {}{from}{tool}", t.id, t.name);
+        outln!("  {:<44} {}{from}{tool}", t.id, t.name);
     }
     if shown.iter().any(|t| t.generator) {
-        println!("\n* Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+        outln!("\n* Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
     }
-    println!(
+    outln!(
         "\nUse one: `craftcrew session send --template <ID> \"what you want\"`; see it: `craftcrew templates show <ID>`; yours go in ~/.craftcrew/templates/<ID>.md."
     );
     // The user's files that are not templates: named, with why, instead of silently missing.
@@ -199,26 +204,26 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
 pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
     let t: TemplateInfo = client.call("templates.get", &serde_json::json!({"id": id})).map_err(|e| e.to_string())?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&t).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&t).map_err(|e| e.to_string())?);
         return Ok(());
     }
-    println!("{} · {} ({})", t.name, t.category, t.id);
+    outln!("{} · {} ({})", t.name, t.category, t.id);
     if !t.description.is_empty() {
-        println!("{}", t.description);
+        outln!("{}", t.description);
     }
     if !t.skills.is_empty() {
-        println!("Skills: {}", t.skills.join(", "));
+        outln!("Skills: {}", t.skills.join(", "));
     }
     if t.plan_first {
-        println!("Made for work in phases: a message sent with it plans first (--no-plan: as one message).");
+        outln!("Made for work in phases: a message sent with it plans first (--no-plan: as one message).");
     }
     if t.generator {
-        println!("Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+        outln!("Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
     }
     if !t.fields.is_empty() {
-        println!("Fields the agent fills from your request: {}", t.fields.join(", "));
+        outln!("Fields the agent fills from your request: {}", t.fields.join(", "));
     }
-    println!("\n{}", t.body.unwrap_or_default());
+    outln!("\n{}", t.body.unwrap_or_default());
     Ok(())
 }
 
@@ -230,14 +235,14 @@ pub fn send(client: &Client, params: &Value, detach: bool, wait: bool) -> Result
     // Before the task exists, so nothing it reports is missed.
     let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
     let sent: SessionSent = client.call("sessions.send", params).map_err(|e| e.to_string())?;
-    println!("session {} \"{}\" · message {} · folder {}", sent.session.id, sent.session.title, sent.session.message_count, sent.session.workdir);
+    outln!("session {} \"{}\" · message {} · folder {}", sent.session.id, sent.session.title, sent.session.message_count, sent.session.workdir);
     for w in &sent.warnings {
         eprintln!("⚠ {w}");
     }
     let next = format!("Next message: `craftcrew session send --id {} \"…\"`.", sent.session.id);
     let Some(pushes) = pushes else {
-        println!("{} task {}", prefix(&sent.task), sent.task.id);
-        println!("{next}");
+        outln!("{} task {}", prefix(&sent.task), sent.task.id);
+        outln!("{next}");
         return Ok(());
     };
     // Work in phases: the plan's task, then where the project stands.
@@ -246,18 +251,26 @@ pub fn send(client: &Client, params: &Value, detach: bool, wait: bool) -> Result
         follow(client, &pushes, std::slice::from_ref(&sent.task))?;
         // The plan is checked when its task ends: a moment later.
         let p = if wait { wait_project(client, &sent.session.id)? } else { settle(client, &sent.session.id)? };
-        return print_project(client, &sent.session.id, &p);
+        print_project(client, &sent.session.id, &p)?;
+        return followed(&p);
     }
     // The message, to its answer: a crew's tasks come one after the other as its plan says.
     let answer = follow_message(client, &pushes, &sent)?;
     let p = prefix(&sent.task);
-    match (&answer.text, &answer.error) {
+    let asks = match (&answer.text, &answer.error) {
         (Some(text), _) => crate::run::print_answer(&p, text),
-        (None, Some(e)) => println!("{p} {e}"),
-        (None, None) => {}
+        (None, Some(e)) => {
+            outln!("{p} {e}");
+            false
+        }
+        (None, None) => false,
+    };
+    outln!("{next}");
+    if answer.state != TaskState::Done {
+        return Err(exit::with(Exit::TaskFailed, format!("the message did not finish ({})", state_label(answer.state))));
     }
-    println!("{next}");
-    if answer.state == TaskState::Done { Ok(()) } else { Err(format!("the message did not finish ({})", state_label(answer.state))) }
+    // The agent asked instead of working: the work waits for the user's answer.
+    if asks { Err(exit::waits()) } else { Ok(()) }
 }
 
 /// Follow every task of the message `sent` started until the message has answered (or failed, or
@@ -289,7 +302,7 @@ fn follow_message(
 pub fn phases(client: &Client, id: &str, as_json: bool) -> Result<(), String> {
     let p: Option<ProjectInfo> = client.call("phases.get", &json!({"session": id})).map_err(|e| e.to_string())?;
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&p).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&p).map_err(|e| e.to_string())?);
         return Ok(());
     }
     match p {
@@ -321,7 +334,7 @@ pub fn decide(client: &Client, id: &str, on: &str, decision: &str, comment: Opti
     }
     let p: ProjectInfo = client.call("phases.decide", &params).map_err(|e| e.to_string())?;
     let what = if target == json!("plan") { "the plan".to_owned() } else { format!("phase {target}") };
-    println!("{what}: {decision}");
+    outln!("{what}: {decision}");
     finish(client, id, p, wait)
 }
 
@@ -329,15 +342,31 @@ pub fn decide(client: &Client, id: &str, on: &str, decision: &str, comment: Opti
 pub fn next(client: &Client, id: &str, wait: bool) -> Result<(), String> {
     let p: ProjectInfo = client.call("phases.start_next", &json!({"session": id})).map_err(|e| e.to_string())?;
     if let Some(n) = p.current {
-        println!("phase {n} started");
+        outln!("phase {n} started");
     }
     finish(client, id, p, wait)
 }
 
 /// After a move: with `wait`, until the work stops at a decision or ends; the work as it stands.
 fn finish(client: &Client, id: &str, p: ProjectInfo, wait: bool) -> Result<(), String> {
-    let p = if wait { wait_project(client, id)? } else { p };
-    print_project(client, id, &p)
+    if !wait {
+        return print_project(client, id, &p);
+    }
+    let p = wait_project(client, id)?;
+    print_project(client, id, &p)?;
+    followed(&p)
+}
+
+/// How a command that followed the work in phases ends, for a script: 6 when the work stopped
+/// for the user (the command has printed what waits), 5 when it failed or was cancelled.
+fn followed(p: &ProjectInfo) -> Result<(), String> {
+    match p.state {
+        ProjectState::Failed => Err(exit::with(Exit::TaskFailed, "the work in phases failed")),
+        ProjectState::Cancelled => Err(exit::with(Exit::TaskFailed, "the work in phases was cancelled")),
+        ProjectState::PlanReview | ProjectState::PhaseReview => Err(exit::waits()),
+        ProjectState::Planning if p.asking => Err(exit::waits()),
+        ProjectState::Planning | ProjectState::Running | ProjectState::Done | ProjectState::Declined => Ok(()),
+    }
 }
 
 /// `on` / `off`.
@@ -363,14 +392,14 @@ pub fn auto(client: &Client, id: &str, accept: Option<&str>, next: Option<&str>)
     }
     let p: ProjectInfo = client.call("phases.set_auto", &params).map_err(|e| e.to_string())?;
     let word = |on: bool| if on { "on" } else { "off" };
-    println!("session {id}: auto-accept {}, auto-next {} (from the next decision on)", word(p.auto_accept), word(p.auto_next));
+    outln!("session {id}: auto-accept {}, auto-next {} (from the next decision on)", word(p.auto_accept), word(p.auto_next));
     Ok(())
 }
 
 /// `craftcrew session cancel-project <SESSION>`.
 pub fn cancel_project(client: &Client, id: &str) -> Result<(), String> {
     let p: ProjectInfo = client.call("phases.cancel", &json!({"session": id})).map_err(|e| e.to_string())?;
-    println!("session {id}: the work in phases is {}; the session takes other messages again", p.state);
+    outln!("session {id}: the work in phases is {}; the session takes other messages again", p.state);
     Ok(())
 }
 
@@ -468,22 +497,22 @@ fn workdir(client: &Client, id: &str) -> Option<String> {
 /// The work in phases as text: its state, why it stopped, the plan, every phase, the latest report
 /// (its files and previews as full paths) and what to do next.
 fn print_project(client: &Client, id: &str, p: &ProjectInfo) -> Result<(), String> {
-    println!("Work in phases · {} · plan v{} · auto-accept {}, auto-next {}", project_words(p), p.plan_version, on(p.auto_accept), on(p.auto_next));
+    outln!("Work in phases · {} · plan v{} · auto-accept {}, auto-next {}", project_words(p), p.plan_version, on(p.auto_accept), on(p.auto_next));
     if let Some(reason) = &p.stopped_reason {
-        println!("Stopped: {reason}");
+        outln!("Stopped: {reason}");
     }
     if let Some(error) = &p.error {
-        println!("Error: {error}");
+        outln!("Error: {error}");
     }
     if let Some(plan) = &p.plan {
-        println!();
-        print!("{}", plain_text_plan(plan));
+        outln!();
+        out!("{}", plain_text_plan(plan));
     }
     if !p.phases.is_empty() {
-        println!("\nPhases:");
+        outln!("\nPhases:");
         for ph in &p.phases {
             let run = if ph.iteration > 0 { format!(" (v{})", ph.iteration) } else { String::new() };
-            println!("  {}. {:<14} {}{run}", ph.n, ph.id, phase_words(ph));
+            outln!("  {}. {:<14} {}{run}", ph.n, ph.id, phase_words(ph));
         }
     }
     // The latest report: the phase that waits, else the one that changed last.
@@ -500,25 +529,25 @@ fn print_project(client: &Client, id: &str, p: &ProjectInfo) -> Result<(), Strin
             list.iter().map(|f| if folder.is_empty() { f.clone() } else { std::path::Path::new(&folder).join(f).display().to_string() }).collect()
         };
         let shown = PhaseReport { files: full(&report.files), previews: full(&report.previews), ..report.clone() };
-        println!("\nPhase {} ({}) v{} — {}:", ph.n, ph.id, ph.iteration, phase_words(ph));
-        print!("{}", plain_text_report(&shown));
+        outln!("\nPhase {} ({}) v{} — {}:", ph.n, ph.id, ph.iteration, phase_words(ph));
+        out!("{}", plain_text_report(&shown));
         if let Some(file) = &ph.report_file {
-            println!("Report: {}", if folder.is_empty() { file.clone() } else { std::path::Path::new(&folder).join(file).display().to_string() });
+            outln!("Report: {}", if folder.is_empty() { file.clone() } else { std::path::Path::new(&folder).join(file).display().to_string() });
         }
     }
-    println!();
+    outln!();
     match (p.state, p.phases.iter().find(|ph| matches!(ph.state, PhaseState::Review | PhaseState::Failed | PhaseState::Declined)), p.next) {
-        (ProjectState::PlanReview, _, _) => println!("Next: `craftcrew session decide {id} plan approve|improve|decline [--comment \"…\"]`"),
+        (ProjectState::PlanReview, _, _) => outln!("Next: `craftcrew session decide {id} plan approve|improve|decline [--comment \"…\"]`"),
         (ProjectState::PhaseReview, Some(ph), _) => {
-            println!("Next: `craftcrew session decide {id} {} approve|improve|decline [--comment \"…\"]`", ph.n);
+            outln!("Next: `craftcrew session decide {id} {} approve|improve|decline [--comment \"…\"]`", ph.n);
         }
-        (ProjectState::PhaseReview, None, Some(_)) => println!("Next: `craftcrew session next {id}`"),
-        (ProjectState::Done, _, _) if p.auto_approved_count > 0 => println!(
+        (ProjectState::PhaseReview, None, Some(_)) => outln!("Next: `craftcrew session next {id}`"),
+        (ProjectState::Done, _, _) if p.auto_approved_count > 0 => outln!(
             "{} phases, {} approved automatically — review them: `craftcrew session decide {id} <N> approve|improve|decline`",
             p.phases.len(),
             p.auto_approved_count
         ),
-        (ProjectState::Running | ProjectState::Planning, _, _) => println!("Follow it: `craftcrew session phases {id}`"),
+        (ProjectState::Running | ProjectState::Planning, _, _) => outln!("Follow it: `craftcrew session phases {id}`"),
         _ => {}
     }
     Ok(())

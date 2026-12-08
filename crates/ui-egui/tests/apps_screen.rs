@@ -266,7 +266,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
     button.click();
     until(&mut h, "stop_started", |_| asked(&daemon, "apps.stop_started").is_some());
     assert_eq!(asked(&daemon, "apps.stop_started").unwrap(), json!({}), "the regular way, no force");
-    until(&mut h, "notice", |a| a.state.notice.as_deref() == Some("Quit: DesignCraft."));
+    until(&mut h, "notice", |a| a.state.notices.last_text() == Some("Quit: DesignCraft."));
     handle.push(&Push::App(serde_json::from_value(status("designcraft", "not_running", Some("0.6.0"), 7878)).unwrap()));
     until(&mut h, "quit", |a| a.state.app(CraftApp::DesignCraft).state == AppState::NotRunning);
     assert_eq!(h.query_all_by_label("started by CraftCrew").count(), 0);

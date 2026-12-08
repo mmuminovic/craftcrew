@@ -2,9 +2,9 @@
 schema_version: 1
 id: c816c8b8-b265-4fd2-872e-75b84d839d4b
 slug: agenti-tacni-i-izolovani
-title: "Agenti: tačna prijava, izolacija i ono što agent stvarno radi"
+title: 'Agenti: tačna prijava, izolacija i ono što agent stvarno radi'
 order: 43
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

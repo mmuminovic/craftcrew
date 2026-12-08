@@ -630,13 +630,50 @@ fn cut(text: &str, max: usize) -> String {
 
 /// What the agent should know about saving and opening files in an app, where the usual
 /// commands do not work under automation.
-pub const APP_NOTES: &[(CraftApp, &str)] = &[(
-    CraftApp::PhotoCraft,
-    "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
-     `file.saveACopy`, `file.export.*`, `layer.exportAs`). Open with the `app_call` method `app.open {\"path\": …}`, and save \
-     and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
-     flattened), with paths in ~/CraftCrew; send to another app with the `transfer` tool.",
-)];
+/// For the video and sound apps: how their long work (an export, a render, a bounce) is followed.
+pub const APP_NOTES: &[(CraftApp, &str)] = &[
+    (
+        CraftApp::PhotoCraft,
+        "Under automation PhotoCraft refuses commands that work with paths (`file.open`, `file.save`, `file.saveAs`, \
+     `file.saveACopy`, `file.export.*`, `layer.exportAs`, `file.placeEmbedded`, `file.placeLinked`). Open with the `app_call` \
+     method `app.open {\"path\": …}`, and save and export with `app.save {\"path\": …}` (format by extension: `.psd` and `.pcraft` keep the layers, `.png` and `.jpg` are \
+     flattened; a JPEG's `quality` is 0–12, Photoshop's scale with 12 the best, not 0–100). To place an image into a \
+     document: `app.open` the image (it opens as a document of its own), copy it over with `layer.copyToDocument \
+     {\"document\": <the target's index>, \"source\": <the opened image's index>, \"center\": true}` (or `\"at\": [x, y]`), \
+     then close the opened image with `file.close {\"document\": <its index>, \"save\": \"discard\"}` (the file itself is \
+     untouched; closing may ask for approval); `app_inspect` lists the open documents and their indexes. The official tools \
+     `doc_place`, `doc_select`, `doc_close`, `doc_export_layers` and `doc_replace_smart_object`, and `format`, `quality` and \
+     `index` of `doc_save` / `doc_export`, work only in a headless task, never with the window: use the methods above. \
+     Keep every path in ~/CraftCrew; send to another app with the `transfer` tool.",
+    ),
+    (
+        CraftApp::FilmCraft,
+        "In FilmCraft an export, a render, proxies, scene detection and a model download are jobs: never send `wait: true`. \
+     `file.exportMedia` (also `export.quick`, and `export.queue.add` with `export.queue.start`) answers at once with `{job, path}`; \
+     CraftCrew follows the job, and `app_wait` with `app: \"filmcraft\"` and the `job` (or the `path`) waits for it. Progress is \
+     in `jobs.list` (`progress`, `etaSeconds`, `finished`, `result`); `export.queue.list` shows only the export queue. When the \
+     wait ends before the job does, the job is still running: call `app_wait` again and never start the same export a second \
+     time; `jobs.cancel` with the `job` stops it. A file that exists is not finished until its job is. An image sequence is \
+     written as numbered files (`a000.png`, …): take `path` from the job's result.",
+    ),
+    (
+        CraftApp::EffectCraft,
+        "In EffectCraft `renderQueue.render` waits by default and a request to the app ends after 60 seconds: send it with \
+     `wait: false`, never with `wait: true`. It answers with the ids being rendered; CraftCrew follows the render, and \
+     `app_wait` with `app: \"effectcraft\"` and the output `path` waits for the file. Progress is in `renderQueue.list` (each \
+     item's status); tracking, stabilizing, Roto Brush and the footage check are in `jobs.list` and in `track.status`, \
+     `warp.status`, `camera.solveStatus`, `roto.status` and `objectMatte.status`. While a render runs a second one is refused, \
+     and edits made meanwhile are not in it. When the wait ends before the render does, it is still running: call `app_wait` \
+     again; `renderQueue.stop` stops it.",
+    ),
+    (
+        CraftApp::SoundCraft,
+        "SoundCraft has no jobs and no `wait`: `file.bounce_mix` and `file.bounce_stems` answer only when the files are written, \
+     with the peak and the loudness in LUFS. A long bounce can outlast the request (the app answers within 90 seconds) and come \
+     back as a timeout while it still runs: do not bounce again; `app_wait` with `app: \"soundcraft\"` and the `path` waits \
+     for the file. Bounce the exact range (`start`, `end`) the video needs, and a new mix to a new file name.",
+    ),
+];
 
 /// The agent's instructions for `task`, which may take `max_turns` turns.
 pub fn instructions(task: &Task, workspace: &Path, max_turns: u32) -> String {
@@ -1192,6 +1229,57 @@ mod tests {
         assert_eq!(material_dirs(&[file, folder.clone(), folder.join("a1.jpg")]), [folder]);
     }
 
+    /// The video and sound apps: each gets its own note on long work, and only where it is used.
+    #[test]
+    fn notes_for_the_video_and_sound_apps() {
+        use CraftApp::{EffectCraft, FilmCraft, SoundCraft};
+        let note = |app: CraftApp| {
+            let notes: Vec<&str> = APP_NOTES.iter().filter(|(a, _)| *a == app).map(|(_, n)| *n).collect();
+            assert_eq!(notes.len(), 1, "{app}: one note");
+            notes[0]
+        };
+        let (film, effect, sound) = (note(FilmCraft), note(EffectCraft), note(SoundCraft));
+        for (app, text) in [("filmcraft", film), ("effectcraft", effect), ("soundcraft", sound)] {
+            // CraftCrew follows the long work; the agent waits with `app_wait` and never starts it twice.
+            assert!(text.contains(&format!("`app_wait` with `app: \"{app}\"`")), "{text}");
+            assert!(text.contains("still run") && text.contains("again"), "{app}: what to do when the wait ends first: {text}");
+            // `wait: true` is named only to forbid it.
+            for (at, _) in text.match_indices("`wait: true`") {
+                assert!(text[..at].ends_with("never send ") || text[..at].ends_with("never with "), "{app}: {text}");
+            }
+            assert!(!text.contains("  "), "{app}: the line breaks of the source are not in the text: {text:?}");
+        }
+        // Where the progress is read, per app.
+        assert!(film.contains("never send `wait: true`") && film.contains("`jobs.list`") && film.contains("`jobs.cancel`"), "{film}");
+        assert!(effect.contains("`wait: false`") && effect.contains("`renderQueue.list`") && effect.contains("`renderQueue.stop`"), "{effect}");
+        assert!(sound.contains("no jobs and no `wait`") && sound.contains("`file.bounce_mix`"), "{sound}");
+
+        let mut t = task("abc123", Claude, &[FilmCraft, SoundCraft], 0);
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        let notes = text.split_once("## Notes for the apps").map(|(_, n)| n).unwrap_or_default();
+        assert!(notes.contains(&format!("- {film}\n")) && notes.contains(&format!("- {sound}\n")), "{text}");
+        assert!(!notes.contains("renderQueue.render") && !notes.contains("PhotoCraft refuses"), "only the apps of the task: {notes}");
+        t.apps = vec![EffectCraft];
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        assert!(text.contains(&format!("- {effect}\n")) && !text.contains("file.bounce_mix") && !text.contains("jobs.cancel"), "{text}");
+    }
+
+    /// What PhotoCraft's note must keep saying: the way to place that works under automation, the
+    /// JPEG quality scale, and the official tools that need a headless task.
+    #[test]
+    fn the_photocraft_note() {
+        let note = APP_NOTES.iter().find(|(app, _)| *app == PhotoCraft).map(|(_, note)| *note).unwrap();
+        for part in ["`app.open`", "`layer.copyToDocument", "\"center\": true", "`file.close {", "\"save\": \"discard\"", "`app_inspect`"] {
+            assert!(note.contains(part), "the placing recipe lacks {part}: {note}");
+        }
+        assert!(note.contains("`quality` is 0–12") && note.contains("not 0–100"), "{note}");
+        assert!(note.contains("`file.placeEmbedded`") && note.contains("refuses"), "{note}");
+        for tool in ["`doc_place`", "`doc_select`", "`doc_close`", "`doc_export_layers`", "`doc_replace_smart_object`"] {
+            assert!(note.contains(tool), "{tool}: {note}");
+        }
+        assert!(note.contains("only in a headless task"), "{note}");
+    }
+
     #[test]
     fn the_instructions() {
         let mut t = task("abc123", Claude, &[VectorCraft, PhotoCraft], 0);
@@ -1215,6 +1303,79 @@ mod tests {
             assert!(!text.contains(placeholder), "{placeholder} filled: {text}");
         }
         assert!(text.contains("Use only the apps this task needs"), "{text}");
+    }
+
+    /// `text` with every run of white space as one space: a prompt is wrapped, a rule is not.
+    fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Minutes of export and a few dozen turns: every agent is told how long work is done, and
+    /// whoever sizes the work (the coordinator's steps, the planner's phases) how much fits.
+    #[test]
+    fn the_prompts_teach_long_work_and_the_budget() {
+        let t = task("abc123", Claude, &[CraftApp::FilmCraft], 0);
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        let long = text.split("## Long work").nth(1).and_then(|rest| rest.split("\n## ").next()).map(flat);
+        let long = long.unwrap_or_else(|| panic!("no Long work: {text}"));
+        assert!(long.contains("You have at most 40 turns"), "{long}");
+        // The hub follows the job; the file is checked; many files in few calls; saved in time.
+        for rule in [
+            "**CraftCrew's hub follows exports and renders.**",
+            "never pass `wait: true` to an app's command",
+            "wait for it with `app_wait`",
+            "**Check the file when the job has ended.**",
+            "**Many files in few calls.**",
+            "**Save before the turns run out.**",
+        ] {
+            assert!(long.contains(rule), "{rule}: {long}");
+        }
+        // Where things go: text is a file too, and the reports are CraftCrew's.
+        let text = flat(&text);
+        assert!(text.contains("save it (in a session, in `work/`)"), "{text}");
+        assert!(text.contains("the plan and the phase reports of a session are CraftCrew's"), "{text}");
+
+        for (prompt, budget) in [(COORDINATOR_PROMPT, "**A step has a budget.**"), (PLANNER_PROMPT, "**A phase has a budget.**")] {
+            let rule = prompt.split(budget).nth(1).map(flat).unwrap_or_else(|| panic!("{budget}: {prompt}"));
+            assert!(rule.contains("at most {max_turns} turns") && rule.contains("room to spare"), "{rule}");
+            assert!(rule.contains("CraftCrew's hub waits for it"), "{rule}");
+        }
+        let coordinator = flat(COORDINATOR_PROMPT);
+        assert!(coordinator.contains("at most {max_steps}") && coordinator.contains("(a script, a shot list, captions, a test render) in `work/`"));
+    }
+
+    /// The examples the planner and a phase are shown read as what they teach, and they agree on
+    /// what a preview is: a picture, a clip (with its poster frame), a sound or a document.
+    #[test]
+    fn the_plan_and_the_report_examples_parse_and_agree_on_the_preview() {
+        use craftcrew_proto::phases::{parse_plan, parse_report, validate_plan};
+        let t = task("abc123", Claude, &[CraftApp::FilmCraft], 0);
+        let planner =
+            planner_instructions(&t, Path::new("/Users/ana/CraftCrew"), &[CraftApp::FilmCraft], Path::new("/Users/ana/CraftCrew/sessions/s1"));
+        let plan = parse_plan(&planner).unwrap_or_else(|e| panic!("the example must parse ({e}): {planner}"));
+        validate_plan(&plan, &[CraftApp::FilmCraft]).unwrap();
+        let previews: Vec<&str> = plan.phases.iter().map(|p| p.preview.as_str()).collect();
+        assert_eq!(previews, ["script.md", "preview.mp4"]);
+        assert!(plan.phases.iter().any(|p| p.deliverable.contains("preview-poster.png")), "{plan:?}");
+        for placeholder in ["{apps}", "{app_ids}", "{folder}", "{min_phases}", "{max_phases}"] {
+            assert!(!planner.contains(placeholder), "{placeholder} filled: {planner}");
+        }
+
+        let phase = fill(PHASE_PROMPT, &[("nn", "02".to_owned())]);
+        let report = parse_report(&phase).unwrap_or_else(|e| panic!("the example must parse ({e}): {phase}"));
+        // A clip, and its poster frame beside it.
+        assert_eq!(report.previews, ["work/previews/phase-02/preview.mp4", "work/previews/phase-02/preview-poster.png"]);
+        assert!(!report.summary.is_empty() && !report.files.is_empty(), "{report:?}");
+
+        for prompt in [PLANNER_PROMPT, PHASE_PROMPT].map(flat) {
+            assert!(prompt.contains("a picture, a clip") && prompt.contains("a sound"), "{prompt}");
+            assert!(prompt.contains("A clip comes with a poster frame") && prompt.contains("(`preview.mp4` and `preview-poster.png`)"), "{prompt}");
+            assert!(!prompt.contains("(PNG) or the document"), "a preview is not only a PNG: {prompt}");
+        }
+        // Where a phase puts things.
+        let phase = flat(PHASE_PROMPT);
+        assert!(phase.contains("made in no app (a brief, a script, captions, prompts) in `work/`"), "{phase}");
+        assert!(phase.contains("The plan (`plan.md`) and the reports (`phases/`) are CraftCrew's"), "{phase}");
     }
 
     #[test]
@@ -1265,7 +1426,8 @@ mod tests {
         let mut journal = String::from("# Session journal\n");
         for (n, t) in [(2, &m2), (3, &m3)] {
             journal.push('\n');
-            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &["logo.svg".to_owned()]));
+            let files = [craftcrew_proto::results::ResultFile { path: "logo.svg".into(), ..Default::default() }];
+            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &files));
         }
         let earlier = [m1, m2, m3];
 

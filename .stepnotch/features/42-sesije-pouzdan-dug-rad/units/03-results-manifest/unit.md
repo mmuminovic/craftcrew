@@ -2,17 +2,22 @@
 schema_version: 1
 id: 36d229ea-7d23-4e9c-8177-f655b8cd4098
 slug: results-manifest
-title: "Manifest rezultata za svaku poruku i `sessions.results`"
+title: Manifest rezultata za svaku poruku i `sessions.results`
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Poruka koja napiše 300 frameova u `assets/` i jedan `filmcraft/v1/cut.mp4`: manifest ima 301 unos s vrstama, a dnevnik prvo imenuje `cut.mp4` pa \"300 files in assets/\" (test)"
-  - "`sessions.results` vraća manifest poruke"
-  - "Dva koraka u isto vrijeme ne navode foldere verzija jedan drugog (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Poruka koja napiše 300 frameova u `assets/` i jedan `filmcraft/v1/cut.mp4`:
+    manifest ima 301 unos s vrstama, a dnevnik prvo imenuje `cut.mp4` pa "300
+    files in assets/" (test)
+  - '`sessions.results` vraća manifest poruke'
+  - Dva koraka u isto vrijeme ne navode foldere verzija jedan drugog (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: high
 tags:
   - sessions
@@ -21,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-12, SES-11: ništa ne bilježi šta je poruka napravila kao podatke; UI ima samo putanje u tekstu, a dnevnik gubi rezultate
 iza "… and N more". Ovo je osnova za slike u razgovoru, galeriju, MCP alate za fajlove i kasnije varijante.

@@ -451,7 +451,8 @@ fn improve_with(d: &Daemon, s: &Session, earlier: &[Task], p: &Project, work: Op
         Some(also) => format!("{work}\n\nAlso: {also}"),
         None => work,
     };
-    decide(d, &s.id, target, PhaseDecision::Improve, Some(&comment))?;
+    // (The session's lock is held already: this is a message sent to it.)
+    decide_locked(d, &s.id, target, PhaseDecision::Improve, Some(&comment))?;
     let tasks = db(d.db.with(|c| session_tasks(c, &s.id)))?;
     tasks.into_iter().next_back().ok_or_else(|| "the run was not started".to_owned())
 }
@@ -1190,6 +1191,14 @@ fn info(d: &Daemon, p: &Project) -> ProjectInfo {
 /// `phases.decide {session, target, decision, comment}`: the user's decision on the plan or on the
 /// phase that waits for it.
 pub fn decide(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecision, comment: Option<&str>) -> Result<ProjectInfo, String> {
+    // A decision starts runs in the session: one at a time with its messages.
+    let lock = d.session_lock(&session(d, session_id)?.id);
+    let _session = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    decide_locked(d, session_id, target, decision, comment)
+}
+
+/// [`decide`], with the session's lock held.
+fn decide_locked(d: &Daemon, session_id: &str, target: Target, decision: PhaseDecision, comment: Option<&str>) -> Result<ProjectInfo, String> {
     let comment = comment.map(str::trim).filter(|c| !c.is_empty());
     let s = session(d, session_id)?;
     let info = {
@@ -1425,6 +1434,9 @@ fn decline(d: &Daemon, s: &Session, p: &mut Project, mut row: PhaseRow, comment:
 /// `phases.start_next {session}`: the next phase, once the one before it is approved.
 pub fn start_next(d: &Daemon, session_id: &str) -> Result<ProjectInfo, String> {
     let s = session(d, session_id)?;
+    // It starts a run in the session: one at a time with its messages.
+    let session_lock = d.session_lock(&s.id);
+    let _session = session_lock.lock().unwrap_or_else(PoisonError::into_inner);
     let info = {
         let _guard = lock(d);
         let mut p = open_project(d, &s.id).ok_or_else(|| format!("session \"{}\" has no work in phases going", s.title))?;

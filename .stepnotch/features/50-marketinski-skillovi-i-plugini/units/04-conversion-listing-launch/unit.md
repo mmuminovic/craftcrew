@@ -2,16 +2,18 @@
 schema_version: 1
 id: a7979ff0-5590-412a-8731-ad5b8ce486bb
 slug: conversion-listing-launch
-title: "Ekrani konverzije, tekst za store i template za lansiranje"
+title: 'Ekrani konverzije, tekst za store i template za lansiranje'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi skillova i templatea prolaze"
-  - "Svaki nov fajl je upućen iz svog `SKILL.md`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - Testovi skillova i templatea prolaze
+  - Svaki nov fajl je upućen iz svog `SKILL.md`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: normal
 tags:
   - ext-skills-marketing
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XMP-09 i stavke 6–8 tvoje liste: nema pravila za pricing stranicu, paywall, popup i signup; `app-store-assets` ne isporučuje tekst
 listinga; nema templatea za lansiranje.

@@ -2,17 +2,21 @@
 schema_version: 1
 id: 718a0dc6-c2dc-4326-a5e1-bae7c7541433
 slug: render-html-tool
-title: "Hub alat `render_html`: vizuali iz koda"
+title: 'Hub alat `render_html`: vizuali iz koda'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi s lažnim preglednikom: uspjeh, nema preglednika, putanja van sesije, timeout"
-  - "Stranica s mrežnom adresom je odbijena"
-  - "Alat je u `tools/list`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - >-
+    Testovi s lažnim preglednikom: uspjeh, nema preglednika, putanja van sesije,
+    timeout
+  - Stranica s mrežnom adresom je odbijena
+  - Alat je u `tools/list`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: normal
 tags:
   - ai-generation
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 GEN-07: Claude ne generiše slike; ono što može je napisati HTML / SVG. Bez rendera to nije slika. Ovo je sve što dobija korisnik
 koji ima samo Claude pretplatu, i put do grafikona, kartica i tipografskih kompozicija za sva tri agenta.

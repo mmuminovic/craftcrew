@@ -1,6 +1,6 @@
 ---
 name: storyboard
-description: Turn a video script into a shot-by-shot storyboard before anything expensive is made - storyboard.md with every shot's number, time, duration, framing, camera move, action, on-screen text, sound and picture source, and numbered storyboard sheets (one action per panel, the shot data under each panel) laid out in FigCraft or VectorCraft and exported as PNG and PDF for the user to approve. Panels are rough frames, sketches, the user's photos or key frames the user generates from prompts written here, with one reference image of the person and the product carried from sheet to sheet. No clip is generated before its panel is approved. Use it when a promo, ad or explainer video needs its shots planned and signed off, when the user asks for a storyboard, shot list or animatic sheets, or before writing motion prompts for generated clips.
+description: For a storyboard, shot list or animatic sheets, when a promo, ad or explainer video needs its shots planned and signed off, and before motion prompts - storyboard.md with every shot, and numbered sheets in FigCraft or VectorCraft as PNG and PDF. No clip before its panel is approved.
 ---
 
 # Storyboard
@@ -169,7 +169,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 
 ## Deliver
 
-- `<project>_storyboard.figcraft` (or `.vcraft`) and `storyboard.md` in the session's folder.
+- `<project>_storyboard.figcraft` (or `.vectorcraft`) and `storyboard.md` in the session's folder.
 - `storyboard/<project>_sheet-01-v1.png` … and `storyboard/<project>_storyboard-v1.pdf`; new
   versions `-v2`, never over an older file.
 - `prompts.md` with every key-frame prompt, the tool and model, and the chosen frame per panel.

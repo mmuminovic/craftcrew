@@ -2,10 +2,10 @@
 name: Local business opening campaign
 category: Full campaigns
 description: An opening campaign for a local shop, cafe, studio or practice, planned first and made phase by phase with a review after each: neighbourhood strategy, matched photos of the real space, a teaser and an opening video, a print poster and flyer, profile and map-listing images, opening-day stories, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, product-photo, ad-creative, promo-video, music-for-video, graphic-design, social-formats, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, product-photo, ad-creative, promo-video, music-for-video, graphic-design, social-formats, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the opening campaign for `{{BRAND}}`, a `{{BUSINESS_TYPE}}` at `{{ADDRESS}}`, opening on `{{LAUNCH_DATE}}`: one message a neighbour remembers in passing, for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from a "coming soon" teaser through print in the street, social profiles and the map listing to opening day, all from the real space. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the photos; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design in DesignCraft for print and in FigCraft with social-formats for social; creative-review and campaign-pack at the end.
+Plan and make the opening campaign for `{{BRAND}}`, a `{{BUSINESS_TYPE}}` at `{{ADDRESS}}`, opening on `{{LAUNCH_DATE}}`: one message a neighbour remembers in passing, for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from a "coming soon" teaser through print in the street, social profiles and the map listing to opening day, all from the real space. Use marketing-strategy and campaign-plan for the plan; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the photos; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design in DesignCraft for print and in FigCraft with social-formats for social; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

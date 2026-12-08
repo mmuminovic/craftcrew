@@ -1,6 +1,6 @@
 ---
 name: carousel
-description: Make a swipeable carousel for Instagram, LinkedIn (a PDF document post) or TikTok photo mode - one of five slide-by-slide structures, a first slide that works alone in the feed, one idea per slide, the same template on every slide, one CTA at the end - exported as numbered PNGs (and a PDF for LinkedIn) with the caption. Use it when the user asks for a carousel, slides, a swipe post, a LinkedIn document or a multi-image post.
+description: For a carousel, swipe post, slides, a LinkedIn document or a multi-image post for Instagram, LinkedIn or TikTok - a slide-by-slide structure, a first slide that works alone, one idea per slide, one CTA at the end, exported as numbered PNGs (a PDF for LinkedIn) with the caption.
 ---
 
 # Carousel
@@ -25,7 +25,9 @@ make the next swipe worth it.
 
 3. **Write the slides** in `carousel.md` in the session's folder before designing: slide number,
    the one idea, the text (a title of up to ~8 words and at most ~25 words more), the picture.
-   Cut any slide that repeats another. A number promised on slide 1 is delivered exactly.
+   Cut any slide that repeats another. A number promised on slide 1 is delivered exactly. The
+   slide texts and the caption follow the skill `copywriting`: in the request's language, specific,
+   checked against its list of generated patterns.
 4. **Slide 1 is the thumbnail.** It must stop the scroll alone, without anyone knowing more slides
    follow: the hook as a bold headline (skill `graphic-design` › Big type), a hint to swipe (an
    arrow or "→" at the right edge, small). Write 3–5 slide-1 hooks of different types first (a
@@ -66,7 +68,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] Every inside slide uses the same template; slide numbers or dots in the same place.
 - [ ] Text readable at phone size (nothing under 32 px on 1080 wide).
 - [ ] One CTA, on the last slide.
-- [ ] Numbered PNGs (and the PDF for LinkedIn) and `caption.md` in the session's folder.
+- [ ] Numbered PNGs (and the PDF for LinkedIn) and `caption.md` in the session's folder; every
+      slide the format's exact size (`image_info` on the folder).
 
 ## At the end
 

@@ -1,114 +1,116 @@
-//! Stand-ins for the media programs, as shell scripts: an `ffmpeg` that answers `-version`,
-//! `-filters` and `-encoders` like a full or a plain build, a `python3` that answers `--version`,
-//! and any other program by its script. No test needs FFmpeg or Python installed.
+//! Stand-ins for FFmpeg's `ffprobe` and `ffmpeg` (shell scripts), as [`crate::fake_curl`] is for
+//! `curl`: tests of `media.info` and `media.poster` never need FFmpeg installed and never decode
+//! anything.
 
 use std::path::{Path, PathBuf};
 
 use crate::TestkitError;
 
-/// The filters the media tools require (`craftcrew_core::deps::REQUIRED_FILTERS`; a test of the
-/// daemon fails when the two lists differ).
-const REQUIRED_FILTERS: &[&str] = &[
-    "drawtext",
-    "subtitles",
-    "vidstabdetect",
-    "vidstabtransform",
-    "loudnorm",
-    "xfade",
-    "acrossfade",
-    "amix",
-    "overlay",
-    "scdet",
-    "silencedetect",
-    "cropdetect",
-    "tile",
-    "tpad",
-    "boxblur",
-    "hqdn3d",
-    "yadif",
-    "reverse",
-    "rotate",
-    "showwaves",
-    "v360",
-    "xstack",
-];
-/// What Homebrew's plain `ffmpeg` formula is built without (no libass, freetype or vid.stab).
-const NOT_IN_PLAIN: &[&str] = &["drawtext", "subtitles", "vidstabdetect", "vidstabtransform"];
-
-/// Which build a fake `ffmpeg` answers as.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FfmpegBuild {
-    /// Every filter and encoder the media tools use (Homebrew's `ffmpeg-full`).
-    Full,
-    /// Homebrew's plain `ffmpeg`: no `drawtext`, `subtitles`, `vidstabdetect`, `vidstabtransform`.
-    Plain,
-}
-
-fn io(path: &Path) -> impl Fn(std::io::Error) -> TestkitError + '_ {
-    move |source| TestkitError::Io { path: path.to_owned(), source }
-}
-
-/// An executable `dir/name` running `body` under `/bin/sh` (the folder is made).
-pub fn fake_program(dir: &Path, name: &str, body: &str) -> Result<PathBuf, TestkitError> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::create_dir_all(dir).map_err(io(dir))?;
-    let path = dir.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).map_err(io(&path))?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).map_err(io(&path))?;
-    Ok(path)
-}
-
-/// What `ffmpeg -filters` of `build` prints.
-pub fn filters_listing(build: FfmpegBuild) -> String {
-    let mut text = String::from(
-        "Filters:\n  T.. = Timeline support\n  .S. = Slice threading\n  A = Audio input/output\n  V = Video input/output\n  N = Dynamic number and/or type of input/output\n  | = Source or sink filter\n  ------\n",
+/// An `ffprobe` in `dir` that appends its arguments to `dir/ffprobe.log` and prints
+/// `<file>.probe.json`, where `<file>` is its last argument: what the test says the file holds.
+/// Without that file it fails as the real one does on a file that is no media.
+pub fn fake_ffprobe(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let log = sh_quote(&dir.join("ffprobe.log").to_string_lossy());
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> {log}\nfor last; do :; done\n\
+         if [ -f \"$last.probe.json\" ]; then cat \"$last.probe.json\"; \
+         else echo \"$last: Invalid data found when processing input\" >&2; exit 1; fi\n"
     );
-    for name in REQUIRED_FILTERS.iter().filter(|f| build == FfmpegBuild::Full || !NOT_IN_PLAIN.contains(f)) {
-        text.push_str(&format!(" T. {name:<17} V->V       The {name} filter.\n"));
+    write_script(&dir.join("fake-ffprobe"), &script)
+}
+
+/// An `ffmpeg` in `dir` that appends its arguments to `dir/ffmpeg.log` and writes
+/// `PNG at <the -ss argument>` into its last argument (the output file): no real picture, tests
+/// compare the text. While `dir/ffmpeg-fails` exists it fails with "Conversion failed!"; while
+/// `dir/no-seek` exists it writes nothing unless `-ss` is `0.000` (a file that cannot be sought).
+pub fn fake_ffmpeg(dir: &Path) -> Result<PathBuf, TestkitError> {
+    let quoted = |name: &str| sh_quote(&dir.join(name).to_string_lossy());
+    let (log, fails, no_seek) = (quoted("ffmpeg.log"), quoted("ffmpeg-fails"), quoted("no-seek"));
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> {log}\nat=''\nprev=''\n\
+         for arg; do if [ \"$prev\" = '-ss' ]; then at=\"$arg\"; fi; prev=\"$arg\"; last=\"$arg\"; done\n\
+         if [ -f {fails} ]; then echo 'Conversion failed!' >&2; exit 1; fi\n\
+         if [ -f {no_seek} ] && [ \"$at\" != '0.000' ]; then exit 0; fi\n\
+         printf 'PNG at %s' \"$at\" > \"$last\"\n"
+    );
+    write_script(&dir.join("fake-ffmpeg"), &script)
+}
+
+/// What the stand-in `ffprobe` should say about `file`: written beside it as `<file>.probe.json`.
+pub fn set_fake_probe(file: &Path, probe: &serde_json::Value) -> Result<(), TestkitError> {
+    let mut name = file.as_os_str().to_owned();
+    name.push(".probe.json");
+    let path = PathBuf::from(name);
+    std::fs::write(&path, probe.to_string()).map_err(|source| TestkitError::Io { path, source })
+}
+
+/// `ffprobe`'s answer for a 1920×1080 H.264 video of 12.5125 s at 29.97 fps with stereo AAC.
+pub fn probe_video_with_sound() -> serde_json::Value {
+    serde_json::json!({
+        "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+             "r_frame_rate": "30000/1001", "avg_frame_rate": "30000/1001", "duration": "12.512500",
+             "disposition": {"default": 1, "attached_pic": 0}},
+            {"index": 1, "codec_type": "audio", "codec_name": "aac", "channels": 2, "sample_rate": "48000",
+             "r_frame_rate": "0/0", "avg_frame_rate": "0/0", "duration": "12.500000"}
+        ],
+        "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "12.512500", "size": "999"}
+    })
+}
+
+/// `ffprobe`'s answer for a mono WAV of 2 s.
+pub fn probe_sound() -> serde_json::Value {
+    serde_json::json!({
+        "streams": [{"index": 0, "codec_type": "audio", "codec_name": "pcm_s16le", "channels": 1, "sample_rate": "44100",
+                     "r_frame_rate": "0/0", "avg_frame_rate": "0/0", "duration": "2.000000"}],
+        "format": {"format_name": "wav", "duration": "2.000000", "size": "176478"}
+    })
+}
+
+fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
+    let io = |source| TestkitError::Io { path: path.to_owned(), source };
+    std::fs::write(path, text).map_err(io)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(io)?;
     }
-    text.push_str(" .. anullsrc          |->A       Null audio source, return empty audio frames.\n");
-    text
+    Ok(path.to_owned())
 }
 
-/// What `ffmpeg -encoders` prints.
-pub const ENCODERS_LISTING: &str = "Encoders:\n V..... = Video\n A..... = Audio\n S..... = Subtitle\n .F.... = Frame-level multithreading\n ..S... = Slice-level multithreading\n ...X.. = Codec is experimental\n ....B. = Supports draw_horiz_band\n .....D = Supports direct rendering method 1\n ------\n V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)\n V....D libx265              libx265 H.265 / HEVC (codec hevc)\n A....D aac                  AAC (Advanced Audio Coding)\n";
-
-/// `dir/ffmpeg` and `dir/ffprobe` that answer as FFmpeg `version` of `build`; the path of `ffmpeg`.
-pub fn fake_ffmpeg(dir: &Path, version: &str, build: FfmpegBuild) -> Result<PathBuf, TestkitError> {
-    let script = |program: &str| {
-        format!(
-            "for a in \"$@\"; do\n  case \"$a\" in\n    -version) echo '{program} version {version} Copyright (c) 2000-2026 the FFmpeg developers'; echo 'built with a shell script'; exit 0;;\n    -filters) cat <<'LISTING'\n{}LISTING\n    exit 0;;\n    -encoders) cat <<'LISTING'\n{ENCODERS_LISTING}LISTING\n    exit 0;;\n  esac\ndone\necho '{program}: nothing to do' >&2\nexit 1",
-            filters_listing(build)
-        )
-    };
-    fake_program(dir, "ffprobe", &script("ffprobe"))?;
-    fake_program(dir, "ffmpeg", &script("ffmpeg"))
+/// `'…'` for /bin/sh.
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// `dir/name` that answers `--version` as Python `version`.
-pub fn fake_python(dir: &Path, name: &str, version: &str) -> Result<PathBuf, TestkitError> {
-    fake_program(
-        dir,
-        name,
-        &format!("if [ \"$1\" = \"--version\" ]; then echo 'Python {version}'; exit 0; fi\necho 'fake python: only --version' >&2\nexit 2"),
-    )
-}
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
 
-/// A Homebrew prefix at `prefix` with a `bin/brew` that notes its arguments in `prefix/brew.log`
-/// and "installs" by copying: `install ffmpeg-full` puts a full `ffmpeg` and `ffprobe` under
-/// `opt/ffmpeg-full/bin` (keg-only, as the real one), `install whisper-cpp` a `whisper-cli` into
-/// `bin`. While `prefix/fail` exists every install fails as a formula without a bottle does.
-/// The path of `brew`.
-pub fn fake_brew(prefix: &Path) -> Result<PathBuf, TestkitError> {
-    let stage = prefix.join("stage");
-    fake_ffmpeg(&stage, "9.1", FfmpegBuild::Full)?;
-    fake_program(&stage, "whisper-cli", "echo 'usage: whisper-cli [options] file0 file1 ...'")?;
-    let p = prefix.display();
-    fake_program(
-        &prefix.join("bin"),
-        "brew",
-        &format!(
-            "echo \"$*\" >> '{p}/brew.log'\ncase \"$1\" in\n  --version) echo 'Homebrew 7.0.20'; exit 0;;\n  install) ;;\n  *) echo \"Error: Unknown command: $1\" >&2; exit 1;;\nesac\nshift\nif [ -e '{p}/fail' ]; then echo \"==> Fetching $*\"; echo \"Error: $*: no bottle available!\" >&2; exit 1; fi\ncase \"$*\" in\n  ffmpeg-full)\n    echo '==> Fetching ffmpeg-full'\n    mkdir -p '{p}/opt/ffmpeg-full/bin' && cp '{p}/stage/ffmpeg' '{p}/stage/ffprobe' '{p}/opt/ffmpeg-full/bin/'\n    echo '==> Pouring ffmpeg-full'; echo 'ffmpeg-full was installed';;\n  whisper-cpp)\n    echo '==> Pouring whisper-cpp'; cp '{p}/stage/whisper-cli' '{p}/bin/';;\n  *) echo \"==> Pouring $*\";;\nesac"
-        ),
-    )
+    #[test]
+    fn the_stand_ins_answer_as_the_tests_say() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ffprobe, ffmpeg) = (fake_ffprobe(tmp.path()).unwrap(), fake_ffmpeg(tmp.path()).unwrap());
+        let video = tmp.path().join("a b.mp4");
+        std::fs::write(&video, "x").unwrap();
+        // Nothing said about the file yet: no media.
+        let out = std::process::Command::new(&ffprobe).arg("-i").arg(&video).output().unwrap();
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("Invalid data found"));
+        set_fake_probe(&video, &probe_sound()).unwrap();
+        let out = std::process::Command::new(&ffprobe).args(["-v", "error", "-i"]).arg(&video).output().unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap(), probe_sound());
+
+        let png = tmp.path().join("out.png");
+        let run = |at: &str| std::process::Command::new(&ffmpeg).args(["-ss", at, "-i"]).arg(&video).arg(&png).output().unwrap();
+        assert!(run("1.500").status.success());
+        assert_eq!(std::fs::read_to_string(&png).unwrap(), "PNG at 1.500");
+        std::fs::remove_file(&png).unwrap();
+        std::fs::write(tmp.path().join("no-seek"), "").unwrap();
+        assert!(run("1.500").status.success() && !png.exists());
+        assert!(run("0.000").status.success() && png.exists());
+        std::fs::write(tmp.path().join("ffmpeg-fails"), "").unwrap();
+        let out = run("0.000");
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("Conversion failed!"));
+        assert_eq!(std::fs::read_to_string(tmp.path().join("ffmpeg.log")).unwrap().lines().count(), 4);
+    }
 }

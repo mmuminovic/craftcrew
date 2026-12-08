@@ -2,17 +2,23 @@
 schema_version: 1
 id: 46f5f31f-efcf-44ca-b15f-2734c74eab83
 slug: codex-isolation
-title: "Stvarna izolacija Codexa od tuđih skillova, pluginova i MCP servera"
+title: 'Stvarna izolacija Codexa od tuđih skillova, pluginova i MCP servera'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test pokazuje zastavice za nove i nastavljene runove, i nijednu kad je izolacija isključena"
-  - "`codex debug prompt-input` s izgrađenim zastavicama navodi samo sistemske skillove i one iz foldera (izlaz u izvještaju)"
-  - "Settings tekst je istinit za sva tri agenta"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - >-
+    Test pokazuje zastavice za nove i nastavljene runove, i nijednu kad je
+    izolacija isključena
+  - >-
+    `codex debug prompt-input` s izgrađenim zastavicama navodi samo sistemske
+    skillove i one iz foldera (izlaz u izvještaju)
+  - Settings tekst je istinit za sva tri agenta
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: high
 tags:
   - agents
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Audit skillova i pluginova (XMP-01, XMP-02, high) i tvoj AGT-11: `isolate_skills` i `isolate_mcp` se u `codex.rs` ne čitaju.
 Codex agent danas kreće s 395 tuđih skillova (19 iz `~/.agents/skills`, među njima `ffmpeg-skill` sa skriptama; 365 iz plugina

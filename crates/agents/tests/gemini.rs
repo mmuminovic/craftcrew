@@ -100,6 +100,34 @@ fn not_signed_in_says_how_to_sign_in() {
     assert!(!result.ok);
     assert_eq!(result.exit_code, Some(1));
     assert!(events.contains(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }), "{events:?}");
+    // Both of the real CLI's texts mean the same and are reported once: the `result` line on
+    // stdout ("authentication failed or timed out") and stderr ("Authentication required. …").
+    assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::Error { .. })).count(), 1, "{events:?}");
+    assert_eq!(result.final_text.as_deref(), Some(GEMINI_NOT_LOGGED_IN));
+    assert!(result.limit.is_none() && result.session_id.is_none(), "{result:?}");
+    assert!(result.stderr_tail.iter().any(|l| l.starts_with("Authentication required.")), "{:?}", result.stderr_tail);
+}
+
+/// A run that printed no `result` at all (only the sign-in on stderr) is the same error.
+#[test]
+fn a_sign_in_on_stderr_alone_is_the_same_error() {
+    let lab = Lab::new();
+    let script = lab.work.path().join("agy");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncat > /dev/null\necho 'Authentication required. Please visit the URL to log in:' >&2\necho '  https://accounts.google.com/o/oauth2/auth' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let mut opts = lab.opts(&[]);
+    opts.bin = Some(script);
+    let (events, result) = lab.run(&opts);
+    assert!(!result.ok);
+    assert_eq!(
+        events.iter().filter(|e| matches!(e, AgentEvent::Error { .. })).collect::<Vec<_>>(),
+        [&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }]
+    );
+    assert_eq!(result.final_text.as_deref(), Some(GEMINI_NOT_LOGGED_IN));
 }
 
 #[test]

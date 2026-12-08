@@ -105,7 +105,7 @@ scripts/build-windows-linux.sh --linux     # only one of them (--windows / --lin
    `%LOCALAPPDATA%\Programs\CraftCrew`, adds it to the Start menu and the desktop, and puts the
    folder on your PATH, so `craftcrew` works in a new Command Prompt. Settings › Apps uninstalls
    it (your data in `%USERPROFILE%\.craftcrew` stays). Or unzip `CraftCrew-windows-x64.zip` and
-   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and stops it when it
+   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and, unless tasks are still working, stops it when it
    closes. The installer is built with makensis (`brew install makensis`). With a code signing
    certificate (`CRAFTCREW_WINDOWS_CERT=<.pfx>`, `CRAFTCREW_WINDOWS_CERT_PASSWORD`, and
    `brew install osslsigncode`) the programs, the installer and its uninstaller are signed, so
@@ -299,6 +299,16 @@ A transfer exports the active document of one app to `~/CraftCrew/exchange/` and
 that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
 screenshot of the target.
 
+**Placing an image into PhotoCraft.** With its window, PhotoCraft refuses the Place commands
+(Place Embedded, Place Linked) under automation, so an image is placed in three calls: `app.open
+{path}` opens it as a document of its own; `layer.copyToDocument {document: <the target's index>,
+source: <the opened image's index>, center: true}` (or `at: [x, y]`) copies it into the target as
+a new layer; `file.close {document: <the opened image's index>, save: "discard"}` closes the
+opened image (the file itself is untouched; closing may ask for your approval). Agents are told
+this in their instructions and in the skill `craftcrew-basics`; in a recipe of your own, give the
+placing to an agent step. PhotoCraft's `app.save` takes a JPEG `quality` of 0–12 (12 the best),
+not 0–100.
+
 ### 6.7 Sessions
 
 A **session** is a conversation: you write a message, the agent answers or works, you write the
@@ -403,8 +413,8 @@ coordinator: talk it answers itself, with no plan and no app started.
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
-  (`.claude/skills/`, and `.agents/skills/` for Gemini; hidden from the file list): Claude and
-  Gemini pick the one that fits by themselves, Codex is told where they are. **Skills · N** in the session's header (or above a new session) chooses
+  (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
+  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
   them for this session; the choice counts from the next message, and **Default skills** goes back
   to the ones on in Settings › Skills. Add your own (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
@@ -520,10 +530,19 @@ through CraftCrew's tools in the apps.
 - A skill for a bigger result (`promo-video`, `brand-kit`, `pitch-deck`, `ui-screens`…) has a
   `## Phases` table (phase, deliverable, what you review, when it is done): when a session works
   in phases, the agent builds its plan from it.
+- **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
+  it is given before it opens one, so a long list hides the right one. A session that chose none
+  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
+  for decks or drawings) and the ones its words fit ("a content calendar" brings
+  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  most eleven built-in ones. A template brings exactly the skills it names, and what they point
+  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
-  (`<task or session folder>/.claude/skills/<name>/`, for Gemini also `.agents/skills/<name>/`).
-  Claude Code and Gemini pick one by its description; Codex and Gemini get the list in their
-  instructions.
+  (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
+  `.agents/skills/<name>/` for Codex and Gemini), where each agent finds them by itself and picks
+  one by its description. A copy that did not change is left as it is.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
@@ -545,6 +564,20 @@ through CraftCrew's tools in the apps.
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`;
+  - `copywriting` — the words of any piece (a headline, a page, a caption, a CTA, screen and
+    store text, or an edit of your draft): who reads it, what they believe now and the one action,
+    two complete versions on two frameworks with a recommendation, seven editing sweeps and a
+    self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
+    skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
+    `pitch-deck`…) bring it along;
+  - `web-images` — images for a website: the format per image (WebP, AVIF, JPEG, PNG, SVG), the
+    shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
+    favicon and app icon set, names and alt text, exported from the apps into `web/` with
+    `alt.md` and every file measured;
+  - `revision-notes` — what to do with feedback on a delivered file: each note sorted into
+    revision, new request or vague, a vague one ("make it pop") turned into a choice between two
+    concrete changes, only what was asked changed in a new version, and every round logged in
+    `revisions.md`;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
@@ -555,9 +588,14 @@ through CraftCrew's tools in the apps.
     the caption;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
     feed, thumbnails, covers) and how to make every format from one master;
+  - `typography` — the fonts of any piece with text: text roles, a pairing, a size hierarchy per
+    format, text over footage and captions, and the check that every app really used the font
+    (a missing one is silently drawn in a fallback); it comes along with every skill that puts
+    text on a piece;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
-    changes that matter most, in `review-<file>.md`;
+    changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
+    measured gates (the end hold, the last shot's share, each line's reading time);
   - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
     product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
     framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
@@ -567,20 +605,27 @@ through CraftCrew's tools in the apps.
     script asks), each clip's length checked against the script, placed on a voice track in
     FilmCraft or EffectCraft with captions from its `.srt` and the music ducked 12–18 dB under it;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
-    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
+    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview,
+    and the listing's text counted against Apple's and Google's limits (`listing.md`);
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
     `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
   - `product-photo` — a matching set of product photos: developed and matched in LightCraft (also
     a RAW shoot: you tune one photo per color, the agent matches the rest of each series to it and
     asks when a series splits into two colors), backgrounds, shadow, retouch and crops per channel
     (also 1600 × 2000 in 100 px margins), checked file by file; the originals stay as they are;
-  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
-    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
+  - `photo-edit` — one photo fixed from start to finish: straightened and cropped, exposure and
+    color in LightCraft, then the pixels in PhotoCraft (dust, an unwanted object, the background
+    removed or replaced, a larger size within its limits), a named version before every step that
+    cannot be undone, a before/after board, exports for the web, social or print, each checked;
+  - `photo-batch` — the same thing done to a whole folder (resize, convert, rename, one look, a
+    size limit): three sample photos through the whole chain first, then all, with a manifest of
+    what went in and came out;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
-    sizes, prototype and Dev Mode hand-off, with the rules of each product type;
+    sizes, prototype and Dev Mode hand-off, with the rules of each product type and of the
+    screens that ask for a decision (pricing page, paywall, popup, signup, first run);
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
     the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
@@ -596,7 +641,9 @@ through CraftCrew's tools in the apps.
     finished in PhotoCraft; PNG shots, GLB/USDZ, STEP/STL when it is made;
   - `technical-drawing` — plans, parts and dielines in CADCraft at 1:1 in mm with layers, dimensions and a
     title block; PDF and DXF;
-  - `delivery-handoff` — the client's delivery folder: sorted, named, a contact sheet, a README, a last check;
+  - `delivery-handoff` — the hand-off of a campaign or any job with several deliverables: finals in
+    `deliverables/<platform or use>/`, projects in `source/`, posters, a contact sheet and a
+    `README.md` of what is where, a last check; nothing deleted or overwritten;
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
@@ -619,7 +666,27 @@ through CraftCrew's tools in the apps.
     lay, floating, close-up, on-model, seasonal, infographic, creative) around your real product,
     its packshot and label composited in PhotoCraft;
   - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
-    transcript's words, the sound running on and the length unchanged.
+    transcript's words, the sound running on and the length unchanged;
+  - `motion-direction` — how things move, for every video skill (it comes along with them): one
+    motion character, easing by role, durations, stagger, reading time, transitions with a cause,
+    depth and camera, and the moves that make a film look generated;
+  - `talking-head-edit` — a raw recording of someone talking, edited in FilmCraft: the best take
+    of each sentence chosen from the transcript, the cut list approved before any cut, pauses and
+    fillers out, jump cuts hidden, graphics and cutaways while the voice runs; the recording
+    itself is never changed;
+  - `captions` — captions and subtitles from the transcript: page size, placement inside each
+    format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`;
+  - `shorts-cutdowns` — short vertical clips out of a long video: 8–12 candidates scored from the
+    transcript with their time ranges, you pick, then each is cut on sentence ends, reframed to
+    9:16 and captioned; nothing is posted;
+  - `youtube-package` — a YouTube video's packaging in `youtube.md`: ten titles checked against the
+    60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
+    repeats the title (looked at 320 px wide), chapters from the transcript, the description,
+    the end plate and a short sting;
+  - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
+    its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
+    cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
+    a half-size preview, and every finished file measured (size, rate, length, loudness).
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
@@ -628,30 +695,42 @@ through CraftCrew's tools in the apps.
   Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
-  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). The licenses and sources are in
-  `skills/NOTICE.md`.
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
+  Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
+  Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit`
+  ghost-editor by kurbaitaev (MIT) and `captions` the caption reference of HyperFrames
+  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
+  marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
+  claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
+  listing text marketingskills (MIT). The licenses and sources are in `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
   ---
   name: <name>
-  description: What it does. Use it when … (one line, at most 1024 characters)
+  description: What it does. Use it when … (at most 1024 characters; `description: >` over several lines is fine)
   ---
   ```
 
-  and any other files it points to. One named like a built-in replaces it.
-- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
+  and any other files it points to (a description with a colon and a space in it goes in quotes
+  or under `description: >`: the frontmatter is YAML). One named like a built-in replaces it. The folder may be a
+  link to a skill you keep elsewhere, and a link inside it may point to another file of the same
+  skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
+  description, a name that is not the folder's, a link that leaves the skill).
+- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
+  agents may get it by default; off: only a session or a template that names it); per
   session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
   (`none` for none). `craftcrew skills list` shows them all.
-- A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
-  replaces only its own copies.
+- A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
+  touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
 ### 6.9 Prompt templates
 
 A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
 App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
-whole campaign. CraftCrew has about 220 of them in twelve categories; you can add your own.
+whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
+them in thirteen categories; you can add your own.
 
 - **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
@@ -751,6 +830,32 @@ craftcrew continue <id> "Now a square version"
 craftcrew open <id>                       # its folder in Finder
 ```
 
+**From a script**
+
+Every command that lists or shows something takes `--json`. How a command ended is in its exit
+code, so a script does not have to read the text:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | Failed (anything not named below). |
+| 2 | Wrong usage: an unknown command or option, a missing or invalid argument. |
+| 3 | The daemon is not available: it does not run and cannot be started, does not answer, or is another version. |
+| 4 | Not found: no task, session, recipe, recipe run, template, skill or approval with that name. |
+| 5 | The work the command followed failed or was cancelled (`run`, `continue`, `resume`, `attach`, `session send`, `recipe run`, work in phases). |
+| 6 | The work the command followed stopped for you: a plan or a phase waits for your decision, or the agent asked questions (or "shall I start?") instead of working. What waits is printed; this is not an error. |
+| 130 | Left with a second Ctrl+C. |
+
+With `--json` an error is one JSON object on stdout, where the script reads, and nothing on
+stderr: `{"error": "no task \"ab12\"", "kind": "not_found", "exit_code": 4}` (`kind`: `failed`,
+`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Output that nobody
+reads is dropped quietly: `craftcrew tasks --json | head -1` ends with 0.
+
+```sh
+craftcrew session send --plan-first --app vectorcraft "A fox logo"; code=$?
+[ "$code" = 6 ] && echo "the plan waits for a decision"
+```
+
 ## 8. Recipes
 
 A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
@@ -816,9 +921,13 @@ permission = "auto"            # this step's own mode
 prompt = "Make an A3 poster around the placed logo with the title {{vars.title}}."
 ```
 
-Steps without `needs` between them run at the same time; `foreach` repeats a step per app or per
-value; `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on. `recipes/schema.json`
-gives completion in editors.
+Steps without `needs` between them run at the same time; `foreach` repeats a step per app
+(`{{app}}`) or per value of a list such as `"{{vars.sizes}}"` (`{{item}}`);
+`{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on, and `{{workspace}}` is the
+workspace folder as a whole path. An agent step may name its `agent` (`claude`, `codex` or
+`gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
+`input` file to work on a copy of; any step may carry a `fail_message` for the user.
+`recipes/schema.json` gives completion in editors.
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 
@@ -865,7 +974,16 @@ anything."* Your Claude calls `session_send` with `plan_first`, shows you the pl
 ## 10. Settings
 
 Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or in
-`~/.craftcrew/config.toml` (comments are kept). The most useful ones:
+`~/.craftcrew/config.toml` (comments are kept).
+
+A mistake in the file is said, not swallowed. A setting CraftCrew does not know (a name typed
+wrong, like `default_permision`) changes nothing, so the setting you meant keeps its default:
+`craftcrew doctor`, the daemon's log (once) and the next `craftcrew config set` name it, with the
+known setting that is closest. A file that cannot be read at all (it does not parse, or a setting
+has a value that is not allowed) starts no task: `craftcrew doctor` says why and how many tasks
+wait, and they start by themselves when the file is fixed.
+
+The most useful ones:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -876,6 +994,9 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
+| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers: Claude Code with `--strict-mcp-config`, Codex with each server of `~/.codex/config.toml` turned off for the run (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
+| `isolate_skills` | `true` | agents get only CraftCrew's skills (and the CLI's built-in ones), none of your own. Claude Code: none from `~/.claude`; your settings, `CLAUDE.md` and plugins there stay out too (`--setting-sources project,local`). Codex: none from `~/.agents/skills` and `~/.codex/skills`, and no plugins (their skills, hooks and MCP servers); its own skills such as `imagegen` stay. Gemini has no such switch. `craftcrew doctor` says what a Codex task leaves out or loads |
+| `approval_timeout_s` | `300` | seconds to wait for your approval (a task's connection to the apps waits this long on top of the app's own time, however high you set it; a task that is running takes a change with its next start) |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
 | `isolate_skills` | `true` | Claude Code agents get only CraftCrew's skills (and Claude Code's built-in ones), none of your own from `~/.claude`; your `~/.claude` settings, `CLAUDE.md` and plugins stay out too (`--setting-sources project,local`). Codex and Gemini read no `~/.claude` skills |
 | `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
@@ -917,7 +1038,7 @@ craftcrew config set max_turns 100
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
 | `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
-| `<task or session folder>/.claude/skills/` | the skills the agent got (CraftCrew's copies) |
+| `<task or session folder>/.claude/skills/`, `.agents/skills/` | the skills the agent got (CraftCrew's copies): Claude's, and Codex's and Gemini's |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
 | `~/.craftcrew/logs/` | daemon and app logs |
@@ -950,4 +1071,6 @@ craftcrew config set max_turns 100
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
-| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |
+| Tasks stay queued and nothing starts | `craftcrew doctor`: if it starts with "Settings (config.toml) … the settings cannot be used", fix the line it names in `~/.craftcrew/config.toml`; the tasks start by themselves. |
+| A setting you changed in `config.toml` has no effect | Its name may be typed wrong: `craftcrew doctor` lists settings it does not know, with the one you probably meant. |
+| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. For a more detailed daemon log, start it with `CRAFTCREW_LOG=debug craftcrew daemon` (after `craftcrew daemon --stop`). |

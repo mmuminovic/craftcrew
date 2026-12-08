@@ -90,9 +90,12 @@ fn every_tool_against_a_fake_app() {
             "app_screenshot",
             "app_ui",
             "workspace_info",
+            "render_html",
             "narrate",
             "narration_voices",
+            "captions_merge",
             "fetch_file",
+            "image_info",
             "transfer",
             "media_tools",
             "media_run"
@@ -228,6 +231,62 @@ fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let _ = child.wait();
 }
 
+/// `image_info` reads what image files are in every mode, inside the workspace and the task's
+/// material, and starts no app for it.
+#[test]
+fn image_info_reads_files_in_a_read_only_task() {
+    let s = Sandbox::new();
+    let task = new_task(&s, &[CraftApp::PhotoCraft], PermissionMode::Read);
+    // The user's material (outside the workspace) and a folder that is not the task's.
+    let (material, private) = (s.home().join("shoot"), s.workspace().parent().unwrap().join("private"));
+    let results = task_dir(&s, &task).join("out");
+    // The smallest GIF header: 3 × 2 pixels, no color table.
+    let gif = b"GIF89a\x03\0\x02\0\0\0\0;";
+    for (folder, name) in [(&results, "hero.gif"), (&material, "raw.gif"), (&private, "secret.gif")] {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(name), gif).unwrap();
+    }
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    db.with(|c| craftcrew_core::repo::set_task_folders(c, &task, std::slice::from_ref(&material))).unwrap();
+
+    let mut c = mcp(&s, &task);
+    let tools = c.list_tools().unwrap();
+    let tool = tools.iter().find(|t| t["name"] == "image_info").expect("image_info is in tools/list");
+    assert_eq!((tool["inputSchema"]["required"].clone(), tool["annotations"]["readOnlyHint"].clone()), (json!(["paths"]), json!(true)));
+
+    // A folder relative to the task folder, and a material file by its path.
+    let got = json_of(&c.call_tool("image_info", json!({"paths": ["out", material.join("raw.gif")]})).unwrap());
+    assert_eq!(got["count"], 2, "{got}");
+    let hero = &got["files"][0];
+    assert!(hero["path"].as_str().unwrap().ends_with("out/hero.gif"), "{got}");
+    assert_eq!(
+        (
+            hero["width"].as_u64(),
+            hero["height"].as_u64(),
+            hero["format"].as_str(),
+            hero["mode"].as_str(),
+            hero["alpha"].as_bool(),
+            hero["bytes"].as_u64()
+        ),
+        (Some(3), Some(2), Some("gif"), Some("indexed"), Some(false), Some(14))
+    );
+    assert!(got["files"][1]["path"].as_str().unwrap().ends_with("shoot/raw.gif"), "{got}");
+
+    // Outside both: refused, by path and through `..`.
+    for outside in [json!(private.join("secret.gif")), json!("../../../private/secret.gif")] {
+        let r = c.call_tool("image_info", json!({"paths": [outside]})).unwrap();
+        assert!(r.is_error && text(&r).contains("outside this task's folders"), "{}", text(&r));
+    }
+    c.close();
+
+    // Nothing was started or asked for it, and the calls are events of the task.
+    assert!(s.app_requests().is_empty(), "{:?}", s.app_requests());
+    assert!(db.with(|c| list_approvals(c, &task)).unwrap().is_empty());
+    let results: Vec<bool> =
+        events(&s, &task).iter().filter(|e| e["type"] == "tool_result" && e["name"] == "image_info").filter_map(|e| e["ok"].as_bool()).collect();
+    assert_eq!(results, [true, false, false]);
+}
+
 #[test]
 fn an_unknown_task_is_an_error() {
     let s = Sandbox::new();
@@ -235,4 +294,26 @@ fn an_unknown_task_is_an_error() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("error: no task \"none00\""), "{out:?}");
     assert!(out.stdout.is_empty(), "stdout is only for the protocol");
+}
+
+/// The task's bridge does not connect again when the daemon is gone (its task ended with it):
+/// the agent is told so, also after another daemon has started, and nothing reaches the apps.
+#[test]
+fn the_bridge_says_when_the_daemon_stopped() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+    assert_eq!(json_of(&c.call_tool("workspace_info", json!({})).unwrap())["task_id"], task.as_str());
+
+    s.ok(&["daemon", "--stop"]);
+    for _ in 0..2 {
+        let r = c.call_tool("workspace_info", json!({})).unwrap();
+        assert!(r.is_error, "{r:?}");
+        let said = text(&r);
+        assert!(said.contains(&format!("the CraftCrew daemon stopped, and task {task} ended with it")), "{said}");
+        assert!(said.contains(&format!("craftcrew resume {task}")), "{said}");
+        // A daemon that runs again does not bring the old task's bridge back.
+        s.ok(&["daemon"]);
+    }
 }

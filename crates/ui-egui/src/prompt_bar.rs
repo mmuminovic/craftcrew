@@ -43,10 +43,13 @@ pub const PROMPT_MAX_HEIGHT: f32 = 160.0;
 pub const SEND: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 
 /// [`SEND`] as people read it.
-pub const SEND_KEYS: &str = if cfg!(target_os = "macos") { "⌘ Enter" } else { "Ctrl+Enter" };
+pub const SEND_KEYS: &str = crate::platform::SEND_KEYS;
 
 /// [`SEND`] as the Send button shows it, as key caps.
-const SEND_CAPS: &[&str] = if cfg!(target_os = "macos") { &["⌘", "↵"] } else { &["Ctrl", "↵"] };
+const SEND_CAPS: [&str; 2] = crate::platform::enter_caps();
+
+/// The id of the composer's text field (who has the keyboard).
+pub const FIELD: &str = "craftcrew-prompt-field";
 
 /// The id of the Options popover (the amber line's "Change" opens it).
 const OPTIONS_POPUP: &str = "craftcrew-composer-options";
@@ -81,10 +84,10 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
     if let Some(reason) = state.open_project().filter(|p| p.state.is_open()).and_then(|p| p.stopped_reason.clone()) {
         kit::hint_line(ui, Tone::Warning, Icon::Alert, format!("The automatic run stopped: {reason}"), None);
     }
-    if dangerous && kit::hint_line(ui, Tone::Warning, Icon::Alert, DANGER_BANNER, Some("Change")) {
+    if dangerous && kit::hint_line(ui, crate::danger_badge::TONE, Icon::Alert, DANGER_BANNER, Some("Change")) {
         egui::Popup::open_id(ui.ctx(), egui::Id::new(OPTIONS_POPUP));
     }
-    let field_id = egui::Id::new("craftcrew-prompt-field");
+    let field_id = egui::Id::new(FIELD);
     let focused = ui.memory(|m| m.has_focus(field_id));
     let mut send = shortcut;
     let card = Frame::NONE
@@ -97,7 +100,7 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         ui.spacing_mut().item_spacing.y = 10.0;
         // A long prompt scrolls instead of pushing the window's content away.
         egui::ScrollArea::vertical().id_salt("craftcrew-prompt-scroll").max_height(PROMPT_MAX_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-            ui.add(
+            let field = ui.add(
                 egui::TextEdit::multiline(&mut state.prompt.text)
                     .id(field_id)
                     .hint_text(kit::text(hint, font::body(), t.faint))
@@ -106,6 +109,10 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
                     .desired_width(f32::INFINITY)
                     .frame(egui::Frame::NONE),
             );
+            // A new session, or one just opened: the keyboard is here, ready to write.
+            if std::mem::take(&mut state.focus_composer) {
+                field.request_focus();
+            }
         });
         // A big request: work in phases? The line changes the composer's height, which its panel
         // takes from the frame before: the frame is laid out again when it comes or goes.
@@ -130,23 +137,33 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         // While work in phases is going a message is an answer or talk: no template, no new plan.
         chips_row(ui, state, !in_project);
         // One row: the material, the apps, the mode, the agent with its model and effort, the
-        // Options, and "Send" on the right (the rest wraps under it on a narrow column).
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Options, and "Send" on the right. On a narrow column the controls wrap onto more rows;
+        // Send sits at the right of the last row when it has room there, else on a row of its own.
+        let send_width = send_width(ui);
+        let right = ui.max_rect().right();
+        let end = ui
+            .allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                material_menu(ui, actions);
+                app_picker(ui, state);
+                if !in_project {
+                    mode_switch(ui, state);
+                }
+                model_chip(ui, state, actions);
+                options(ui, state, in_project, actions).rect
+            })
+            .inner;
+        if right - end.right() >= send_width + 8.0 {
+            let place = Rect::from_center_size(pos2(right - send_width / 2.0, end.center().y), vec2(send_width, 36.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)), |ui| {
                 send_button(ui, state, dangerous, &mut send);
-                ui.add_space(8.0);
-                ui.with_layout(Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    material_menu(ui, actions);
-                    app_picker(ui, state);
-                    if !in_project {
-                        mode_switch(ui, state);
-                    }
-                    model_chip(ui, state, actions);
-                    options(ui, state, in_project, actions);
-                });
             });
-        });
+        } else {
+            // A row of Send's height (a layout of its own would take all the height left).
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), Layout::right_to_left(Align::Center), |ui| {
+                send_button(ui, state, dangerous, &mut send);
+            });
+        }
     });
     if let Some(error) = &state.prompt.error {
         ui.horizontal(|ui| {
@@ -351,7 +368,7 @@ fn effort_options(state: &mut UiState) -> Option<Vec<String>> {
 
 /// "⋯ Options": the prompt template, Fresh start, Auto-accept and Auto-next (of the next plan, or
 /// of the work in phases that goes on), and the permission mode of this message.
-fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &mut Vec<Action>) {
+fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &mut Vec<Action>) -> egui::Response {
     use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT};
     let t = TOKENS;
     let id = egui::Id::new(OPTIONS_POPUP);
@@ -468,7 +485,7 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
                 if selected || item.hovered() {
                     ui.painter().rect_filled(row, CornerRadius::same(RADIUS), if selected { t.accent_soft } else { t.hover });
                 }
-                let color = if option.is_dangerous() { t.warn_text } else { t.text };
+                let color = if option.is_dangerous() { crate::danger_badge::look().text } else { t.text };
                 ui.painter().text(pos2(row.left() + 10.0, row.center().y), egui::Align2::LEFT_CENTER, option.label(), font::body(), color);
                 if selected {
                     icons::paint(ui.painter(), Rect::from_center_size(pos2(row.right() - 14.0, row.center().y), Vec2::splat(13.0)), Icon::Check, t.accent_text, 2.0);
@@ -484,6 +501,7 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
         egui::Popup::open_id(ui.ctx(), egui::Id::new(crate::template_picker::OPTIONS_POPUP));
     }
     crate::template_picker::popover_at(state, &response);
+    response
 }
 
 /// The Send button's width.
@@ -533,13 +551,16 @@ struct SendButton {
     dangerous: bool,
 }
 
+/// The Send button's width: as wide as its word and the key caps need, at least [`SEND_WIDTH`].
+fn send_width(ui: &egui::Ui) -> f32 {
+    let words = ui.painter().layout_no_wrap("Send".to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+    SEND_WIDTH.max(words.size().x + 86.0)
+}
+
 impl egui::Widget for SendButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let t = TOKENS;
-        // As wide as its words and the key caps need, at least "Send"'s width.
-        let words = ui.painter().layout_no_wrap(self.title.clone(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
-        let width = SEND_WIDTH.max(words.size().x + 86.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(send_width(ui), 36.0), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &self.label));
         if ui.is_rect_visible(rect) {
@@ -599,15 +620,18 @@ impl egui::Widget for SendButton {
     }
 }
 
-/// Claude, Codex (and Gemini, unless doctor found its CLI missing): the agent of the next message.
+/// Claude, Codex (and Antigravity, unless doctor found its CLI missing): the agent of the next message.
 fn agent_switch(ui: &mut egui::Ui, state: &mut UiState) {
     let current = state.prompt_agent();
     let gemini_missing = state.agents.iter().any(|a| a.agent == AgentKind::Gemini && a.absent_extra());
-    let mut agents = vec![(AgentKind::Claude, "Claude", None), (AgentKind::Codex, "Codex", None)];
+    let name = crate::state::agent_name;
+    let mut agents = vec![(AgentKind::Claude, name(AgentKind::Claude), None), (AgentKind::Codex, name(AgentKind::Codex), None)];
     if !gemini_missing || current == AgentKind::Gemini {
-        agents.push((AgentKind::Gemini, "Gemini", None));
+        agents.push((AgentKind::Gemini, name(AgentKind::Gemini), None));
     }
-    if let Some(a) = segmented(ui, &agents, current) {
+    // On hover: the CLI each one runs as and the subscription it uses (Antigravity is `agy`).
+    let hints: Vec<&str> = agents.iter().map(|(agent, _, _)| crate::state::agent_hint(*agent)).collect();
+    if let Some(a) = segmented_hinted(ui, &agents, current, &hints) {
         state.prompt.set_agent(a);
     }
 }

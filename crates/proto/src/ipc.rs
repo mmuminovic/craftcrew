@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! client → daemon   {"id": 1, "method": "hello", "params": {"protocol": 1, "client": "craftcrew 0.1.0"}}
-//! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242}}
+//! daemon → client   {"id": 1, "result": {"protocol": 1, "version": "0.1.0", "pid": 4242, "build": "0.1.0+9f3c…", "methods": ["agents.install", …]}}
 //! daemon → client   {"id": 2, "error": {"message": "unknown method \"x\""}}
 //! daemon → client   {"push": {"type": "task", "id": "abc123", …}}   (after `subscribe`)
 //! ```
@@ -19,8 +19,27 @@ use crate::{
     ProjectState, RecipeStepState, ReviewVerdict, Risk, TaskKind, TaskState, TransferAs, TtsCredits, TtsProvider,
 };
 
-/// Bumped when a message changes incompatibly; `hello` refuses a different one.
+/// The version of this protocol. A client and a daemon with different numbers cannot work
+/// together; with the same number they can, even when they are different builds.
+///
+/// **Bump it** when a client or daemon built before the change would misread one built after it:
+/// a method or field is removed or renamed; a field changes its type, unit or meaning; a param
+/// that was optional becomes required; a method starts to do something else under the same
+/// name; an enum that existing messages already carry gets a value older code cannot parse.
+///
+/// **Do not bump it** for what older code ignores or never meets: a new method (clients can look
+/// in [`HelloReply::methods`]), a new optional param or result field (`#[serde(default)]`), a new
+/// kind of [`Push`] (a client skips a line it does not understand).
+///
+/// `hello` never fails over the version: the reply carries the daemon's number and the client
+/// compares ([`HelloReply::protocol`]). On a connection that said another number the daemon
+/// answers only [`ANY_VERSION_METHODS`], so every version of `craftcrew` can see what runs and stop it.
 pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The methods the daemon answers whatever protocol the client speaks: enough to see which
+/// daemon runs and to stop it. Their params and the fields `pid`, `version` and `protocol` of
+/// their results never change.
+pub const ANY_VERSION_METHODS: [&str; 3] = [HELLO, "status", "shutdown"];
 
 /// The first request on a connection.
 pub const HELLO: &str = "hello";
@@ -92,6 +111,8 @@ pub enum Push {
     SessionDeleted { id: String },
     /// An install of something the media tools need goes on (`deps.install`).
     Dep(crate::deps::DepProgress),
+    /// `config.toml` became unusable, got settings CraftCrew does not know, or is fine again.
+    Settings(crate::settings::SettingsHealth),
 }
 
 /// What an install, update or rollback is doing now.
@@ -515,6 +536,10 @@ pub struct SessionInfo {
     #[serde(flatten)]
     pub summary: SessionSummary,
     pub messages: Vec<SessionMessage>,
+    /// The clips the user was asked to make in a tool of their own and what came back in
+    /// `assets/takes/` (`sessions.handoff`); `None`: the session hands nothing over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<crate::handoff::SessionHandoff>,
 }
 
 /// What an agent CLI reported a task used: its own numbers, never an amount of money (on a
@@ -720,12 +745,27 @@ pub struct Hello {
 }
 
 /// `hello` result.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelloReply {
+    /// The protocol the daemon speaks ([`PROTOCOL_VERSION`] of its build), whatever the client said.
     pub protocol: u32,
     /// The daemon's version.
     pub version: String,
     pub pid: u32,
+    /// Which build of the daemon's code runs: the same for every program built from the same
+    /// source, different after any change to it. Empty from a daemon older than this field.
+    #[serde(default)]
+    pub build: String,
+    /// The methods the daemon answers, sorted. Empty from a daemon older than this field.
+    #[serde(default)]
+    pub methods: Vec<String>,
+}
+
+impl HelloReply {
+    /// Whether the daemon answers `method`; `true` when it did not say (an older daemon).
+    pub fn has_method(&self, method: &str) -> bool {
+        self.methods.is_empty() || self.methods.iter().any(|m| m == method)
+    }
 }
 
 /// `apps.start` / `apps.restart` result.
@@ -1354,6 +1394,18 @@ pub struct DoctorReport {
     /// The media tools' dependencies, as `deps.list`; absent in answers of a daemon from before it.
     #[serde(default)]
     pub deps: Vec<crate::deps::DepStatus>,
+    /// The user's own skills, plugins and MCP servers a Codex task would load, and whether the
+    /// settings leave them out; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub codex_user: crate::isolation::CodexUserExtras,
+    /// What each agent can make from a prompt (`agents.capabilities`), in `agents`' order; absent in
+    /// answers of a daemon from before it.
+    #[serde(default)]
+    pub capabilities: Vec<crate::capabilities::AgentCapabilities>,
+    /// How `config.toml` stands: unusable (then no task starts), or with settings CraftCrew does
+    /// not know.
+    #[serde(default)]
+    pub settings: crate::settings::SettingsHealth,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.
@@ -1435,12 +1487,52 @@ pub struct AlwaysOn {
     pub vars: Vec<(String, String)>,
 }
 
+/// `shutdown` params. Without them (as every older client sends it) the daemon stops.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShutdownParams {
+    /// Stop only when nothing works: no task is queued, running or waiting for an approval and
+    /// no recipe runs. Otherwise the daemon stays and answers what works ([`ShutdownReply`]).
+    #[serde(default)]
+    pub if_idle: bool,
+}
+
+/// `shutdown` result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShutdownReply {
+    /// Whether the daemon stops now. `false` only for `if_idle` with work going on.
+    pub stopping: bool,
+    /// With `if_idle`, when it stays: the tasks that are queued, running or waiting for an approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<TaskSummary>,
+    /// With `if_idle`, when it stays: the ids of the recipe runs that work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipes: Vec<String>,
+}
+
+impl ShutdownReply {
+    /// What keeps the daemon running, for people: "2 tasks (ab12cd, ef34ab) and 1 recipe run (r1)".
+    pub fn working(&self) -> String {
+        let count = |n: usize, one: &str, many: &str, ids: Vec<&str>| format!("{n} {} ({})", if n == 1 { one } else { many }, ids.join(", "));
+        let mut parts = Vec::new();
+        if !self.running.is_empty() {
+            parts.push(count(self.running.len(), "task", "tasks", self.running.iter().map(|t| t.id.as_str()).collect()));
+        }
+        if !self.recipes.is_empty() {
+            parts.push(count(self.recipes.len(), "recipe run", "recipe runs", self.recipes.iter().map(String::as_str).collect()));
+        }
+        parts.join(" and ")
+    }
+}
+
 /// `status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
     pub pid: u32,
     pub version: String,
     pub protocol: u32,
+    /// The daemon's build ([`HelloReply::build`]).
+    #[serde(default)]
+    pub build: String,
     pub started_at: i64,
     pub uptime_ms: i64,
     pub socket: String,
@@ -1831,6 +1923,9 @@ pub struct Said {
     pub audio: PathBuf,
     /// `<name>.srt`, when the provider told when the words are heard.
     pub srt: Option<PathBuf>,
+    /// `<name>.words.json` ([`crate::captions::Words`]): when each word is heard; with `srt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<PathBuf>,
     pub duration_ms: u64,
     pub provider: TtsProvider,
     pub voice: String,
@@ -1903,6 +1998,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shutdown_says_what_works() {
+        let idle = ShutdownReply { stopping: true, ..Default::default() };
+        assert_eq!(serde_json::to_value(&idle).unwrap(), serde_json::json!({"stopping": true}));
+        assert_eq!(serde_json::from_value::<ShutdownReply>(serde_json::json!({"stopping": true})).unwrap(), idle);
+        assert_eq!(serde_json::from_value::<ShutdownParams>(serde_json::json!({})).unwrap(), ShutdownParams { if_idle: false });
+        let busy = ShutdownReply { stopping: false, running: vec![], recipes: vec!["r1".into(), "r2".into()] };
+        assert_eq!(busy.working(), "2 recipe runs (r1, r2)");
+    }
+
+    #[test]
     fn a_model_catalog_on_the_wire() {
         let catalog = AgentModels {
             agent: AgentKind::Codex,
@@ -1939,6 +2044,7 @@ mod tests {
         let said = Said {
             audio: "/w/narration.wav".into(),
             srt: Some("/w/narration.srt".into()),
+            words: Some("/w/narration.words.json".into()),
             duration_ms: 1050,
             provider: TtsProvider::Edge,
             voice: "en-US-AriaNeural".into(),
@@ -1947,6 +2053,10 @@ mod tests {
             note: None,
         };
         assert_eq!(serde_json::from_value::<Said>(serde_json::to_value(&said).unwrap()).unwrap(), said);
+        // An answer from a daemon that wrote no words file still reads.
+        let mut old = serde_json::to_value(&said).unwrap();
+        old.as_object_mut().unwrap().remove("words");
+        assert_eq!(serde_json::from_value::<Said>(old).unwrap(), Said { words: None, ..said });
         // A doctor answer from before the narrator still reads.
         let old = json!({"agents": [], "apps": [], "updates": [], "shell_api_vars": [], "daemon_api_vars": []});
         assert_eq!(serde_json::from_value::<DoctorReport>(old).unwrap().narration, NarrationHealth::default());

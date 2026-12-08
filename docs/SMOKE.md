@@ -16,6 +16,54 @@ apps (`AGENTS.md`). This file records manual checks with the apps installed in
 - `launchctl setenv` is undone right away (`craftcrew apps always-on … --off`, `launchctl unsetenv`).
 - At the end, check that the app is not running and that no variables are left behind.
 
+## How to check an agent's image tool (`cargo xtask smoke --generate`)
+
+CraftCrew makes a picture from a prompt only with an agent CLI's own image tool, on the user's
+subscription (docs/ARCHITECTURE.md › AI generation). What is known about those tools comes from
+the CLIs' files and documentation; four facts the hub tool `generate_image` rests on need one real
+run each to confirm. The run spends a little of the plan's image allowance, so **the user starts
+it, by hand**; no agent and no `ci` step does.
+
+```sh
+cargo xtask smoke --generate codex     # ChatGPT plan, Codex's built-in image tool
+cargo xtask smoke --generate gemini    # Google AI plan, agy's generate_image
+```
+
+Before: `craftcrew agents capabilities` says `image: yes` for that agent. With Codex's
+`image_generation` feature off the smoke sends nothing and says how to turn it on
+(`codex features enable image_generation`). No app needs to run, and the real `~/.craftcrew` and
+`~/CraftCrew` are not used; the run shows up as one conversation in the CLI's own history.
+
+What it does: checks the sign-in (subscription only), sends **one** prompt asking for **one**
+picture (a red circle; the file is to stay where the tool saved it) with the flags of a standard
+task and no apps, waits at most 5 minutes, and appends a section to this file. Everything the CLI
+printed stays in the temporary folder the section names: `events.jsonl` (stdout), `stderr.txt`,
+`command.txt`. It deletes nothing, also not the picture.
+
+The section has, filled in by the run: the CLI's path and version, the exact command, how it
+ended and after how many seconds, every kind of event with its count, the events about a picture,
+the pictures that appeared (path, size, inside or outside the run's folder), the lines about a
+permission, and the agent's answer. **Then write the four answers** at its end, from the section
+and `events.jsonl`:
+
+1. **Is the image tool offered in a headless run?** Yes when a picture appeared or an event of the
+   tool is there; the agent answering `no image tool` means no. Write the tool's name as the
+   events spell it.
+2. **Which event carries the picture?** The kind (`item.completed/…` for Codex,
+   `step_update/tool:…` for agy) and the field with the file's path or the picture's data. Copy
+   that one line from `events.jsonl` under the answer (cut long base64 data short).
+3. **Where did the file land?** The full path, and whether it is inside the run's folder or in
+   the CLI's own (`$CODEX_HOME/generated_images/…`, under `~/.gemini/…`). "Pictures that
+   appeared: none" with an event that names a file means the run did not look in that place:
+   write the path the event names.
+4. **Was a permission asked?** Whether a line about a permission is there, what the headless run
+   did (went on, refused, waited until the limit), and, if it was refused, the rule or flag the
+   line names.
+
+If the run stops at the limit or the CLI ends with an error, keep the section as it is and write
+what happened under answer 1: that is a result too. One run per agent is enough; run it again only
+after a new CLI version or to try a rule answer 4 points to.
+
 ## 2026-10-12 — VectorCraft 0.9.0: launch with the channel, quit, `always-on`
 
 Environment: macOS 27.0.1, `/Applications/VectorCraft.app` 0.9.0. Before the check VectorCraft

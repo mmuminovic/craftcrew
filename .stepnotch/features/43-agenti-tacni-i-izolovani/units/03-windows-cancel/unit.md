@@ -2,16 +2,18 @@
 schema_version: 1
 id: 705e9a31-f649-4602-bbc7-1a10d646876c
 slug: windows-cancel
-title: "Otkazivanje koje gasi stablo procesa na Windowsu"
+title: Otkazivanje koje gasi stablo procesa na Windowsu
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Unit test reda eskalacije dokazuje da se prisilno gašenje dosegne"
-  - "`cargo xtask check-windows` prolazi ili je navedeno zašto nije pušten"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Unit test reda eskalacije dokazuje da se prisilno gašenje dosegne
+  - '`cargo xtask check-windows` prolazi ili je navedeno zašto nije pušten'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-06: na Windowsu otkazivanje nikad ne stigne do prisilnog gašenja (`spawn.rs:131-135`, `run.rs:185-200`).
 

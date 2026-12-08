@@ -1,6 +1,6 @@
 ---
 name: graphic-design
-description: Design a social media post, ad, carousel slide, thumbnail, cover or banner so it looks made by a designer - one focal point, a clear reading order, a grid with real margins, a type scale sized for phones, brand colors in proportion, photos treated so text reads - then look at it at phone size and fix it in at least two rounds. Use it for every static visual for social media or ads, together with social-formats for the sizes and ad-creative for what it says.
+description: For every static visual for social media or ads (post, ad, poster, carousel slide, thumbnail, cover, banner) - one focal point, a reading order, a grid with margins, a type scale for phones, brand colors, then checked at phone size in two rounds. With social-formats and ad-creative.
 ---
 
 # Graphic design
@@ -14,7 +14,8 @@ and the spacing for each size.
 
 1. **The concept.** What it says and which template it follows (skill `ad-creative`;
    `concepts.md` in the session's folder). Without a concept, write one line: the message, the
-   audience, the one action.
+   audience, the one action. The headline, the supporting line and the CTA are written with the
+   skill `copywriting`.
 2. **The brand.** `brand.json` (skill `brand-kit`): colors, fonts, logo. Without one, choose a
    restrained palette (one dark, one light, one accent) and one sans-serif family, and say so.
 3. **The material.** The picture carries most posts, so look first for the real one: the
@@ -124,7 +125,37 @@ Check every command and its parameters with `app_commands` for the installed ver
 - **VectorCraft:** an artboard per format, guides at the margins, the same type scale.
 - **PhotoCraft:** photo work first (crop, retouch, scrim, cut-outs), then the type in FigCraft or
   VectorCraft; text set in PhotoCraft only for photo-led posts.
+- **DesignCraft** for print: pages at the printed size with bleed, the print PDF from it.
+- **A QR code is generated, never drawn and never left as a placeholder:** DesignCraft
+  `object.qrCode` with `type: "url"`, `content` (the exact link, tracking included) and `rect`
+  (where and how large); the reply's `content` is what the code holds: compare it with the link
+  character by character. It is vector art in a swatch `color`: dark on a light background, a quiet
+  zone of four modules all round, its side at least the scanning distance ÷ 10 (in the hand 25 mm,
+  from 1 m 100 mm). A shorter link makes a coarser code that scans from farther. For a layout in
+  another app, make the code in a small DesignCraft document, export it as a PDF (it stays vector)
+  and place that file; where the app places only images, as a PNG of at least 1200 px a side,
+  never scaled up afterwards. A scan with a phone from the printed proof is the user's: say so.
 - Start from the template's layout (reference › Layouts), not from an empty frame.
+
+### A picture from code (`render_html`)
+
+For a layout that is mostly type, shapes, a chart or a table, the page can be the design: write
+one HTML (or SVG) file in the session's folder and turn it into a PNG with `render_html {path,
+width, height, name}`. It is rendered by the Chromium browser on this computer (Chrome, Edge,
+Brave); without one the tool says so, and the layout is built in the apps instead.
+
+- **One file per format**, sized for it: `html, body { margin: 0; width: 1080px; height: 1350px }`
+  and the same `width` and `height` in the call. Size with CSS (px, `vw`, `vh`), not with script
+  that measures the window.
+- **Everything local.** Pictures, fonts (`@font-face` with a file from `fetch_file`, or a font
+  the computer has) and scripts are files next to the page, linked by a relative path, or
+  inline. A page that names a web address (a CDN script, a web font link) is refused, and
+  nothing is loaded from the network.
+- The same rules as any layout here: the grid, the type scale, one focal point, the brand's
+  colors and fonts.
+- The PNG lands in the assets folder and comes back in the answer: **look at it**, fix the page,
+  render again (a new file each time, never over the last). Place it in FigCraft, PhotoCraft or
+  VectorCraft with `file.import` when it is one piece of a bigger design.
 
 ## Look, fix, look again (at least two rounds)
 

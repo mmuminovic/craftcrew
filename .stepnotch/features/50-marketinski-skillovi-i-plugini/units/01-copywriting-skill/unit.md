@@ -2,17 +2,19 @@
 schema_version: 1
 id: b81160e9-a206-4302-9ca5-7eabe3decc09
 slug: copywriting-skill
-title: "Skill `copywriting`, pratilac vizuelnih skillova"
+title: 'Skill `copywriting`, pratilac vizuelnih skillova'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test skillova prolazi; skill ne imenuje alat ni program"
-  - "Vizuelni skill koji piše tekst donosi `copywriting` (test pratilaca)"
-  - "`skills/NOTICE.md` ima oba izvora"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - Test skillova prolazi; skill ne imenuje alat ni program
+  - Vizuelni skill koji piše tekst donosi `copywriting` (test pratilaca)
+  - '`skills/NOTICE.md` ima oba izvora'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: high
 tags:
   - ext-skills-marketing
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XMP-06: svaki artefakt ima riječi, a nijedan skill ih ne posjeduje; vizuelni skillovi pišu tekst iz `ad-creative/copy.md` ili ni iz čega.
 

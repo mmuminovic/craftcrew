@@ -407,7 +407,7 @@ mod tests {
     use super::super::tests::{empty, one};
     use super::*;
     use craftcrew_proto::deps::DepState;
-    use craftcrew_testkit::fake_media::{fake_brew, fake_program};
+    use craftcrew_testkit::fake_deps::{fake_brew, fake_program};
     use std::sync::Mutex;
 
     /// What a step said and wrote, for the assertions.

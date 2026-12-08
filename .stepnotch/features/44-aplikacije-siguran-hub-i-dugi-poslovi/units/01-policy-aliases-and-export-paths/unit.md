@@ -2,17 +2,23 @@
 schema_version: 1
 id: 5847bad0-679f-4be8-991a-7e25babca320
 slug: policy-aliases-and-export-paths
-title: "Zatvoriti zaobilaženje odobrenja kroz aliase komandi"
+title: Zatvoriti zaobilaženje odobrenja kroz aliase komandi
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi: svaki alias dobija istu odluku kao `engine.execute {command}` u sva četiri režima, za rizičnu komandu, nepregledanu i ugniježđeni batch"
-  - "fake-craft prima normalizovan zahtjev"
-  - "`export.queue.add {path: <postojeći fajl van ~/CraftCrew>}` traži odobrenje (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    Testovi: svaki alias dobija istu odluku kao `engine.execute {command}` u sva
+    četiri režima, za rizičnu komandu, nepregledanu i ugniježđeni batch
+  - fake-craft prima normalizovan zahtjev
+  - >-
+    `export.queue.add {path: <postojeći fajl van ~/CraftCrew>}` traži odobrenje
+    (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: urgent
 tags:
   - apps-core
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-01 (high, sigurnost): politika prepoznaje samo `engine.execute {command}`; aliasi (`{id}`, metoda `command`,
 `command.run {id}`, `ui.menu.invoke {id}`) zaobilaze odobrenje u Standard i Auto režimu. VID-09: putanje u FilmCraftovim

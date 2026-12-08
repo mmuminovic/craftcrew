@@ -174,6 +174,16 @@ impl HubBackend for DaemonHub<'_> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
 
+    fn render_html(&mut self, req: &craftcrew_core::render::RenderArgs, out_dir: &Path) -> Result<craftcrew_core::render::Rendered, String> {
+        crate::render::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
+    /// What the agent itself may read of the user's files: each material folder, and the folder
+    /// of each material file (a headless task: their copies in its folder).
+    fn material_folders(&self) -> Vec<PathBuf> {
+        craftcrew_core::runner::material_dirs(&craftcrew_core::runner::material_folders(&self.task, self.d.paths.workspace()))
+    }
+
     /// The task's own choice, otherwise the settings' default.
     fn task_mode(&self) -> PermissionMode {
         let source = self.task.permission_source.as_deref().and_then(|s| s.parse::<PermissionSource>().ok());
@@ -181,10 +191,6 @@ impl HubBackend for DaemonHub<'_> {
             Some(PermissionSource::Explicit | PermissionSource::RecipeStep) => self.task.permission,
             _ => resolve_permission(None, None, &[], &self.config).0,
         }
-    }
-
-    fn material(&self) -> Vec<PathBuf> {
-        craftcrew_core::runner::material_dirs(&craftcrew_core::runner::material_folders(&self.task, self.d.paths.workspace()))
     }
 
     fn media_tools(&mut self, server: &craftcrew_core::media::Server<'_>) -> Result<Vec<Value>, String> {

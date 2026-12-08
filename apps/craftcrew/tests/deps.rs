@@ -9,17 +9,24 @@ use craftcrew_proto::deps::DepProgress;
 use craftcrew_proto::deps::{DepId, DepState, DepStatus};
 use craftcrew_proto::ipc::DoctorReport;
 use craftcrew_proto::ipc::Push;
-use craftcrew_testkit::fake_media::{FfmpegBuild, fake_brew, fake_ffmpeg, fake_program, fake_python};
+use craftcrew_testkit::fake_deps::{FfmpegBuild, fake_brew, fake_ffmpeg, fake_program, fake_python};
 
 /// `craftcrew args` with `env` laid over the sandbox's; the first call starts the daemon, which
-/// keeps that environment.
+/// keeps that environment. The sandbox's stand-in `ffmpeg` and `ffprobe` are left out: these tests
+/// say themselves which programs the registry finds, and with none it finds none.
 fn run(s: &Sandbox, args: &[&str], env: &[(&str, &Path)]) -> (bool, String, String) {
-    let out = s.command(args).envs(env.iter().map(|(k, v)| (*k, v.as_os_str()))).output().unwrap();
+    let mut command = s.command(args);
+    command.env_remove("CRAFTCREW_FFMPEG").env_remove("CRAFTCREW_FFPROBE");
+    let out = command.envs(env.iter().map(|(k, v)| (*k, v.as_os_str()))).output().unwrap();
     (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
 }
 
+/// The rows a `--json` command printed. When a required row cannot be used the command fails, and
+/// its error follows as a second JSON object (as for every command with `--json`): the rows are
+/// the first one.
 fn rows(json: &str) -> Vec<DepStatus> {
-    serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}: {json}"))
+    let mut documents = serde_json::Deserializer::from_str(json).into_iter::<Vec<DepStatus>>();
+    documents.next().unwrap_or_else(|| panic!("no output")).unwrap_or_else(|e| panic!("{e}: {json}"))
 }
 
 fn row(rows: &[DepStatus], id: DepId) -> &DepStatus {
@@ -29,15 +36,20 @@ fn row(rows: &[DepStatus], id: DepId) -> &DepStatus {
 #[test]
 fn fake_programs_read_as_what_they_can_do() {
     let s = Sandbox::new();
-    let bin = s.tmp.path().join("media-bin");
+    let bin = s.tmp.path().join("deps-bin");
     let ffmpeg = fake_ffmpeg(&bin, "9.1", FfmpegBuild::Plain).unwrap();
     let python = fake_python(&bin, "python3", "3.9.6").unwrap();
     let env = [("CRAFTCREW_FFMPEG", ffmpeg.as_path()), ("CRAFTCREW_PYTHON", python.as_path())];
 
     // Homebrew's plain build and the system's old Python: found, and not usable.
-    let (ok, out, err) = run(&s, &["deps", "check", "--json"], &env);
+    let (ok, out, _) = run(&s, &["deps", "check", "--json"], &env);
     assert!(!ok, "required rows are not usable: exit 1");
-    assert!(err.contains("the media tools cannot run without: ffmpeg, python, ffmpeg-skill"), "{err}");
+    // With `--json` the error is on stdout too, as an object after the rows.
+    let error = serde_json::Deserializer::from_str(&out).into_iter::<serde_json::Value>().nth(1).unwrap().unwrap();
+    assert_eq!(
+        error,
+        serde_json::json!({"error": "the media tools cannot run without: ffmpeg, python, ffmpeg-skill", "kind": "failed", "exit_code": 1})
+    );
     let found = rows(&out);
     let plain = row(&found, DepId::Ffmpeg);
     assert_eq!((plain.state, plain.version.as_deref(), plain.path.as_deref()), (DepState::Incomplete, Some("9.1"), ffmpeg.to_str()));
@@ -100,7 +112,7 @@ fn a_daemon_with_a_dock_path_finds_the_keg_only_build() {
 #[test]
 fn doctor_has_a_media_tools_part() {
     let s = Sandbox::new();
-    let bin = s.tmp.path().join("media-bin");
+    let bin = s.tmp.path().join("deps-bin");
     let ffmpeg = fake_ffmpeg(&bin, "9.1", FfmpegBuild::Full).unwrap();
     let env = [("CRAFTCREW_FFMPEG", ffmpeg.as_path())];
     let (_, out, _) = run(&s, &["doctor", "--json"], &env);

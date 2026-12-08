@@ -2,16 +2,20 @@
 schema_version: 1
 id: 3f55b249-d52e-4858-9178-095c39897a46
 slug: bounded-results
-title: "Ograničeni rezultati iz huba"
+title: Ograničeni rezultati iz huba
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Lažni screenshot 3024 × 1694 vraća sliku ispod 400 KB i puni fajl na disku (test)"
-  - "Odgovor od 1 MB vraća ≤ 30 000 znakova i putanju (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    Lažni screenshot 3024 × 1694 vraća sliku ispod 400 KB i puni fajl na disku
+    (test)
+  - Odgovor od 1 MB vraća ≤ 30 000 znakova i putanju (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-03: rezultati su neograničeni; screenshot ima medijanu 677 KB i maksimum 20,5 MB, pa jedan `ui.inspect` ili slika može
 koštati više od ostatka koraka.

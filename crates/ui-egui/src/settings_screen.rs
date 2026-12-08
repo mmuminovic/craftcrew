@@ -31,7 +31,7 @@ use crate::theme::{TOKENS, font, mix};
 use crate::voice_picker::{Item, pick};
 
 /// The note the subscriptions panel always shows.
-pub const NO_API_KEYS: &str = "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT, Gemini through Google AI Pro/Ultra).";
+pub const NO_API_KEYS: &str = "CraftCrew uses no API keys: the agents run only on your subscription (Claude Code through claude.ai, Codex through ChatGPT, Antigravity through Google AI Pro/Ultra).";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -1005,7 +1005,7 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         setting(ui, "Default agent", None, false, |ui| {
             result(ui, s, "default_agent");
             let agent: AgentKind = s.text("default_agent").and_then(|v| v.parse().ok()).unwrap_or(AgentKind::Claude);
-            let agents = [(AgentKind::Claude, "Claude"), (AgentKind::Codex, "Codex"), (AgentKind::Gemini, "Gemini")];
+            let agents = crate::state::AGENT_NAMES;
             if let Some(a) = segmented(ui, &agents, agent) {
                 actions.push(Action::SetConfig("default_agent".into(), a.as_str().into()));
             }
@@ -1054,16 +1054,16 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         setting(ui, "Agent MCP servers", None, true, |ui| {
             result(ui, s, "isolate_mcp");
             let mut on = s.flag("isolate_mcp").unwrap_or(true);
-            if kit::checkbox(ui, &mut on, "Only CraftCrew's hub (without your MCP servers)").changed() {
+            let hint = "Claude Code and Codex agents get only CraftCrew's hub (Codex: each server in ~/.codex/config.toml is turned off for the run; the servers of its plugins go with the skills setting below). Gemini (agy) cannot leave your own servers out. Off: they also load your MCP servers.";
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's hub (without your MCP servers)").on_hover_text(hint).changed() {
                 actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
             }
         });
         setting(ui, "Agent skills", None, true, |ui| {
             result(ui, s, "isolate_skills");
             let mut on = s.flag("isolate_skills").unwrap_or(true);
-            let hint =
-                "Claude Code agents see only CraftCrew's skills. Off: they also get your own skills, settings, CLAUDE.md and plugins from ~/.claude.";
-            if kit::checkbox(ui, &mut on, "Only CraftCrew's skills (without your own from ~/.claude)").on_hover_text(hint).changed() {
+            let hint = "Claude Code and Codex agents see only CraftCrew's skills and the CLI's built-in ones. Off: Claude Code also gets your skills, settings, CLAUDE.md and plugins from ~/.claude; Codex also gets your skills from ~/.agents/skills and ~/.codex/skills and your plugins with their hooks and MCP servers. Gemini (agy) has no such switch.";
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's skills (without your own skills and plugins)").on_hover_text(hint).changed() {
                 actions.push(Action::SetConfig("isolate_skills".into(), on.to_string()));
             }
         });
@@ -1203,8 +1203,11 @@ fn per_app(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                     ui.horizontal(|ui| {
                         let key = format!("apps.{id}.always_on");
                         let mut on = s.flag(&key).unwrap_or(false);
-                        let hint = "Also when you open the app from the Dock or Finder (launchctl setenv; lasts until logout, the daemon applies it again).";
-                        let check = ui.add_enabled_ui(status.installed, |ui| kit::checkbox(ui, &mut on, "also from the Dock and Finder")).inner;
+                        let hint = format!(
+                            "Also when you open the app from {} (launchctl setenv; lasts until logout, the daemon applies it again).",
+                            crate::platform::launchers("or")
+                        );
+                        let check = ui.add_enabled_ui(status.installed, |ui| kit::checkbox(ui, &mut on, &format!("also from {}", crate::platform::launchers("and")))).inner;
                         if check.on_hover_text(hint).on_disabled_hover_text("The app is not installed.").changed() {
                             actions.push(Action::AlwaysOn(app, on));
                         }

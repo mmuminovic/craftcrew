@@ -9,12 +9,16 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+pub mod captions;
 pub mod deps;
 pub mod ipc;
+pub mod isolation;
 pub mod phases;
 pub mod process;
 pub mod proposal;
 pub mod questions;
+pub mod results;
+pub mod settings;
 pub mod text;
 
 /// A value that is not one of an enum's names.
@@ -88,8 +92,12 @@ macro_rules! named_enum {
 }
 
 // After `named_enum!`, which it uses.
+pub mod media;
 pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
+
+pub mod capabilities;
+pub mod handoff;
 
 named_enum! {
     /// Which coding agent runs a task (a local CLI on the user's subscription, never an API).

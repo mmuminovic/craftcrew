@@ -18,6 +18,19 @@
 //!   `tool_result`, Codex `mcp_tool_call` items) around the results. `agy` takes its server
 //!   from `.agents/mcp_config.json` in its working folder, makes the calls and prints its plain
 //!   answer (its stream has no fixture for tool steps yet).
+//! - `FAKE_WAIT_FILE`: the run prints nothing until that file exists (it looks every 10 ms, for
+//!   at most [`WAIT_FILE_MAX`], then fails with exit 3). A test that must do something while the
+//!   agent "works" (write a file the answer names, cancel the task) makes the file when it is
+//!   done, instead of racing a `FAKE_DELAY_MS`. `{run}` in the path is the two-digit number of
+//!   the `FAKE_FIXTURE_DIR` fixture the run took (`00` without one), so each run can have a file
+//!   of its own.
+//! - `FAKE_WRITE_FILES` (a JSON object `{"<path>": "<source>"}`): before it answers, the run
+//!   "generates" those files, as an agent that made a picture or a clip would. A path is taken
+//!   from the folder the run started in (the task's folder) unless it is absolute; folders on the
+//!   way are made; `{run}` in it is the run's number, as for `FAKE_WAIT_FILE`. A source is the
+//!   name of a media fixture (`image.png`, `clip.mp4`, …: [`crate::media`]), an absolute path of a
+//!   file to copy, or `text:<content>` for a text file. A file that cannot be written fails the
+//!   run (exit 4).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
@@ -47,6 +60,9 @@ pub const API_VARS: &[&str] = &[
     "GOOGLE_GENAI_USE_VERTEXAI",
     "GOOGLE_CLOUD_PROJECT",
 ];
+
+/// How long a run waits for its `FAKE_WAIT_FILE` before it gives up.
+pub const WAIT_FILE_MAX: Duration = Duration::from_secs(120);
 
 const CLAUDE_SUCCESS: &str = include_str!("../fixtures/claude/success.jsonl");
 const CODEX_SUCCESS: &str = include_str!("../fixtures/codex/success.jsonl");
@@ -239,7 +255,13 @@ fn codex_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
             (None, _) => return Err(format!("-c mcp_servers.{name}: expected a table")),
         }
     }
-    tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true)).collect()
+    // A server turned off (`-c mcp_servers.<name>.enabled=false`, how CraftCrew keeps the user's
+    // own servers out) is not started, as in the real Codex.
+    tables
+        .iter()
+        .filter(|(_, t)| t.get("enabled") != Some(&Value::Bool(false)))
+        .map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true))
+        .collect()
 }
 
 fn toml_value(raw: &str) -> Value {
@@ -493,6 +515,41 @@ fn next_fixture(dir: &Path) -> Result<PathBuf, String> {
     Err(format!("FAKE_FIXTURE_DIR {}: no fixture left for this run", dir.display()))
 }
 
+/// "Generate" the files of `FAKE_WRITE_FILES` (`{"<path>": "<source>"}`) from the folder `cwd`,
+/// for run `run`: see the module's documentation.
+fn write_files(spec: &str, cwd: &Path, run: &str) -> Result<(), String> {
+    let files: BTreeMap<String, String> =
+        serde_json::from_str(spec).map_err(|e| format!("FAKE_WRITE_FILES: not a JSON object of path and source: {e}"))?;
+    for (to, source) in files {
+        // An absolute path replaces `cwd`.
+        let to = cwd.join(to.replace("{run}", run));
+        let failed = |e: std::io::Error| format!("FAKE_WRITE_FILES {}: {e}", to.display());
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(failed)?;
+        }
+        match source.strip_prefix("text:") {
+            Some(text) => std::fs::write(&to, text).map_err(failed)?,
+            None => {
+                let from = if Path::new(&source).is_absolute() { PathBuf::from(&source) } else { crate::media::media_fixture(&source) };
+                std::fs::copy(&from, &to).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Wait until `file` exists, looking every 10 ms, for at most `max`.
+fn wait_for_file(file: &Path, max: Duration) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    while !file.exists() {
+        if started.elapsed() >= max {
+            return Err(format!("FAKE_WAIT_FILE {}: not there after {} s", file.display(), max.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Ok(())
+}
+
 /// Run a task as `agent` with `args`.
 pub fn main(agent: &str, args: &[String]) -> ExitCode {
     // `FAKE_FIXTURE_CLAUDE` before `FAKE_FIXTURE`, and so on: one agent can be told apart.
@@ -516,6 +573,8 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
 
     let delay = env("FAKE_DELAY_MS").and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis);
     let mut exit: u8 = env("FAKE_EXIT").and_then(|v| v.parse().ok()).unwrap_or(0);
+    // The number of the `FAKE_FIXTURE_DIR` fixture this run took, for `{run}` in `FAKE_WAIT_FILE`.
+    let mut run_number = "00".to_owned();
     let lines: Vec<String> = match env("FAKE_MCP_CALLS") {
         Some(calls) => {
             let outcomes = parse_calls(&calls).and_then(|calls| {
@@ -541,7 +600,12 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         }
         None => {
             let fixture = match env("FAKE_FIXTURE_DIR").map(|dir| next_fixture(Path::new(&dir))) {
-                Some(Ok(path)) => Some(path.display().to_string()),
+                Some(Ok(path)) => {
+                    if let Some(number) = path.file_stem().and_then(|n| n.to_str()) {
+                        number.clone_into(&mut run_number);
+                    }
+                    Some(path.display().to_string())
+                }
                 Some(Err(e)) => {
                     eprintln!("fake-agent: {e}");
                     return ExitCode::from(2);
@@ -565,6 +629,18 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         }
     };
 
+    if let Some(file) = env("FAKE_WAIT_FILE")
+        && let Err(e) = wait_for_file(Path::new(&file.replace("{run}", &run_number)), WAIT_FILE_MAX)
+    {
+        eprintln!("fake-agent: {e}");
+        return ExitCode::from(3);
+    }
+    if let Some(files) = env("FAKE_WRITE_FILES")
+        && let Err(e) = write_files(&files, Path::new(&cwd), &run_number)
+    {
+        eprintln!("fake-agent: {e}");
+        return ExitCode::from(4);
+    }
     let mut stdout = std::io::stdout().lock();
     for line in lines {
         if let Some(d) = delay {
@@ -587,6 +663,41 @@ mod tests {
 
     fn strings(s: &[&str]) -> Vec<String> {
         s.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_run_writes_the_files_it_generated() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("own.bin");
+        std::fs::write(&own, [1, 2, 3]).unwrap();
+        let elsewhere = dir.path().join("elsewhere/out.wav");
+        let spec = json!({"poster.png": "image.png", "work/run-{run}/notes.txt": "text:two\nlines", "copy.bin": own, elsewhere.to_str().unwrap(): "tone.wav"});
+        let task = dir.path().join("task");
+        std::fs::create_dir(&task).unwrap();
+        write_files(&spec.to_string(), &task, "03").unwrap();
+        assert_eq!(std::fs::read(task.join("poster.png")).unwrap(), std::fs::read(crate::media::media_fixture("image.png")).unwrap());
+        assert_eq!(std::fs::read_to_string(task.join("work/run-03/notes.txt")).unwrap(), "two\nlines");
+        assert_eq!(std::fs::read(task.join("copy.bin")).unwrap(), [1, 2, 3]);
+        assert_eq!(crate::media::MediaKind::of_file(&elsewhere), Some(crate::media::MediaKind::Wav), "an absolute path is used as it is");
+
+        let err = write_files(r#"{"a.png": "no-such-fixture.png"}"#, &task, "01").unwrap_err();
+        assert!(err.starts_with("FAKE_WRITE_FILES ") && err.contains("no-such-fixture.png"), "{err}");
+        assert!(write_files("[1]", &task, "01").unwrap_err().starts_with("FAKE_WRITE_FILES: not a JSON object"));
+    }
+
+    #[test]
+    fn a_run_waits_for_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("go");
+        let err = wait_for_file(&file, Duration::from_millis(30)).unwrap_err();
+        assert!(err.starts_with("FAKE_WAIT_FILE ") && err.ends_with("not there after 0 s"), "{err}");
+        let made = file.clone();
+        let maker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            std::fs::write(made, "").unwrap();
+        });
+        wait_for_file(&file, Duration::from_secs(20)).unwrap();
+        maker.join().unwrap();
     }
 
     #[test]

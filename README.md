@@ -6,8 +6,9 @@
 
 CraftCrew is a local Rust program from which you drive the official ArtCraft apps
 (VectorCraft, PhotoCraft, LightCraft, DesignCraft, EffectCraft, FilmCraft, FigCraft, SoundCraft, DeckCraft, GridCraft, WordCraft, PdfCraft, CADCraft, SolidCraft, TextureCraft, MaterialCraft) installed from
-DMGs. You write a prompt, and Claude Code and Codex, through your monthly subscription (never
-the API), work directly in the apps through their control channel and MCP: they run commands,
+DMGs. You write a prompt, and Claude Code, Codex and Gemini (Google's Antigravity CLI, `agy`),
+through your monthly subscription (never the API), work directly in the apps through their
+control channel and MCP: they run commands,
 take screenshots, transfer files from one app to another and run recipes across several
 apps. The ArtCraft apps' code is never changed. The interfaces are the desktop app
 `craftcrew-app`, the CLI `craftcrew` and the background process `craftcrew daemon`; the architecture and hard
@@ -31,9 +32,11 @@ the agents. Pick the voice in Settings, per session in the Sessions screen, or f
 
 Open the `.dmg` and drag **CraftCrew** onto **Applications**.
 
-The app is not yet signed and notarized with an Apple Developer ID, so macOS blocks it the first
-time ("Apple could not verify “CraftCrew”…"). Click **Done**, then either open **System Settings →
-Privacy & Security** and click **Open Anyway** next to the CraftCrew message, or run once:
+The app is signed with an Apple Developer ID and notarized by Apple (`scripts/build-macos.sh` does
+both by default), so it opens like any other app. A build made without them (`--no-sign`,
+`--no-notarize`) is blocked the first time ("Apple could not verify “CraftCrew”…"). Click **Done**,
+then either open **System Settings → Privacy & Security** and click **Open Anyway** next to the
+CraftCrew message, or run once:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/CraftCrew.app
@@ -62,8 +65,8 @@ curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/main/install.s
 ```
 
 (`--ref <branch|tag>`, `--app-dir`, `--bin-dir`, `--yes`; see `install.sh --help`.) Then sign in the
-agents with your subscription — `claude auth login` and/or `codex login` — and run
-`craftcrew doctor`.
+agents with your subscription — `claude auth login`, `codex login`, and for Gemini run `agy` once
+and sign in with your Google account — and run `craftcrew doctor`.
 
 **How to use it:** [`docs/GUIDE.md`](docs/GUIDE.md) — what it is for, the desktop app, the CLI,
 recipes, material folders, MCP, settings and troubleshooting.
@@ -89,7 +92,8 @@ Tools: `apps_status`, `run_task` (prompt, apps, folders with the material, agent
 ## Development
 
 ```sh
-cargo xtask ci                 # fmt --check, clippy -D warnings, tests, layer check
+cargo xtask ci                 # fmt --check, layers, no-api, clippy -D warnings, tests
+cargo xtask ci -p <crate>      # the same, with clippy and tests of one crate only
 cargo xtask layers             # layer check only (who may depend on egui/eframe)
 cargo run -p craftcrew -- --help     # CLI from the working tree
 cargo install --path apps/craftcrew  # global `craftcrew` in ~/.cargo/bin
@@ -117,5 +121,5 @@ Finder lay it out, so the first build asks to let the terminal control Finder.
 ## License
 
 [MIT](LICENSE): anyone may use, copy, change, share and sell CraftCrew, for any purpose, as long as
-the copyright notice stays with it. The ArtCraft apps, Claude Code and Codex are separate products
-with their own terms.
+the copyright notice stays with it. The ArtCraft apps, Claude Code, Codex and Google's Antigravity
+CLI (Gemini) are separate products with their own terms.

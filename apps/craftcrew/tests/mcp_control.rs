@@ -196,3 +196,41 @@ fn work_in_phases_through_mcp() {
     assert!(r.is_error && text(&r).contains("there is no phase 9"), "{}", text(&r));
     c.close();
 }
+
+/// The server lives as long as its MCP client; the daemon may be stopped, replaced or gone in
+/// between. The next tool call connects again (starting the daemon when none runs) and answers
+/// as if nothing had happened.
+#[test]
+fn the_server_connects_again_after_the_daemon_restarts() {
+    let (s, mut c) = lab();
+    let before = json_of(&c.call_tool("apps_status", json!({})).unwrap());
+    let first = s.daemon_pid().unwrap();
+
+    // Stopped and started again by someone else.
+    s.ok(&["daemon", "--stop"]);
+    s.ok(&["daemon"]);
+    let second = s.daemon_pid().unwrap();
+    assert_ne!(first, second);
+    let after = c.call_tool("apps_status", json!({})).unwrap();
+    assert!(!after.is_error, "the second call answers normally: {}", text(&after));
+    assert_eq!(json_of(&after), before);
+
+    // Stopped and not started: the server starts it, as any `craftcrew` command would.
+    s.ok(&["daemon", "--stop"]);
+    assert_eq!(s.daemon_pid(), None);
+    let listed = c.call_tool("list_tasks", json!({})).unwrap();
+    assert!(!listed.is_error, "{}", text(&listed));
+    let third = s.daemon_pid().expect("the server started the daemon");
+    assert_ne!(second, third);
+
+    // A call that does something is carried out once, on the new daemon.
+    s.ok(&["daemon", "--stop"]);
+    s.ok(&["daemon"]);
+    let started = json_of(&c.call_tool("run_task", json!({"prompt": "Draw a logo", "apps": ["vectorcraft"], "agent": "claude"})).unwrap());
+    let id = started["tasks"][0]["id"].as_str().unwrap_or_else(|| panic!("{started}")).to_owned();
+    let tasks = json_of(&c.call_tool("list_tasks", json!({})).unwrap());
+    assert_eq!(tasks.as_array().unwrap().iter().filter(|t| t["id"] == id.as_str()).count(), 1, "{tasks}");
+    assert_eq!(tasks.as_array().unwrap().len(), 1, "started once: {tasks}");
+    let ended = json_of(&c.call_tool("task_status", json!({"id": id, "wait_seconds": 60})).unwrap());
+    assert_eq!(ended["state"], "done", "{ended}");
+}

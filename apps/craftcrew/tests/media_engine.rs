@@ -70,6 +70,8 @@ fn lab(server: bool, env: &[(&str, String)]) -> Lab {
     std::fs::create_dir_all(s.tmp.path().join(".gemini/antigravity-cli")).unwrap();
     s.craftcrew(&["daemon", "--stop"]);
     let mut daemon = s.command(&["daemon"]);
+    // Without the sandbox's stand-in `ffmpeg` and `ffprobe`: the registry finds only what `env` names.
+    daemon.env_remove("CRAFTCREW_FFMPEG").env_remove("CRAFTCREW_FFPROBE");
     daemon.env("FAKE_MEDIA_LOG", s.tmp.path().join("media.jsonl")).envs(env.iter().map(|(k, v)| (*k, v.as_str())));
     if server {
         daemon.env("CRAFTCREW_MEDIA_SERVER", fake_ffmpeg_skill_bin().unwrap());
@@ -292,7 +294,8 @@ fn a_missing_dependency_is_a_sentence_for_the_agent_and_a_notice_for_the_user() 
     let first = hub.call_tool("media_tools", json!({})).unwrap();
     let said = text(&first);
     assert!(first.is_error && said.contains("The media tools are not ready on this computer"), "{said}");
-    assert!(said.contains("FFmpeg") && said.contains("is missing") && said.contains("craftcrew deps install --missing"), "{said}");
+    assert!(said.contains("FFmpeg (full build) is missing; Python is missing; Media tool pack (ffmpeg-skill) is missing"), "{said}");
+    assert!(said.contains("craftcrew deps install --missing"), "{said}");
     assert!(said.contains("Do not try to do this work another way"), "{said}");
     let second = hub.call_tool("media_run", json!({"tool": "probe", "arguments": {"inputs": ["a.mp4"]}})).unwrap();
     assert!(second.is_error && text(&second).contains("not ready"), "{}", text(&second));

@@ -1,14 +1,15 @@
 ---
 name: ai-commercial
-description: Make a product commercial from generated footage - a product-only showcase, or a story or lifestyle spot where a fictional presenter or actor plays a part - with a look bible, one approved presenter reference reused in every shot, the real product photo as the reference for every shot and labels and logos composited from the real packshot in PhotoCraft or EffectCraft (never generated), stills approved before image-to-video, dialogue fitted to each clip's length, then the edit, grade, music and end card in FilmCraft, with a voice-over only when asked, in 6-60 s cuts per format. Use it when the user asks for an AI commercial, a product ad or TV-style spot, a brand film or a product hero video made from AI-generated stills and clips; for a creator's own take (review, unboxing, try-on, tutorial) use ugc-video, for a promo cut from real footage use promo-video.
+description: For an AI commercial, product ad, TV-style spot or brand film from generated stills and clips - a look bible, one presenter reference, the real product composited in PhotoCraft or EffectCraft, the edit in FilmCraft, 6-60 s cuts. A creator's take is ugc-video; real footage is promo-video.
 ---
 
 # AI commercial
 
 A commercial made from generated stills and clips, finished in FilmCraft. CraftCrew does not
-generate pictures or video: **you write the prompts into `prompts.md`, the user runs them in
-their own AI tool (such as ArtCraft) and puts the takes in the session's folder, and you judge
-the takes and do everything else in the apps.**
+generate pictures or video: **you write the prompts into `prompts.md` and hand them over in
+`handoff.md`, the user runs them in their own AI tool (such as ArtCraft) and puts the takes in
+`assets/takes/` in the session's folder, and you judge the takes and do everything else in the
+apps.**
 
 Generated footage gives itself away in four places: the product changes from shot to shot, the
 label comes out as warped letters, the person is a slightly different person in every shot, and
@@ -104,6 +105,15 @@ Everything goes into `commercial.md` before a single prompt is written.
 
 Check every command and its parameters with `app_commands` for the installed version first.
 
+**The hand-off.** Each time the user has something to generate (the stills, then the clips), write
+`handoff.md` in the session's `work/` folder anew, in the shape the skill `video-prompts` › The
+hand-off gives: a section per still or clip whose heading starts with the file's name
+(`## still01 — …` for the stills, later `## clip01 — …` for the clips, numbered as the shots), a
+line with the settings and the reference images, and the whole prompt in a fenced block marked
+`prompt`. Say at its top that the results go in **`assets/takes/`**, named as their section
+(`still01.png`, `still01_takeB.png`, `clip01.mp4`). CraftCrew shows the user each prompt, counts
+what comes back and offers them to continue; stop there and wait for the takes.
+
 1. **Stills first.** In `prompts.md`, one still prompt per shot: the look bible, the product lock,
    the presenter reference (by file name), the framing, the action frozen at its start, the
    format's aspect ratio. The real product photo goes in as the reference image of every prompt;
@@ -113,8 +123,10 @@ Check every command and its parameters with `app_commands` for the installed ver
    light and palette against the bible. Keep the best take, note why, ask for a new one for a shot
    that fails. Show the chosen stills as one contact sheet (PhotoCraft, filter `"contact sheet"`).
 2. **The label comes from the packshot, never from the model.** On every still where the label or
-   logo shows, in PhotoCraft: `app.open` the still, `file.placeEmbedded` the real packshot, cut it
-   out (`select.subject` or `layer.removeBackground`), fit it to the generated product
+   logo shows, in PhotoCraft: `app.open` the still, bring in the real packshot (`app.open` it too,
+   then `layer.copyToDocument` into the still's document and close the packshot's; skill
+   `craftcrew-basics` › Placing an image into PhotoCraft), cut it out (`select.subject` or
+   `layer.removeBackground`), fit it to the generated product
    (`edit.transform`, `edit.perspectiveWarp`, `edit.transform.warp` for a curved label), match its
    light with adjustment layers (curves, color balance), add the contact shadow, clean generated
    letters left around it (`paint.spotHealing`, `edit.contentAwareFill`), then `app.save` the
@@ -162,7 +174,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 | `stills` | the presenter reference, then one corrected key still per shot (label composited from the packshot), `prompts.md` with every prompt and chosen take | one contact sheet of every still, the presenter reference beside it | the product matches the photo and the presenter the reference in every still; no generated letters |
 | `clips` | the chosen take per shot, label tracks fixed in EffectCraft, the packshot animation | the chosen takes played in shot order, and the takes that were rejected and why | every shot has a take with no warp or melt; the same look in all |
 | `voice` | the voice-over clips and `vo-script.md` (skill `voice-over`), only when the user asked for one | the clips' lengths against the shot list, one line listened to | every line inside its shot |
-| `preview` | the main cut assembled and graded in FilmCraft, rendered at half resolution with a rough sound bed, and a frame per shot | the half-resolution MP4 and the frames side by side | the length is exact; the checklist passes on the frames |
+| `preview` | the main cut assembled and graded in FilmCraft, rendered at half resolution (`scale: 0.5` on the export) with a rough sound bed, and a frame per shot | the half-resolution MP4 and the frames side by side | the length is exact; the checklist passes on the frames |
 | `finals` | every cut and format at full size with music, captions where there is speech, poster frames, the projects saved, the AI-label notes | the poster frames and one frame per format | the whole checklist passes; names as in Deliver |
 
 ## Check before you deliver
@@ -192,8 +204,9 @@ When the session works in phases, the plan takes its phases from this table: eac
 - A poster frame per cut as PNG with the same name; the corrected stills as
   `<campaign>_shot<nn>.png` with their `.psd`; the presenter reference as
   `<campaign>_presenter.png`.
-- `commercial.md`, `prompts.md` and the FilmCraft and EffectCraft projects in the session's
-  folder so the next message can change them.
+- `commercial.md`, `prompts.md`, `handoff.md` and the FilmCraft and EffectCraft projects in the
+  session's folder so the next message can change them; the user's takes stay in `assets/takes/`,
+  untouched.
 
 ## At the end
 

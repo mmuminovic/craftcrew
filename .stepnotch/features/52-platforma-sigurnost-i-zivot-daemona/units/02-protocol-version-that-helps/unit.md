@@ -2,17 +2,21 @@
 schema_version: 1
 id: 5adfe021-628a-4653-afac-c50f1c988e89
 slug: protocol-version-that-helps
-title: "Verzija protokola koja pomaže"
+title: Verzija protokola koja pomaže
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test klijent koji kaže protokol 2 dobija grešku protokola, ne timeout, i može ugasiti daemon"
-  - "`hello` vraća build id i listu metoda (test)"
-  - "Prevelika linija dobija odgovor s greškom (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/platform`"
+  - >-
+    Test klijent koji kaže protokol 2 dobija grešku protokola, ne timeout, i
+    može ugasiti daemon
+  - '`hello` vraća build id i listu metoda (test)'
+  - Prevelika linija dobija odgovor s greškom (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/platform`
 priority: normal
 tags:
   - platform
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 PLT-11, PLT-22: `PROTOCOL_VERSION` je 1 od prvog commita; da se podigne, odbijanje bi stiglo kao udaljena greška, CLI bi mislio da
 nema daemona, pokrenuo drugog i javio timeout, a `daemon --stop` bi rekao "stop it by hand". Linija veća od 32 MiB zatvara vezu bez odgovora.

@@ -22,6 +22,12 @@ use serde_json::{Value, json};
 pub const MAX_LINE: usize = 4 * 1024 * 1024;
 /// Connections served at once; further ones get an error line and are closed.
 pub const MAX_CONNECTIONS: usize = 16;
+/// How long a request waits for the window's answer.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a capture waits. It is answered once a frame is presented, and a window that draws
+/// no frame (hidden, minimized, the screen locked) answers nothing at all: the server's own
+/// thread gives up, so the caller is told why instead of waiting out [`REPLY_TIMEOUT`].
+pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
     let (tx, rx) = channel::<ControlRequest>();
@@ -59,11 +65,32 @@ fn accept_loop(listener: TcpListener, tx: Sender<ControlRequest>, ctx: egui::Con
 fn serve(stream: TcpStream, tx: &Sender<ControlRequest>, ctx: &egui::Context) {
     let Ok(read) = stream.try_clone() else { return };
     serve_lines(read, stream, |method, params| {
+        let wait = reply_timeout(&method);
         let (req, rrx) = ControlRequest::new(method, params);
         tx.send(req).ok()?;
         ctx.request_repaint();
-        Some(rrx.recv_timeout(Duration::from_secs(60)).unwrap_or_else(|_| json!({"ok": false, "error": "timeout"})))
+        Some(await_reply(&rrx, wait))
     });
+}
+
+/// How long `method` may take to be answered.
+fn reply_timeout(method: &str) -> Duration {
+    if method == "ui.screenshot" { SCREENSHOT_TIMEOUT } else { REPLY_TIMEOUT }
+}
+
+/// The window's answer, or why there is none after `wait`.
+fn await_reply(rrx: &Receiver<Value>, wait: Duration) -> Value {
+    rrx.recv_timeout(wait).unwrap_or_else(|_| {
+        let error = if wait == SCREENSHOT_TIMEOUT {
+            format!(
+                "no frame was presented in {} s (the screen is locked, or the window is hidden, minimized or fully covered)",
+                SCREENSHOT_TIMEOUT.as_secs()
+            )
+        } else {
+            "timeout".to_owned()
+        };
+        json!({"ok": false, "error": error})
+    })
 }
 
 /// One parsed line.
@@ -261,6 +288,35 @@ mod tests {
         assert_eq!(lines.len(), 2, "{text}");
         assert!(lines[0].contains("\"id\":7"));
         assert!(lines[1].contains("closing the connection"));
+    }
+
+    #[test]
+    fn a_screenshot_of_a_window_that_draws_no_frame_fails_in_eight_seconds() {
+        // The real path: a loopback connection served by `serve`, and a window that takes the
+        // request but never draws (so it never answers).
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = channel::<ControlRequest>();
+        std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            serve(s, &tx, &egui::Context::default());
+        });
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let started = std::time::Instant::now();
+        c.write_all(b"{\"id\":3,\"method\":\"ui.screenshot\",\"params\":{\"path\":\"/tmp/x.png\"}}\n").unwrap();
+        let mut line = String::new();
+        BufReader::new(&mut c).read_line(&mut line).unwrap();
+        let took = started.elapsed();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!((reply["id"].clone(), reply["ok"].clone()), (json!(3), json!(false)), "{reply}");
+        assert!(reply["error"].as_str().unwrap().starts_with("no frame was presented in 8 s"), "{reply}");
+        assert!(took >= SCREENSHOT_TIMEOUT && took < SCREENSHOT_TIMEOUT + Duration::from_secs(3), "{took:?}");
+        // The window did get the request; it just never answered.
+        assert_eq!(rx.try_recv().map(|r| r.method).ok().as_deref(), Some("ui.screenshot"));
+        // Everything else keeps the long wait.
+        assert_eq!((reply_timeout("ui.state"), reply_timeout("ui.screenshot")), (REPLY_TIMEOUT, SCREENSHOT_TIMEOUT));
+        assert_eq!(await_reply(&channel::<Value>().1, Duration::from_millis(10))["error"], "timeout");
     }
 
     #[test]

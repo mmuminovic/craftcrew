@@ -61,6 +61,23 @@ fn the_agent_reads_and_the_apps_open_the_material() {
     let argv: Vec<String> = runs(&s)[0]["argv"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_owned()).collect();
     let added: Vec<&str> = argv.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
     assert!(added.contains(&c.as_str()) && added.contains(&n.as_str()), "{argv:?}");
+    // …but not edit them (`--add-dir` alone would let `acceptEdits` write there), and it is kept
+    // away from CraftCrew's tokens and settings.
+    let denied: Vec<&str> =
+        argv.iter().skip_while(|a| *a != "--disallowedTools").skip(1).take_while(|a| !a.starts_with("--")).map(String::as_str).collect();
+    for rule in [format!("Edit(/{c}/**)"), format!("Write(/{c}/**)"), format!("Edit(/{n}/**)"), format!("Write(/{n}/**)")] {
+        assert!(denied.contains(&rule.as_str()), "{rule}: {denied:?}");
+    }
+    let home = s.home().display().to_string();
+    for rule in [
+        format!("Read(/{home}/tokens/**)"),
+        format!("Write(/{home}/tokens/**)"),
+        format!("Read(/{home}/config.toml)"),
+        format!("Edit(/{home}/config.toml)"),
+    ] {
+        assert!(denied.contains(&rule.as_str()), "{rule}: {denied:?}");
+    }
+    assert_eq!(denied.first(), Some(&"Bash"));
     // …knows what is in them without looking, and that they stay as they are.
     let system = std::fs::read_to_string(s.home().join(format!("prompts/{}.system.md", all[0].id))).unwrap();
     assert!(system.contains("## Material") && system.contains("never change, move or delete them"), "{system}");
@@ -83,6 +100,16 @@ fn the_agent_reads_and_the_apps_open_the_material() {
     assert!(shown.contains(&format!("material:     {c}")) && shown.contains(&format!("material:     {n}")), "{shown}");
     s.ok(&["continue", &all[0].id, "Now a square version"]);
     assert_eq!(tasks(&s)[1].folders, [concert, notes]);
+    let two = runs(&s);
+    let resumed: Vec<&str> = two[1]["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(resumed.contains(&format!("Edit(/{c}/**)").as_str()), "a continuation keeps the rules: {resumed:?}");
+    // "Dangerously skip permissions" is complete: the material is added, and no rule at all.
+    s.ok(&["run", "Anything goes", "--apps", "vectorcraft", "--folder", &c, "--dangerously-skip-permissions"]);
+    let all_runs = runs(&s);
+    let dangerous: Vec<&str> = all_runs[2]["argv"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(dangerous.last(), Some(&"--dangerously-skip-permissions"), "{dangerous:?}");
+    assert!(dangerous.windows(2).any(|w| w[0] == "--add-dir" && w[1] == c), "{dangerous:?}");
+    assert!(!dangerous.iter().any(|a| a.contains("disallowed") || a.contains("(/")), "{dangerous:?}");
 }
 
 #[test]

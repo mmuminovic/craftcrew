@@ -5,7 +5,7 @@ license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "CraftCrew command line: drive the official ArtCraft apps with Claude Code and Codex"
+description = "CraftCrew command line: drive the official ArtCraft apps with Claude Code, Codex and Gemini"
 
 # The commands, so `craftcrew-app` can carry them too.
 [lib]

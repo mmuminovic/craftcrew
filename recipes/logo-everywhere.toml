@@ -1,48 +1,39 @@
 #:schema ./schema.json
 # Logo in every format, without AI: the active VectorCraft document is exported as SVG, PDF and
-# PNG in several sizes to ~/CraftCrew/exchange/logo/, then the PNG is opened as a new PhotoCraft
-# document, for a preview. The app adapters do everything, without an agent: fast, predictable,
-# and it does not use your subscription.
+# PNG at 1x, 2x and 3x to ~/CraftCrew/exchange/logo/ in one step (VectorCraft's Export for
+# Screens), then the PNG is opened as a new PhotoCraft document, for a preview. The app adapters
+# do everything, without an agent: fast, predictable, and it does not use your subscription.
 #
-#   craftcrew recipe run logo-everywhere --var name=sarajevo-jazz --var sizes="1, 2, 3"
+#   craftcrew recipe run logo-everywhere --var name=sarajevo-jazz
 
 name = "Logo in every format"
-description = "The active VectorCraft document as SVG, PDF and PNG (1x, 2x) in ~/CraftCrew/exchange/logo/, then a preview in PhotoCraft. Without AI."
+description = "The active VectorCraft document as SVG, PDF and PNG (1x, 2x, 3x) in ~/CraftCrew/exchange/logo/, then a preview in PhotoCraft. Without AI."
 
 [vars.name]
 description = "Base of the file names"
 default = "logo"
 
-[vars.sizes]
-description = "PNG sizes: scale factors separated by commas (1 = 1x, 2 = 2x)"
-default = "1, 2"
-
-# The first export also checks that the logo is open: without a document the recipe stops with a
-# message, instead of picking a file on its own.
+# One call writes every file: a row per format and size. The files take the base name and the
+# row's suffix (`logo.svg`, `logo@2x.png`); a document with several artboards gets one set per
+# artboard, the later ones numbered (`logo-2.svg`). The step also checks that the logo is open:
+# without a document the recipe stops with a message, instead of picking a file on its own.
 [[steps]]
-id = "svg"
+id = "files"
 kind = "app"
 app = "vectorcraft"
-command = "document.export"
-params = { path = "{{workspace}}/exchange/logo/{{vars.name}}.svg", format = "svg" }
+command = "document.exportForScreens"
 fail_message = "Open the logo in VectorCraft and run again"
 
-[[steps]]
-id = "pdf"
-kind = "app"
-app = "vectorcraft"
-command = "document.export"
-params = { path = "{{workspace}}/exchange/logo/{{vars.name}}.pdf", format = "pdf" }
-needs = ["svg"]
-
-[[steps]]
-id = "png"
-kind = "app"
-app = "vectorcraft"
-foreach = "{{vars.sizes}}"
-command = "document.export"
-params = { path = "{{workspace}}/exchange/logo/{{vars.name}}@{{item}}x.png", format = "png", scale = "{{item}}" }
-needs = ["svg"]
+[steps.params]
+folder = "{{workspace}}/exchange/logo"
+name = "{{vars.name}}"
+formats = [
+  { format = "svg" },
+  { format = "pdf" },
+  { format = "png", scale = 1, suffix = "@1x" },
+  { format = "png", scale = 2, suffix = "@2x" },
+  { format = "png", scale = 3, suffix = "@3x" },
+]
 
 # Preview: a PNG of the active document opened as a new PhotoCraft document.
 [[steps]]
@@ -52,4 +43,4 @@ from = "vectorcraft"
 to = "photocraft"
 format = "png"
 as = "open"
-needs = ["pdf", "png"]
+needs = ["files"]

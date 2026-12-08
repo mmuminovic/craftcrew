@@ -2,16 +2,22 @@
 schema_version: 1
 id: 23ad61b2-0223-49c8-86c2-a4b3db9f0d88
 slug: official-tools-budget
-title: "Budžet za zvanične alate aplikacija"
+title: Budžet za zvanične alate aplikacija
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`hub.list` za LightCraft task je ispod 40 KB (test s lažnim serverom od 400 alata)"
-  - "Svaki zvanični alat se može pozvati kroz `app_tool` i prolazi provjeru dozvola (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    `hub.list` za LightCraft task je ispod 40 KB (test s lažnim serverom od 400
+    alata)
+  - >-
+    Svaki zvanični alat se može pozvati kroz `app_tool` i prolazi provjeru
+    dozvola (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -20,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-02: hub prosljeđuje sve definicije zvaničnih alata (LightCraft 409 alata / 242 KB; sve aplikacije oko 770 KB), što ne staje u kontekst.
 

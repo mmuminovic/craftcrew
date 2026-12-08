@@ -749,7 +749,7 @@ pub fn media_path(d: &Daemon) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craftcrew_testkit::fake_media::{FfmpegBuild, fake_ffmpeg, fake_program, fake_python};
+    use craftcrew_testkit::fake_deps::{FfmpegBuild, fake_ffmpeg, fake_program, fake_python};
 
     /// A machine with nothing on it but `tmp`: no real folder is searched.
     pub(crate) fn empty(tmp: &Path) -> Search {

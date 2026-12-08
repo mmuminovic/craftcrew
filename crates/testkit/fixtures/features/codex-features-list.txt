@@ -1,0 +1,14 @@
+hooks                                    stable             true
+hosted_search_policy                     under development  false
+image_detail_original                    removed            false
+image_generation                         stable             true
+image_generation_animation               under development  false
+image_resize_notice                      under development  false
+in_app_browser                           stable             true
+in_app_chat                              stable             true
+in_app_dictation                         stable             true
+in_app_local_automation                  stable             true
+in_app_updates                           stable             true
+in_app_voice                             stable             true
+incremental_exec_tools                   under development  false
+incremental_tools                        stable             true

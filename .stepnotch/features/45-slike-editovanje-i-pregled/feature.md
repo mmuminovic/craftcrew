@@ -2,9 +2,9 @@
 schema_version: 1
 id: f8100b01-d3eb-44e9-ac9d-8af147e288c7
 slug: slike-editovanje-i-pregled
-title: "Slike: editovanje, provjera, serijska obrada i pregled"
+title: 'Slike: editovanje, provjera, serijska obrada i pregled'
 order: 45
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

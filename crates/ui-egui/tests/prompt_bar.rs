@@ -104,7 +104,7 @@ fn apps() -> Value {
 /// A connected window on the Sessions screen without a link (nothing reaches a daemon).
 fn offline() -> UiState {
     let mut s = UiState { screen: Screen::Sessions, ..UiState::default() };
-    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
     s.apply(LinkEvent::Apps(serde_json::from_value(apps()).unwrap()));
     // One agent for every app (`sessions.default_mode = "single"`): no app chosen is fine.
     s.defaults.session_mode = craftcrew_proto::SessionMode::Single;
@@ -131,6 +131,7 @@ fn only_the_sessions_screen_has_a_prompt() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn choices_and_reasons_not_to_send() {
     let mut h = harness(CraftCrewApp::new(offline()));
     h.run_steps(3);
@@ -165,7 +166,7 @@ fn choices_and_reasons_not_to_send() {
     open_model(&mut h);
     h.get_by_role_and_label(Role::Button, "Claude");
     h.get_by_role_and_label(Role::Button, "Codex");
-    h.get_by_role_and_label(Role::Button, "Gemini");
+    h.get_by_role_and_label(Role::Button, "Antigravity");
     h.key_press(Key::Escape);
     h.run_steps(2);
     // The permission mode of this message is in Options.
@@ -316,6 +317,7 @@ fn session_ready(a: &CraftCrewApp, messages: usize) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn sending_standard_then_dangerous_with_its_question() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("craftcrew.sock");
@@ -395,7 +397,7 @@ fn sending_standard_then_dangerous_with_its_question() {
 
     // Not asked any more; to Gemini this time.
     open_model_loaded(&mut h);
-    h.get_by_role_and_label(Role::Button, "Gemini").click();
+    h.get_by_role_and_label(Role::Button, "Antigravity").click();
     h.run_steps(1);
     h.key_press(Key::Escape);
     h.run_steps(2);
@@ -467,7 +469,7 @@ fn a_model_and_an_effort_from_what_the_cli_offers() {
 
     // Gemini is not installed: the list says so and offers only Default.
     open_model_loaded(&mut h);
-    click(&mut h, "Gemini");
+    click(&mut h, "Antigravity");
     assert_eq!((h.state().state.prompt.model.as_deref(), h.state().state.prompt.effort.as_deref()), (None, None));
     until(&mut h, "gemini's catalog", |a| a.state.catalog(craftcrew_proto::AgentKind::Gemini).is_some());
     h.run_steps(2);

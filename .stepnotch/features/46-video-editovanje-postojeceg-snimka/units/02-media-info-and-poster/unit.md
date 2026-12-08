@@ -2,17 +2,23 @@
 schema_version: 1
 id: 2e538c78-8856-4c6e-800d-60a6ff91b90b
 slug: media-info-and-poster
-title: "`media.info` i `media.poster`: podaci i poster za video i zvuk"
+title: '`media.info` i `media.poster`: podaci i poster za video i zvuk'
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi sa zamjenskim `ffprobe`: video sa zvukom, video bez zvuka, zvuk, alat koji nedostaje"
-  - "Poster se pravi jednom i čita iz keša; promijenjen fajl daje nov poster (test)"
-  - "Putanja van dozvoljenih foldera je odbijena"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - >-
+    Testovi sa zamjenskim `ffprobe`: video sa zvukom, video bez zvuka, zvuk,
+    alat koji nedostaje
+  - >-
+    Poster se pravi jednom i čita iz keša; promijenjen fajl daje nov poster
+    (test)
+  - Putanja van dozvoljenih foldera je odbijena
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: high
 tags:
   - video
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-10 i UI-03: video se u prozoru vidi kao pločica "MP4". Prozor (UI agent, talas 2) treba trajanje, dimenzije i poster frame, a
 to može dati samo daemon.
