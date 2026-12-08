@@ -10,9 +10,22 @@ use craftcrew_proto::deps::{DepId, DepInstallDone, DepInstalled, DepPlan, DepSta
 use craftcrew_proto::ipc::Push;
 use serde_json::json;
 
+use crate::exit::{self, Exit};
+
 /// Detection asks the login shell for its `PATH` and several programs for their version; `--deep`
 /// also runs the tool pack's own check.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// [`parse_ids`] for a command: a name that is no row is wrong usage (exit code 2).
+fn ids_of(ids: &[String]) -> Result<Vec<DepId>, String> {
+    parse_ids(ids).map_err(|e| exit::with(Exit::Usage, e))
+}
+
+/// A failure the rows printed already say (`--json`: one document on stdout, and the exit code),
+/// or in words.
+fn failed(json: bool, message: String) -> String {
+    if json { exit::said(Exit::Failure) } else { message }
+}
 
 /// `ffmpeg python …`: the rows named, each once.
 pub fn parse_ids(ids: &[String]) -> Result<Vec<DepId>, String> {
@@ -32,13 +45,14 @@ pub fn list(client: Client, json: bool) -> Result<(), String> {
 }
 
 pub fn check(client: Client, ids: &[String], deep: bool, json: bool) -> Result<(), String> {
-    let ids = parse_ids(ids)?;
+    let ids = ids_of(ids)?;
     let rows: Vec<DepStatus> =
         client.with_timeout(CHECK_TIMEOUT).call("deps.check", &json!({"ids": ids, "deep": deep})).map_err(|e| e.to_string())?;
     print(&rows, json)?;
-    // A required row that cannot be used is a failed check; optional ones only say so.
+    // A required row that cannot be used is a failed check; optional ones only say so. With
+    // `--json` the rows are the answer: the exit code says the check failed, nothing follows them.
     let blocked: Vec<&str> = rows.iter().filter(|r| !r.optional && !r.ok()).map(|r| r.id.as_str()).collect();
-    if blocked.is_empty() { Ok(()) } else { Err(format!("the media tools cannot run without: {}", blocked.join(", "))) }
+    if blocked.is_empty() { Ok(()) } else { Err(failed(json, format!("the media tools cannot run without: {}", blocked.join(", ")))) }
 }
 
 fn print(rows: &[DepStatus], json: bool) -> Result<(), String> {
@@ -103,9 +117,9 @@ pub fn install(client: Client, ids: &[String], missing: bool, yes: bool, json: b
             let rows: Vec<DepStatus> = client.call("deps.check", &json!({})).map_err(|e| e.to_string())?;
             rows.iter().filter(|r| !r.ok()).map(|r| r.id).collect()
         }
-        (false, false) => parse_ids(ids)?,
-        (true, false) => return Err("name the rows to install, or give --missing: not both".into()),
-        (false, true) => return Err("name the rows to install (`craftcrew deps` lists them), or give --missing".into()),
+        (false, false) => ids_of(ids)?,
+        (true, false) => return Err(exit::with(Exit::Usage, "name the rows to install, or give --missing: not both")),
+        (false, true) => return Err(exit::with(Exit::Usage, "name the rows to install (`craftcrew deps` lists them), or give --missing")),
     };
     let plan: DepPlan = client.call("deps.prepare", &json!({"ids": ids})).map_err(|e| e.to_string())?;
     if !json {
@@ -124,7 +138,7 @@ pub fn install(client: Client, ids: &[String], missing: bool, yes: bool, json: b
             }
             Ok(())
         } else {
-            Err(format!("nothing can be installed from here for: {}", lacking.join(", ")))
+            Err(failed(json, format!("nothing can be installed from here for: {}", lacking.join(", "))))
         };
     }
     if json && !yes {
@@ -165,8 +179,9 @@ pub fn install(client: Client, ids: &[String], missing: bool, yes: bool, json: b
             out!("{}", describe_installed(row));
         }
     }
-    let failed: Vec<&str> = done.installed.iter().filter(|r| r.error.is_some()).map(|r| r.id.as_str()).collect();
-    if failed.is_empty() { Ok(()) } else { Err(format!("not installed: {}", failed.join(", "))) }
+    let not_installed: Vec<&str> = done.installed.iter().filter(|r| r.error.is_some()).map(|r| r.id.as_str()).collect();
+    // With `--json` each row of `installed` carries its error: nothing follows the document.
+    if not_installed.is_empty() { Ok(()) } else { Err(failed(json, format!("not installed: {}", not_installed.join(", ")))) }
 }
 
 /// The rows as a table, with what is wrong and how to install under each row that is not `ok`.

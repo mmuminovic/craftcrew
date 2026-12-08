@@ -883,7 +883,10 @@ code, so a script does not have to read the text:
 
 With `--json` an error is one JSON object on stdout, where the script reads, and nothing on
 stderr: `{"error": "no task \"ab12\"", "kind": "not_found", "exit_code": 4}` (`kind`: `failed`,
-`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Output that nobody
+`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Stdout is always
+one JSON document: a check that printed its rows and found something wrong (`craftcrew deps check
+--json` with a required tool missing, `deps install --json` with a row that did not install) ends
+with code 1 and prints nothing after the rows, which say what is wrong. Output that nobody
 reads is dropped quietly: `craftcrew tasks --json | head -1` ends with 0.
 
 ```sh

@@ -67,7 +67,14 @@ pub fn with(exit: Exit, message: impl Into<String>) -> String {
 /// The error of a command whose work stopped for the user: nothing more to say (the command has
 /// printed where the work stands), only the exit code.
 pub fn waits() -> String {
-    with(Exit::Waits, String::new())
+    said(Exit::Waits)
+}
+
+/// The error of a command that has printed its answer and still did not end well (a check whose
+/// rows say what is wrong, with `--json`): nothing more is printed, only the exit code is `exit`,
+/// so stdout holds one JSON document.
+pub fn said(exit: Exit) -> String {
+    with(exit, String::new())
 }
 
 /// How a command that failed with `message` ends.

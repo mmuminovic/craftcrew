@@ -509,7 +509,7 @@ missing here or in the guide):
 | `list_skills` | the skills: name, description, built-in, enabled | `skills.list` |
 | `narrate` | speaks a text with the narrator: the sound, subtitles, length | `tts.say` |
 | `app_screenshot` | a running app's window, made small | `app.screenshot` |
-| `health` | `doctor` for a model: `ok`, `problems` (settings, agents), agents, installed apps, and every other part of the report as it is (narration, and the programs media work needs once the daemon reports them) | `doctor` |
+| `health` | `doctor` for a model: `ok`, `problems` (the settings, an agent that cannot run, a required media tool that cannot be used, with how to get it), agents, installed apps, `deps` (the media tools' rows: id, title, state, optional, version, path, how to install), and every other part of the report as it is (narration, …) | `doctor` |
 
 **Files and pictures** (`apps/craftcrew/src/mcp_files.rs`). A client's model takes only so much
 in one tool result, and a 4K PNG is far over it, so no file is handed over as it is. `get_file`
@@ -1538,6 +1538,12 @@ source the daemon is built from, made by `crates/daemon/build.rs`) says which bu
   `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every
   other method is refused with the two numbers and what to do. `craftcrew` never starts a second
   daemon beside one of another version (`daemon_client::find`).
+- **Pending for the release: 2.** The number stays 1 while this round of work is unreleased
+  (every build of it is replaced together), and goes to 2 with the release, because a client of
+  the last released version would misread this daemon: `AgentEvent::Progress` is a new kind of
+  event in `tasks.events` and `Push::Event`, which that client cannot parse. Whoever adds another
+  such change before the release names it here; the bump itself is one line
+  (`PROTOCOL_VERSION`).
 - **One line holds at most 32 MiB** (`craftcrew_ipc::frame::MAX_LINE`). The writer refuses a longer
   message before any of it is sent (`IpcError::TooLong`); the daemon answers a longer request with an
   error under the request's id (read from how the line starts), logs it, skips the line and keeps the

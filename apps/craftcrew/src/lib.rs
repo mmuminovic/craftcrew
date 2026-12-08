@@ -1998,8 +1998,9 @@ where
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let exit = exit::of(&e);
-            // Work that stopped for the user is no error: the command has said where it stands.
-            if exit != exit::Exit::Waits || !e.is_empty() {
+            // An error without words: the command has printed what there is to say (where the
+            // work stopped for the user; with `--json` the data that says what is wrong).
+            if !e.is_empty() {
                 if as_json {
                     outln!("{}", exit::json(&e, exit));
                 } else {

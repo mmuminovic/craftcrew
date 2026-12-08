@@ -260,6 +260,15 @@ fn lists_narration_a_screenshot_and_health() {
     assert!(health["agents"].as_array().unwrap().iter().any(|a| a["agent"] == "claude" && a["installed"] == true), "{health}");
     assert!(health["apps"].as_array().unwrap().iter().any(|a| a["app"] == "vectorcraft"), "{health}");
     assert!(health["narration"].is_object(), "{health}");
+    // The programs media work needs, each with its state; a required one that cannot be used is a problem.
+    let deps = health["deps"].as_array().unwrap();
+    assert!(deps.iter().any(|d| d["id"] == "ffmpeg" && d["state"].is_string() && d["optional"] == false), "{health}");
+    let problems: Vec<&str> = health["problems"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+    for dep in deps.iter().filter(|d| d["optional"] == false) {
+        let title = dep["title"].as_str().unwrap();
+        assert_eq!(problems.iter().any(|p| p.starts_with(&format!("{title}: "))), dep["state"] != "ok", "{title}: {health}");
+    }
+    assert_eq!(health["ok"], problems.is_empty());
     let config = s.home().join("config.toml");
     std::fs::write(&config, format!("default_permision = \"read\"\n{}", s.config())).unwrap();
     let health = json_of(&c.call_tool("health", json!({})).unwrap());

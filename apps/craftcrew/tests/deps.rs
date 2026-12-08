@@ -21,12 +21,10 @@ fn run(s: &Sandbox, args: &[&str], env: &[(&str, &Path)]) -> (bool, String, Stri
     (out.status.success(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
 }
 
-/// The rows a `--json` command printed. When a required row cannot be used the command fails, and
-/// its error follows as a second JSON object (as for every command with `--json`): the rows are
-/// the first one.
+/// The rows a `--json` command printed: the one JSON document on stdout, also when a required
+/// row cannot be used and the command fails (the rows say which; the exit code says it failed).
 fn rows(json: &str) -> Vec<DepStatus> {
-    let mut documents = serde_json::Deserializer::from_str(json).into_iter::<Vec<DepStatus>>();
-    documents.next().unwrap_or_else(|| panic!("no output")).unwrap_or_else(|e| panic!("{e}: {json}"))
+    serde_json::from_str(json).unwrap_or_else(|e| panic!("stdout is not one JSON document of rows ({e}): {json}"))
 }
 
 fn row(rows: &[DepStatus], id: DepId) -> &DepStatus {
@@ -44,13 +42,24 @@ fn fake_programs_read_as_what_they_can_do() {
     // Homebrew's plain build and the system's old Python: found, and not usable.
     let (ok, out, _) = run(&s, &["deps", "check", "--json"], &env);
     assert!(!ok, "required rows are not usable: exit 1");
-    // With `--json` the error is on stdout too, as an object after the rows.
-    let error = serde_json::Deserializer::from_str(&out).into_iter::<serde_json::Value>().nth(1).unwrap().unwrap();
-    assert_eq!(
-        error,
-        serde_json::json!({"error": "the media tools cannot run without: ffmpeg, python, ffmpeg-skill", "kind": "failed", "exit_code": 1})
-    );
+    // With `--json` stdout is one document, the rows: they say what cannot be used, and nothing
+    // follows them (an error object after them would be a second document).
     let found = rows(&out);
+    let unusable: Vec<&str> = found.iter().filter(|r| !r.optional && !r.ok()).map(|r| r.id.as_str()).collect();
+    assert_eq!(unusable, ["ffmpeg", "python", "ffmpeg-skill"]);
+    // In words, the same failure names them on stderr.
+    let (ok, _, err) = run(&s, &["deps", "check"], &env);
+    assert!(!ok && err.contains("error: the media tools cannot run without: ffmpeg, python, ffmpeg-skill"), "{err}");
+    // A name that is no row is wrong usage, as a JSON error with `--json`.
+    let out = {
+        let mut command = s.command(&["deps", "check", "imagemagick", "--json"]);
+        command.output().unwrap()
+    };
+    assert_eq!(out.status.code(), Some(2));
+    let error: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((error["kind"].as_str(), error["exit_code"].as_u64()), (Some("usage"), Some(2)), "{error}");
+    assert!(error["error"].as_str().unwrap().starts_with("unknown dependency \"imagemagick\""), "{error}");
+    assert_eq!(s.craftcrew(&["deps", "install", "--json"]).status.code(), Some(2), "no row named and no --missing");
     let plain = row(&found, DepId::Ffmpeg);
     assert_eq!((plain.state, plain.version.as_deref(), plain.path.as_deref()), (DepState::Incomplete, Some("9.1"), ffmpeg.to_str()));
     assert_eq!(plain.lacking, ["drawtext", "subtitles", "vidstabdetect", "vidstabtransform"]);

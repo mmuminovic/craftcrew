@@ -698,11 +698,39 @@ impl Control {
         problems.extend(
             report["agents"].as_array().into_iter().flatten().filter_map(|a| Some(format!("{}: {}", a["agent"].as_str()?, a["problem"].as_str()?))),
         );
-        let mut out = json!({"ok": problems.is_empty(), "problems": problems, "agents": agents, "apps": apps});
+        // The programs media work needs (`craftcrew deps`): a required one that cannot be used is a
+        // problem, with how to get it; an optional one only says so in its row.
+        let install = |row: &Value| row["recipe"]["command"].as_str().or_else(|| row["recipe"]["summary"].as_str()).map(str::to_owned);
+        let deps: Vec<Value> = report["deps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let mut one = json!({"id": row["id"], "title": row["title"], "state": row["state"], "optional": row["optional"]});
+                for key in ["version", "path", "problem"] {
+                    if !row[key].is_null() {
+                        one[key] = row[key].clone();
+                    }
+                }
+                if row["state"] != "ok"
+                    && let Some(how) = install(row)
+                {
+                    one["install"] = json!(how);
+                }
+                one
+            })
+            .collect();
+        problems.extend(report["deps"].as_array().into_iter().flatten().filter(|row| row["optional"] != true && row["state"] != "ok").map(|row| {
+            let what = row["problem"].as_str().map_or_else(|| row["state"].as_str().unwrap_or("not usable").replace('_', " "), str::to_owned);
+            let how = install(row).map(|how| format!(" To have it: {how}")).unwrap_or_default();
+            format!("{}: {what}.{how}", row["title"].as_str().or_else(|| row["id"].as_str()).unwrap_or("a media tool"))
+        }));
+        let mut out = json!({"ok": problems.is_empty(), "problems": problems, "agents": agents, "apps": apps, "deps": deps});
         if let Some(object) = report.as_object() {
             for (key, value) in object {
                 // Shown above, or of no use to a model (the update cache, variable names).
-                if !["agents", "apps", "settings", "updates", "shell_api_vars", "daemon_api_vars"].contains(&key.as_str()) && !value.is_null() {
+                if !["agents", "apps", "settings", "deps", "updates", "shell_api_vars", "daemon_api_vars"].contains(&key.as_str()) && !value.is_null()
+                {
                     out[key] = value.clone();
                 }
             }
