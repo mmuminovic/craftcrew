@@ -170,7 +170,7 @@ leaves the keyboard in it:
 | **Just talk** | as they are | Talk | none |
 
 Only installed apps are chosen; when none of a card's apps is installed the screen says which to
-install. Under the cards, **Start from a template** lists three templates of the card's kind (one
+install (a video can still be worked on with the media tools alone, and it says that). Under the cards, **Start from a template** lists three templates of the card's kind (one
 click chooses, a click on the chosen one takes it off) and **All templates** opens the whole list
 on that kind. Everything a card set can still be changed in the composer.
 

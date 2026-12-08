@@ -40,7 +40,7 @@ const CATEGORIES: [&str; 17] = [
     "Video editing",
     "YouTube",
     "Explainers & demos",
-    "Overlays",
+    "Overlays & titles",
 ];
 
 #[derive(Clone, Default)]
@@ -258,9 +258,9 @@ fn the_list_of_templates_opens_with_one_click_and_fits_a_small_window() {
     let first = h.get_by_label("One of Spec ad").rect();
     assert!(window.contains_rect(first) && first.bottom() < done.top(), "{first:?} above {done:?}");
     // One more click chooses.
-    h.get_by_role_and_label(Role::Button, "Overlays").click();
+    h.get_by_role_and_label(Role::Button, "Overlays & titles").click();
     h.run_steps(3);
-    h.get_by_label("One of Overlays").click();
+    h.get_by_label("One of Overlays & titles").click();
     h.run_steps(3);
     assert_eq!(h.state().state.prompt.template.as_deref(), Some("t16"));
     handle.stop();
@@ -295,4 +295,36 @@ fn generating_says_what_the_agents_here_can_make() {
     // Nothing was asked of an agent for any of this.
     assert!(daemon.calls("sessions.send").is_empty());
     handle.stop();
+}
+
+/// The cards name categories and a template by the words of the built-in templates' files: a
+/// renamed category or template would leave a card without its list.
+#[test]
+fn the_cards_name_real_categories() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let mut categories = std::collections::BTreeSet::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for folder in std::fs::read_dir(&root).unwrap().flatten().filter(|f| f.path().is_dir()) {
+        for file in std::fs::read_dir(folder.path()).unwrap().flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            let Some(stem) = name.strip_suffix(".md") else { continue };
+            // `<NN>-<id>.md`
+            ids.insert(stem.split_once('-').unwrap().1.to_owned());
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            let category = text.lines().find_map(|l| l.strip_prefix("category:")).unwrap().trim().to_owned();
+            categories.insert(category);
+        }
+    }
+    assert_eq!(categories.len(), CATEGORIES.len(), "{categories:?}");
+    for c in CATEGORIES {
+        assert!(categories.contains(c), "{c}");
+    }
+    for intent in Intent::ALL {
+        for c in intent.categories() {
+            assert!(categories.contains(*c), "{}: no category {c:?} in templates/", intent.title());
+        }
+        if let Some(id) = intent.template() {
+            assert!(ids.contains(id), "{}: no template {id:?} in templates/", intent.title());
+        }
+    }
 }

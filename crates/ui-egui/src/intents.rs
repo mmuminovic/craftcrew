@@ -109,6 +109,7 @@ impl Intent {
             Self::EditPhoto => &["Photo editing"],
             Self::EditVideo => &["Video editing"],
             Self::GenerateVideo => &["AI commercial", "UGC video", "B-roll"],
+            // (The names are the templates' `category:` lines: `the_cards_name_real_categories`.)
             Self::MakeAd => &["Spec ad", "Promo video", "App ads", "Static social ads", "Posters & print", "Full campaigns"],
             Self::GenerateImage | Self::Talk => &[],
         }
@@ -225,8 +226,14 @@ pub fn choose(state: &mut UiState, intent: Intent) {
             if have.is_empty() {
                 // Nothing to choose: the apps stay as they are, and the screen says what is missing.
                 let names: Vec<&str> = apps.iter().map(|a| a.display_name()).collect();
-                state.sessions.message =
-                    Some((false, format!("{} works in {}: install one on the Apps screen.", intent.title(), names.join(" and "))));
+                let names = names.join(" and ");
+                let text = if matches!(intent, Intent::EditVideo | Intent::GenerateVideo) {
+                    // A video can still be cut, captioned and converted with the media tools.
+                    format!("{names} are not installed: the agent has only the media tools (FFmpeg) for a video. The apps are on the Apps screen.")
+                } else {
+                    format!("{} works in {names}: install one on the Apps screen.", intent.title())
+                };
+                state.sessions.message = Some((false, text));
             } else {
                 state.prompt.apps = have.into_iter().collect();
                 state.prompt.seeded = true;
@@ -459,7 +466,13 @@ mod tests {
         // Its apps are not installed: the apps stay, and the screen says what is missing.
         choose(&mut s, Intent::EditVideo);
         assert_eq!(s.prompt_apps(), [CraftApp::PhotoCraft, CraftApp::LightCraft]);
-        assert_eq!(s.sessions.message, Some((false, "Edit a video works in FilmCraft and SoundCraft: install one on the Apps screen.".into())));
+        assert_eq!(
+            s.sessions.message,
+            Some((
+                false,
+                "FilmCraft and SoundCraft are not installed: the agent has only the media tools (FFmpeg) for a video. The apps are on the Apps screen.".into()
+            ))
+        );
         // An ad: every installed app, a plan first.
         choose(&mut s, Intent::MakeAd);
         assert_eq!(s.prompt_apps().len(), 3);
