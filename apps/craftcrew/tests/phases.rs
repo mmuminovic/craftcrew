@@ -71,24 +71,46 @@ fn report(summary: &str, files: &[&str]) -> String {
 }
 
 /// A sandbox with VectorCraft and PhotoCraft, whose `claude` answers `runs` one after the other,
-/// each line after `delay_ms`.
+/// each line after `delay_ms`. Run `n` (from 1) answers only while `go/NN` is there
+/// (`FAKE_WAIT_FILE`): [`hold`] takes it away before the run starts, [`release`] puts it back, so
+/// a test does something while the agent "works" without racing its delay.
 fn phases_daemon(runs: &[String], delay_ms: u64) -> (Sandbox, Client) {
     let (s, dir, _) = sandbox_with_apps();
     make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
     make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
     let fixtures = s.tmp.path().join("answers");
     answers(&fixtures, runs);
+    std::fs::create_dir_all(s.tmp.path().join("go")).unwrap();
+    for n in 1..=runs.len() {
+        release(&s, n);
+    }
     s.craftcrew(&["daemon", "--stop"]);
     let out = s
         .command(&["daemon"])
         .env("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl"))
         .env("FAKE_FIXTURE_DIR_CLAUDE", &fixtures)
         .env("FAKE_DELAY_MS_CLAUDE", delay_ms.to_string())
+        .env("FAKE_WAIT_FILE_CLAUDE", s.tmp.path().join("go/{run}"))
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
     (s, c)
+}
+
+/// The file run `n` of the sandbox's `claude` waits for.
+fn gate(s: &Sandbox, n: usize) -> PathBuf {
+    s.tmp.path().join(format!("go/{n:02}"))
+}
+
+/// Run `n` (not started yet) will wait until [`release`].
+fn hold(s: &Sandbox, n: usize) {
+    std::fs::remove_file(gate(s, n)).unwrap();
+}
+
+/// Run `n` may answer.
+fn release(s: &Sandbox, n: usize) {
+    std::fs::write(gate(s, n), "").unwrap();
 }
 
 fn send_plan_first(c: &Client, mode: &str) -> SessionSent {
@@ -334,8 +356,12 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
             claude("other", "Done.", true),
             claude("other", "Done.", true),
         ],
-        250,
+        20,
     );
+    // Runs 2 and 3 answer once their file is saved, run 6 never: it is cancelled while it works.
+    for run in [2, 3, 6] {
+        hold(&s, run);
+    }
     let sent = send_plan_first(&c, "per_app");
     let sid = sent.session.id.clone();
     let folder = PathBuf::from(&sent.session.workdir);
@@ -344,6 +370,7 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     // v1, in VectorCraft's lane: the agent saves into vectorcraft/v1.
     decide(&c, &sid, json!("plan"), "approve", None).unwrap();
     write_when_there(&folder, "vectorcraft/v1", "logo.svg");
+    release(&s, 2);
     let p = wait(&c, &sid, "v1", state_is(ProjectState::PhaseReview));
     let v1 = task(&c, p.phases[0].task.as_deref().unwrap());
     assert_eq!((v1.summary.apps.as_slice(), v1.summary.crew_role.as_deref()), (&[CraftApp::VectorCraft][..], None), "its app's lane");
@@ -352,6 +379,7 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     let p = decide(&c, &sid, json!(1), "improve", Some("Make it red")).unwrap();
     assert_eq!((p.state, p.phases[0].iteration), (ProjectState::Running, 2));
     write_when_there(&folder, "vectorcraft/v2", "logo.svg");
+    release(&s, 3);
     let p = wait(&c, &sid, "v2", state_is(ProjectState::PhaseReview));
     assert_eq!(p.phases[0].report_file.as_deref(), Some("phases/01-logo/report-v2.md"));
     assert!(folder.join("phases/01-logo/report-v1.md").is_file(), "the report before stays");
@@ -386,6 +414,12 @@ fn improve_decline_and_a_failed_phase_in_an_app_lane() {
     // Cancelling the phase's task fails the phase; the project waits.
     let p = decide(&c, &sid, json!(1), "improve", Some("Once more")).unwrap();
     let id = p.phases[0].task.clone().unwrap();
+    // Cancelled while its agent works: run 6 has started and waits for a file that never comes.
+    let started = Instant::now();
+    while runs(&s).len() < 6 {
+        assert!(started.elapsed() < Duration::from_secs(30), "run 6 never started: {} runs", runs(&s).len());
+        std::thread::sleep(Duration::from_millis(20));
+    }
     c.call::<_, Value>("tasks.cancel", &json!({"id": id})).unwrap();
     let p = wait(&c, &sid, "cancelled", |p| p.state == ProjectState::PhaseReview && p.phases[0].iteration == 5);
     assert_eq!(p.phases[0].state, PhaseState::Failed);
@@ -837,7 +871,7 @@ fn auto_accept_from_the_settings_waits_to_start_the_next_until_auto_next_is_on()
 #[test]
 fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_file() {
     let quiz = "Before I go on:\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"tone\", \"question\": \"Which tone?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
-    let (_s, c) = phases_daemon(
+    let (s, c) = phases_daemon(
         &[
             claude("plan-1", &plan(line(&["brief", "poster"])), true),
             claude("w-1", "the agent stopped", false),
@@ -846,8 +880,10 @@ fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_fil
             claude("w-1", &report("Brief.", &["assets/brief.md"]), true),
             claude("w-2", &report("Poster.", &[]), true),
         ],
-        150,
+        20,
     );
+    // Phase 2 (run 6) answers once the locked file was changed under it.
+    hold(&s, 6);
     let sent = send_auto(&c, Some(true), Some(true));
     let sid = sent.session.id.clone();
     let folder = PathBuf::from(&sent.session.workdir);
@@ -867,6 +903,7 @@ fn an_automatic_run_stops_on_a_failure_a_quiz_no_report_and_a_changed_locked_fil
     let p = wait(&c, &sid, "phase 2 running", |p| p.phases.get(1).is_some_and(|ph| ph.state == PhaseState::Running));
     assert_eq!((p.phases[0].state, p.phases[0].locked.as_slice()), (PhaseState::Approved, &["assets/brief.md".to_owned()][..]));
     std::fs::write(folder.join("assets/brief.md"), "changed while phase 2 works").unwrap();
+    release(&s, 6);
     let p = wait(&c, &sid, "the locked file", stopped_with("locked file changed: assets/brief.md"));
     assert_eq!(p.phases[1].state, PhaseState::Review, "not approved by itself");
     assert_eq!(p.phases[1].report.as_ref().unwrap().notes, ["Locked file changed: assets/brief.md"]);

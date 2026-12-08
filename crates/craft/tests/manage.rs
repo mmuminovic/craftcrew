@@ -268,6 +268,10 @@ fn apps_that_are_not_installed() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "macOS only: launchctl; on Linux the stand-in is run while another test still writes it (Text file busy)"
+)]
 fn always_on_sets_and_removes_the_launchctl_variables() {
     let lab = Lab::new(&[CraftApp::PhotoCraft]);
     let port = lab.port(CraftApp::PhotoCraft);

@@ -6,6 +6,7 @@
 mod bundle;
 #[cfg(unix)]
 mod check_windows;
+mod ci;
 mod layers;
 mod no_api;
 mod portable;
@@ -19,7 +20,12 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci       fmt --check, clippy -D warnings, tests, layers, no-api (stops at the first error)
+  ci [-p <crate>]… [--exclude <crate>]…
+           fmt --check, layers, no-api, clippy -D warnings, tests (--locked, --no-fail-fast).
+           Every step runs even after one failed; the end repeats each step's time and every
+           failed test with where it failed and how to run it again. A whole run waits for
+           another one on this machine (/tmp/craftcrew-ci.lock). With -p: clippy and tests of
+           those crates only, for the work of one task (no lock)
   bundle [--universal] [--dist]
            CraftCrew.app (the desktop app with its icon and the craftcrew CLI) for this Mac, or for
            Apple silicon and Intel; --dist also makes dist/ (.zip, .dmg, SHA256SUMS.txt)
@@ -35,25 +41,23 @@ commands:
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
-           of the subscription; by hand, not part of ci), plus the command lists of the newer
-           apps read headless from their CLIs (no window) → result in docs/SMOKE.md
+           of the subscription; by hand, not part of ci; Gemini/agy is not in it yet), plus the
+           command lists of the newer apps read headless from their CLIs (no window) → result in
+           docs/SMOKE.md
   record-fixtures
            record what the real claude and codex print for one read-only prompt (spends a little
-           of the subscription; by hand, not part of ci) → crates/testkit/fixtures/real/
+           of the subscription; by hand, not part of ci; agy is not recorded yet) →
+           crates/testkit/fixtures/real/
   recipe-schema
            write recipes/schema.json (JSON Schema of recipes, for completion in the editor)
-  no-api   subscription only: no package with `anthropic`/`openai` in its name, no API host
-           in the code, claude/codex start only through spawn_agent_process
+  no-api   subscription only: no package with `anthropic`/`openai`/`gemini`/`genai` in its name,
+           no API host in the code, claude/codex/agy start only through spawn_agent_process
 ";
-
-/// `cargo xtask ci` steps run before `layers` and `no-api`.
-const CI_STEPS: &[&[&str]] =
-    &[&["fmt", "--all", "--check"], &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &["test", "--workspace"]];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("ci") => cmd_ci(),
+        Some("ci") => ci::parse(args.get(1..).unwrap_or_default()).and_then(|o| ci::cmd(&o)),
         Some("layers") => cmd_layers(),
         #[cfg(unix)]
         Some("check-windows") => root().and_then(|r| check_windows::cmd(&r)),
@@ -101,20 +105,6 @@ fn run(mut cmd: Command, what: &str) -> Result<(), String> {
     eprintln!("$ {what}");
     let status = cmd.status().map_err(|e| format!("{what}: cannot start: {e}"))?;
     if status.success() { Ok(()) } else { Err(format!("{what}: exited with {status}")) }
-}
-
-fn cmd_ci() -> Result<(), String> {
-    for args in CI_STEPS {
-        let mut cmd = cargo()?;
-        cmd.args(*args);
-        run(cmd, &format!("cargo {}", args.join(" ")))?;
-    }
-    eprintln!("$ cargo xtask layers");
-    cmd_layers()?;
-    eprintln!("$ cargo xtask no-api");
-    cmd_no_api()?;
-    eprintln!("\nci: all checks passed");
-    Ok(())
 }
 
 /// `cargo metadata --format-version 1` with the resolved dependency graph.

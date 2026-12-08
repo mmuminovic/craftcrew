@@ -132,6 +132,11 @@ impl Handler for FakeDaemon {
 }
 
 impl FakeDaemon {
+    /// Every `config.set` so far, in the order the daemon got them.
+    fn sets(&self) -> Vec<Value> {
+        self.asked.lock().unwrap().iter().filter(|(m, _)| m == "config.set").map(|(_, p)| p.clone()).collect()
+    }
+
     fn last(&self, method: &str) -> Option<Value> {
         self.asked.lock().unwrap().iter().rev().find(|(m, _)| m == method).map(|(_, p)| p.clone())
     }
@@ -335,10 +340,12 @@ fn each_agent_s_default_model_and_effort() {
     h.get_by_label("GPT-6-Sol  ⏷").click();
     h.run_steps(3);
     h.get_by_label("GPT-6-Luna").click();
-    until(&mut h, "luna", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "agents.codex.model"));
-    // GPT-6-Luna takes no ultra: the effort went back to the CLI's.
-    let asked = daemon.asked.lock().unwrap().clone();
-    assert!(asked.iter().any(|(m, p)| m == "config.set" && *p == json!({"key": "agents.codex.effort", "value": ""})), "{asked:?}");
+    let luna = json!({"key": "agents.codex.model", "value": "gpt-6-luna"});
+    until(&mut h, "luna", |_| daemon.sets().contains(&luna));
+    // GPT-6-Luna takes no ultra: the effort went back to the CLI's, and both saves reached the
+    // daemon in the order the window made them (the effort first, then the model).
+    let sets = daemon.sets();
+    assert_eq!(sets.get(sets.len() - 2..).unwrap(), [json!({"key": "agents.codex.effort", "value": ""}), luna], "{sets:?}");
     assert_eq!(h.state().state.agent_defaults.get(&AgentKind::Codex).map(|d| (d.model.as_str(), d.effort.as_str())), Some(("gpt-6-luna", "")));
 
     // Refresh models: asked again, from the CLI.
@@ -347,4 +354,41 @@ fn each_agent_s_default_model_and_effort() {
     assert_eq!(daemon.last("agents.models").unwrap(), json!({"agent": "gemini", "refresh": true}));
     until(&mut h, "gemini's models", |a| a.state.catalog(AgentKind::Gemini).is_some());
     h.get_by_label("3 models from the CLI (1.4.3)");
+}
+
+/// Saves go to the daemon one after the other, in the order they were made: of many saves of one
+/// key the last one stays (each on a thread of its own, they arrived in any order).
+#[test]
+fn saves_of_one_key_reach_the_daemon_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let daemon = FakeDaemon { asked: Arc::default(), config: Arc::new(Mutex::new(json!({}))) };
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let started = Instant::now();
+    while !link.is_connected() {
+        assert!(started.elapsed() < Duration::from_secs(10), "connected");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    const SAVES: usize = 60;
+    for n in 0..SAVES {
+        link.save("default_agent", "config.set", json!({"key": "default_agent", "value": n.to_string()}), |v| v["value"].to_string());
+    }
+    let mut saved = Vec::new();
+    while saved.len() < SAVES {
+        assert!(started.elapsed() < Duration::from_secs(20), "saved {} of {SAVES}", saved.len());
+        saved.extend(link.drain().into_iter().filter_map(|e| match e {
+            craftcrew_ui_egui::state::LinkEvent::Saved { key, result } => Some((key, result)),
+            _ => None,
+        }));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let wanted: Vec<Value> = (0..SAVES).map(|n| json!({"key": "default_agent", "value": n.to_string()})).collect();
+    assert_eq!(daemon.sets(), wanted, "the daemon got them in the order they were made");
+    assert_eq!(daemon.config.lock().unwrap()["default_agent"], json!(SAVES - 1), "the last save stays");
+    let answers: Vec<(String, Result<String, String>)> = (0..SAVES).map(|n| ("default_agent".to_owned(), Ok(format!("\"{n}\"")))).collect();
+    assert_eq!(saved, answers, "and the window hears of them in that order");
 }

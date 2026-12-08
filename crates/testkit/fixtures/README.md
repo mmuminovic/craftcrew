@@ -9,7 +9,7 @@ runs in their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 |---|---|---|
 | Claude Code | 2.1.296 | 2026-10-12, `cargo xtask record-fixtures` |
 | Codex | codex-cli 0.162.1 | 2026-10-12, `cargo xtask record-fixtures` |
-| Gemini (`agy`, Antigravity CLI) | — | not recorded: `gemini/` is written from the docs (below) |
+| Gemini (`agy`, Antigravity CLI) | — | a run is not recorded: `gemini/` is written from the docs (below); `models/agy-*.txt` are from agy 1.4.3 |
 
 When a CLI updates, run `cargo xtask record-fixtures` again (it uses a little of the subscription
 and is not part of `ci`). Then run `cargo test -p craftcrew-testkit --test agent_fixtures`: if the
@@ -61,8 +61,9 @@ new output lacks a field a hand-written fixture uses, the test says so.
     available");
   - `limit` — `result` `ERROR` with "You have exhausted your quota on this model. Your quota will
     reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
-  Once `agy` is installed, record its real output (`cargo xtask record-fixtures` does not do it yet)
-  and compare.
+  `agy` has been installed since (the `models/` files below are from agy 1.4.3), but what a run
+  prints is still not recorded: `cargo xtask record-fixtures` does not do it yet. When it does,
+  compare.
 - `models/` — what each CLI says it offers (`craftcrew_agents::models`), answered by `fake-agent`:
   - `codex-debug-models.json` — `codex debug models` of codex-cli 0.163.0 on 2026-10-21, cut down:
     five models (two `visibility: "hide"`), only the fields CraftCrew reads plus a few, and
@@ -86,6 +87,29 @@ new output lacks a field a hand-written fixture uses, the test says so.
   `voices.json` (the Edge TTS voice list: `bs-BA-VesnaNeural`, `en-US-AriaNeural`,
   `en-US-GuyNeural`, `hr-HR-GabrijelaNeural`, `sr-RS-SophieNeural` and one entry without a
   `ShortName`) and `hello.mp3` (600 made-up bytes with an MP3 look; tests only compare bytes).
+- `media/` — small real media files for tests of media work (`src/media.rs`: `media_fixture`,
+  `MediaKind`), 33 KB together: `image.png`, `image.jpg`, `image.webp` (one 96×64 picture),
+  `tone.wav` (0.5 s of 440 Hz, mono, 16 kHz, 16-bit) and `clip.mp4` (1 s, five 96×64 frames in
+  H.264 with the tone in AAC). `media/probe/<file>.json` is what `ffprobe -v error -print_format
+  json -show_format -show_streams <file>` says about each, with `format.filename` replaced by
+  `@FILE@` and the fields that describe ffprobe rather than the file removed (`disposition`,
+  `tags`, `time_base`, `start_time`, `profile`, `level`, colour and aspect fields, `probe_score`).
+  The stand-ins `fake_ffmpeg` and `fake_ffprobe` (`src/bundle.rs`) answer with these files, so no
+  test runs a real ffmpeg. Made once, on 2026-12-08, with ffmpeg 9.1; to make them again:
+
+  ```sh
+  B="-map_metadata -1 -fflags +bitexact"
+  ffmpeg -f lavfi -i testsrc2=size=96x64:rate=1 -frames:v 1 $B image.png
+  ffmpeg -i image.png -q:v 4 $B image.jpg
+  ffmpeg -i image.png -c:v libwebp -quality 80 $B image.webp
+  ffmpeg -f lavfi -i "sine=frequency=440:sample_rate=16000:duration=0.5" -ac 1 -c:a pcm_s16le $B tone.wav
+  ffmpeg -f lavfi -i testsrc2=size=96x64:rate=5 -f lavfi -i "sine=frequency=440:sample_rate=16000" \
+    -t 1 -c:v libx264 -preset veryslow -crf 30 -pix_fmt yuv420p -c:a aac -b:a 24k \
+    -movflags +faststart -flags:v +bitexact -flags:a +bitexact $B clip.mp4
+  ```
+
+  Another ffmpeg version gives other bytes; `src/media.rs` has a test that the constants there
+  (size, frames, lengths) still match `probe/`.
 
 The shapes the "OK" prompt does not show (`tool_use`/`tool_result`, `error_max_turns`, limit, Codex
 `mcp_tool_call`/`reasoning`/`turn.failed`/`error`) are taken from the code of the CLIs themselves,
@@ -106,6 +130,8 @@ says `agy 1.2.4`; `agy -p …` or `agy --input-format stream-json …` runs a ta
 | `FAKE_FIXTURE` | the JSONL that `-p` / `exec` prints (default `<agent>/success.jsonl`) |
 | `FAKE_FIXTURE_DIR` | a folder of `01.jsonl`, `02.jsonl`, …: each run prints the next one no run took (`.taken-NN`), e.g. a coordinator's plan, its steps, its answer; none left: exit 2 |
 | `FAKE_DELAY_MS` | a pause before each line |
+| `FAKE_WAIT_FILE` | the run prints nothing until this file exists (it looks every 10 ms, for 120 s at most, then exit 3); `{run}` in the path is the two-digit number of the `FAKE_FIXTURE_DIR` fixture the run took (`00` without one), so a test holds and releases each run by itself instead of racing a delay |
+| `FAKE_WRITE_FILES` | `{"<path>": "<source>"}`: files the run "generates" before it answers. A path is taken from the folder the run started in (the task's folder) unless it is absolute; folders are made; `{run}` as above. A source is a file of `fixtures/media/` (`image.png`, `clip.mp4`, …), an absolute path to copy, or `text:<content>`. A file that cannot be written: exit 4 |
 | `FAKE_EXIT` | the exit code (default 0) |
 | `FAKE_STDERR` | text on stderr at the end |
 | `FAKE_ARGS_OUT` | appends a JSON line `{agent, argv, cwd, stdin, api_vars: {NAME: present}}` |

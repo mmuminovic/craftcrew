@@ -89,7 +89,7 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 # CraftCrew never crashes: shipped code returns `Result`/`Option` instead of panicking (see
-# AGENTS.md › Pravila). Tests may unwrap (clippy.toml).
+# AGENTS.md › Rules). Tests may unwrap (clippy.toml).
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

@@ -131,6 +131,7 @@ fn only_the_sessions_screen_has_a_prompt() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn choices_and_reasons_not_to_send() {
     let mut h = harness(CraftCrewApp::new(offline()));
     h.run_steps(3);
@@ -316,6 +317,7 @@ fn session_ready(a: &CraftCrewApp, messages: usize) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn sending_standard_then_dangerous_with_its_question() {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("craftcrew.sock");

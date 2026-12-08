@@ -892,13 +892,15 @@ never watermarked files, other brands' assets or stock passed off as the user's 
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
   `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
   system `afconvert` (MP3 → WAV).
-- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked on Windows only with `cargo check --target x86_64-pc-windows-msvc`. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
+- IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked for Windows only by building: `cargo xtask check-windows` (clippy for `x86_64-pc-windows-gnu`); nothing has run there. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
-  `egui_kittest`; the CraftCrew app's own control channel `--control 7990` with
+  `egui_kittest`; the CraftCrew app's own control channel `--control <port>` with
   `ui.screenshot`, modeled on the Craft apps.
-- Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
-  `no-api`.
+- Quality check: `cargo xtask ci` = fmt + `layers` + `no-api` + clippy `-D warnings` + tests
+  (`--no-fail-fast`); every step runs, and the end lists each step's time and the failed tests.
+  `-p <crate>` narrows clippy and tests to that crate. Two whole runs on one machine wait for
+  each other (`/tmp/craftcrew-ci.lock`).
 
 ## Platforms
 

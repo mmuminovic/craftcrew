@@ -91,6 +91,7 @@ fn pick_folders(h: &mut Harness<'static, CraftCrewApp>) {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: the labels name the Mac's keys")]
 fn folders_chosen_shown_sent_and_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let (concert, notes) = (dir.path().join("Concert"), dir.path().join("Notes"));

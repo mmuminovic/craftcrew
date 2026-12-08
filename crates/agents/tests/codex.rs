@@ -7,10 +7,11 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, LineParser as _, McpHub};
 use craftcrew_agents::codex::{CodexAdapter, CodexParser};
-use craftcrew_agents::run::{AgentResult, run_adapter};
+use craftcrew_agents::run::{AgentResult, CancelTimings, run_adapter, run_adapter_with};
 use craftcrew_agents::spawn::{AgentStdin, SpawnOptions, path_with_bin_dir, spawn_agent_process};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
 use craftcrew_testkit::{agent_fixture, fake_bin_dir, real_agent_fixture};
@@ -45,6 +46,14 @@ impl Lab {
 
     fn run_with(&self, opts: &AgentRunOptions) -> (Vec<AgentEvent>, AgentResult) {
         let run = run_adapter(&CodexAdapter, opts).unwrap();
+        let events = run.events.iter().collect();
+        (events, run.wait())
+    }
+
+    /// A run that stops itself is given SIGTERM `term_after` after SIGINT.
+    fn run_stopping(&self, opts: &AgentRunOptions, term_after: Duration) -> (Vec<AgentEvent>, AgentResult) {
+        let stop = CancelTimings { term_after, kill_after: Duration::from_secs(5) };
+        let run = run_adapter_with(&CodexAdapter, opts, stop).unwrap();
         let events = run.events.iter().collect();
         (events, run.wait())
     }
@@ -206,9 +215,11 @@ fn what_the_process_gets() {
 #[test]
 fn too_many_steps_stop_the_process() {
     let lab = Lab::new();
-    let mut opts = lab.opts(&[("FAKE_FIXTURE", fixture("mcp-tools")), ("FAKE_DELAY_MS", "150".into())]);
+    // Each line 300 ms after the one before: the stop (SIGINT at once, or SIGTERM 50 ms later when
+    // the tests were started with SIGINT ignored) comes long before the next line.
+    let mut opts = lab.opts(&[("FAKE_FIXTURE", fixture("mcp-tools")), ("FAKE_DELAY_MS", "300".into())]);
     opts.max_turns = Some(1);
-    let (events, result) = lab.run_with(&opts);
+    let (events, result) = lab.run_stopping(&opts, Duration::from_millis(50));
     assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(craftcrew_agents::adapter::turns_exceeded(Some(1))) }));
     // The second finished step went over the limit: nothing after it (no final message, no usage).
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Text { .. } | AgentEvent::Usage { .. })), "{events:?}");

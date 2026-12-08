@@ -10,6 +10,9 @@
 //! - [`limit_fixtures_dir`] holds agent outputs with and without a usage limit
 //!   (`fixtures/limits/`, expected results in `cases.json`).
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
+//! - [`media`] has small real media files (`fixtures/media/`: PNG, JPEG, WebP, WAV, MP4);
+//!   [`fake_ffmpeg`] and [`fake_ffprobe`] are stand-ins that record their arguments and answer with
+//!   those files, and `FAKE_WRITE_FILES` makes a fake agent "generate" them into its task folder.
 //! - [`FakeElevenLabs`] is a stand-in ElevenLabs API on `127.0.0.1` (`fixtures/tts/elevenlabs/`),
 //!   [`FakeEdge`] a stand-in Edge TTS WebSocket (`fixtures/tts/edge/`).
 
@@ -18,6 +21,7 @@ pub mod fake_agent;
 pub mod fake_agent_run;
 pub mod fake_craft;
 pub mod fake_tts;
+pub mod media;
 pub mod png;
 mod releases;
 mod spawn;
@@ -25,8 +29,8 @@ mod spawn;
 use std::path::PathBuf;
 
 pub use bundle::{
-    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, make_fake_git_repo,
-    make_fake_portable_install, set_fake_bundle_commands,
+    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_ffmpeg, fake_ffprobe, fake_launchctl, fake_osascript, make_fake_app_bundle,
+    make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
@@ -59,6 +63,22 @@ pub fn real_agent_fixture(agent: craftcrew_proto::AgentKind) -> PathBuf {
 /// errors that are not one), with the expected `detect_limit` results in `cases.json`.
 pub fn limit_fixtures_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/limits"))
+}
+
+/// Whether this process was started with SIGINT ignored, as every `cmd &` of a non-interactive
+/// shell and everything under `nohup` is. Its children inherit that, so an agent stopped with
+/// SIGINT goes on until SIGTERM; a test about stopping asks here which of the two it must see.
+/// Found by a probe: an `sh` that sends itself SIGINT lives on only when the signal is ignored.
+pub fn sigint_ignored() -> bool {
+    if cfg!(not(unix)) {
+        return false;
+    }
+    std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -INT $$; echo ignored"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.stdout.starts_with(b"ignored"))
 }
 
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.
