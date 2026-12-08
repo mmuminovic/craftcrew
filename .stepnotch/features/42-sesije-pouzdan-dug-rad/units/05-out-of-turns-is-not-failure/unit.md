@@ -2,17 +2,21 @@
 schema_version: 1
 id: d23e82cc-3a67-4cfc-9d6f-fa9555f5a48d
 slug: out-of-turns-is-not-failure
-title: "Kraj koraka nije neuspjeh"
+title: Kraj koraka nije neuspjeh
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Crew test: korak 1 jednom ostane bez koraka pa završi; korak 2 radi, odgovor imenuje oba"
-  - "S `auto_continue = 0` ponašanje je kao danas (test)"
-  - "Isto za fazu; dnevnik ima jedan unos po dijelu"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Crew test: korak 1 jednom ostane bez koraka pa završi; korak 2 radi, odgovor
+    imenuje oba
+  - S `auto_continue = 0` ponašanje je kao danas (test)
+  - Isto za fazu; dnevnik ima jedan unos po dijelu
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: high
 tags:
   - sessions
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-02 (high): dio koji dosegne `max_turns` (40) završi `failed`; u crew-u se zavisni koraci preskoče, a odgovor se svejedno
 napiše. Na ovoj mašini: 86 od 88 palih koraka i 76 od 255 crew odgovora.
