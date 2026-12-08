@@ -208,7 +208,7 @@ fn a_plan_then_its_phases_one_by_one() {
     assert_eq!((sent.task.apps.len(), sent.task.permission), (0, PermissionMode::Read));
     let hub: Value = c.call("hub.list", &json!({"task_id": sent.task.id})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"], "and the media tools, which need no app");
+    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run", "media_job"], "and the media tools, which need no app");
     assert_eq!(sent.session.project.as_ref().map(|p| p.state), Some(ProjectState::Planning));
 
     let p = wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));

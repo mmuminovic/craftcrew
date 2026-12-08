@@ -224,6 +224,14 @@ impl HubBackend for DaemonHub<'_> {
         crate::media::call(self.d, &self.task.id, server, tool, arguments)
     }
 
+    fn media_start(&mut self, server: &craftcrew_core::media::Server<'_>, job: &craftcrew_core::media::Job) -> Result<String, String> {
+        crate::media::start(self.d, &self.task.id, server, job)
+    }
+
+    fn media_job(&mut self, id: &str, wait: std::time::Duration) -> Result<craftcrew_core::media::JobReport, String> {
+        crate::media::job(self.d, &self.task.id, id, wait)
+    }
+
     fn audit(&mut self, action: &str, details: &Value) {
         if let Err(e) = self.d.db.with(|c| craftcrew_core::repo::insert_audit(c, action, Some(&self.task.id), details)) {
             log::warn!("task {}: the audit record of {action} was not written: {e}", self.task.id);

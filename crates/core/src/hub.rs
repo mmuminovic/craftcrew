@@ -25,7 +25,8 @@
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
 //! | `image_info` | what image files are (pixel size, format, color mode, bits, ppi, ICC profile, alpha, bytes), read from their headers ([`crate::image_info`]); in every mode |
 //! | `media_tools` | the media tools (the tool pack's: probe, look, cut, captions, sound, exports…), or one tool's arguments and examples ([`crate::media`]) |
-//! | `media_run` | run one media tool on files, without an app: checked, decided by the policy, its outputs recorded |
+//! | `media_run` | run one media tool on files, without an app: checked, decided by the policy, its outputs recorded; `background: true` starts it as a job |
+//! | `media_job` | how far a media tool started in the background is, or its result; waits up to `wait_seconds` |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -165,6 +166,17 @@ pub trait HubBackend {
     /// One call of a media tool (already allowed by the policy, its paths checked).
     fn media_call(&mut self, server: &crate::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
         let _ = (server, tool, arguments);
+        Err("The media tools are not available here.".into())
+    }
+    /// Start a media tool that writes (already allowed, its paths checked) in the background:
+    /// the job's id. When it ends, the backend records what it wrote and its audit record.
+    fn media_start(&mut self, server: &crate::media::Server<'_>, job: &crate::media::Job) -> Result<String, String> {
+        let _ = (server, job);
+        Err("The media tools are not available here.".into())
+    }
+    /// Where the task's background job `id` is, after waiting up to `wait` for its end.
+    fn media_job(&mut self, id: &str, wait: Duration) -> Result<crate::media::JobReport, String> {
+        let _ = (id, wait);
         Err("The media tools are not available here.".into())
     }
     /// Write an audit record of the task.
@@ -465,7 +477,8 @@ To check an image file (exact pixel size, color mode, bits, ppi, ICC profile, al
 or their folder: it reads the headers itself, in every permission mode, so no shell tool is needed for that. \
 For work on media files themselves (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and \
 loudness, delivery exports), use the media tools, which need no app: media_tools lists them and gives one tool's arguments, \
-media_run runs one.";
+media_run runs one. A render or export that may take more than a few minutes: media_run with background: true, then media_job \
+with the id it gives until it has ended; a job is stopped when the task ends, so wait for it before you finish.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
 /// (a session's coordinator, which only plans) gets none that work in an app; the media tools
@@ -476,7 +489,12 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
         return all;
     }
     all.into_iter()
-        .filter(|t| matches!(t["name"].as_str(), Some("apps_list" | "workspace_info" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL)))
+        .filter(|t| {
+            matches!(
+                t["name"].as_str(),
+                Some("apps_list" | "workspace_info" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL | crate::media::JOB_TOOL)
+            )
+        })
         .collect()
 }
 
@@ -634,10 +652,16 @@ enum HubCall {
     MediaTools {
         tool: Option<String>,
     },
-    /// One media tool, on files (no app).
+    /// One media tool, on files (no app); `background`: started, and read later as a job.
     MediaRun {
         tool: String,
         arguments: Value,
+        background: bool,
+    },
+    /// How far a media tool started in the background is, or its result.
+    MediaJob {
+        id: String,
+        wait: Duration,
     },
 }
 
@@ -654,7 +678,7 @@ impl HubCall {
             | Self::CaptionsMerge(_)
             | Self::Fetch(_)
             | Self::ImageInfo { .. } => None,
-            Self::MediaTools { .. } | Self::MediaRun { .. } => None,
+            Self::MediaTools { .. } | Self::MediaRun { .. } | Self::MediaJob { .. } => None,
             Self::Commands { app, .. }
             | Self::Tools { app, .. }
             | Self::Channel { app, .. }
@@ -928,7 +952,8 @@ impl Hub {
                     }
                 }
             }
-            HubCall::MediaRun { tool, arguments } => {
+            HubCall::MediaJob { id, wait } => crate::media::job_answer(backend.media_job(&id, wait)?),
+            HubCall::MediaRun { tool, arguments, background } => {
                 let (mode, folders) = self.media_scope(backend);
                 let fenced = mode != PermissionMode::Dangerous;
                 let tools = backend.media_tools(&folders.server(fenced))?;
@@ -945,6 +970,19 @@ impl Hub {
                 let server = crate::media::Server { home: &folders.home, roots: fenced.then_some(roots.as_slice()) };
                 if role == crate::media::Role::Looks {
                     std::fs::create_dir_all(&folders.screenshots).map_err(|e| format!("{}: {e}", folders.screenshots.display()))?;
+                }
+                // Long work: started, and read later with `media_job`. What it wrote and its
+                // audit record are the backend's to note when it ends.
+                if background && role == crate::media::Role::Writes {
+                    let job = crate::media::Job {
+                        tool: tool.clone(),
+                        arguments: checked.arguments,
+                        outputs: checked.outputs,
+                        inputs: checked.inputs,
+                        audit: json!({"tool": tool, "mode": mode, "fenced": fenced, "role": role.label()}),
+                    };
+                    let id = backend.media_start(&server, &job)?;
+                    return Ok(crate::media::job_started(&id, &job));
                 }
                 // What runs, on the task's row, before the first word from the server: a media
                 // tool may work for minutes. The server's own progress follows through the
@@ -1204,7 +1242,17 @@ impl Hub {
             },
             "captions_merge" => HubCall::CaptionsMerge(crate::captions::merge_args(args)?),
             crate::media::TOOLS_TOOL => HubCall::MediaTools { tool: text("tool").map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) },
-            crate::media::RUN_TOOL => HubCall::MediaRun { tool: need("tool")?.trim().to_owned(), arguments: object("arguments")? },
+            crate::media::RUN_TOOL => {
+                let background = match args.get("background") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err("`background` must be true or false".into()),
+                };
+                HubCall::MediaRun { tool: need("tool")?.trim().to_owned(), arguments: object("arguments")?, background }
+            }
+            crate::media::JOB_TOOL => {
+                HubCall::MediaJob { id: need("id")?.trim().to_owned(), wait: crate::media::job_wait(args.get("wait_seconds"))? }
+            }
             "transfer" => {
                 let mine = |key: &str| -> Result<CraftApp, String> {
                     let given = need(key)?;
@@ -2152,7 +2200,8 @@ mod tests {
                 "image_info",
                 "transfer",
                 "media_tools",
-                "media_run"
+                "media_run",
+                "media_job"
             ]
         );
         let tool = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap();
@@ -2175,7 +2224,7 @@ mod tests {
     fn no_apps_no_app_tools() {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         // The media tools need no app.
-        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run", "media_job"]);
     }
 
     fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {
@@ -3572,6 +3621,10 @@ mod tests {
         asked: Vec<ApprovalAsk>,
         /// The folders the server of the last call could touch.
         roots: Option<Vec<PathBuf>>,
+        /// The jobs started in the background, and what `media_job` is told next.
+        jobs: Vec<crate::media::Job>,
+        report: Option<crate::media::JobState>,
+        waits: Vec<Duration>,
     }
 
     impl Media {
@@ -3586,6 +3639,9 @@ mod tests {
                 answers: Vec::new(),
                 asked: Vec::new(),
                 roots: None,
+                jobs: Vec::new(),
+                report: None,
+                waits: Vec::new(),
             }
         }
 
@@ -3663,6 +3719,24 @@ mod tests {
             std::fs::write(output, b"\x89PNG\r\n\x1a\n").map_err(|e| format!("{output}: {e}"))?;
             Ok(ToolResult::text(json!({"output": output}).to_string()))
         }
+        fn media_start(&mut self, server: &crate::media::Server<'_>, job: &crate::media::Job) -> Result<String, String> {
+            self.roots = server.roots.map(<[PathBuf]>::to_vec);
+            self.jobs.push(job.clone());
+            Ok(format!("m{}", self.jobs.len()))
+        }
+        fn media_job(&mut self, id: &str, wait: Duration) -> Result<crate::media::JobReport, String> {
+            self.waits.push(wait);
+            let Some(job) = id.strip_prefix('m').and_then(|n| n.parse::<usize>().ok()).and_then(|n| self.jobs.get(n.wrapping_sub(1))) else {
+                return Err(format!("no media job \"{id}\" in this task"));
+            };
+            Ok(crate::media::JobReport {
+                id: id.to_owned(),
+                tool: job.tool.clone(),
+                state: self.report.clone().unwrap_or(crate::media::JobState::Running),
+                elapsed: Duration::from_secs(95),
+                progress: Some("media export (job m1): 42% (encoding)".into()),
+            })
+        }
         fn audit(&mut self, action: &str, details: &Value) {
             self.audit.push(json!({"action": action, "details": details}));
         }
@@ -3698,7 +3772,7 @@ mod tests {
         let (_tmp, _, hub) = media_lab();
         let mut backend = Media::new(PermissionMode::Read);
         let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run", "media_job"]);
         let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({})))).unwrap();
         assert_eq!(list["tools"][0], json!({"tool": "probe", "does": "probe a media file.", "role": "reads", "reads_only": true}));
         assert_eq!(list["tools"].as_array().unwrap().len(), 3);
@@ -3855,6 +3929,82 @@ mod tests {
             &json!({"tool": "look", "arguments": {"input": root.join("material/clip.mp4"), "output": "sheet.png"}}),
         );
         assert!(r.is_error && text_of(&r).contains("Read only"), "{}", text_of(&r));
+    }
+
+    #[test]
+    fn long_work_is_started_in_the_background_and_read_as_a_job() {
+        use crate::media::JobState;
+        use PermissionMode::{Read, Standard};
+        let (_tmp, root, hub) = media_lab();
+        let home = root.join("w/tasks/t");
+        let clip = root.join("material/clip.mp4");
+        let mut backend = Media::new(Standard);
+        backend.material = vec![root.join("material")];
+        let export = |output: &str| json!({"tool": "cut", "background": true, "arguments": {"input": clip, "output": output}});
+
+        // Started: the id at once, nothing run in the call, and the backend has what it needs
+        // to note the files and the audit record when the job ends.
+        let r = hub.call(&mut backend, "media_run", &export("film.mp4"));
+        let said: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert!(!r.is_error, "{said}");
+        assert_eq!((&said["job"], &said["tool"], &said["state"]), (&json!("m1"), &json!("cut"), &json!("running")));
+        assert_eq!(said["outputs"], json!([home.join("film.mp4")]));
+        assert!(said["next"].as_str().unwrap().contains("media_job {\"id\": \"m1\""), "{said}");
+        assert!(backend.calls.is_empty() && backend.written().is_empty() && backend.audit.is_empty());
+        let job = backend.jobs[0].clone();
+        assert_eq!((job.tool.as_str(), &job.arguments["output"]), ("cut", &json!(home.join("film.mp4"))));
+        assert_eq!((job.outputs, job.inputs), (vec![home.join("film.mp4")], vec![clip.clone()]));
+        assert_eq!(job.audit, json!({"tool": "cut", "mode": "standard", "fenced": true, "role": "writes"}));
+        // A tool that only reads answers at once, whatever it is asked.
+        let r = hub.call(&mut backend, "media_run", &json!({"tool": "probe", "background": true, "arguments": {"input": clip}}));
+        assert!(!r.is_error && backend.calls.len() == 1 && backend.jobs.len() == 1, "{}", text_of(&r));
+        // The policy comes first: a risky one asks (and is refused here), a task that only reads starts nothing.
+        let r = hub.call(&mut backend, "media_run", &export("done.mp4"));
+        assert!(r.is_error && text_of(&r).contains("The user did not allow this") && backend.jobs.len() == 1, "{}", text_of(&r));
+        assert_eq!(backend.asked.len(), 1);
+        let mut reading = Media::new(Read);
+        let r = hub.call(&mut reading, "media_run", &export("film.mp4"));
+        assert!(r.is_error && reading.jobs.is_empty(), "{}", text_of(&r));
+        let r = hub.call(&mut backend, "media_run", &json!({"tool": "cut", "background": "yes", "arguments": {}}));
+        assert!(text_of(&r).contains("`background` must be true or false"), "{}", text_of(&r));
+
+        // Still running: how far, and what to do next.
+        let r = hub.call(&mut backend, "media_job", &json!({"id": "m1"}));
+        let said: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert!(!r.is_error);
+        assert_eq!(
+            (&said["state"], &said["elapsed_s"], &said["progress"]),
+            (&json!("running"), &json!(95), &json!("media export (job m1): 42% (encoding)"))
+        );
+        assert!(said["next"].as_str().unwrap().contains("call media_job again"), "{said}");
+        // Ended: a line about the job, then what the tool said.
+        backend.report = Some(JobState::Ended { result: ToolResult::text("{\"output\": \"film.mp4\"}"), files: vec![home.join("film.mp4")] });
+        let r = hub.call(&mut backend, "media_job", &json!({"id": "m1", "wait_seconds": 120}));
+        let about: Value = serde_json::from_str(r.content[0]["text"].as_str().unwrap()).unwrap();
+        assert!(!r.is_error);
+        assert_eq!((&about["state"], &about["files"]), (&json!("done"), &json!([home.join("film.mp4")])));
+        assert_eq!(r.content[1]["text"], "{\"output\": \"film.mp4\"}");
+        // The tool's own failure is the job's.
+        backend.report = Some(JobState::Ended { result: ToolResult::error("cut failed (exit 2)"), files: Vec::new() });
+        let r = hub.call(&mut backend, "media_job", &json!({"id": "m1", "wait_seconds": 0}));
+        assert!(r.is_error && r.content[0]["text"].as_str().unwrap().contains("\"state\":\"failed\""), "{}", text_of(&r));
+        // No answer at all (stopped, out of time).
+        backend.report = Some(JobState::Failed("it did not finish within 120 minutes and was stopped.".into()));
+        let r = hub.call(&mut backend, "media_job", &json!({"id": "m1", "wait_seconds": 5000}));
+        assert!(r.is_error && text_of(&r).contains("media job m1 (cut): it did not finish within 120 minutes"), "{}", text_of(&r));
+        // The wait: thirty seconds unless said, never over ten minutes.
+        assert_eq!(backend.waits, [30, 120, 0, 600].map(Duration::from_secs));
+        for (args, why) in [
+            (json!({}), "needs `id`"),
+            (json!({"id": "m1", "wait_seconds": -1}), "`wait_seconds` must be a number of seconds, 0 or more"),
+            (json!({"id": "m1", "wait_seconds": "long"}), "`wait_seconds` must be a number of seconds, 0 or more"),
+            (json!({"id": "m7"}), "no media job \"m7\" in this task"),
+        ] {
+            let r = hub.call(&mut backend, "media_job", &args);
+            assert!(r.is_error && text_of(&r).contains(why), "{args}: {}", text_of(&r));
+        }
+        // It only reads: a task that only reads may ask too.
+        assert!(text_of(&hub.call(&mut reading, "media_job", &json!({"id": "m1"}))).contains("no media job"));
     }
 
     #[test]

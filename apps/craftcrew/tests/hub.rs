@@ -101,7 +101,8 @@ fn every_tool_against_a_fake_app() {
             "image_info",
             "transfer",
             "media_tools",
-            "media_run"
+            "media_run",
+            "media_job"
         ]
     );
     // fetch_file checks the address before anything is downloaded: never this computer.

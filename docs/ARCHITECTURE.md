@@ -1341,10 +1341,11 @@ before it is still to move over: `media_info`'s own, § Media info and posters).
 No agent can run a media program itself (Claude has no Bash, `agy` refuses a shell, skills carry no
 scripts). The hub does it for them, for every agent, in every mode, with or without an app:
 
-- **Two hub tools** (`craftcrew_core::media`), also for a task without apps:
+- **Three hub tools** (`craftcrew_core::media`), also for a task without apps:
   `media_tools {tool?}` lists every tool of the tool pack in one line with its role (`reads`,
   `looks`, `writes`), or gives one tool's arguments (its input schema) and examples;
-  `media_run {tool, arguments}` runs one. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
+  `media_run {tool, arguments, background?}` runs one; `media_job {id, wait_seconds?}` reads one
+  that was started in the background. The pack is `ffmpeg-skill` (probe, check, look, cut, fit,
   caption, audio, loudness, graphics, export, render and about thirty more).
 - **The engine** (`craftcrew_daemon::media`) is the pack's own MCP server, one per task, started on
   first use as `<python> -B <tool pack>/mcp/server.py` in the task's folder (in a session: the
@@ -1388,9 +1389,30 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   agent (what is missing, that the user installs it in Settings › Media tools or with `craftcrew
   deps install --missing`, and not to try another way) and, once per task, an `Error` event of the
   task for the user.
+- **Background jobs.** One call ends after 10 minutes (the answer then says to use the
+  background). `media_run {…, background: true}` on a tool that writes is checked and decided as
+  any call (a risky one waits for the user first), then started on **a server of its own**
+  (`craftcrew_daemon::media::start`) and answered at once with `{job: "m1", state: "running",
+  outputs, next}`; a tool that only reads or looks answers at once either way. The job may take
+  `[media] job_minutes` (120; its server's `FFMPEG_SKILL_TIMEOUT` is a minute less), and a task
+  has at most two running at once. `media_job {id, wait_seconds?}` waits for its end (30 s
+  unless said, at most 600) and answers `running` with the last progress line, or a line about
+  the job (`state` `done` or `failed`, `elapsed_s`, `files`) followed by what the tool said; a
+  job that got to no answer (out of time, its server lost) is an error with the reason. It only
+  reads, so it works in every mode.
+  - What the server says about how far it is becomes the task's `AgentEvent::Progress`
+    ("media export (job m1): 42% (encoding)", at most one in two seconds), between "started in
+    the background" and "finished" / "failed: …". When the job ends, the daemon itself records
+    the `FileWritten` events and the audit record (`media_run {…, job}`), whether or not the
+    agent asks again.
+  - **Jobs end with their task.** When the task ends or is cancelled (`media::end`), and when
+    the daemon stops (`media::stop_all`), each running job's server is stopped at once with its
+    process group. A task that was cancelled says so itself; one that ended while its job still
+    ran gets an `Error` event saying the file was not made. The tool's description and the hub's
+    instructions tell the agent to wait for a job before it finishes.
 - **Known limits:** a side file a tool names after one of its inputs (not after its output) may
-  land next to that input, inside the folders the server may touch; a call longer than 10 minutes
-  needs the background jobs that come later.
+  land next to that input, inside the folders the server may touch. A background job does not
+  outlive its task, so in a session a render must be waited for in the message that started it.
 
 ## Folders
 

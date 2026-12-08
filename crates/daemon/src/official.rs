@@ -55,7 +55,7 @@ pub(crate) fn report_progress(d: &Daemon, task_id: &str, what: &str, progress: &
 
 /// A server's progress as the task's event: "media cut: 42% (encoding)" with `done` of `total`
 /// when the server says how much there is, "media cut: encoding" when it does not.
-fn progress_event(what: &str, progress: &Progress) -> AgentEvent {
+pub(crate) fn progress_event(what: &str, progress: &Progress) -> AgentEvent {
     // Whole steps only; a server may count in anything (frames, seconds, percent).
     let whole = |v: f64| (v.is_finite() && v >= 0.0).then(|| v.round() as u64);
     let message = progress.message.as_deref().map(str::trim).filter(|m| !m.is_empty());

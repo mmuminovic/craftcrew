@@ -30,8 +30,14 @@ use crate::policy::{ToolEffect, lexical, resolve};
 pub const TOOLS_TOOL: &str = "media_tools";
 /// The hub tool that runs one.
 pub const RUN_TOOL: &str = "media_run";
+/// The hub tool that reads a media tool running in the background.
+pub const JOB_TOOL: &str = "media_job";
 /// The tool that makes pictures of a video for the agent to see.
 pub const LOOK: &str = "look";
+/// How long `media_job` waits for a job when the call does not say.
+pub const JOB_WAIT: Duration = Duration::from_secs(30);
+/// The longest one `media_job` call waits: as long as one media call may take.
+pub const JOB_WAIT_MAX: Duration = Duration::from_secs(600);
 
 /// Arguments that name a file or folder the tool writes.
 pub const OUTPUT_KEYS: &[&str] =
@@ -98,12 +104,98 @@ pub fn definitions() -> Vec<Value> {
         json!({"name": TOOLS_TOOL, "description": "The media tools: work on media files themselves, without an app (inspect a file, look at its frames, cut, join, fit to a length or aspect, captions, sound and loudness, graphics, delivery exports, a whole edit from one project file). Without `tool`: every tool in one line, with whether it only reads. With `tool`: its arguments and examples. Call it before media_run.",
                "inputSchema": object(json!({"tool": {"type": "string", "description": "One tool's name, for its arguments and examples."}}), &[]),
                "annotations": {"readOnlyHint": true}}),
-        json!({"name": RUN_TOOL, "description": "Run one media tool: {tool, arguments}, with the arguments media_tools {tool} lists. Give absolute paths (a relative one is taken from the task folder). A tool that only reads (probe, check) works in every mode. look saves PNGs of frames in the screenshots folder and returns them as images: use it to see a video. A tool that writes makes a new file: pass `output` in the task's folders (see workspace_info: results, assets); it never writes over a file, and never changes its input. Run probe on a file before planning work on it.",
+        json!({"name": RUN_TOOL, "description": "Run one media tool: {tool, arguments}, with the arguments media_tools {tool} lists. Give absolute paths (a relative one is taken from the task folder). A tool that only reads (probe, check) works in every mode. look saves PNGs of frames in the screenshots folder and returns them as images: use it to see a video. A tool that writes makes a new file: pass `output` in the task's folders (see workspace_info: results, assets); it never writes over a file, and never changes its input. Run probe on a file before planning work on it. A call ends after ten minutes: for longer work (a long render or export) pass `background: true`, which starts it and answers at once with a job id for media_job.",
                "inputSchema": object(json!({
                    "tool": {"type": "string", "description": "The tool's name, from media_tools."},
-                   "arguments": {"type": "object", "description": "The tool's arguments by name, as media_tools {tool} lists them."}}), &["tool"]),
+                   "arguments": {"type": "object", "description": "The tool's arguments by name, as media_tools {tool} lists them."},
+                   "background": {"type": "boolean", "description": "Start a tool that writes a file and answer at once with a job id; media_job {id} then waits for it and gives its result. The job is stopped when this task ends, so read its result before you finish. A tool that only reads or looks answers at once either way."}}), &["tool"]),
                "annotations": {"readOnlyHint": false}}),
+        json!({"name": JOB_TOOL, "description": "A media tool started with media_run {background: true}: how far it is, or its result once it ended. Waits up to `wait_seconds` for the end (default 30, at most 600); while the answer says `running`, call it again. Do not start the same work a second time, and do not finish the task while a job you need still runs: it is stopped with the task.",
+               "inputSchema": object(json!({
+                   "id": {"type": "string", "description": "The job's id, as media_run gave it."},
+                   "wait_seconds": {"type": "number", "minimum": 0, "description": "Wait at most this many seconds for the job to end (default 30, at most 600); 0 answers at once."}}), &["id"]),
+               "annotations": {"readOnlyHint": true}}),
     ]
+}
+
+/// One media tool to run in the background, as the hub hands it over once the call is checked
+/// and allowed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Job {
+    pub tool: String,
+    /// The arguments as they are sent ([`Checked::arguments`]).
+    pub arguments: Value,
+    /// What the arguments name as outputs and as inputs, for [`written`] when it ends.
+    pub outputs: Vec<PathBuf>,
+    pub inputs: Vec<PathBuf>,
+    /// What the run's audit record says besides its outcome (the mode, the fence, the role).
+    pub audit: Value,
+}
+
+/// Where a background job is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobState {
+    Running,
+    /// The tool answered (its answer may be that it failed), and these files were written.
+    Ended {
+        result: ToolResult,
+        files: Vec<PathBuf>,
+    },
+    /// It got to no answer: stopped with its task, out of time, the server was lost.
+    Failed(String),
+}
+
+/// What `media_job` is told about a job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobReport {
+    pub id: String,
+    pub tool: String,
+    pub state: JobState,
+    /// How long it has run, or ran.
+    pub elapsed: Duration,
+    /// The last the server said about how far it is, as a line.
+    pub progress: Option<String>,
+}
+
+/// The answer to `media_run {background: true}`.
+pub fn job_started(id: &str, job: &Job) -> ToolResult {
+    let next = format!(
+        "It runs in the background. Read it with media_job {{\"id\": \"{id}\", \"wait_seconds\": 60}}, again while it says running. It is stopped when this task ends: wait for its result before you finish, and do not start the same work again."
+    );
+    ToolResult::text(json!({"job": id, "tool": job.tool, "state": "running", "outputs": job.outputs, "next": next}).to_string())
+}
+
+/// The answer to `media_job`: a line about the job, then (once it ended) what the tool said.
+pub fn job_answer(report: JobReport) -> Result<ToolResult, String> {
+    let JobReport { id, tool, state, elapsed, progress } = report;
+    let mut about = json!({"job": id, "tool": tool, "elapsed_s": elapsed.as_secs()});
+    match state {
+        JobState::Running => {
+            about["state"] = json!("running");
+            if let Some(progress) = progress {
+                about["progress"] = json!(progress);
+            }
+            about["next"] = json!("Still running: call media_job again to wait for it. Do not start the same work again.");
+            Ok(ToolResult::text(about.to_string()))
+        }
+        JobState::Ended { result, files } => {
+            about["state"] = json!(if result.is_error { "failed" } else { "done" });
+            about["files"] = json!(files);
+            let mut content = vec![json!({"type": "text", "text": about.to_string()})];
+            content.extend(result.content);
+            Ok(ToolResult { content, is_error: result.is_error })
+        }
+        JobState::Failed(why) => Err(format!("media job {id} ({tool}): {why}")),
+    }
+}
+
+/// `wait_seconds` of `media_job`: [`JOB_WAIT`] when not given, never above [`JOB_WAIT_MAX`].
+pub fn job_wait(given: Option<&Value>) -> Result<Duration, String> {
+    let Some(given) = given.filter(|v| !v.is_null()) else { return Ok(JOB_WAIT) };
+    match given.as_f64().filter(|s| s.is_finite() && *s >= 0.0) {
+        Some(seconds) => Ok(Duration::from_secs_f64(seconds.min(JOB_WAIT_MAX.as_secs_f64()))),
+        None => Err("`wait_seconds` must be a number of seconds, 0 or more".into()),
+    }
 }
 
 /// What a media tool does to files.

@@ -355,12 +355,28 @@ impl HubSettings {
 }
 
 /// `[media]`: the media tools (`craftcrew_core::deps`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Media {
     /// A folder with the user's own copy of ffmpeg-skill, used instead of the pinned one under
     /// `~/.craftcrew/tools` (`~` is the user's home); empty: the pinned one.
     pub skill_dir: String,
+    /// How many minutes a media tool started in the background (`media_run {background: true}`)
+    /// may work before it is stopped.
+    pub job_minutes: u32,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self { skill_dir: String::new(), job_minutes: 120 }
+    }
+}
+
+impl Media {
+    /// How long a background media job may run.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
+    }
 }
 
 /// `[narration]`: the narrator, which speaks a text an agent wrote (`craftcrew-tts`).
@@ -674,6 +690,9 @@ job_minutes = 60
 # A folder with your own copy of ffmpeg-skill (e.g. "~/.claude/skills/ffmpeg-skill"), used instead
 # of the pinned one CraftCrew downloads into ~/.craftcrew/tools; empty: the pinned one.
 skill_dir = ""
+# How many minutes a media tool started in the background (a long render or export) may work
+# before it is stopped. A call that is not in the background ends after ten minutes.
+job_minutes = 120
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -790,6 +809,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("hub.screenshot_kb", Kind::Int { min: 50, max: 20_000 }),
     ("hub.job_minutes", Kind::Int { min: 1, max: 1440 }),
     ("media.skill_dir", Kind::Text),
+    ("media.job_minutes", Kind::Int { min: 1, max: 1440 }),
 ];
 
 fn known_keys() -> String {
@@ -1680,9 +1700,15 @@ mod tests {
             let e = set(&paths, key, value).unwrap_err().to_string();
             assert!(e.contains(why), "{key}: {e}");
         }
+        // A background media job: two hours unless the settings say otherwise.
+        assert_eq!(config.media.job_limit(), std::time::Duration::from_secs(7200));
+        set(&paths, "media.job_minutes", "30").unwrap();
+        assert_eq!(load_config(&paths).unwrap().media.job_limit(), std::time::Duration::from_secs(1800));
+        assert!(set(&paths, "media.job_minutes", "0").unwrap_err().to_string().contains("a whole number from 1 to 1440 expected"));
         // A file from before the section: the defaults.
         fs::write(paths.config_file(), "max_turns = 10\n").unwrap();
         assert_eq!(load_config(&paths).unwrap().hub, HubSettings::default());
+        assert_eq!(load_config(&paths).unwrap().media, Media::default());
     }
 
     /// `KEYS` lists exactly the settings of `Config`.

@@ -37,7 +37,8 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and loudness,
   delivery exports) is done with `media_tools` (the list, and one tool's arguments and examples)
   and `media_run {tool, arguments}`: FFmpeg behind checked tools, with the task's permission mode
-  and folders. A skill names these tools and their arguments, never an `ffmpeg` command line.
+  and folders. Work that may take more than a few minutes (a long render or export) is started
+  with `background: true` and waited for with `media_job {id}`; it is stopped when the task ends. A skill names these tools and their arguments, never an `ffmpeg` command line.
 - Material and questions: a skill names what user material would make its result much better and
   what to do without it; the shared rules (the quick quiz, free references from the web, licenses)
   are in `craftcrew-basics` › Material, references and quick questions, and the agent's
