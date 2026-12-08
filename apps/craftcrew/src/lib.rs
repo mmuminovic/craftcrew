@@ -1771,7 +1771,7 @@ where
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
         Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
-        Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
+        Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),

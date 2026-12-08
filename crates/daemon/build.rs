@@ -16,17 +16,19 @@ fn main() -> Result<(), String> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?);
     let root = manifest.join("../..");
     let mut files = Vec::new();
+    // Only what exists is watched: cargo takes a missing path for one that changed, and would run
+    // this script (and build the daemon) again on every build.
     let watch = |path: PathBuf, files: &mut Vec<PathBuf>| -> Result<(), String> {
-        println!("cargo:rerun-if-changed={}", path.display());
         if path.is_dir() {
-            collect(&path, files)
-        } else {
-            if path.is_file() {
-                files.push(path)
-            };
-            Ok(())
+            println!("cargo:rerun-if-changed={}", path.display());
+            collect(&path, files)?;
+        } else if path.is_file() {
+            println!("cargo:rerun-if-changed={}", path.display());
+            files.push(path);
         }
+        Ok(())
     };
+    // A crate added or removed changes `Cargo.lock`, which is watched: the list is then made anew.
     let crates = root.join("crates");
     let mut names: Vec<PathBuf> = std::fs::read_dir(&crates)
         .map_err(|e| format!("{}: {e}", crates.display()))?

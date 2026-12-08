@@ -430,7 +430,13 @@ fn a_client_of_another_protocol_version_can_see_and_stop_the_daemon() {
     assert_eq!((status["pid"].as_u64(), status["protocol"].as_u64()), (Some(u64::from(std::process::id())), Some(u64::from(PROTOCOL_VERSION))));
     assert_eq!(c.request("shutdown", Value::Null).unwrap(), json!({"stopping": true}));
     d.thread.take().unwrap().join().unwrap().unwrap();
-    assert_eq!(lock_state(&d.paths), LockState::Free);
+    assert!(!d.paths.socket().exists(), "the daemon stopped");
+    // As above: a child another test thread starts at this moment can hold the lock for an instant.
+    let start = Instant::now();
+    while lock_state(&d.paths) != LockState::Free {
+        assert!(start.elapsed() < Duration::from_secs(2), "lock still held");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// A request longer than a line may be is answered with an error that names the limit; the

@@ -234,3 +234,25 @@ fn an_unknown_task_is_an_error() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("error: no task \"none00\""), "{out:?}");
     assert!(out.stdout.is_empty(), "stdout is only for the protocol");
 }
+
+/// The task's bridge does not connect again when the daemon is gone (its task ended with it):
+/// the agent is told so, also after another daemon has started, and nothing reaches the apps.
+#[test]
+fn the_bridge_says_when_the_daemon_stopped() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Standard);
+    let mut c = mcp(&s, &task);
+    assert_eq!(json_of(&c.call_tool("workspace_info", json!({})).unwrap())["task_id"], task.as_str());
+
+    s.ok(&["daemon", "--stop"]);
+    for _ in 0..2 {
+        let r = c.call_tool("workspace_info", json!({})).unwrap();
+        assert!(r.is_error, "{r:?}");
+        let said = text(&r);
+        assert!(said.contains(&format!("the CraftCrew daemon stopped, and task {task} ended with it")), "{said}");
+        assert!(said.contains(&format!("craftcrew resume {task}")), "{said}");
+        // A daemon that runs again does not bring the old task's bridge back.
+        s.ok(&["daemon"]);
+    }
+}

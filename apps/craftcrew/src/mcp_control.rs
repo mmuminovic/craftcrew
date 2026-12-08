@@ -6,13 +6,16 @@
 //!
 //! Everything goes to the daemon over its socket (`tasks.*`, `recipes.*`, `transfer`,
 //! `approvals.*`, `apps.list`); stdout is the protocol stream, nothing else is written there.
+//! The server outlives daemons: after a restart of the daemon the next tool call connects again
+//! (`daemon_client::Link`), starting the daemon when none runs.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use craftcrew_ipc::Client;
 use craftcrew_mcp::{Server, ToolResult, Tools};
 use serde_json::{Map, Value, json};
+
+use crate::daemon_client::Link;
 
 /// The longest a tool waits for work to end (`wait_seconds`).
 pub const MAX_WAIT: Duration = Duration::from_secs(600);
@@ -33,12 +36,14 @@ session_send with plan_first (the agent writes a plan, then each phase stops wit
 and decide_phase for the plan and each phase — ask the user before deciding, unless they told you to decide.";
 
 pub struct Control {
-    client: Client,
+    /// Connects again by itself when the daemon restarts: this server lives as long as its MCP
+    /// client, usually longer than one daemon.
+    link: Link,
 }
 
 /// Serve until stdin closes.
-pub fn serve(client: Client) -> Result<(), String> {
-    let mut server = Server::new(Control { client });
+pub fn serve(link: Link) -> Result<(), String> {
+    let mut server = Server::new(Control { link });
     server.serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| format!("mcp: {e}"))
 }
 
@@ -183,7 +188,7 @@ fn files_of(workdir: &Path) -> (Vec<String>, Vec<PathBuf>) {
 
 impl Control {
     fn ask(&self, method: &str, params: Value) -> Result<Value, String> {
-        self.client.request(method, params).map_err(|e| e.to_string())
+        self.link.request(method, params)
     }
 
     /// A task as the client needs it: state, outcome, files, screenshots, approvals.

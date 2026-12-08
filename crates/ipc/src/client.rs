@@ -108,6 +108,12 @@ impl Client {
         Ok(reply)
     }
 
+    /// Whether the connection has ended (the daemon closed it or went away). A request on it
+    /// fails with [`IpcError::Closed`] without being sent.
+    pub fn is_closed(&self) -> bool {
+        self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).is_none()
+    }
+
     /// Receive the daemon's pushes from now on.
     pub fn subscribe(&self) -> Result<Receiver<Push>, IpcError> {
         let (tx, rx) = mpsc::channel();
