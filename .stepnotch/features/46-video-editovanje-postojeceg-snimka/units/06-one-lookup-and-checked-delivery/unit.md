@@ -4,7 +4,7 @@ id: 50d43f96-68e9-4ecf-b88f-4f0136deb9af
 slug: one-lookup-and-checked-delivery
 title: Jedno traženje programa i provjera gotovog videa kroz medijske alate
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 git_base: b806d5e904cc7411844a7d4bef78aca3e2025678

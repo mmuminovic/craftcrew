@@ -4,7 +4,7 @@ id: fb17dbeb-a01c-4bfb-a09c-210bc10391eb
 slug: transfer-from-file-and-photocraft-placing
 title: '`transfer` iz fajla i postavljanje u PhotoCraft'
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
