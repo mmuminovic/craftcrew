@@ -4,7 +4,7 @@ id: d134c345-8f54-4e64-8546-b286669d326b
 slug: who-is-on-the-socket
 title: Ko je na socketu i ko je odlučio; audit koji pokazuje diranje
 order: 10
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: decccd962105769c705c9f1799824e6df4bb867a
 git_base: decccd962105769c705c9f1799824e6df4bb867a

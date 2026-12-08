@@ -2,16 +2,20 @@
 schema_version: 1
 id: 5344b510-b394-4502-84a6-c5dc751b83b9
 slug: cli-matched-to-the-app
-title: "`<app>-cli` usklađen s verzijom aplikacije"
+title: '`<app>-cli` usklađen s verzijom aplikacije'
 order: 8
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 227b23b7cbe421f2450e03f67552a6294b661d6c
+git_base: 227b23b7cbe421f2450e03f67552a6294b661d6c
 acceptance:
-  - "S aplikacijom 0.22.0 i CLI-jem 0.20.1 kartica Apps to kaže i nudi instalaciju (kittest)"
-  - "Poslije instalacije `apps_list` pokazuje alate (test s lažnim CLI-jem)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    S aplikacijom 0.22.0 i CLI-jem 0.20.1 kartica Apps to kaže i nudi
+    instalaciju (kittest)
+  - Poslije instalacije `apps_list` pokazuje alate (test s lažnim CLI-jem)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -20,6 +24,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-05: aplikacija i njen CLI se razilaze (DesignCraft 0.22.0 naspram CLI 0.20.1, FigCraft 0.19.0 naspram 0.18.1), pa bogatiji
 alati tiho nestanu poslije vanjskog ažuriranja.

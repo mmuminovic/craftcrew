@@ -13,7 +13,7 @@ follow_ups:
 ---
 ## What was done
 
-### The unit (commit `78ce5b5`… see Files for the hash)
+### The unit (commit `9ada530`)
 
 1. **`from_file` in the hub tool `transfer`** (APP-13). Schema: `from_app` or `from_file` (one of them), `format` only with `from_app`; required are `to_app` and `as`. A relative path is taken from the task folder. Before anything is copied the hub checks that the file exists, is a file, and lies inside the workspace or one of the task's material folders, with links resolved (`transfer_source`); a read-only task is refused there too. The file is copied into `exchange/` as `<name>-<time>.<ext>` and placed or opened (the daemon's `transfer {file}` already did the rest).
 2. **Placing into PhotoCraft without AI** (IMG-01). `craftcrew_craft::adapters`: `Call` got three kinds of step: `Documents {keep, file}` (a `ui.inspect` read for the open documents; the active one's index is kept), `Own {id, params}` (a command on the document the plan itself opened: decided as a change, not by the risky table) and `Optional {id, params}` (sent only when the version has the command). `Doc::{Target, Opened}` stand for indexes in params (`Doc::param()`), `Docs` keeps and fills them (`Call::request_with`). `PhotoCraft::import_or_place` is now: look (target = the active document), `app.open {path}`, look again (the active one must be that file, the count one more; a tab that landed before the target moves the target up), `layer.copyToDocument {document, source, center: true}`, `document.activate {document: target}` where the version has it, `file.close {document: source, save: "discard"}`. When the file did not open as a document of its own, or another document is active than the one just opened, nothing is copied and nothing closed (so a document the user switched to is never closed with `discard`). `check` makes the plan unsupported without `layer.copyToDocument` or `file.close` (an agent then does it, as before). `core::transfer::run_plan` and `adapters::run` carry the indexes.
@@ -38,7 +38,7 @@ follow_ups:
 
 ## Files
 
-`crates/craft/src/{adapters,capabilities}.rs`, `crates/craft/tests/adapters.rs`, `crates/core/src/{hub,transfer,runner}.rs`, `crates/core/src/prompts/agent.md`, `crates/core/tests/policy.rs`, `crates/daemon/src/official.rs`, `crates/testkit/src/fake_craft/{server,mcp}.rs`, `crates/testkit/fixtures/craft/photocraft/commands.json`, `apps/craftcrew/src/lib.rs` (help text), `apps/craftcrew/tests/{transfer,official_mcp,commands,long_jobs}.rs`, `skills/craftcrew-basics/SKILL.md`, `docs/{APPS,ARCHITECTURE,GUIDE}.md`. Commits on `crew/apps-core`: `6eea957` (the manager's decisions), then the unit's.
+`crates/craft/src/{adapters,capabilities}.rs`, `crates/craft/tests/adapters.rs`, `crates/core/src/{hub,transfer,runner}.rs`, `crates/core/src/prompts/agent.md`, `crates/core/tests/policy.rs`, `crates/daemon/src/official.rs`, `crates/testkit/src/fake_craft/{server,mcp}.rs`, `crates/testkit/fixtures/craft/photocraft/commands.json`, `apps/craftcrew/src/lib.rs` (help text), `apps/craftcrew/tests/{transfer,official_mcp,commands,long_jobs}.rs`, `skills/craftcrew-basics/SKILL.md`, `docs/{APPS,ARCHITECTURE,GUIDE}.md`. Commits on `crew/apps-core`: `6eea957` (the manager's decisions), `9ada530` (the unit).
 
 ## How it was verified
 
