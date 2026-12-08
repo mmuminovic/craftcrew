@@ -275,6 +275,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
     fn a_fake_release_to_install() {
         let tmp = tempfile::tempdir().unwrap();
         let release = make_fake_release(tmp.path(), CraftApp::LightCraft, "0.6.1").unwrap();

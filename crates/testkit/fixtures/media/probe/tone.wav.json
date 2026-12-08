@@ -1,0 +1,31 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "pcm_s16le",
+      "codec_long_name": "PCM signed 16-bit little-endian",
+      "codec_type": "audio",
+      "sample_fmt": "s16",
+      "sample_rate": "16000",
+      "channels": 1,
+      "bits_per_sample": 16,
+      "seek_preroll": 0,
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "duration_ts": 8000,
+      "duration": "0.500000",
+      "bit_rate": "256000"
+    }
+  ],
+  "format": {
+    "filename": "@FILE@",
+    "nb_streams": 1,
+    "nb_programs": 0,
+    "nb_stream_groups": 0,
+    "format_name": "wav",
+    "format_long_name": "WAV / WAVE (Waveform Audio)",
+    "duration": "0.500000",
+    "size": "16078",
+    "bit_rate": "257248"
+  }
+}

@@ -2,9 +2,9 @@
 schema_version: 1
 id: cd94ef84-8f54-4484-84c2-6897c1dd7d41
 slug: medijski-skillovi-iz-korisnikove-biblioteke
-title: "Medijski skillovi iz korisnikove biblioteke"
+title: Medijski skillovi iz korisnikove biblioteke
 order: 49
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

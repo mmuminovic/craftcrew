@@ -1,5 +1,6 @@
 //! The narrator (`tts.*`): CraftCrew speaks a text through Edge TTS or ElevenLabs
-//! (`craftcrew_tts`) and writes a WAV, with SRT subtitles, into a folder.
+//! (`craftcrew_tts`) and writes a WAV, with SRT subtitles and the words' timings
+//! (`<name>.words.json`), into a folder.
 //!
 //! Clients are made from `[narration]` at every call, so a changed setting counts at once. The
 //! ElevenLabs key is read from `~/.craftcrew/tokens/elevenlabs` here and never leaves the daemon:
@@ -8,13 +9,15 @@
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::{Mutex, PoisonError};
+use std::process::{Child, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use craftcrew_core::config::{self, Narration};
 use craftcrew_core::db::now_ms;
 use craftcrew_core::hub::NarrateArgs;
 use craftcrew_core::paths::Dir;
+use craftcrew_proto::captions::Words;
 use craftcrew_proto::ipc::{EdgeStatus, ElevenLabsStatus, NarrationHealth, Said, SayRequest, TtsPreview, TtsStatus};
 use craftcrew_proto::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice};
 use craftcrew_tts::audio::{self, AudioTools};
@@ -33,8 +36,8 @@ const VOICES_TTL_MS: i64 = 24 * 3600 * 1000;
 const CREDITS_TTL_MS: i64 = 10 * 60 * 1000;
 /// Most characters of a preview.
 const PREVIEW_MAX_CHARS: usize = 300;
-/// Edge's MP3 is 48 kbit/s: 6 bytes a millisecond.
-const MP3_BYTES_PER_MS: u64 = 6;
+/// How often the player of a preview is looked at, to notice that it ended.
+const PREVIEW_WATCH: Duration = Duration::from_millis(200);
 
 /// What the narrator remembers while the daemon runs.
 #[derive(Default)]
@@ -43,9 +46,14 @@ pub(crate) struct State {
     credits: Mutex<Option<(i64, Result<TtsCredits, String>)>>,
     /// How the last Edge TTS call went; `None` before the first.
     edge_last: Mutex<Option<Result<(), String>>>,
-    /// The process group of the preview playing now.
-    preview: Mutex<Option<u32>>,
+    /// The player of the preview heard now ([`PreviewSlot`]); empty once it ended.
+    preview: PreviewSlot,
 }
+
+/// The player (`afplay`) of the preview heard now. Its process is kept, not its id, and it is
+/// reaped only by whoever holds it: while it is here its process id still names it, so a signal
+/// to its group can never reach a process the system gave the same id later.
+type PreviewSlot = Arc<Mutex<Option<Child>>>;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -456,13 +464,13 @@ pub(crate) fn synthesize_to(d: &Daemon, req: &SayRequest, out_dir: &Path, name: 
             (synthesis, voice, language)
         }
     };
-    let (audio, srt, duration_ms, file_note) = write_files(&synthesis, out_dir, name)?;
+    let Files { audio, srt, words, duration_ms, note: file_note } = write_files(&synthesis, out_dir, name, language.as_deref())?;
     let note = match (note, file_note) {
         (Some(a), Some(b)) => Some(format!("{a}; {b}")),
         (a, b) => a.or(b),
     };
     log::info!("narrator: {provider} spoke {chars} characters into {}", audio.display());
-    Ok(Said { audio, srt, duration_ms, provider, voice, language, chars, note })
+    Ok(Said { audio, srt, words, duration_ms, provider, voice, language, chars, note })
 }
 
 /// Edge's voice for `language`: the configured one when it speaks it (or no language is asked),
@@ -587,8 +595,23 @@ fn voice_locale(voice: &str) -> Option<String> {
     Some(format!("{lang}-{region}"))
 }
 
-/// The audio file, the subtitles, the length and a note when the WAV could not be made.
-fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str) -> Result<(PathBuf, Option<PathBuf>, u64, Option<String>), String> {
+/// What one narration wrote.
+#[derive(Debug)]
+struct Files {
+    /// `<name>.wav`, or `<name>.mp3` when no WAV could be made.
+    audio: PathBuf,
+    /// `<name>.srt`; with `words`, only when the provider told when the words are heard.
+    srt: Option<PathBuf>,
+    /// `<name>.words.json` ([`Words`]).
+    words: Option<PathBuf>,
+    duration_ms: u64,
+    /// Why there is no WAV.
+    note: Option<String>,
+}
+
+/// The audio file, the subtitles and the words' timings, the length and a note when the WAV
+/// could not be made.
+fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str, language: Option<&str>) -> Result<Files, String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
     let stem = free_stem(out_dir, &clean_name(name))?;
     let path = |ext: &str| out_dir.join(format!("{stem}.{ext}"));
@@ -603,7 +626,7 @@ fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str) -> Result<(Pat
             let mp3 = path("mp3");
             let wav = path("wav");
             write_new(&mp3, &synthesis.audio)?;
-            let estimate = u64::try_from(synthesis.audio.len()).unwrap_or(u64::MAX) / MP3_BYTES_PER_MS;
+            let estimate = audio::mp3_duration_ms(synthesis.audio.len());
             match audio::to_wav(&audio_tools(), &mp3, &wav) {
                 Ok(()) => {
                     let _ = fs::remove_file(&mp3);
@@ -618,30 +641,40 @@ fn write_files(synthesis: &Synthesis, out_dir: &Path, name: &str) -> Result<(Pat
             }
         }
     };
-    let srt = if synthesis.words.is_empty() {
-        None
+    let (srt, words) = if synthesis.words.is_empty() {
+        (None, None)
     } else {
-        let file = path("srt");
-        write_new(&file, srt::srt_from_words(&synthesis.words, srt::MAX_CHARS, srt::MAX_MS).as_bytes())?;
-        Some(file)
+        let srt = path("srt");
+        write_new(&srt, srt::srt_from_words(&synthesis.words, srt::MAX_CHARS, srt::MAX_MS).as_bytes())?;
+        // The words as the provider timed them, for word-by-word captions and cuts on words.
+        let words = path(WORDS_EXT);
+        let content = Words { language: language.map(str::to_owned), duration_ms: Some(duration_ms), words: synthesis.words.clone() };
+        let json = serde_json::to_vec_pretty(&content).map_err(|e| format!("cannot write {}: {e}", words.display()))?;
+        write_new(&words, &json)?;
+        (Some(srt), Some(words))
     };
-    Ok((audio, srt, duration_ms, note))
+    Ok(Files { audio, srt, words, duration_ms, note })
 }
 
-/// A file name of letters, digits, `-`, `_` and `.`, without a `.wav`/`.mp3`/`.srt` ending.
+/// The ending of the file of the words' timings.
+const WORDS_EXT: &str = "words.json";
+
+/// A file name of letters, digits, `-`, `_` and `.`, without a `.wav`/`.mp3`/`.srt`/`.words.json`
+/// ending.
 fn clean_name(name: &str) -> String {
     let name = name.trim();
-    let name = [".wav", ".mp3", ".srt"].iter().find_map(|ext| name.strip_suffix(ext)).unwrap_or(name);
+    let name = [".wav", ".mp3", ".srt", ".words.json"].iter().find_map(|ext| name.strip_suffix(ext)).unwrap_or(name);
     let clean: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' }).collect();
     let clean = clean.trim_matches(['.', '-']);
     if clean.is_empty() { "narration".to_owned() } else { clean.to_owned() }
 }
 
-/// `name`, or `name-2`, `name-3`, … : the first for which no `.wav`, `.mp3` or `.srt` exists.
+/// `name`, or `name-2`, `name-3`, … : the first for which no `.wav`, `.mp3`, `.srt` or
+/// `.words.json` exists.
 fn free_stem(dir: &Path, name: &str) -> Result<String, String> {
     for n in 1..1000 {
         let stem = if n == 1 { name.to_owned() } else { format!("{name}-{n}") };
-        if ["wav", "mp3", "srt"].iter().all(|ext| !dir.join(format!("{stem}.{ext}")).exists()) {
+        if ["wav", "mp3", "srt", WORDS_EXT].iter().all(|ext| !dir.join(format!("{stem}.{ext}")).exists()) {
             return Ok(stem);
         }
     }
@@ -745,30 +778,70 @@ fn download_sample(url: &str, dir: &Path) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-/// `afplay <file>` in its own process group, waited for on a thread.
+/// `afplay <file>` in its own process group, kept in the daemon's [`PreviewSlot`] until it ends.
 fn play(d: &Daemon, file: &Path) -> Result<(), String> {
     if cfg!(not(target_os = "macos")) && std::env::var_os("CRAFTCREW_AFPLAY").is_none() {
         return Err("voice previews play with macOS's afplay: not supported on this platform yet".into());
     }
     let tools = audio_tools();
-    let mut child = craftcrew_craft::process::own_process_group(craftcrew_proto::process::command(&tools.afplay).arg(file))
+    let child = craftcrew_craft::process::own_process_group(craftcrew_proto::process::command(&tools.afplay).arg(file))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("cannot run {}: {e}", tools.afplay.display()))?;
-    let pid = child.id();
-    *lock(&d.narration.preview) = Some(pid);
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    // Whatever played before is stopped, not forgotten.
+    stop_preview(d);
+    keep_player(&d.narration.preview, child, PREVIEW_WATCH);
     Ok(())
 }
 
-/// `tts.preview_stop` (and before a new preview): stop the preview playing now.
+/// Put `player` into `slot` and watch it on a thread: once it has ended it is reaped and the
+/// slot emptied, both under the slot's lock, so nothing can signal its process id afterwards.
+/// The watch ends when the slot holds another player or none ([`stop_player`] took it).
+fn keep_player(slot: &PreviewSlot, player: Child, every: Duration) {
+    let pid = player.id();
+    *lock(slot) = Some(player);
+    let slot = Arc::clone(slot);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(every);
+            let mut held = lock(&slot);
+            let Some(child) = held.as_mut().filter(|child| child.id() == pid) else {
+                // Stopped, or another preview plays: no longer this watch's.
+                return;
+            };
+            // Ended (or it cannot be asked): `try_wait` reaped it; forget it.
+            if !matches!(child.try_wait(), Ok(None)) {
+                *held = None;
+                return;
+            }
+        }
+    });
+}
+
+/// Take the player out of `slot` and, only when it still runs, `signal` its process group
+/// (`true`: the signal was sent). A player that has ended is reaped and nothing is signalled:
+/// its id may belong to another process by now. The stopped player is waited for on a thread.
+fn stop_player(slot: &PreviewSlot, signal: impl FnOnce(u32) -> bool) -> bool {
+    let Some(mut child) = lock(slot).take() else { return false };
+    // Not reaped until here, so the id is still this player's.
+    if !matches!(child.try_wait(), Ok(None)) {
+        return false;
+    }
+    let sent = signal(child.id());
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    sent
+}
+
+/// `tts.preview_stop` (and before a new preview, and when the daemon stops): stop the preview
+/// playing now. `false` when none is: nothing is signalled after a preview has ended.
 pub(crate) fn stop_preview(d: &Daemon) -> bool {
-    let Some(pid) = lock(&d.narration.preview).take() else { return false };
-    craftcrew_agents::spawn::signal_process_group(pid, craftcrew_agents::spawn::GroupSignal::Terminate).is_ok()
+    stop_player(&d.narration.preview, |pid| {
+        craftcrew_agents::spawn::signal_process_group(pid, craftcrew_agents::spawn::GroupSignal::Terminate).is_ok()
+    })
 }
 
 #[cfg(test)]
@@ -789,7 +862,136 @@ mod tests {
         assert_eq!(free_stem(tmp.path(), "intro").unwrap(), "intro-2");
         fs::write(tmp.path().join("intro-2.mp3"), "").unwrap();
         assert_eq!(free_stem(tmp.path(), "intro").unwrap(), "intro-3");
+        fs::write(tmp.path().join("intro-3.words.json"), "").unwrap();
+        assert_eq!(free_stem(tmp.path(), "intro").unwrap(), "intro-4");
+        assert_eq!(clean_name("intro.words.json"), "intro");
         assert!(write_new(&tmp.path().join("intro.srt"), b"x").unwrap_err().contains("already exists"));
+    }
+
+    #[test]
+    fn a_narration_writes_its_words_beside_the_subtitles() {
+        use craftcrew_proto::WordTiming;
+        let tmp = tempfile::tempdir().unwrap();
+        // One second of 24 kHz mono silence, as ElevenLabs sends it.
+        let spoken = Synthesis {
+            audio: vec![0; 48_000],
+            format: AudioFormat::Pcm16 { sample_rate: 24_000 },
+            words: vec![
+                WordTiming { text: "Hello".into(), start_ms: 100, end_ms: 450 },
+                WordTiming { text: "world.".into(), start_ms: 500, end_ms: 950 },
+            ],
+        };
+        let files = write_files(&spoken, tmp.path(), "intro", Some("en-US")).unwrap();
+        assert_eq!(files.audio, tmp.path().join("intro.wav"));
+        assert_eq!(files.srt.as_deref(), Some(tmp.path().join("intro.srt").as_path()));
+        assert_eq!(files.words.as_deref(), Some(tmp.path().join("intro.words.json").as_path()));
+        assert_eq!((files.duration_ms, files.note), (1000, None));
+        let words: Words = serde_json::from_slice(&fs::read(tmp.path().join("intro.words.json")).unwrap()).unwrap();
+        assert_eq!(words, Words { language: Some("en-US".into()), duration_ms: Some(1000), words: spoken.words.clone() });
+        // The subtitle stays a second after its start, though its words take 850 ms.
+        assert_eq!(fs::read_to_string(tmp.path().join("intro.srt")).unwrap(), "1\n00:00:00,100 --> 00:00:01,150\nHello world.\n\n");
+
+        // The same name again: all three files get the next number, none is written over.
+        let again = write_files(&spoken, tmp.path(), "intro", None).unwrap();
+        assert_eq!(again.words.as_deref(), Some(tmp.path().join("intro-2.words.json").as_path()));
+        assert!(!fs::read_to_string(tmp.path().join("intro-2.words.json")).unwrap().contains("language"));
+
+        // No timings from the provider: neither subtitles nor a words file.
+        let silent = Synthesis { words: Vec::new(), ..spoken };
+        let files = write_files(&silent, tmp.path(), "plain", None).unwrap();
+        assert_eq!((files.srt, files.words), (None, None));
+        assert!(!tmp.path().join("plain.words.json").exists());
+    }
+
+    /// A process that runs `script` with `/bin/sh`, in a process group of its own.
+    #[cfg(unix)]
+    fn player(script: &str) -> Child {
+        craftcrew_craft::process::own_process_group(std::process::Command::new("/bin/sh").args(["-c", script]))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Wait until `done`, at most 5 s.
+    #[cfg(unix)]
+    fn within_5s(mut done: impl FnMut() -> bool) -> bool {
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_preview_signals_nothing_after_the_player_ended() {
+        let signals = std::cell::Cell::new(0);
+        let count = |_pid: u32| {
+            signals.set(signals.get() + 1);
+            true
+        };
+
+        // The player ends on its own: the watch reaps it and forgets it.
+        let slot = PreviewSlot::default();
+        keep_player(&slot, player("exit 0"), Duration::from_millis(20));
+        assert!(within_5s(|| lock(&slot).is_none()), "the ended player is forgotten");
+        assert!(!stop_player(&slot, count));
+        assert_eq!(signals.get(), 0, "nothing is signalled once the preview has ended");
+
+        // It ended, but the watch has not looked yet (it looks once a minute here): the stop
+        // itself sees that and signals nothing either.
+        let slot = PreviewSlot::default();
+        keep_player(&slot, player("exit 0"), Duration::from_secs(60));
+        let pid = lock(&slot).as_ref().unwrap().id();
+        // Ended (a zombie until it is reaped): `ps` shows its state as Z.
+        let ended = || {
+            let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().starts_with('Z')
+        };
+        assert!(within_5s(ended), "the player ended");
+        assert!(lock(&slot).is_some(), "still held: the watch has not looked");
+        assert!(!stop_player(&slot, count));
+        assert_eq!(signals.get(), 0);
+        assert!(lock(&slot).is_none());
+
+        // Nothing playing at all.
+        assert!(!stop_player(&PreviewSlot::default(), count));
+        assert_eq!(signals.get(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_preview_that_plays_ends_its_process_group() {
+        let slot = PreviewSlot::default();
+        keep_player(&slot, player("sleep 30"), Duration::from_millis(20));
+        let pid = lock(&slot).as_ref().unwrap().id();
+        let alive = || std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success();
+        assert!(alive());
+        let signalled = std::cell::Cell::new(None);
+        let stopped = stop_player(&slot, |pid| {
+            signalled.set(Some(pid));
+            craftcrew_agents::spawn::signal_process_group(pid, craftcrew_agents::spawn::GroupSignal::Terminate).is_ok()
+        });
+        assert!(stopped);
+        assert_eq!(signalled.get(), Some(pid), "its own group, while it still runs");
+        assert!(lock(&slot).is_none());
+        assert!(within_5s(|| !alive()), "the player is gone and reaped");
+        // A second stop has nothing to do.
+        assert!(!stop_player(&slot, |_| true));
+
+        // A new preview takes the slot; the watch of the one before ends without touching it.
+        keep_player(&slot, player("sleep 30"), Duration::from_millis(20));
+        let second = lock(&slot).as_ref().unwrap().id();
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(lock(&slot).as_ref().map(Child::id), Some(second));
+        assert!(stop_player(&slot, |pid| {
+            craftcrew_agents::spawn::signal_process_group(pid, craftcrew_agents::spawn::GroupSignal::Terminate).is_ok()
+        }));
     }
 
     #[test]

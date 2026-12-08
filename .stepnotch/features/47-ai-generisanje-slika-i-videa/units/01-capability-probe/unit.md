@@ -2,17 +2,21 @@
 schema_version: 1
 id: 07a74785-03a5-488b-8aa5-b6ec68ee423c
 slug: capability-probe
-title: "Šta koji agent može napraviti: `agents.capabilities`"
+title: 'Šta koji agent može napraviti: `agents.capabilities`'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Testovi s lažnim agentom: uključeno, isključeno, CLI koji nedostaje, nečitljiv izlaz"
-  - "`craftcrew agents capabilities --json` vraća tri agenta"
-  - "`doctor` ima liniju po agentu"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ai-generation`"
+  - >-
+    Testovi s lažnim agentom: uključeno, isključeno, CLI koji nedostaje,
+    nečitljiv izlaz
+  - '`craftcrew agents capabilities --json` vraća tri agenta'
+  - '`doctor` ima liniju po agentu'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ai-generation`
 priority: high
 tags:
   - ai-generation
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 GEN-04: CraftCrew agentima kaže "makes no picture or video", iako Codex CLI ima ugrađen `image_gen` (bez API ključa, na teret
 ChatGPT plana) i `agy` ima `generate_image`. Sve ostalo u ovom feature-u pita ovu probu.

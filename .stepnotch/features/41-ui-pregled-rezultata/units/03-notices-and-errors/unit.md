@@ -2,17 +2,19 @@
 schema_version: 1
 id: a864d5b2-f6e4-4096-9070-ab7ddb76e8b2
 slug: notices-and-errors
-title: "Obavijesti i greške koje se ne gube"
+title: Obavijesti i greške koje se ne gube
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Dvije greške daju dvije obavijesti (test)"
-  - "Neuspjeli `sessions.list` prikazuje grešku, a Retry pita ponovo (test)"
-  - "Testovi koji čitaju `state.notice` su usklađeni"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - Dvije greške daju dvije obavijesti (test)
+  - 'Neuspjeli `sessions.list` prikazuje grešku, a Retry pita ponovo (test)'
+  - Testovi koji čitaju `state.notice` su usklađeni
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-11, UI-12: kad `sessions.list`, `recipes.list` ili `tasks.history` ne uspije, ekran ostaje na "Loading…" zauvijek; obavijest
 je jedno mjesto, pa druga briše prvu, sve su ljepljive i greške glase `sessions.list: …`.

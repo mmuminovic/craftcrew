@@ -4,7 +4,9 @@
 //! - `env_clear()`, then exactly the environment from [`build_agent_env`] (the user's minus API
 //!   keys, plus [`SpawnOptions::extra_env`]).
 //! - Its own process group (`process_group(0)`), so the agent and everything it starts (MCP
-//!   servers, tools) can be stopped together with [`AgentProcess::signal_group`].
+//!   servers, tools) can be stopped together with [`AgentProcess::signal_group`]. On Windows the
+//!   group is the process tree and the tools are `taskkill` and `tasklist`
+//!   ([`signal_process_group`], [`group_exists`]); nothing there has run on a real Windows yet.
 //! - stdout and stderr are pipes; stdin as [`AgentStdin`] says.
 //! - A binary named `codex` always gets [`CODEX_FORCE_CHATGPT_ARGS`] first.
 
@@ -95,6 +97,12 @@ pub enum GroupSignal {
 
 /// Send `signal` to the process group led by `pid`. Windows has no signals: `taskkill /T` asks the
 /// process tree to close, and with [`GroupSignal::Kill`] ends it (`/F`).
+///
+/// An error of kind [`std::io::ErrorKind::NotFound`] means there is no such group (it is gone);
+/// any other error means the signal could not be delivered while the group may still be there.
+/// On Windows that is the usual answer to a soft `taskkill` for a console program, which has no
+/// window to close ("This process can only be terminated forcefully (with /F option)"): the
+/// caller must go on to [`GroupSignal::Kill`], as [`crate::run`]'s escalation does.
 pub fn signal_process_group(pid: u32, signal: GroupSignal) -> std::io::Result<()> {
     #[cfg(unix)]
     {
@@ -108,21 +116,50 @@ pub fn signal_process_group(pid: u32, signal: GroupSignal) -> std::io::Result<()
             GroupSignal::Terminate => Signal::TERM,
             GroupSignal::Kill => Signal::KILL,
         };
-        rustix::process::kill_process_group(group, signal).map_err(std::io::Error::from)
+        rustix::process::kill_process_group(group, signal).map_err(|e| match e {
+            rustix::io::Errno::SRCH => std::io::Error::new(std::io::ErrorKind::NotFound, "no such process group"),
+            other => std::io::Error::from(other),
+        })
     }
     #[cfg(windows)]
     {
         let pid = pid.to_string();
-        let mut args = vec!["/T", "/PID", pid.as_str()];
-        if signal == GroupSignal::Kill {
-            args.insert(0, "/F");
-        }
-        let out = craftcrew_proto::process::command("taskkill").args(&args).stdin(Stdio::null()).output()?;
-        if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
+        let out = craftcrew_proto::process::command("taskkill").args(taskkill_args(&pid, signal)).stdin(Stdio::null()).output()?;
+        taskkill_result(out.status.code(), &String::from_utf8_lossy(&out.stderr))
     }
 }
 
-/// Whether the process group led by `pid` still has a process (Windows: not known yet, `false`).
+/// `taskkill`'s arguments for `signal`: the whole tree of `pid`, by force only for
+/// [`GroupSignal::Kill`].
+#[cfg(any(windows, test))]
+fn taskkill_args(pid: &str, signal: GroupSignal) -> Vec<&str> {
+    let mut args = vec!["/T", "/PID", pid];
+    if signal == GroupSignal::Kill {
+        args.insert(0, "/F");
+    }
+    args
+}
+
+/// `taskkill`'s exit code for "ERROR: The process "<pid>" not found.".
+#[cfg(any(windows, test))]
+const TASKKILL_NOT_FOUND: i32 = 128;
+
+/// What `taskkill` said, as [`signal_process_group`]'s result: exit 0 is delivered, exit 128 is
+/// "no such process" ([`std::io::ErrorKind::NotFound`]), anything else is a failure with its
+/// stderr (a console program asked to close without `/F`, access denied).
+#[cfg(any(windows, test))]
+fn taskkill_result(code: Option<i32>, stderr: &str) -> std::io::Result<()> {
+    match code {
+        Some(0) => Ok(()),
+        Some(TASKKILL_NOT_FOUND) => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such process")),
+        _ => Err(std::io::Error::other(format!("taskkill: {}", stderr.trim()))),
+    }
+}
+
+/// Whether the process group led by `pid` still has a process. On Windows: whether the process
+/// `pid` itself is still listed by `tasklist` (its children cannot be asked about once it is
+/// gone); when `tasklist` cannot be run the answer is `true`, so a caller that is stopping the
+/// group goes on to end it by force rather than take it for gone.
 pub fn group_exists(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -130,9 +167,22 @@ pub fn group_exists(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        let _ = pid;
-        false
+        let filter = format!("PID eq {pid}");
+        match craftcrew_proto::process::command("tasklist").args(["/FI", filter.as_str(), "/FO", "CSV", "/NH"]).stdin(Stdio::null()).output() {
+            Ok(out) if out.status.success() => tasklist_has(&String::from_utf8_lossy(&out.stdout), pid),
+            _ => true,
+        }
     }
+}
+
+/// Whether `tasklist /FO CSV /NH` output lists the process `pid`: a line
+/// `"image.exe","<pid>","Console","1","12,345 K"`. With no such process it prints one line of
+/// text instead ("INFO: No tasks are running which match the specified criteria.", in the
+/// system's language).
+#[cfg(any(windows, test))]
+fn tasklist_has(output: &str, pid: u32) -> bool {
+    let pid = pid.to_string();
+    output.lines().any(|line| line.split(',').nth(1).is_some_and(|field| field.trim().trim_matches('"') == pid))
 }
 
 /// Put `command` in a process group of its own (Unix `setpgid`, Windows `CREATE_NEW_PROCESS_GROUP`).
@@ -347,11 +397,51 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "macOS only: skipped on Linux by name before (.stepnotch/ci-linux.sh); why it fails there is not recorded"
+    )]
     fn a_binary_named_codex_is_started_with_the_chatgpt_login() {
         let dir = tempfile::tempdir().unwrap();
         let codex = dir.path().join("codex");
         std::os::unix::fs::symlink("/bin/echo", &codex).unwrap();
         let p = spawn_agent_process(&codex, &strings(&["login", "status"]), SpawnOptions::default()).unwrap();
         assert_eq!(output(p), "-c forced_login_method=\"chatgpt\" login status\n");
+    }
+
+    /// What `taskkill` and `tasklist` answer on Windows, read on any platform.
+    #[test]
+    fn windows_answers_are_read_as_gone_failed_or_there() {
+        assert_eq!(taskkill_args("4242", GroupSignal::Interrupt), ["/T", "/PID", "4242"]);
+        assert_eq!(taskkill_args("4242", GroupSignal::Terminate), ["/T", "/PID", "4242"]);
+        assert_eq!(taskkill_args("4242", GroupSignal::Kill), ["/F", "/T", "/PID", "4242"]);
+        assert!(taskkill_result(Some(0), "").is_ok());
+        let gone = taskkill_result(Some(128), "ERROR: The process \"4242\" not found.\r\n").unwrap_err();
+        assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+        // A console program has no window to close: not gone, and the caller must use force.
+        let soft = "ERROR: The process with PID 4242 (child process of PID 1) could not be terminated.\r\nReason: This process can only be terminated forcefully (with /F option).\r\n";
+        let failed = taskkill_result(Some(1), soft).unwrap_err();
+        assert_ne!(failed.kind(), std::io::ErrorKind::NotFound);
+        assert!(failed.to_string().contains("terminated forcefully"), "{failed}");
+        assert_ne!(taskkill_result(None, "").unwrap_err().kind(), std::io::ErrorKind::NotFound);
+
+        let listed = "\"claude.exe\",\"4242\",\"Console\",\"1\",\"212,344 K\"\r\n";
+        assert!(tasklist_has(listed, 4242));
+        assert!(!tasklist_has(listed, 424), "the whole number");
+        assert!(!tasklist_has(listed, 1), "the session column is not a pid");
+        assert!(!tasklist_has("INFO: No tasks are running which match the specified criteria.\r\n", 4242));
+        assert!(!tasklist_has("", 4242));
+    }
+
+    /// A group that is not there is `NotFound`, which the escalation reads as gone.
+    #[test]
+    fn a_group_that_is_gone_is_not_found() {
+        use std::os::unix::process::CommandExt as _;
+        let mut child = Command::new("/bin/sh").args(["-c", "exit 0"]).process_group(0).spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        assert_eq!(signal_process_group(pid, GroupSignal::Interrupt).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert!(!group_exists(pid));
+        assert_eq!(signal_process_group(0, GroupSignal::Interrupt).unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
     }
 }

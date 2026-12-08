@@ -20,6 +20,8 @@ use craftcrew_proto::ipc::{AgentValue, AppStatus, Enqueued, Push, TaskInfo, Task
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode, RunMode, TaskState};
 use serde_json::json;
 
+use crate::exit::{self, Exit};
+
 const RED: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Red))).bold();
 const YELLOW: Style = Style::new().fg_color(Some(anstyle::Color::Ansi(AnsiColor::Yellow)));
 const DIM: Style = Style::new().dimmed();
@@ -181,8 +183,8 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
         out(RED, &line);
     }
     if req.detach {
-        println!("batch {batch}: {}", tasks.iter().map(|t| format!("{} {}", prefix(t), t.id)).collect::<Vec<_>>().join(", "));
-        println!("Follow: `craftcrew tasks`; approvals: `craftcrew approvals`.");
+        outln!("batch {batch}: {}", tasks.iter().map(|t| format!("{} {}", prefix(t), t.id)).collect::<Vec<_>>().join(", "));
+        outln!("Follow: `craftcrew tasks`; approvals: `craftcrew approvals`.");
         return Ok(());
     }
     let pushes = pushes.ok_or("no push connection")?;
@@ -280,42 +282,51 @@ pub fn follow_with(client: &Client, pushes: &mpsc::Receiver<Push>, tasks: &[Task
         }
     }
     let infos: Vec<TaskInfo> = ids.iter().filter_map(|id| client.call("tasks.get", &json!({"id": id})).ok()).collect();
-    print!("{}", table(&infos));
+    out!("{}", table(&infos));
     if !answers {
         return Ok(());
     }
+    let mut asks = false;
     for info in &infos {
         let p = prefix(&info.summary);
         match (&info.final_text, &info.error) {
-            (Some(text), _) => print_answer(&p, text),
+            (Some(text), _) => asks |= print_answer(&p, text) && info.summary.state == TaskState::Done,
             (None, Some(e)) => out(RED, &format!("{p} {e}")),
             (None, None) => {}
         }
         out(DIM, &format!("{p} folder: {}", info.workdir));
     }
     let failed = infos.iter().filter(|i| i.summary.state != TaskState::Done).count();
-    if failed == 0 { Ok(()) } else { Err(format!("{failed} of {} tasks failed", infos.len())) }
+    if failed > 0 {
+        return Err(exit::with(Exit::TaskFailed, format!("{failed} of {} tasks failed", infos.len())));
+    }
+    // The agent asked instead of working: the work waits for the user's answer.
+    if asks { Err(exit::waits()) } else { Ok(()) }
 }
 
 /// What an agent answered, for the terminal: a quick quiz as a list of questions, "shall I
-/// start?" with how to say yes, or its words.
-pub fn print_answer(p: &str, text: &str) {
+/// start?" with how to say yes, or its words. Whether the answer waits for the user's (a quiz,
+/// or "shall I start?").
+pub fn print_answer(p: &str, text: &str) -> bool {
     if let Some(quiz) = craftcrew_proto::questions::parse(text) {
         let said = craftcrew_proto::questions::without_block(text);
         if !said.is_empty() {
             out(BOLD, &format!("{p} {said}"));
         }
         out(BOLD, &format!("{p} The agent asks before it starts:"));
-        print!("{}", craftcrew_proto::questions::plain_text(&quiz));
+        out!("{}", craftcrew_proto::questions::plain_text(&quiz));
         out(DIM, &format!("{p} Answer in the next message of the session (e.g. \"1a, 2: not sure\"); add files with --folder."));
+        true
     } else if let Some(proposal) = craftcrew_proto::proposal::parse(text) {
         let said = craftcrew_proto::proposal::without_block(text);
         if !said.is_empty() {
             out(BOLD, &format!("{p} {said}"));
         }
-        print!("{}", craftcrew_proto::proposal::plain_text(&proposal));
+        out!("{}", craftcrew_proto::proposal::plain_text(&proposal));
+        true
     } else {
         out(BOLD, &format!("{p} {}", text.trim()));
+        false
     }
 }
 
@@ -332,7 +343,7 @@ pub fn show_event_as(p: &str, event: &AgentEvent, interactive: bool) {
     match event {
         AgentEvent::Text { text } => {
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
-                println!("{p} {line}");
+                outln!("{p} {line}");
             }
         }
         AgentEvent::ToolCall { name, input } => {

@@ -2,17 +2,21 @@
 schema_version: 1
 id: 95de97f1-ce33-4a14-8d71-67ae4755ba52
 slug: motion-direction
-title: "Skill `motion-direction`, pratilac svakog video skilla"
+title: 'Skill `motion-direction`, pratilac svakog video skilla'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Video skill dat agentu donosi `motion-direction` (test kao onaj za `typography`)"
-  - "`promo-video` i `spec-ad` upućuju na njega umjesto dupliranih brojeva"
-  - "`skills/NOTICE.md` ima izvore s licencama; test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - >-
+    Video skill dat agentu donosi `motion-direction` (test kao onaj za
+    `typography`)
+  - '`promo-video` i `spec-ad` upućuju na njega umjesto dupliranih brojeva'
+  - '`skills/NOTICE.md` ima izvore s licencama; test skillova prolazi'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: high
 tags:
   - ext-skills-media
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-03: znanje o pokretu (easing po ulozi, trajanja, stagger, zadržavanja, prelazi s razlogom, lista "izgleda generisano") je
 rasuto po `promo-video` i `spec-ad`; ostali video skillovi ga nemaju. Jedno mjesto diže svaki video rezultat.

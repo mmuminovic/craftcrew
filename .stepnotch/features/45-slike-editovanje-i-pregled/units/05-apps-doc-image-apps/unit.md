@@ -2,16 +2,18 @@
 schema_version: 1
 id: 755aa6e7-9391-47f9-ae2d-f79962dc3dd8
 slug: apps-doc-image-apps
-title: "`docs/APPS.md`: aplikacije za slike na instaliranim verzijama"
+title: '`docs/APPS.md`: aplikacije za slike na instaliranim verzijama'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Svaka tvrdnja ima izvor (lista komandi ili `--help`)"
-  - "Verzije u sažetku odgovaraju instaliranim"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/image`"
+  - Svaka tvrdnja ima izvor (lista komandi ili `--help`)
+  - Verzije u sažetku odgovaraju instaliranim
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/image`
 priority: normal
 tags:
   - image
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-13: `docs/APPS.md` je daleko iza instaliranih verzija (PhotoCraft 0.23.1, LightCraft 0.21.1, VectorCraft 0.24.1,
 DesignCraft 0.22.0, FigCraft 0.19.0), a to je izvor za skillove i listu rizičnih komandi.

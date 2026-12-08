@@ -118,6 +118,7 @@ fn failure(out: &std::process::Output) -> (String, String) {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_update_and_roll_back() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -291,6 +292,7 @@ fn a_cli_that_cannot_be_read_headless_is_only_a_warning() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn install_cli_takes_the_installed_versions_release() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -314,6 +316,7 @@ fn install_cli_takes_the_installed_versions_release() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn a_wrong_checksum_changes_nothing() {
     let shop = Shop::new();
     let s = &shop.s;
@@ -330,6 +333,7 @@ fn a_wrong_checksum_changes_nothing() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: disk images are made and opened with hdiutil")]
 fn update_all() {
     let shop = Shop::new();
     let s = &shop.s;

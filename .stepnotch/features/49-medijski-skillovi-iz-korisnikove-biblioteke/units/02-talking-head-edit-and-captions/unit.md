@@ -2,17 +2,19 @@
 schema_version: 1
 id: cd0ce33f-52ff-4a91-9ab8-86fb8f4f8801
 slug: talking-head-edit-and-captions
-title: "Skillovi `talking-head-edit` i `captions`"
+title: Skillovi `talking-head-edit` i `captions`
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Faze `talking-head-edit` pokazuju listu rezova prije bilo kojeg reza"
-  - "`captions` imenuje tri FilmCraft komande koje postoje u instaliranoj listi"
-  - "Test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - Faze `talking-head-edit` pokazuju listu rezova prije bilo kojeg reza
+  - '`captions` imenuje tri FilmCraft komande koje postoje u instaliranoj listi'
+  - Test skillova prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: high
 tags:
   - ext-skills-media
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-02: najčešći stvarni posao montaže (sirov govorni snimak) i titlovi kao posao nemaju skill, iako FilmCraft ima komande.
 

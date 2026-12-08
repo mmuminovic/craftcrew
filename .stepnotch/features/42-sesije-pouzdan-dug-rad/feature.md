@@ -2,9 +2,9 @@
 schema_version: 1
 id: 919d6756-da89-4bc2-9308-eaeb47963e5e
 slug: sesije-pouzdan-dug-rad
-title: "Sesije: pouzdan dug rad i rezultati kao podaci"
+title: 'Sesije: pouzdan dug rad i rezultati kao podaci'
 order: 42
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

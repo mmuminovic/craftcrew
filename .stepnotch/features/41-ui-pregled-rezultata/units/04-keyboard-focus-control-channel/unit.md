@@ -2,17 +2,19 @@
 schema_version: 1
 id: d6717984-62f8-4eee-ae7a-deeae1ac7568
 slug: keyboard-focus-control-channel
-title: "Tastatura, fokus i kontrolni kanal koji kuca"
+title: 'Tastatura, fokus i kontrolni kanal koji kuca'
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "kittest šalje svaku novu prečicu i vidi ekran, fokus i izabrani rezultat"
-  - "Tekst poslan s `ui.text` stiže u fokusirano polje (test)"
-  - "Screenshot prozora koji ne crta frame pada za 8 s (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - 'kittest šalje svaku novu prečicu i vidi ekran, fokus i izabrani rezultat'
+  - Tekst poslan s `ui.text` stiže u fokusirano polje (test)
+  - Screenshot prozora koji ne crta frame pada za 8 s (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-14, UI-20, UI-26: postoje samo ⌘N, ⌘K i ⌘Enter; rezultati pretrage su samo za miš; ⌘N ne fokusira composer; "⌘" i "Finder" su
 fiksni tekst i na Windowsu i Linuxu. Kontrolni kanal ne može poslati tipku ni tekst, a screenshot skrivenog prozora visi.

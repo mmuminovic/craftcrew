@@ -801,7 +801,7 @@ pub fn phase_card(
                     ui.spacing_mut().item_spacing.x = 6.0;
                     kit::file_tile(ui, f, false, 20.0);
                     ui.label(kit::text(f, font::small(), t.text)).on_hover_text(&path);
-                    if ui.add(crate::kit::IconButton::new(Icon::Reveal, "Show in Finder").size(24.0)).clicked() {
+                    if ui.add(crate::kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(24.0)).clicked() {
                         actions.push(Action::Reveal(path.clone()));
                     }
                     if ui.add(crate::kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0)).clicked() {

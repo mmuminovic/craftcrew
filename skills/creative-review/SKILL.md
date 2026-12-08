@@ -1,6 +1,6 @@
 ---
 name: creative-review
-description: A marketing audit of a finished image, ad or video - hook, message, readability, typography, safe zones, pacing, captions, brand and call to action - or of a finished deck, document, spreadsheet, drawing or 3D render - structure, facts, layout, typography, charts, brand, measures and hand-over - each scored 1-5 with concrete fixes, written to review-<file>.md. Use it when the user asks to review, audit, critique or improve a creative or a deliverable, or asks what could be done better.
+description: For a review, audit or critique of a finished image, ad, video, deck, document, spreadsheet, drawing or 3D render, or when asked what could be better - hook, message, readability, typography, pacing, brand and hand-over scored 1-5 with concrete fixes, in review-<file>.md.
 ---
 
 # Creative review
@@ -31,7 +31,10 @@ Do not change the original while you review it.
      - *the hook score:* name the hook's type and score it with the table of the skill
        `promo-video` (its hooks.md › Scoring); write it in the Hook row;
      - in the rest: a re-hook at least every 5 s, every shot moving (a camera move, kinetic text,
-       footage), no title card between parts, no still that only fades, sound hits on the cuts.
+       footage), no title card between parts, no still that only fades, sound hits on the cuts;
+     - *never ship, and the gates:* run the list and measure the gates of
+       [reference.md](reference.md) › Video: never ship, and the gates (the end hold, the last
+       shot's share, every line's reading time), and write the numbers into the review.
    - **Deck, document, spreadsheet, drawing, 3D render:** look at every slide or page (DeckCraft
      `file.render`, WordCraft `file.exportPng {page}`, PdfCraft `page_render`, GridCraft and
      CADCraft `app_screenshot`), the renders side by side; use the criteria D1–D9 of the reference
@@ -45,7 +48,8 @@ Do not change the original while you review it.
    letter shapes on zoomed frames (`typography`, step 7) and write in the Typography row that it
    is an estimate.
 4. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
-   what you saw (name the frame or time).
+   what you saw (name the frame or time). The Copy row is judged against the generated patterns
+   and the competitor test of the skill `copywriting`.
 5. **The three changes that matter most**, most impact first: what to change, where (time or area),
    how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
    prayer' instead of the logo animation", not "make the hook stronger". A video that fails the
@@ -62,4 +66,6 @@ Do not change the original while you review it.
 The overall score, the top three changes in one line each, and the path of the review.
 
 Parts adapted from marketingskills by Corey Haines (MIT) and from Anthropic's `frontend-design`
-skill and Impeccable by Paul Bakaus (Apache 2.0); the licenses are in NOTICE.md next to this file.
+skill and Impeccable by Paul Bakaus (Apache 2.0); the video never-ship list and gates from
+motionmaxxing by Tejas Makwana (Apache 2.0) and cinetic by Leonxlnx (MIT). The licenses are in
+NOTICE.md next to this file.

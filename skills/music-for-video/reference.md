@@ -55,3 +55,57 @@ A crash (49) on the first beat of each new section and on the peak. Velocity 90�
 
 Put them on a track named `SFX`, levels −10 to −6 dB under the music bus at the peak, and bounce
 them as their own stem.
+
+## Cue map: which sound for which moment
+
+A recorded sound (› Downloaded sounds and their licences, placed with `file.import_audio` on
+the `SFX` track) or one made with the recipes above; either way the map is the same.
+
+| Moment in the picture | Sound | Where it sits |
+|---|---|---|
+| a move: a slide, a camera move, a whip, a zoom | whoosh, as long as the move | starts 2 frames before the move; its peak on the fastest frame |
+| a cut between two scenes | a short whoosh, or nothing | 2 frames before the cut |
+| something appears: a card, an icon, a word | pop | on the frame |
+| a press, a tap, a click in an interface | click | on the frame of the press |
+| typing | keys, trimmed to the length of the typing, quiet | for as long as letters appear |
+| a build-up before a reveal | riser | it **ends** on the hit: start = hit − its length |
+| the reveal, the first frame, the end card | impact, the loudest effect in the film | on the beat's frame |
+| success, a tick, a state completed | a pop or a soft bell | on the frame |
+| an error, a glitch, a machine moment | a short digital glitch | on the frame |
+| a hover, a small change of state | tick, very quiet | on the frame |
+| a place: a street, a room, outdoors | a quiet ambience bed | under the whole scene |
+
+- **One sound per cue.** When a kind repeats, change the take: the same pop five times in a row
+  sounds like a machine.
+- Not every element gets a sound: the busier the picture, the fewer. A short silence before the
+  biggest hit makes it bigger.
+- **Mix order: voice > effects > music.** The music sits about 12 dB under the effects at their
+  hits and 12–18 dB under a voice (› Mix starting points); an effect never covers a word.
+- Measure the finished video, not the bounce alone: the loudness the editor's export reports
+  with the music, the voice and the effects together.
+- **You cannot hear.** Never write that it sounds good. Give the user the five moments most at
+  risk as times to listen to with headphones: the reveal, the long sounds (typing, risers) and
+  the cues that sit furthest from a beat.
+
+## Downloaded sounds and their licences
+
+No sound files come with CraftCrew. A recorded sound is fetched for the job with `fetch_file`
+(with `source` and `license`) into the session's folder and listed in `SOURCES.md`: source,
+author, licence, address.
+
+| Source | Licence | Allowed | Not allowed |
+|---|---|---|---|
+| Freesound, sounds marked CC0 | CC0 | everything, no credit needed | nothing; but take only CC0 there: CC BY needs a credit line, CC BY-NC may not be used in commercial work |
+| Kenney audio packs | CC0 | everything, no credit needed | nothing |
+| Pixabay sound effects and music | Pixabay Content License | free use and adapting into new works such as a video, no credit needed | selling or passing on the file by itself; read the full licence before a paid ad |
+| Mixkit sound effects | Mixkit Sound Effects Free License | the web, social media, podcasts, films, games, TV and radio | passing the file on by itself or inside a tool or a template |
+| Mixkit music | Mixkit Stock Music Free License | YouTube, social media, online ads, podcasts, teaching | TV and radio, CDs and DVDs, games, remixes, registering it with a content-recognition service |
+
+- The table is a starting point, not a check. **Licences change:** before the final, open the
+  licence page of every source this video uses and check that the place it will run (a social
+  post, a paid ad, TV, a game, a template for others) is allowed. Write "checked <date>" beside
+  it in `SOURCES.md`; a page that could not be read is written down as not checked.
+- A downloaded sound is never handed on as a file, put into a template or a kit, or registered
+  with a content-recognition service; it goes out only inside the finished video.
+- A track the user brings: ask where it came from and write that down. Unknown: write "licence
+  not confirmed" in the summary, never "free to use".

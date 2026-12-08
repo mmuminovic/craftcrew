@@ -849,10 +849,59 @@ fn named(step: &Value, depth: usize) -> bool {
     steps.peek().is_none() || (depth > 0 && steps.all(|s| named(s, depth - 1)))
 }
 
+// ---- media tools ------------------------------------------------------------------------------
+
+/// What a call of a media tool would do, as the hub worked it out from the tool and its arguments
+/// ([`crate::media::check`]). A media tool works on files, without an app.
+///
+/// | Mode | Reading | A look | A new file in the task's folders | Risky | Outside what the task may read |
+/// |---|---|---|---|---|---|
+/// | `read` | allowed | allowed | refused | refused | refused |
+/// | `standard` | allowed | allowed | allowed | the user approves | refused |
+/// | `auto` | allowed | allowed | allowed | refused | refused |
+/// | `dangerous` | allowed | allowed | allowed | allowed | allowed |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaEffect {
+    /// Reads media and reports on it; writes nothing.
+    Read,
+    /// Writes pictures of the media into the task's screenshots folder, for the agent to see.
+    Look,
+    /// Writes new files inside the task's own folders.
+    Write,
+    /// Something the user should agree to first: writing over a file, or outside the task's
+    /// folders. `why` is for people.
+    Risky { why: String, risk: Risk },
+    /// It would read outside the folders the task may read.
+    Fenced { why: String },
+}
+
+impl Policy {
+    /// Decide the call of the media tool `tool` in `mode`.
+    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &MediaEffect) -> Decision {
+        match (mode, effect) {
+            (PermissionMode::Dangerous, _) | (_, MediaEffect::Read | MediaEffect::Look) => Decision::Allow,
+            (_, MediaEffect::Fenced { why }) => Decision::Deny { reason: format!("media tool `{tool}`: {why}") },
+            (PermissionMode::Read, MediaEffect::Write) => {
+                Decision::Deny { reason: format!("media tool `{tool}` writes a file, and the Read only mode allows only reading") }
+            }
+            (PermissionMode::Read, MediaEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("media tool `{tool}`: {why}, and the Read only mode allows only reading") }
+            }
+            (PermissionMode::Standard | PermissionMode::Auto, MediaEffect::Write) => Decision::Allow,
+            (PermissionMode::Standard, MediaEffect::Risky { why, risk }) => {
+                Decision::NeedsApproval { reason: format!("media tool `{tool}`: {why}"), risk: Some(*risk) }
+            }
+            (PermissionMode::Auto, MediaEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("media tool `{tool}`: {why} — in Auto mode risky actions are denied without asking") }
+            }
+        }
+    }
+}
+
 // ---- paths ------------------------------------------------------------------------------------
 
 /// `path` without `.` and `..` (lexically; `..` at the root stays at the root).
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -868,7 +917,7 @@ fn lexical(path: &Path) -> PathBuf {
 
 /// `path` with symlinks resolved as far as it exists (`/var` → `/private/var`, a link inside
 /// the workspace that leads out of it), the rest appended.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest = Vec::new();
     loop {
@@ -920,6 +969,27 @@ mod tests {
         assert!(matches!(policy.overwrite(PermissionMode::Standard, app, path), Decision::NeedsApproval { risk: Some(Risk::Overwrite), .. }));
         assert!(matches!(policy.overwrite(PermissionMode::Auto, app, path), Decision::Deny { .. }));
         assert!(matches!(policy.overwrite(PermissionMode::Read, app, path), Decision::Deny { .. }));
+    }
+
+    #[test]
+    fn media_tools_by_mode() {
+        use PermissionMode::{Auto, Dangerous, Read, Standard};
+        let policy = Policy::new("/w");
+        let risky = MediaEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
+        let fenced = MediaEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
+        let decide = |mode, effect: &MediaEffect| match policy.media(mode, "cut", effect) {
+            Decision::Allow => "allow",
+            Decision::NeedsApproval { .. } => "ask",
+            Decision::Deny { .. } => "deny",
+        };
+        let row = |effect: &MediaEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
+        assert_eq!(row(&MediaEffect::Read), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&MediaEffect::Look), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&MediaEffect::Write), ["deny", "allow", "allow", "allow"]);
+        assert_eq!(row(&risky), ["deny", "ask", "deny", "allow"]);
+        assert_eq!(row(&fenced), ["deny", "deny", "deny", "allow"]);
+        let Decision::NeedsApproval { reason, risk } = policy.media(Standard, "cut", &risky) else { panic!("asked") };
+        assert_eq!((reason.as_str(), risk), ("media tool `cut`: it would write over /w/a.mp4", Some(Risk::Overwrite)));
     }
 
     #[test]

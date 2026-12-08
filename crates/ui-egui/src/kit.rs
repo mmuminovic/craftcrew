@@ -9,8 +9,8 @@
 use craftcrew_proto::CraftApp;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
 use crate::icons::{self, Icon};
@@ -529,6 +529,22 @@ pub fn kbd(ui: &mut Ui, keys: &str) -> Response {
     response
 }
 
+/// A block of a wrapping row (`horizontal_wrapped`) whose content is a frame or a row of its own:
+/// egui wraps what it knows the width of, so the block is given the width it had in the pass
+/// before (`guess` in the first) and the row is laid out again when that was wrong. `key` tells
+/// the blocks of the window apart.
+pub fn wrap_block<R>(ui: &mut Ui, key: impl std::hash::Hash + std::fmt::Debug, guess: Vec2, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = Id::new(("craftcrew-wrap-block", key));
+    let width = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(guess.x);
+    let inner = ui.allocate_ui_with_layout(vec2(width, guess.y), Layout::left_to_right(Align::Center), add);
+    let actual = inner.response.rect.width();
+    if (actual - width).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, actual));
+        ui.ctx().request_discard("a wrapping block's width is known now");
+    }
+    inner.inner
+}
+
 // ---- selection controls -----------------------------------------------------------------------
 
 /// A segmented control: `options` side by side, `selected` raised. Returns the one clicked.
@@ -798,7 +814,7 @@ pub fn hint_line(ui: &mut Ui, tone: Tone, icon: Icon, message: impl Into<String>
         ui.allocate_ui(vec2(width, 18.0), |ui| ui.add(egui::Label::new(text(message, font::small(), color)).wrap()));
         if let Some(action) = action {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let link = ui.add(egui::Label::new(text(action, font::small_strong(), t.warn_text)).sense(Sense::click()));
+                let link = ui.add(egui::Label::new(text(action, font::small_strong(), color)).sense(Sense::click()));
                 link.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, action));
                 if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     clicked = true;
@@ -823,6 +839,22 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, help: &str) {
         ui.label(text(help, font::body(), t.muted));
         ui.add_space(16.0);
     });
+}
+
+/// A list that could not be loaded, in the list's own place: what did not work (`error`, in plain
+/// words) and "Retry". Returns `true` when Retry was clicked.
+pub fn load_error(ui: &mut Ui, error: &str) -> bool {
+    let t = TOKENS;
+    let mut retry = false;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.horizontal_top(|ui| {
+            icons::show(ui, Icon::Alert, 16.0, t.danger);
+            ui.add(egui::Label::new(text(error, font::body(), t.danger_text)).wrap());
+        });
+        retry = ui.add(Button::secondary("Retry").icon(Icon::Refresh).small()).on_hover_text("Asks the daemon again.").clicked();
+    });
+    retry
 }
 
 // ---- tiles ------------------------------------------------------------------------------------
@@ -871,19 +903,21 @@ pub fn app_tile(ui: &mut Ui, app: CraftApp, size: f32) -> Response {
 pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let ext = if dir { String::new() } else { name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default() };
-    let (col, label) = match ext.as_str() {
-        _ if dir => (Color32::from_rgb(0x9a, 0x8f, 0xff), String::new()),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "tif" | "tiff" | "bmp" => (Color32::from_rgb(0x2d, 0xd4, 0xbf), ext.to_uppercase()),
-        "svg" | "vectorcraft" | "pdf" | "eps" => {
-            (Color32::from_rgb(0xfb, 0x92, 0x3c), if ext == "vectorcraft" { "VC".into() } else { ext.to_uppercase() })
-        }
-        "fig" | "figcraft" => (Color32::from_rgb(0xa3, 0xe6, 0x35), "FIG".into()),
-        "mp4" | "mov" | "webm" | "filmcraft" => (Color32::from_rgb(0xfb, 0x71, 0x85), ext.chars().take(3).collect::<String>().to_uppercase()),
-        "wav" | "mp3" | "flac" | "srt" => (Color32::from_rgb(0xfa, 0xcc, 0x15), ext.to_uppercase()),
-        _ => (Color32::from_rgb(0x94, 0xa3, 0xb8), ext.chars().take(3).collect::<String>().to_uppercase()),
+    use crate::theme::FileKind;
+    let short = || ext.chars().take(3).collect::<String>().to_uppercase();
+    let (kind, label) = match ext.as_str() {
+        _ if dir => (FileKind::Folder, String::new()),
+        e if crate::thumbs::is_image_extension(e) => (FileKind::Image, ext.to_uppercase()),
+        "svg" | "vectorcraft" | "pdf" | "eps" => (FileKind::Vector, if ext == "vectorcraft" { "VC".into() } else { ext.to_uppercase() }),
+        "fig" | "figcraft" => (FileKind::Design, "FIG".into()),
+        "mp4" | "mov" | "webm" | "filmcraft" => (FileKind::Video, short()),
+        "wav" | "mp3" | "flac" | "srt" => (FileKind::Audio, ext.to_uppercase()),
+        _ => (FileKind::Other, short()),
     };
+    // As the app tiles: the kind's colour at 16 % behind its letters in the colour itself.
+    let col = crate::theme::file_color(kind);
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same((size * 0.25) as u8), mix(col, Color32::from_rgb(0x15, 0x16, 0x1c), 0.16));
+    painter.rect_filled(rect, CornerRadius::same((size * 0.25) as u8), mix(col, TOKENS.bg, 0.16));
     if dir {
         icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size * 0.58)), Icon::Folder, col, 1.6);
     } else {
@@ -914,7 +948,7 @@ pub fn path_chip(ui: &mut Ui, name: &str, full: &str) -> Option<PathAction> {
                 if ui.add(IconButton::new(Icon::Copy, format!("Copy {full}")).size(20.0)).clicked() {
                     ui.ctx().copy_text(full.to_owned());
                 }
-                if ui.add(IconButton::new(Icon::Reveal, format!("Reveal {name} in Finder")).size(20.0)).clicked() {
+                if ui.add(IconButton::new(Icon::Reveal, crate::platform::in_file_manager(&format!("Reveal {name}"))).size(20.0)).clicked() {
                     action = Some(PathAction::Reveal);
                 }
             });

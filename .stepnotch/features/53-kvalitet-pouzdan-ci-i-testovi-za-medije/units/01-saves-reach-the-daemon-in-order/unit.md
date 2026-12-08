@@ -2,16 +2,18 @@
 schema_version: 1
 id: 875b166d-feb6-4b02-a712-530a89d1dedc
 slug: saves-reach-the-daemon-in-order
-title: "Snimanja iz prozora stižu do daemona redom"
+title: Snimanja iz prozora stižu do daemona redom
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Nov test šalje dva snimanja jednog ključa i daemon ih vidi redom"
-  - "Binarni test `settings_screen` prolazi 100 puta zaredom (izlaz u izvještaju)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - Nov test šalje dva snimanja jednog ključa i daemon ih vidi redom
+  - Binarni test `settings_screen` prolazi 100 puta zaredom (izlaz u izvještaju)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: urgent
 tags:
   - quality
@@ -20,6 +22,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-01 (high): jedini pad baseline CI-ja, i stvarna greška. Svako snimanje ide na novoj niti (`link.rs:170-182`), pa dva snimanja
 iz jednog framea (ili dvije brze izmjene istog ključa) stižu do daemona bilo kojim redom; za jedan ključ starija vrijednost može pobijediti.

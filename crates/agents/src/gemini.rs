@@ -34,7 +34,8 @@
 //! joined, `Text` once the step is `DONE`; of a `tool` → `ToolCall` (`ACTIVE`) and `ToolResult`
 //! (`DONE`, + `Screenshot` for the hub's `app_screenshot`); `result` → `Usage` + `Done`, and a
 //! `status` other than `SUCCESS` → `Error` first (`LimitReached` before it when it is the usage
-//! limit, [`GEMINI_NOT_LOGGED_IN`] for "authentication required") and `Done { ok: false }`.
+//! limit, [`GEMINI_NOT_LOGGED_IN`] for a run without a sign-in:
+//! [`is_gemini_auth_error`]) and `Done { ok: false }`.
 //! `context_tokens` is the `input_tokens` of the last agent response step that reports usage.
 
 use std::collections::HashSet;
@@ -47,7 +48,7 @@ use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
 use crate::auth::{GEMINI_NOT_LOGGED_IN, is_gemini_auth_error};
 use crate::claude::{EXCHANGE_DIR, SCREENSHOT_TOOL, summarize};
 use crate::limits::detect_limit;
-use crate::permissions::{PermissionArgsOpts, permission_args};
+use crate::permissions::{PermissionArgsOpts, Protected, permission_args, write_denied};
 
 /// How long one run may wait for its answer (`--print-timeout`): long enough never to end a task.
 pub const PRINT_TIMEOUT: &str = "24h";
@@ -107,7 +108,7 @@ impl AgentAdapter for GeminiAdapter {
         {
             args.extend(["--add-dir".to_owned(), dir.display().to_string()]);
         }
-        args.extend(permission_args(AgentKind::Gemini, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
+        args.extend(permission_args(AgentKind::Gemini, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
         let prompt = match (&opts.instructions, is_resume) {
             (Some(instructions), false) => format!("{}\n\n---\n\n{}", instructions.trim_end(), opts.prompt),
             _ => opts.prompt.clone(),
@@ -129,18 +130,31 @@ pub fn user_event(prompt: &str) -> String {
 /// tools run without a question in every mode, because a headless run would deny them; the hub
 /// decides what each app allows.
 pub fn workspace_settings(mode: PermissionMode) -> Value {
-    workspace_settings_for(mode, &[])
+    workspace_settings_for(mode, Path::new(""), &Protected::default())
 }
 
-/// [`workspace_settings`], and the material folders `read_only` may not be written: `agy` gets
-/// them with `--add-dir` (it cannot read outside its workspace otherwise), and `accept-edits`
-/// would write there without asking. A deny rule wins over every allow ("Deny > Ask > Allow").
-pub fn workspace_settings_for(mode: PermissionMode, read_only: &[PathBuf]) -> Value {
-    // The same MCP rule in every mode: what differs between modes is in the flags and the hub.
-    let _ = mode;
+/// [`workspace_settings`] for a run in the folder `dir`, with deny rules for what is `protected`
+/// (a deny wins over every allow: "Deny > Ask > Allow"):
+///
+/// - the material folders may not be written (`write_file(<folder>)`): `agy` gets them with
+///   `--add-dir` (it cannot read outside its workspace otherwise), and `accept-edits` would write
+///   there without asking. One that `dir` is in gets no rule ([`write_denied`]);
+/// - CraftCrew's secrets may be neither read nor written (`read_file(<path>)`,
+///   `write_file(<path>)`).
+///
+/// The dangerous mode has no deny rule at all: it is the user's "no limits", as for the other
+/// agents. The MCP rule is the same in every mode: what differs is in the flags and the hub.
+pub fn workspace_settings_for(mode: PermissionMode, dir: &Path, protected: &Protected<'_>) -> Value {
     let mut permissions = json!({"allow": [CRAFTCREW_MCP_RULE]});
-    if !read_only.is_empty() {
-        permissions["deny"] = read_only.iter().map(|d| Value::String(format!("write_file({})", d.display()))).collect();
+    if mode != PermissionMode::Dangerous {
+        let rule = |tool: &str, path: &Path| Value::String(format!("{tool}({})", path.display()));
+        let mut deny: Vec<Value> = write_denied(protected.read_only, &[dir]).into_iter().map(|d| rule("write_file", d)).collect();
+        for secret in protected.secret_dirs.iter().chain(protected.secret_files) {
+            deny.extend([rule("read_file", secret), rule("write_file", secret)]);
+        }
+        if !deny.is_empty() {
+            permissions["deny"] = Value::Array(deny);
+        }
     }
     json!({ "permissions": permissions })
 }
@@ -154,13 +168,13 @@ pub fn mcp_config(craftcrew: &Path, task_id: &str) -> Value {
 /// Writes [`MCP_CONFIG_FILE`] and [`WORKSPACE_SETTINGS_FILE`] in `dir` (the task's or session's
 /// folder), only the user may read them, and lists them in `.agents/`[`MANAGED_LIST`]. A file of
 /// that name CraftCrew did not write stays as it is, and the error says so.
-pub fn write_workspace_files(dir: &Path, craftcrew: &Path, task_id: &str, mode: PermissionMode, read_only: &[PathBuf]) -> std::io::Result<()> {
+pub fn write_workspace_files(dir: &Path, craftcrew: &Path, task_id: &str, mode: PermissionMode, protected: &Protected<'_>) -> std::io::Result<()> {
     let agents = dir.join(AGENTS_DIR);
     std::fs::create_dir_all(&agents)?;
     let list = agents.join(MANAGED_LIST);
     let mut managed: Vec<String> =
         std::fs::read_to_string(&list).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
-    let files = [(MCP_CONFIG_FILE, mcp_config(craftcrew, task_id)), (WORKSPACE_SETTINGS_FILE, workspace_settings_for(mode, read_only))];
+    let files = [(MCP_CONFIG_FILE, mcp_config(craftcrew, task_id)), (WORKSPACE_SETTINGS_FILE, workspace_settings_for(mode, dir, protected))];
     for (rel, _) in &files {
         let path = dir.join(rel);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -487,18 +501,60 @@ mod tests {
     }
 
     #[test]
-    fn material_is_read_but_never_written() {
-        let s = workspace_settings_for(PermissionMode::Standard, &["/Users/ana/Pictures/Concert".into()]);
+    fn material_is_read_but_never_written_and_the_secrets_neither() {
+        let task = Path::new("/Users/ana/CraftCrew/tasks/abc123");
+        let material: Vec<PathBuf> = vec!["/Users/ana/Pictures/Concert".into()];
+        let tokens: Vec<PathBuf> = vec!["/Users/ana/.craftcrew/tokens".into()];
+        let config: Vec<PathBuf> = vec!["/Users/ana/.craftcrew/config.toml".into()];
+        let protected = Protected { read_only: &material, secret_dirs: &tokens, secret_files: &config };
+        let expected = json!([
+            "write_file(/Users/ana/Pictures/Concert)",
+            "read_file(/Users/ana/.craftcrew/tokens)",
+            "write_file(/Users/ana/.craftcrew/tokens)",
+            "read_file(/Users/ana/.craftcrew/config.toml)",
+            "write_file(/Users/ana/.craftcrew/config.toml)",
+        ]);
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Auto] {
+            let s = workspace_settings_for(mode, task, &protected);
+            assert_eq!(s["permissions"]["deny"], expected, "{mode}");
+            assert_eq!(s["permissions"]["allow"], json!(["mcp(craftcrew/*)"]), "{mode}");
+        }
+        assert!(workspace_settings(PermissionMode::Read)["permissions"].get("deny").is_none(), "nothing protected, no rule");
+        // Material the task's own folder is in cannot be denied: the task could write nothing.
+        let around: Vec<PathBuf> = vec!["/Users/ana/CraftCrew".into(), "/Users/ana/Pictures/Concert".into()];
+        let s = workspace_settings_for(PermissionMode::Standard, task, &Protected { read_only: &around, ..Protected::default() });
         assert_eq!(s["permissions"]["deny"], json!(["write_file(/Users/ana/Pictures/Concert)"]));
-        assert_eq!(s["permissions"]["allow"], json!(["mcp(craftcrew/*)"]));
-        assert!(workspace_settings(PermissionMode::Read)["permissions"].get("deny").is_none());
+    }
+
+    /// "Dangerously skip permissions" is complete: no deny rule, whatever is protected.
+    #[test]
+    fn dangerous_has_no_deny_rule() {
+        let material: Vec<PathBuf> = vec!["/Users/ana/Pictures/Concert".into()];
+        let tokens: Vec<PathBuf> = vec!["/Users/ana/.craftcrew/tokens".into()];
+        let config: Vec<PathBuf> = vec!["/Users/ana/.craftcrew/config.toml".into()];
+        let protected = Protected { read_only: &material, secret_dirs: &tokens, secret_files: &config };
+        let s = workspace_settings_for(PermissionMode::Dangerous, Path::new("/Users/ana/CraftCrew/tasks/abc123"), &protected);
+        assert_eq!(s, json!({"permissions": {"allow": ["mcp(craftcrew/*)"]}}));
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace_files(dir.path(), Path::new("/usr/local/bin/craftcrew"), "abc123", PermissionMode::Dangerous, &protected).unwrap();
+        let written: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(WORKSPACE_SETTINGS_FILE)).unwrap()).unwrap();
+        assert!(written["permissions"].get("deny").is_none(), "{written}");
+        // And the flags hold nothing but the CLI's own dangerous one after the folders.
+        let mut o = opts();
+        o.permission = PermissionMode::Dangerous;
+        o.read_dirs = material.clone();
+        o.secret_dirs = tokens.clone();
+        o.secret_files = config.clone();
+        let args = GeminiAdapter.build_command(&o).args;
+        assert_eq!(args.last().map(String::as_str), Some("--dangerously-skip-permissions"));
+        assert!(!args.iter().any(|a| a.contains(".craftcrew") || a.contains("deny")), "{args:?}");
     }
 
     #[test]
     fn the_workspace_files_are_craftcrews_own() {
         let dir = tempfile::tempdir().unwrap();
         let craftcrew = Path::new("/Applications/CraftCrew.app/Contents/MacOS/craftcrew");
-        write_workspace_files(dir.path(), craftcrew, "abc123", PermissionMode::Standard, &[]).unwrap();
+        write_workspace_files(dir.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default()).unwrap();
         let mcp: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap()).unwrap();
         assert_eq!(mcp, json!({"mcpServers": {"craftcrew": {"command": craftcrew.display().to_string(), "args": ["mcp", "--task", "abc123"]}}}));
         let settings: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(WORKSPACE_SETTINGS_FILE)).unwrap()).unwrap();
@@ -510,7 +566,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         // The next task replaces them.
-        write_workspace_files(dir.path(), craftcrew, "def456", PermissionMode::Read, &[]).unwrap();
+        write_workspace_files(dir.path(), craftcrew, "def456", PermissionMode::Read, &Protected::default()).unwrap();
         assert!(std::fs::read_to_string(dir.path().join(MCP_CONFIG_FILE)).unwrap().contains("def456"));
         let list = std::fs::read_to_string(dir.path().join(AGENTS_DIR).join(MANAGED_LIST)).unwrap();
         assert_eq!(list.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["mcp_config.json", "settings.json"]);
@@ -519,7 +575,7 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(other.path().join(AGENTS_DIR)).unwrap();
         std::fs::write(other.path().join(MCP_CONFIG_FILE), "{\"mcpServers\": {}}").unwrap();
-        let e = write_workspace_files(other.path(), craftcrew, "abc123", PermissionMode::Standard, &[]).unwrap_err();
+        let e = write_workspace_files(other.path(), craftcrew, "abc123", PermissionMode::Standard, &Protected::default()).unwrap_err();
         assert!(e.to_string().contains("is not CraftCrew's"), "{e}");
         assert_eq!(std::fs::read_to_string(other.path().join(MCP_CONFIG_FILE)).unwrap(), "{\"mcpServers\": {}}");
         assert!(!other.path().join(WORKSPACE_SETTINGS_FILE).exists(), "nothing written when one is not ours");
@@ -618,6 +674,12 @@ mod tests {
         let events = p.parse_line(r#"{"event":"result","result":{"conversation_id":"x","status":"ERROR","error":"authentication required"}}"#);
         assert_eq!(events.first(), Some(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }));
         assert!(matches!(events.last(), Some(AgentEvent::Done { ok: false, .. })));
+        // What a signed-out agy 1.5.25 printed after its minute of waiting, as recorded.
+        let mut p = GeminiParser::new(None);
+        let events = parse_all(&mut p, &fixture("signed-out.jsonl"));
+        assert_eq!(events.first(), Some(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }), "{events:?}");
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::LimitReached { .. } | AgentEvent::SessionStarted { .. })), "{events:?}");
+        assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(GEMINI_NOT_LOGGED_IN.into()) }));
         let canceled = p.parse_line(r#"{"event":"result","result":{"conversation_id":"x","status":"CANCELED"}}"#);
         assert_eq!(canceled.first(), Some(&AgentEvent::Error { message: "Gemini did not finish the task (status CANCELED)".into() }));
     }

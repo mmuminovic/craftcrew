@@ -2,17 +2,19 @@
 schema_version: 1
 id: fa144e15-54ce-4e31-9fdf-1367f1d63153
 slug: content-repairs
-title: "Popravke sadržaja: formati, dupli skill, pogrešni tekstovi"
+title: 'Popravke sadržaja: formati, dupli skill, pogrešni tekstovi'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Nigdje nema `.vcraft` ni `.dcraft`"
-  - "Jedan skill za pakovanje; testovi skillova i templatea prolaze"
-  - "Izlaz `cargo xtask recipe-schema` je u repou i odgovara kodu"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - Nigdje nema `.vcraft` ni `.dcraft`
+  - Jedan skill za pakovanje; testovi skillova i templatea prolaze
+  - Izlaz `cargo xtask recipe-schema` je u repou i odgovara kodu
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: normal
 tags:
   - skills-engine
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-11, SKL-12, SKL-19: `craftcrew-basics` imenuje `.vcraft` / `.dcraft` (stvarno `.vectorcraft` / `.designcraft`);
 `campaign-pack` i `delivery-handoff` se preklapaju; odjeljak Recipes, tekst sheme i linija 22 u `agent.md` su netačni.

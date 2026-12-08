@@ -2,17 +2,21 @@
 schema_version: 1
 id: 76b9c3d1-fc0c-4286-ad3f-7ac99c4d2f2f
 slug: mcp-client-long-calls
-title: "MCP klijent: timeout po pozivu, cancel, gašenje cijele grupe, radni folder"
+title: 'MCP klijent: timeout po pozivu, cancel, gašenje cijele grupe, radni folder'
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Lažni server koji pokrene dijete koje spava se gasi zajedno s djetetom na timeout i na cancel (test)"
-  - "Poziv s dužim timeoutom nadživi default (test)"
-  - "Postojeći testovi zvaničnih servera prolaze nepromijenjeni"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    Lažni server koji pokrene dijete koje spava se gasi zajedno s djetetom na
+    timeout i na cancel (test)
+  - Poziv s dužim timeoutom nadživi default (test)
+  - Postojeći testovi zvaničnih servera prolaze nepromijenjeni
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: normal
 tags:
   - ffmpeg-deps
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 FFM-05: jedan timeout za svaki zahtjev (10 min), hub most odustaje nakon 11 min, a default skilla je 1800 s po ffmpeg pokretanju. Na
 timeout se gasi samo direktno dijete, pa server → skripta → `ffmpeg` ostavlja `ffmpeg` da kodira. `ServerSpec` nema radni folder.

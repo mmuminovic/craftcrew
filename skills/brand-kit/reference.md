@@ -41,13 +41,23 @@
     "min_logo_px": 48,
     "never": ["stretch or skew the logo", "recolor the logo outside the palette", "put the logo on a busy photo without a panel"]
   },
+  "motion": {
+    "character": "calm, premium",
+    "durations_ms": {"small": 150, "element": 300, "hero": 600, "camera": 1200},
+    "ease": {"arrive": "fast start, long tail", "leave": "accelerates away in about half the arrival's time", "on_screen": "eased at both ends"},
+    "overshoot": "none",
+    "logo": {"entrance": "the mark draws on in 0.8 s, then stays still", "never": ["spin", "bounce", "stretch"]},
+    "sound": "soft hits, room for silence",
+    "source": "read from the tone; no motion guide given"
+  },
   "assumptions": ["accent taken from the app's buttons in the screenshots; no style guide given",
                   "captions in Inter SemiBold: the guide names no caption font"]
 }
 ```
 
 - Paths are relative to the session's folder (copy logos there from the material folder if needed).
-- `null` for what does not exist; never leave a key out.
+- `null` for what does not exist; never leave a key out (`motion` is `null` for a brand with no
+  video or animation yet; an older file without it is still valid).
 - Keep it short: this is what every later step reads.
 
 ## Fonts
@@ -79,3 +89,22 @@ look the font up in the app's list again.
 | DesignCraft | copy the files into a `Document Fonts` folder next to the document before `file.open`; `documentFonts` in its result lists them | for that document only |
 | EffectCraft, FilmCraft, PhotoCraft | no command: the font must be installed on the computer (the user installs it; then `text.fonts {rescan: true}` in EffectCraft, a new start of FilmCraft and PhotoCraft). Never install it yourself | — |
 | LightCraft | not possible: its text is always Inter SemiBold | — |
+
+## Motion
+
+How the brand moves, so that every film of a campaign moves the same way. Every video skill reads
+it in step 1 of the skill `motion-direction`.
+
+- `character`: one of the four in `motion-direction` (reference › Motion characters), or the
+  brand guide's own words for it.
+- `durations_ms`: by the size of the move (`small`, `element`, `hero`, `camera`). A motion guide
+  with named durations and curves: copy them as given into `"tokens": {"<name>": <value>}` and
+  fill these four from them; without a guide, the middle of the character's range.
+- `ease`: by role, in words; the guide's curves when it names them
+  (`"curves": {"arrive": [0, 0, 0.2, 1]}`).
+- `overshoot`: `"none"`, or the one kind of element that may.
+- `logo`: how the mark may enter and what it never does. Without a guide: it appears whole or
+  draws on, then stays still; it never spins, bounces or stretches.
+- `sound`: how loud the hits are, in a few words.
+- `source`: the guide's file, or that it was read from the tone (then also a line in
+  `assumptions`).

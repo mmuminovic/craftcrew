@@ -2,9 +2,9 @@
 schema_version: 1
 id: 35ae50a3-6577-41d1-b8aa-7c8ca31953a4
 slug: marketinski-skillovi-i-plugini
-title: "Marketinški skillovi i plugini: tekst, web slike, revizije"
+title: 'Marketinški skillovi i plugini: tekst, web slike, revizije'
 order: 50
-status: pending
+status: in_progress
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

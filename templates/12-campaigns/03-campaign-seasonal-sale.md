@@ -2,10 +2,10 @@
 name: Seasonal sale campaign (time-limited promotion)
 category: Full campaigns
 description: A campaign for a sale or promotion with a real start and end, planned first and made phase by phase with a review after each: offer sheet, day-by-day plan, sale visual system, 6/15 s videos, statics per category, countdown stories, email and web banners, variants, handoff pack.
-skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, campaign-pack
+skills: campaign-plan, brand-kit, ad-creative, promo-video, music-for-video, graphic-design, social-formats, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the sale campaign `{{PROMOTION_NAME}}` for `{{BRAND}}`, from `{{START_DATE}}` to `{{END_DATE}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the teaser to the last hour through videos, statics, countdown stories and email and web banners, with every price checked against one offer sheet. Use campaign-plan for the plan; brand-kit for the sale's visual system; ad-creative for the concepts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design, social-formats and carousel in FigCraft for the statics, stories and banners; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the sale campaign `{{PROMOTION_NAME}}` for `{{BRAND}}`, from `{{START_DATE}}` to `{{END_DATE}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the teaser to the last hour through videos, statics, countdown stories and email and web banners, with every price checked against one offer sheet. Use campaign-plan for the plan; brand-kit for the sale's visual system; ad-creative for the concepts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the videos; graphic-design, social-formats and carousel in FigCraft for the statics, stories and banners; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

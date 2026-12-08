@@ -2,17 +2,19 @@
 schema_version: 1
 id: 5c6550fd-28be-4385-90cb-bb5461545b70
 slug: video-editing-skill-and-templates
-title: "Skill `video-editing` i templatei `14-video-editing`"
+title: Skill `video-editing` i templatei `14-video-editing`
 order: 3
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Test skillova prolazi (frontmatter, alati, tabela faza)"
-  - "Svaki id komande postoji u instaliranim listama (provjera u izvještaju)"
-  - "Birač templatea navodi najmanje 8 novih templatea u `14-video-editing`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - 'Test skillova prolazi (frontmatter, alati, tabela faza)'
+  - Svaki id komande postoji u instaliranim listama (provjera u izvještaju)
+  - Birač templatea navodi najmanje 8 novih templatea u `14-video-editing`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: high
 tags:
   - video
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-02, VID-16 i XSM-01 (audit medijskih skillova): svih devet video skillova pravi reklame; nijedan ne edituje postojeći snimak,
 iako FilmCraft 0.20.1 ima `transcript.removePauses`, `transcript.createCaptions`, `clip.sceneEditDetection`,

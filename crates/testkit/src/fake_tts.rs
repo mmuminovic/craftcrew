@@ -222,6 +222,9 @@ pub struct FakeEdgeOptions {
     pub date: Option<String>,
     /// Answer a turn with its words and `turn.end`, but no audio.
     pub no_audio: bool,
+    /// Drop the first connection without an answer once it sent its text (a network failure),
+    /// serve the rest.
+    pub drop_first: bool,
 }
 
 /// One WebSocket connection [`FakeEdge`] got.
@@ -259,6 +262,8 @@ impl FakeEdgeConnection {
 struct EdgeState {
     options: FakeEdgeOptions,
     connections: Vec<FakeEdgeConnection>,
+    /// `drop_first` was done.
+    dropped: bool,
 }
 
 /// A stand-in Edge TTS: plain `ws://` on `127.0.0.1`, the voice list on a [`FakeElevenLabs`].
@@ -283,7 +288,7 @@ impl FakeEdge {
         let (_, http) = FakeElevenLabs::start()?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
-        let state = Arc::new(Mutex::new(EdgeState { options, connections: Vec::new() }));
+        let state = Arc::new(Mutex::new(EdgeState { options, connections: Vec::new(), dropped: false }));
         let stop = Arc::new(AtomicBool::new(false));
         let (thread_state, thread_stop) = (Arc::clone(&state), Arc::clone(&stop));
         std::thread::spawn(move || {
@@ -373,8 +378,18 @@ fn serve_edge(stream: TcpStream, state: &Mutex<EdgeState>) {
             _ => continue,
         };
         let is_ssml = text.contains("Path:ssml");
-        if let Some(connection) = lock_edge(state).connections.get_mut(index) {
-            connection.messages.push(text);
+        let drop_it = {
+            let mut state = lock_edge(state);
+            if let Some(connection) = state.connections.get_mut(index) {
+                connection.messages.push(text);
+            }
+            let drop_it = is_ssml && state.options.drop_first && !state.dropped;
+            state.dropped |= drop_it;
+            drop_it
+        };
+        if drop_it {
+            // No close frame: the socket just goes away.
+            return;
         }
         if is_ssml && edge_turn(&mut ws, no_audio).is_err() {
             break;

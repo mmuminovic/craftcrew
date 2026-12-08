@@ -247,6 +247,33 @@ pub fn set_task_state(conn: &Connection, id: &str, state: TaskState) -> Result<(
     found(changed, id)
 }
 
+/// The scheduler takes a task that waits: `queued` or `limited` → `running` (the first time sets
+/// `started_at`). `false`: it no longer waits (cancelled or taken since the queue was read), so it
+/// must not be started.
+pub fn claim_task(conn: &Connection, id: &str) -> Result<bool, DbError> {
+    let changed = conn
+        .prepare_cached(
+            "UPDATE tasks SET state = 'running', started_at = COALESCE(started_at, ?2)
+             WHERE id = ?1 AND state IN ('queued', 'limited')",
+        )?
+        .execute(params![id, now_ms()])?;
+    changed_or_missing(conn, changed, id)
+}
+
+/// `from` → `to`, only while the task is still `from` (waiting for an approval and back: a task
+/// that ended meanwhile stays ended). `false`: it was in another state, and nothing changed.
+pub fn move_task_state(conn: &Connection, id: &str, from: TaskState, to: TaskState) -> Result<bool, DbError> {
+    let changed = conn
+        .prepare_cached(
+            "UPDATE tasks SET state = ?3,
+                 started_at = CASE WHEN ?4 THEN COALESCE(started_at, ?6) ELSE started_at END,
+                 finished_at = CASE WHEN ?5 THEN ?6 ELSE finished_at END
+             WHERE id = ?1 AND state = ?2",
+        )?
+        .execute(params![id, from.as_str(), to.as_str(), to == TaskState::Running, to.is_terminal(), now_ms()])?;
+    changed_or_missing(conn, changed, id)
+}
+
 /// The model, effort and most turns an agent task asked for.
 pub fn set_task_options(conn: &Connection, id: &str, model: Option<&str>, effort: Option<&str>, max_turns: Option<u32>) -> Result<(), DbError> {
     let changed = conn
@@ -265,6 +292,22 @@ pub fn set_task_headless(conn: &Connection, id: &str, headless: bool) -> Result<
 pub fn set_task_folders(conn: &Connection, id: &str, folders: &[PathBuf]) -> Result<(), DbError> {
     let changed = conn.prepare_cached("UPDATE tasks SET folders_json = ?2 WHERE id = ?1")?.execute(params![id, to_json(&folders)?])?;
     found(changed, id)
+}
+
+/// Every file and folder any task was given as material, each once (`media.info` and
+/// `media.poster` read only there and in the workspace).
+pub fn material_paths(conn: &Connection) -> Result<Vec<PathBuf>, DbError> {
+    let mut stmt = conn.prepare_cached("SELECT DISTINCT folders_json FROM tasks WHERE folders_json != '[]'")?;
+    let rows = stmt.query_map([], |row| json::<Vec<PathBuf>>(row, "folders_json"))?;
+    let mut all: Vec<PathBuf> = Vec::new();
+    for folders in rows {
+        for path in folders? {
+            if !all.contains(&path) {
+                all.push(path);
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// Why a message of a session starts a fresh agent conversation (`context` | `user`).
@@ -300,12 +343,17 @@ pub fn set_task_template(conn: &Connection, id: &str, template: &str) -> Result<
     found(changed, id)
 }
 
-/// Back in the queue: started anew by the runner, resuming its session if it has one.
-pub fn requeue_task(conn: &Connection, id: &str) -> Result<(), DbError> {
+/// Back in the queue: started anew by the runner, resuming its session if it has one. Only a
+/// task that failed, was cancelled or is limited; `false`: it is in another state (it works, or it
+/// is in the queue already), and nothing changed.
+pub fn requeue_task(conn: &Connection, id: &str) -> Result<bool, DbError> {
     let changed = conn
-        .prepare_cached("UPDATE tasks SET state = ?2, finished_at = NULL, error = NULL WHERE id = ?1")?
-        .execute(params![id, TaskState::Queued.as_str()])?;
-    found(changed, id)
+        .prepare_cached(
+            "UPDATE tasks SET state = 'queued', finished_at = NULL, error = NULL
+             WHERE id = ?1 AND state IN ('failed', 'cancelled', 'limited')",
+        )?
+        .execute([id])?;
+    changed_or_missing(conn, changed, id)
 }
 
 /// Remember the agent's session (for resuming).
@@ -314,13 +362,26 @@ pub fn set_task_session(conn: &Connection, id: &str, session_id: &str) -> Result
     found(changed, id)
 }
 
-/// Record how the task ended and set `finished_at`.
-pub fn finish_task(conn: &Connection, id: &str, outcome: &TaskOutcome) -> Result<(), DbError> {
+/// The states of a task that has not ended: it waits, works, or goes on by itself after a limit.
+pub const OPEN_STATES: [TaskState; 4] = [TaskState::Queued, TaskState::Running, TaskState::WaitingApproval, TaskState::Limited];
+
+/// Record how the task ended and set `finished_at`, only while it has not ended
+/// ([`OPEN_STATES`]): how a task ended is written once, so one that was cancelled is not done
+/// afterwards. `false`: it had ended already, and nothing changed.
+pub fn finish_task(conn: &Connection, id: &str, outcome: &TaskOutcome) -> Result<bool, DbError> {
+    finish_task_from(conn, id, &OPEN_STATES, outcome)
+}
+
+/// [`finish_task`] of a task that is in one of the states `from` (a crew's finished plan that is
+/// cancelled with its message: `done`). `false`: it was in another state, and nothing changed.
+pub fn finish_task_from(conn: &Connection, id: &str, from: &[TaskState], outcome: &TaskOutcome) -> Result<bool, DbError> {
     let usage = outcome.usage.as_ref().map(to_json).transpose()?;
-    let changed = conn
-        .prepare_cached("UPDATE tasks SET state = ?2, final_text = ?3, error = ?4, usage_json = ?5, finished_at = ?6 WHERE id = ?1")?
-        .execute(params![id, outcome.state.as_str(), outcome.final_text, outcome.error, usage, now_ms()])?;
-    found(changed, id)
+    // The states are the enum's own names: nothing of the caller's goes into the SQL.
+    let states = from.iter().map(|s| format!("'{}'", s.as_str())).collect::<Vec<_>>().join(", ");
+    let sql =
+        format!("UPDATE tasks SET state = ?2, final_text = ?3, error = ?4, usage_json = ?5, finished_at = ?6 WHERE id = ?1 AND state IN ({states})");
+    let changed = conn.prepare_cached(&sql)?.execute(params![id, outcome.state.as_str(), outcome.final_text, outcome.error, usage, now_ms()])?;
+    changed_or_missing(conn, changed, id)
 }
 
 /// Delete the task with its events and approvals (audit records stay); `false` if there was
@@ -348,6 +409,15 @@ pub fn resolve_task_id(conn: &Connection, prefix: &str) -> Result<String, DbErro
 
 fn found(changed: usize, id: &str) -> Result<(), DbError> {
     if changed == 0 { Err(DbError::TaskNotFound(id.to_owned())) } else { Ok(()) }
+}
+
+/// Whether a guarded change changed the task; no such task is an error.
+fn changed_or_missing(conn: &Connection, changed: usize, id: &str) -> Result<bool, DbError> {
+    if changed > 0 {
+        return Ok(true);
+    }
+    let exists = conn.prepare_cached("SELECT 1 FROM tasks WHERE id = ?1")?.exists([id])?;
+    if exists { Ok(false) } else { Err(DbError::TaskNotFound(id.to_owned())) }
 }
 
 #[cfg(test)]
@@ -435,6 +505,137 @@ mod tests {
             assert!(!delete_task(c, &task.id)?);
             assert_eq!(get_task(c, &task.id)?, None);
             Ok(())
+        })
+        .unwrap();
+    }
+
+    fn state_of(c: &Connection, id: &str) -> TaskState {
+        get_task(c, id).unwrap().unwrap().state
+    }
+
+    fn ended(state: TaskState) -> TaskOutcome {
+        TaskOutcome { state, final_text: None, error: Some(state.as_str().to_owned()), usage: None }
+    }
+
+    #[test]
+    fn the_scheduler_claims_only_a_task_that_waits() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let t = insert_task(c, &agent_task("a"))?;
+            assert!(claim_task(c, &t.id)?, "queued → running");
+            let started = get_task(c, &t.id)?.unwrap().started_at;
+            assert!((state_of(c, &t.id), started.is_some()) == (TaskState::Running, true));
+            assert!(!claim_task(c, &t.id)?, "taken already");
+            // A limited one goes on, with its first start kept.
+            assert!(finish_task(c, &t.id, &ended(TaskState::Limited))?);
+            assert!(claim_task(c, &t.id)?);
+            assert_eq!(get_task(c, &t.id)?.unwrap().started_at, started);
+            // One cancelled while it waited is never started; neither is one that ended otherwise.
+            for state in [TaskState::Cancelled, TaskState::Done, TaskState::Failed] {
+                let t = insert_task(c, &agent_task("b"))?;
+                assert!(finish_task(c, &t.id, &ended(state))?);
+                assert!(!claim_task(c, &t.id)?, "{state}");
+                assert_eq!(state_of(c, &t.id), state);
+            }
+            let waiting = insert_task(c, &agent_task("c"))?;
+            set_task_state(c, &waiting.id, TaskState::WaitingApproval)?;
+            assert!(!claim_task(c, &waiting.id)?);
+            assert!(matches!(claim_task(c, "nema00"), Err(DbError::TaskNotFound(_))));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn how_a_task_ended_is_written_once() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            // Every state it has not ended in can end…
+            for from in OPEN_STATES {
+                let t = insert_task(c, &agent_task("a"))?;
+                set_task_state(c, &t.id, from)?;
+                assert!(finish_task(c, &t.id, &ended(TaskState::Cancelled))?, "{from}");
+                assert_eq!(state_of(c, &t.id), TaskState::Cancelled);
+            }
+            // …and an ended one stays as it ended: a cancelled task is not done afterwards.
+            for was in [TaskState::Cancelled, TaskState::Done, TaskState::Failed] {
+                let t = insert_task(c, &agent_task("b"))?;
+                assert!(finish_task(c, &t.id, &ended(was))?);
+                let before = get_task(c, &t.id)?.unwrap();
+                let other = if was == TaskState::Done { TaskState::Failed } else { TaskState::Done };
+                assert!(!finish_task(c, &t.id, &TaskOutcome { final_text: Some("late".into()), ..ended(other) })?, "{was}");
+                assert_eq!(get_task(c, &t.id)?.unwrap(), before);
+            }
+            // From a named state only: a crew's finished plan is cancelled with its message.
+            let plan = insert_task(c, &agent_task("plan"))?;
+            assert!(!finish_task_from(c, &plan.id, &[TaskState::Done], &ended(TaskState::Cancelled))?, "it is queued, not done");
+            assert_eq!(state_of(c, &plan.id), TaskState::Queued);
+            assert!(finish_task(c, &plan.id, &TaskOutcome { final_text: Some("The plan.".into()), ..ended(TaskState::Done) })?);
+            assert!(finish_task_from(c, &plan.id, &[TaskState::Done], &ended(TaskState::Cancelled))?);
+            assert_eq!(state_of(c, &plan.id), TaskState::Cancelled);
+            assert!(matches!(finish_task_from(c, "nema00", &[TaskState::Done], &ended(TaskState::Failed)), Err(DbError::TaskNotFound(_))));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_state_moves_only_from_the_one_named() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            let t = insert_task(c, &agent_task("a"))?;
+            assert!(!move_task_state(c, &t.id, TaskState::Running, TaskState::WaitingApproval)?, "it is queued");
+            assert!(claim_task(c, &t.id)?);
+            assert!(move_task_state(c, &t.id, TaskState::Running, TaskState::WaitingApproval)?);
+            assert!(move_task_state(c, &t.id, TaskState::WaitingApproval, TaskState::Running)?);
+            // Cancelled while it waited for an approval: coming back from the approval changes nothing.
+            assert!(move_task_state(c, &t.id, TaskState::Running, TaskState::WaitingApproval)?);
+            assert!(finish_task(c, &t.id, &ended(TaskState::Cancelled))?);
+            assert!(!move_task_state(c, &t.id, TaskState::WaitingApproval, TaskState::Running)?);
+            assert_eq!(state_of(c, &t.id), TaskState::Cancelled);
+            assert!(matches!(move_task_state(c, "nema00", TaskState::Running, TaskState::Done), Err(DbError::TaskNotFound(_))));
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn only_an_ended_task_goes_back_in_the_queue() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            for was in [TaskState::Failed, TaskState::Cancelled, TaskState::Limited] {
+                let t = insert_task(c, &agent_task("a"))?;
+                assert!(finish_task(c, &t.id, &ended(was))?);
+                assert!(requeue_task(c, &t.id)?, "{was}");
+                let now = get_task(c, &t.id)?.unwrap();
+                assert_eq!((now.state, now.finished_at, now.error), (TaskState::Queued, None, None));
+                assert!(!requeue_task(c, &t.id)?, "in the queue already");
+            }
+            // One that works, or is done, is left alone.
+            let t = insert_task(c, &agent_task("b"))?;
+            assert!(claim_task(c, &t.id)?);
+            assert!(!requeue_task(c, &t.id)?);
+            assert_eq!(state_of(c, &t.id), TaskState::Running);
+            assert!(finish_task(c, &t.id, &ended(TaskState::Done))?);
+            assert!(!requeue_task(c, &t.id)?);
+            assert_eq!(state_of(c, &t.id), TaskState::Done);
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn material_of_every_task_once() {
+        let (_tmp, db) = temp_db();
+        db.with(|c| {
+            assert_eq!(material_paths(c)?, Vec::<PathBuf>::new());
+            let (a, b, _none) = (insert_task(c, &agent_task("a"))?, insert_task(c, &agent_task("b"))?, insert_task(c, &agent_task("c"))?);
+            set_task_folders(c, &a.id, &["/shoot".into(), "/logo.svg".into()])?;
+            set_task_folders(c, &b.id, &["/shoot".into(), "/music".into()])?;
+            let mut all = material_paths(c)?;
+            all.sort();
+            assert_eq!(all, [PathBuf::from("/logo.svg"), PathBuf::from("/music"), PathBuf::from("/shoot")]);
+            Ok::<_, DbError>(())
         })
         .unwrap();
     }

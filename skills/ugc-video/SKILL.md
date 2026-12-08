@@ -1,6 +1,6 @@
 ---
 name: ugc-video
-description: Make UGC-style ad videos in four modes - review, try-on, tutorial, unboxing - on one of two paths - a real creator (write the creator brief and the shot list, receive their footage and edit it natively in FilmCraft - a hook on frame 1, jump cuts, captions, b-roll, end card) or a fictional AI presenter scripted as a presenter, never passed off as a real customer - no fake testimonials, invented results or ratings, AI content labelled as the platform requires, 2-3 hook variants, every format framed for itself. Use it when the user asks for a UGC video or ad, a creator or influencer video, a TikTok-style review, an unboxing, a try-on, haul or fit check, a tutorial or a talking-head ad; for a produced brand commercial use ai-commercial, for a promo cut from product footage use promo-video.
+description: For a UGC video, a creator or influencer video, a TikTok-style review, unboxing, try-on, haul, tutorial or talking-head ad - a real creator (brief, shot list, edit in FilmCraft) or a labelled fictional AI presenter; no fake testimonials. A commercial is ai-commercial, product footage promo-video.
 ---
 
 # UGC video
@@ -137,7 +137,8 @@ Check every command with `app_commands` for the installed version first. In Film
   `file.import` with `paths`, `timeline.place` the talking-head take on V1.
 - Tighten speech: `transcript.generate` on the take, then `transcript.removeFillers` and
   `transcript.removePauses` (keep about 0.1–0.2 s): jump cuts that keep the pace up. Read the cut
-  through: every cut lands between words, and none changes what was meant.
+  through: every cut lands between words, and none changes what was meant. A recording with
+  several takes of each line: choose the takes with the skill `talking-head-edit` first.
 - **Hook on frame 1:** the face mid-line, the hook text on screen (`graphics.newText`, the
   creator-style font from the skill `typography`, inside the safe band). A punch-in (scale 110–
   120 % keyframed with `effects.setKeyframe`) on the key word every few cuts, so a single take
@@ -146,7 +147,8 @@ Check every command with `app_commands` for the installed version first. In Film
   result, the package, under the voice; a cutaway every 3–5 s covers jump cuts and re-hooks.
 - **Captions** for every spoken word: `transcript.createCaptions` (1–2 lines, short phrases), then
   `captions.setStyle` (font, size, `outline`, `anchor: "bottom"`, `margin` clear of the platform's
-  buttons); the same style in every format (skill `promo-video`, step 8).
+  buttons); the same style in every format (skill `promo-video`, step 8; page sizes and
+  placement per format: skill `captions`).
 - **Look and sound:** match the shots to each other (`lumetri.applyMatch`) but keep it phone-real,
   no cinematic grade; the voice normalized (`clip.audioGain`), music low or none, ducked under the
   voice (`essentialSound.generateDucking`; music from the skill `music-for-video` or the user).
@@ -168,7 +170,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 |---|---|---|---|
 | `brief` | `ugc.md`: brief, path, mode, 5+ hooks scored, the beats with seconds, the script or talking points, the claims with sources; for a real creator the creator brief; no work in the apps | the hooks, the shot list and every line word for word | the user approved it; each cut's seconds add up; every claim has a source |
 | `footage` | real creator: their raw clips logged in the selects table; AI presenter: the approved reference, corrected stills, the chosen clip takes and `prompts.md` | the selects table or a contact sheet of the stills and the chosen takes | every beat has usable footage; the product matches its photo; one presenter throughout |
-| `rough-cut` | the main cut (one hook, 9:16) at half resolution with draft captions and a rough sound bed, and frames at 0, 1, 2 and 3 s | the half-resolution MP4 and the four frames | the hook reads on frame 1; the length is exact; it looks native, not produced |
+| `rough-cut` | the main cut (one hook, 9:16) at half resolution (`scale: 0.5` on the export) with draft captions and a rough sound bed, and frames at 0, 1, 2 and 3 s | the half-resolution MP4 and the four frames | the hook reads on frame 1; the length is exact; it looks native, not produced |
 | `fixes` | the review's notes fixed, the hook variants and the ad ending built, the music for the locked cut | a new half-resolution render of what changed | nothing from the review is open; the cut is locked |
 | `finals` | every hook variant and format at full size with burned-in captions, poster frames, the project saved, the disclosure and AI-label notes | the poster frames and one frame per format | the whole checklist passes; names as in Deliver |
 

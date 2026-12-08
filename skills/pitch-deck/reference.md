@@ -38,3 +38,31 @@ Calibri metrics is safe, a brand font that is not bundled needs the user's font 
 - GIF: `width`, `secondsPerSlide`, `loop` — a looping preview for chat or social.
 - There is no DOCX, XLSX, SVG or video export: a video of the deck goes through EffectCraft or
   FilmCraft from the PNGs.
+
+## The deck as a narrated video
+
+The deck is the script; the video is built again from it, not recorded off the slides.
+
+1. **One line first:** the single thing the viewer should be able to repeat afterwards. Every
+   slide moves that line forward, or goes. The order: what is broken → what everyone misses →
+   the answer → why it works → the one ask. The first slide earns attention in 5 s (no agenda,
+   no held logo); the last holds the ask.
+2. **Narration** from the speaker notes (`slide.notes`), about 150 words a minute, one point
+   per slide. Record it with `narrate` (skill `voice-over`), one clip per slide.
+3. **The voice owns the clock.** Each slide lasts exactly as long as its clip plus 0.3–0.5 s;
+   the lengths come from the `.srt`, never from a guess.
+4. **Pictures:** export the slides as PNG (`file.export` with `format: "png"`, `all: true`,
+   `width: 1920`). For a slide that builds, export one PNG per state (duplicate the slide and
+   take elements off), or rebuild the slide in EffectCraft.
+5. **Assemble** in FilmCraft: a 1920 × 1080 sequence, the clips on a voice track, each slide's
+   PNGs over its clip (`timeline.place` with `seconds` and `duration`). An element appears when
+   the voice reaches it, never before: 0.25–0.5 s each, 0.15–0.4 s apart; titles, the logo and
+   the ground do not move. No fly-in, spin, bounce or typed text (skill `motion-direction`).
+6. **The change between two slides marks the logic:** a quiet one for "and also", a larger
+   move for a new part, the same kind for the same step.
+7. A chart builds in the order it is explained: the axes, the series, then the one number that
+   matters.
+8. Captions from the `.srt` (skill `captions`); music, if any, far under the voice (skill
+   `music-for-video`).
+9. A half-size preview before the final; the file is
+   `<project>_deck-video_<length>s_1920x1080.mp4`.

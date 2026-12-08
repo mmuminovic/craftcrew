@@ -2,16 +2,22 @@
 schema_version: 1
 id: 89852d39-3721-455f-9300-1a27e214d40b
 slug: fit-at-small-sizes
-title: "Raspored na 1024–1280 px"
+title: Raspored na 1024–1280 px
 order: 2
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "`tests/layout.rs` prolazi na 1024×640 i 1280×800 za Sessions, Tasks (historija) i Transfer"
-  - "Screenshot kroz `ui.screenshot` na 1024×640 je pregledan i naveden u izvještaju"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ui`"
+  - >-
+    `tests/layout.rs` prolazi na 1024×640 i 1280×800 za Sessions, Tasks
+    (historija) i Transfer
+  - >-
+    Screenshot kroz `ui.screenshot` na 1024×640 je pregledan i naveden u
+    izvještaju
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ui`
 priority: normal
 tags:
   - ui
@@ -20,6 +26,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 UI-05 do UI-08: na najmanjoj podržanoj veličini (1024×640) prekidač režima prekriva Send, dugme za update prekriva pretragu,
 Transfer kartica "To" izlazi iz prozora, a historija taskova je odsječena već na 1280.

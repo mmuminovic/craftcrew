@@ -143,4 +143,7 @@ What the agent verifies itself before it hands over, with how.
 | `09-static-social` | Static social ads | 24 |
 | `10-storyboard-motion` | Storyboard & motion | 29 |
 | `11-voice-music` | Voice-over & music | 18 |
+| `12-campaigns` | Full campaigns | 11 |
 | `12-campaigns` | Full campaigns | 10 |
+| `14-video-editing` | Video editing | 10 |
+| `13-photo` | Photo editing | 6 |

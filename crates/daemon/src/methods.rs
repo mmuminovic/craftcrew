@@ -164,7 +164,7 @@ struct AgentParams {
     agent: craftcrew_proto::AgentKind,
 }
 
-/// `agents.models`: one agent (or all), read anew with `refresh`.
+/// `agents.models` / `agents.capabilities`: one agent (or all), read anew with `refresh`.
 #[derive(Deserialize, Default)]
 struct ModelsParams {
     agent: Option<craftcrew_proto::AgentKind>,
@@ -221,6 +221,15 @@ struct SessionAnswerParams {
     id: String,
     #[serde(default)]
     task: Option<String>,
+}
+
+/// `sessions.results {id, message}`: `message` (its number, or the id of one of its tasks) missing
+/// for every message of the session.
+#[derive(Deserialize)]
+struct SessionResultsParams {
+    id: String,
+    #[serde(default)]
+    message: Option<crate::sessions::MessageRef>,
 }
 
 /// `sessions.set_mode {id, mode}`.
@@ -378,6 +387,16 @@ struct DoctorParams {
     env: Vec<String>,
 }
 
+/// `deps.check` params: the rows to detect again (all when empty); `deep` also runs the slower checks.
+/// `deps.prepare` and `deps.install` take `ids` only.
+#[derive(Deserialize, Default)]
+struct DepsParams {
+    #[serde(default)]
+    ids: Vec<craftcrew_proto::deps::DepId>,
+    #[serde(default)]
+    deep: bool,
+}
+
 #[derive(Deserialize)]
 struct RunId {
     id: String,
@@ -426,16 +445,29 @@ struct KeyValue {
 /// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
-    r.add(HELLO, |_, ctx, p| {
+    // Never refused over the version: the reply says which protocol the daemon speaks and the
+    // client compares. A connection that said another one is then answered only `status` and
+    // `shutdown` (`Service::handle`).
+    r.add(HELLO, |d, ctx, p| {
         let hello: Hello = params(HELLO, p)?;
-        if hello.protocol != PROTOCOL_VERSION {
-            return Err(format!(
-                "client \"{}\" speaks protocol {}, but the daemon speaks {PROTOCOL_VERSION}; stop the daemon with `craftcrew daemon --stop`",
-                hello.client, hello.protocol
-            ));
+        ctx.protocol = Some(hello.protocol);
+        if hello.protocol == PROTOCOL_VERSION {
+            log::debug!("connection {}: {}", ctx.connection, hello.client);
+        } else {
+            log::warn!(
+                "connection {}: \"{}\" speaks protocol {}, the daemon {PROTOCOL_VERSION}; it may only ask for `status` and `shutdown`",
+                ctx.connection,
+                hello.client,
+                hello.protocol
+            );
         }
-        log::debug!("connection {}: {}", ctx.connection, hello.client);
-        to_value(HelloReply { protocol: PROTOCOL_VERSION, version: VERSION.to_owned(), pid: std::process::id() })
+        to_value(HelloReply {
+            protocol: PROTOCOL_VERSION,
+            version: VERSION.to_owned(),
+            pid: std::process::id(),
+            build: crate::build_id(),
+            methods: d.methods().to_vec(),
+        })
     });
     r.add("status", |d, _, _| status(d));
     r.add("config.path", |d, _, _| {
@@ -477,6 +509,10 @@ pub fn builtin() -> Registry {
         let ModelsParams { agent, refresh } = params("agents.models", p)?;
         to_value(crate::agent_models::models(d, agent, refresh))
     });
+    r.add("agents.capabilities", |d, _, p| {
+        let ModelsParams { agent, refresh } = params("agents.capabilities", p)?;
+        to_value(crate::agent_models::capabilities(d, agent, refresh))
+    });
     r.add("agents.install", |d, _, p| {
         let AgentParams { agent } = params("agents.install", p)?;
         to_value(crate::agent_install::install(d, agent)?)
@@ -491,7 +527,8 @@ pub fn builtin() -> Registry {
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
         log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
-        Ok(json!({"value": shown}))
+        // What else is in the file: a setting typed wrong by hand is said here too.
+        Ok(json!({"value": shown, "unknown": config::unknown_settings(&d.paths).unwrap_or_default()}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
     r.add("audit.list", |d, _, p| {
@@ -521,6 +558,19 @@ pub fn builtin() -> Registry {
     r.add("hub.call", |d, _, p| {
         let HubParams { task_id, name, arguments } = params("hub.call", p)?;
         crate::hub::call(d, &task_id, &name.ok_or("hub.call: missing `name`")?, &arguments)
+    });
+    r.add("deps.list", |d, _, _| to_value(crate::deps::list(d)));
+    r.add("deps.check", |d, _, p| {
+        let DepsParams { ids, deep } = if p.is_null() { DepsParams::default() } else { params("deps.check", p)? };
+        to_value(crate::deps::check(d, &ids, deep))
+    });
+    r.add("deps.prepare", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.prepare", p)?;
+        to_value(crate::deps::prepare(d, &ids))
+    });
+    r.add("deps.install", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.install", p)?;
+        to_value(crate::deps::install(d, &ids)?)
     });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };
@@ -691,7 +741,15 @@ pub fn builtin() -> Registry {
         let SessionParams { id, .. } = params("sessions.get", p)?;
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
     });
+    r.add("sessions.handoff", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.handoff", p)?;
+        to_value(crate::sessions::handoff(d, &id.ok_or("sessions.handoff: missing `id`")?)?)
+    });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
+    r.add("sessions.results", |d, _, p| {
+        let SessionResultsParams { id, message } = params("sessions.results", p)?;
+        to_value(crate::sessions::results(d, &id, message)?)
+    });
     r.add("sessions.answer", |d, _, p| {
         let SessionAnswerParams { id, task } = params("sessions.answer", p)?;
         to_value(crate::sessions::answer(d, &id, task.as_deref())?)
@@ -738,6 +796,7 @@ pub fn builtin() -> Registry {
         to_value(crate::sessions::set_narrator(d, &id, narrator)?)
     });
     r.add("skills.list", |d, _, _| to_value(crate::runner::skills_list(d)?));
+    r.add("skills.problems", |d, _, _| to_value(crate::runner::skills_problems(d)));
     r.add("templates.list", |d, _, _| to_value(crate::templates::list(d)));
     r.add("templates.problems", |d, _, _| to_value(crate::templates::problems(d)));
     r.add("templates.get", |d, _, p| {
@@ -886,10 +945,27 @@ pub fn builtin() -> Registry {
         to_value(crate::narration::preview(d, provider, voice, language, text)?)
     });
     r.add("tts.preview_stop", |d, _, _| Ok(json!({"stopped": crate::narration::stop_preview(d)})));
-    r.add("shutdown", |_, ctx, _| {
+    r.add("media.info", |d, _, p| {
+        let craftcrew_proto::media::MediaInfoRequest { path } = params("media.info", p)?;
+        to_value(crate::media_info::info(d, &path)?)
+    });
+    r.add("media.poster", |d, _, p| {
+        let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
+        to_value(crate::media_info::poster(d, &path, max_px)?)
+    });
+    r.add("shutdown", |d, ctx, p| {
+        // Any client of any version may send it without params: then the daemon stops.
+        let asked: craftcrew_proto::ipc::ShutdownParams = if p.is_object() { params("shutdown", p)? } else { Default::default() };
+        if asked.if_idle {
+            let reply = crate::runner::working(d);
+            if !reply.stopping {
+                log::info!("asked to stop if idle (connection {}): staying, still working: {}", ctx.connection, reply.working());
+                return to_value(reply);
+            }
+        }
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();
-        Ok(json!({"stopping": true}))
+        to_value(craftcrew_proto::ipc::ShutdownReply { stopping: true, ..Default::default() })
     });
     r
 }
@@ -1098,6 +1174,7 @@ fn status(d: &Daemon) -> Result<Value, String> {
         pid: std::process::id(),
         version: VERSION.to_owned(),
         protocol: PROTOCOL_VERSION,
+        build: crate::build_id(),
         started_at: d.started_at,
         uptime_ms: now_ms() - d.started_at,
         socket: d.paths.socket().display().to_string(),

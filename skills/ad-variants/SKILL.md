@@ -1,6 +1,6 @@
 ---
 name: ad-variants
-description: Make A/B test variants of an ad from one master, each changing one thing (headline, CTA, color, visual or layout), named consistently and listed in variants.csv with the hypothesis behind each. Use it when the user asks for ad variants, A/B or split tests, several versions of a creative, or options to test.
+description: For ad variants, A/B or split tests, several versions of a creative or options to test - variants from one master, each changing one thing (headline, CTA, color, visual or layout), named consistently and listed in variants.csv with its hypothesis.
 ---
 
 # Ad variants
@@ -20,7 +20,8 @@ A test only teaches something when each variant differs from the control in **on
    4. the **layout** (text top vs. bottom, big number vs. headline);
    5. the **color** of the background or CTA (within the brand palette).
    Usually 3–5 variants. A new headline means a new *reason* (another angle from `ad-creative`),
-   not the same promise in other words. Write each one's hypothesis so a result can prove it
+   not the same promise in other words; every new headline and CTA passes the checks of the skill
+   `copywriting`. Write each one's hypothesis so a result can prove it
    wrong: the metric, what it is compared with, and the direction: "Beats `a` on click-through
    among people who already have the problem", not "will resonate".
 3. **Same everything else:** size, logo, brand colors and fonts, image quality, copy length within
@@ -77,7 +78,7 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
       images).
 - [ ] Every hypothesis names a metric, the comparison and the direction.
-- [ ] Every variant in every requested size.
+- [ ] Every variant in every requested size (`image_info` on the folder reads each file's pixels).
 - [ ] `variants.csv` lists every file.
 
 ## At the end

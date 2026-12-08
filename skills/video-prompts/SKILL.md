@@ -1,6 +1,6 @@
 ---
 name: video-prompts
-description: Write the motion prompt for each clip of a video, for the AI video tool the user brings (such as ArtCraft) - from a brief, a start frame, a source video or an approved storyboard panel - describing only what moves, the camera, the physics, the pace, the audio and what stays still, in the shape the chosen model reads, with an avoid list, 2-3 takes per clip judged frame by frame, and every prompt, take and verdict logged in prompts.md. Use it when a video has generated shots, when the user asks for video or image-to-video prompts, or after the storyboard is approved and before any clip is made.
+description: For video or image-to-video prompts, a video with generated shots, and after the storyboard is approved before any clip is made - the motion prompt per clip for the user's own AI video tool (what moves, the camera, pace, audio, what stays still), takes judged and logged in prompts.md.
 ---
 
 # Video prompts
@@ -100,11 +100,39 @@ put the same items there as plain nouns (extra fingers, warped label, flicker, t
 Text, captions and the logo are never generated into a clip: they are set in the edit
 (`promo-video`).
 
+## The hand-off (`handoff.md`)
+
+The prompts reach the user through `handoff.md` in the session's `work/` folder, written once
+every prompt is ready. CraftCrew reads it: it shows the user each clip with its prompt to copy,
+counts the files they bring back against it and tells them when to continue. So keep its shape:
+
+- At the top, three lines for the user: which tool and model, that each clip is made from its
+  section's prompt and start frame, and that the results go in **`assets/takes/`** in the
+  session's folder, named as their section (`clip01.mp4`; more takes of one clip as
+  `clip01_takeB.mp4`, `clip01_takeC.mp4`).
+- One section per clip, in the order they are made: a heading that starts with the file's name,
+  a line with the settings and the start frame, and the whole prompt in a fenced block marked
+  `prompt`, exactly as it is to be pasted, nothing else in the block:
+
+  ````
+  ## clip02 — the pour (6 s, 9:16)
+  Model and settings: <model>, 6 s, 9:16. Start frame: `assets/keyframes/clip02.png`.
+  Media, in order: Image 1 = product front; Image 2 = person.
+
+  ```prompt
+  <the whole prompt>
+  ```
+  ````
+- A clip filmed for real instead of generated, labels the platforms need and anything else the
+  user must do go in sections without a `prompt` block.
+- Never write into `assets/takes/` yourself: it is the user's inbox. When they continue, the
+  message names the files that came in.
+
 ## Takes and how to judge them
 
 - **2–3 takes per clip.** Between takes change one thing (a beat's verb, the camera move, the
   length) and note it, never the same prompt run again hoping for luck.
-- **Look at every take frame by frame:** the user puts the takes in the material folder; import
+- **Look at every take frame by frame:** the user puts the takes in `assets/takes/`; import
   them into FilmCraft (`file.import` with `paths`, then `timeline.place`) and export a frame every
   0.5 s with `file.exportFrame`, or look with `app_screenshot`. Check the commands with
   `app_commands` first.
@@ -127,7 +155,7 @@ Tool / model / settings: <the user's tool>, <model>, 6 s, 9:16, <seed or quality
 Media, in order: Image 1 = product front; Image 2 = person; start frame = key frame 2.1 (approved)
 Prompt: <the whole prompt, exactly as sent>
 Take A: <what changed> — <verdict in one line>
-Take B: <what changed> — <verdict>   ← chosen: clip02_takeB.mp4
+Take B: <what changed> — <verdict>   ← chosen: assets/takes/clip02_takeB.mp4
 ```
 
 ## Checklist
@@ -142,6 +170,8 @@ Take B: <what changed> — <verdict>   ← chosen: clip02_takeB.mp4
 - [ ] Speech word for word from the script, split at phrase breaks; no music unless asked for.
 - [ ] The closing block on every prompt; no text, logo or watermark asked of the model.
 - [ ] One model for the whole video; 2–3 takes judged frame by frame, one chosen per clip.
+- [ ] `handoff.md` has a section per clip with its prompt in a `prompt` block and names
+      `assets/takes/` as the place for the results.
 - [ ] `prompts.md` has the tool, model, settings, media order, prompt, takes and verdicts.
 
 ## At the end

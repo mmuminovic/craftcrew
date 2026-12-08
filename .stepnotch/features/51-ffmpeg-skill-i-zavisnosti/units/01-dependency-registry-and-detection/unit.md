@@ -2,18 +2,24 @@
 schema_version: 1
 id: c6c92e9e-6fa7-4d5a-a75d-60a05660dc89
 slug: dependency-registry-and-detection
-title: "Registar zavisnosti, otkrivanje, `deps.list` / `deps.check`, CLI i doctor"
+title: 'Registar zavisnosti, otkrivanje, `deps.list` / `deps.check`, CLI i doctor'
 order: 1
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "S lažnim programima: obična gradnja čita `incomplete` i imenuje `drawtext, subtitles, vidstabdetect`; puna `ok`; 5.1 `too_old`; Python 3.9 `too_old`"
-  - "Daemon s `PATH=/usr/bin:/bin` i dalje nalazi `ffmpeg-full` pod lažnim Homebrew prefiksom (test)"
-  - "`doctor --json` nosi `deps`; odgovor starijeg daemona se i dalje parsira"
-  - "`craftcrew deps` na ovoj mašini ispisuje stvarno stanje (izlaz u izvještaju)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ffmpeg-deps`"
+  - >-
+    S lažnim programima: obična gradnja čita `incomplete` i imenuje `drawtext,
+    subtitles, vidstabdetect`; puna `ok`; 5.1 `too_old`; Python 3.9 `too_old`
+  - >-
+    Daemon s `PATH=/usr/bin:/bin` i dalje nalazi `ffmpeg-full` pod lažnim
+    Homebrew prefiksom (test)
+  - '`doctor --json` nosi `deps`; odgovor starijeg daemona se i dalje parsira'
+  - '`craftcrew deps` na ovoj mašini ispisuje stvarno stanje (izlaz u izvještaju)'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ffmpeg-deps`
 priority: urgent
 tags:
   - ffmpeg-deps
@@ -22,6 +28,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 FFM-01, FFM-03, FFM-04: CraftCrew nema sloj zavisnosti. Daemon pokrenut iz Docka ne nalazi ni `ffmpeg`, ni `brew`, ni dovoljno nov
 `python3`; `ffmpeg-full` je keg-only. "Je li ffmpeg instaliran" mora biti provjera mogućnosti: običan Homebrew `ffmpeg` nema

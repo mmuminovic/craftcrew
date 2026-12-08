@@ -1,6 +1,6 @@
 ---
 name: product-scenes
-description: Generated product photography around the user's real product in ten modes (studio, hero, lifestyle, flat lay, floating, close-up, on-model, seasonal, infographic, creative) - per frame the composition, light, props and camera; prompts in prompts.md for the user's own AI image tool (such as ArtCraft) with the real product photo as the reference; the takes judged, the real packshot and label composited and matched in PhotoCraft so the product is never redrawn, callouts and text set in the apps, and a consistent set cropped per channel. Use it when the user wants product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of their product without a photo shoot. Real photos to develop, match or put on white are product-photo; a 3D model is product-3d.
+description: For product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of a product without a photo shoot - prompts for the user's own AI image tool with the real photo as reference, the real packshot composited in PhotoCraft. Real photos are product-photo, 3D product-3d.
 ---
 
 # Product scenes
@@ -98,8 +98,12 @@ names below are examples; they change between versions).
    is wrong and change one thing in the prompt; never ask for more takes without a reason.
 6. **Composite the real product (PhotoCraft)**, per chosen take (craft.md › Compositing):
    - open the take and save it at once as the master `<product>_<frame>_master.psd`;
-   - place the cut-out (`file.placeEmbedded` with `path`) over the generated product; line it up
-     with the layer at half opacity or in Difference (`layer.setProps` with `opacity`, `blend`);
+   - bring the cut-out in over the generated product: `app.open` the cut-out PNG (it opens as a
+     document of its own), `layer.copyToDocument` with `document` (the master's index), `source`
+     (the cut-out's) and `center` or `at`, then close the cut-out's document (skill
+     `craftcrew-basics` › Placing an image into PhotoCraft; the Place commands are refused under
+     automation). Line it up with the layer at half opacity or in Difference (`layer.setProps`
+     with `opacity` 0–1, `blend`);
      scale, rotate and move it. A few degrees of perspective may be fixed on the whole object
      (`edit.perspectiveWarp`); a bigger difference needs another photo or another take;
    - remove what shows of the generated product around it: select that area, expand it a few
@@ -159,7 +163,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] One look across the set: light direction, temperature, grade, camera height.
 - [ ] Text and callouts set in the apps, in the planned fonts (no fallback font), claims from
       the user, readable at phone size, inside the safe zones.
-- [ ] Every crop its exact size, re-laid out, nothing stretched; resampled once.
+- [ ] Every crop its exact size (read with `image_info`), re-laid out, nothing stretched;
+      resampled once.
 - [ ] The takes and the original photos untouched; every result in the session's folder.
 
 ## At the end

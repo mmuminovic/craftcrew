@@ -291,3 +291,147 @@ Copyright (c) 2026 Every Media, Inc.
 Copyright (c) 2026 NOVO SpA
 Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
 ```
+
+## Copywriting, web images, conversion and launch (MIT)
+
+- `copywriting` adapts the `copywriting` and `copy-editing` skills of **marketingskills** by Corey
+  Haines (https://github.com/coreyhaines31/marketingskills): what was given and how much may
+  change, the three questions for every line, the CTA rules, the page orders and headline shapes,
+  the seven editing sweeps and the list of generated-sounding patterns with its self-check (which
+  itself draws on Profound's **skills-marketing-library**,
+  https://github.com/retieedra-profound/skills-marketing-library); and the `brand-copywriter` skill
+  of **founder-skills** by Ognjen Gatalo (https://github.com/ognjengt/founder-skills): two complete
+  versions on two different frameworks with one recommendation, and the choice of a framework by
+  awareness, length and angle. Rewritten as one skill that names no program, for any language.
+- `web-images` adapts the image optimization part of the `image` skill of **marketingskills** (the
+  format guide, the checklist, the link preview) and the image checks of the `seo-images` skill of
+  **claude-seo** by AgriciDaniel (https://github.com/AgriciDaniel/claude-seo): weight targets by
+  place, alt text, file names, and what the page's markup needs. Rewritten for export through the
+  ArtCraft apps, without its programs and scripts.
+- `ui-screens`, in its conversion.md, adapts the `cro`, `pricing`, `paywalls`, `popups`, `signup` and
+  `onboarding` skills of **marketingskills**: what a pricing page, a paywall, a popup, a signup
+  form and a first run must have, their order, the common mistakes and what is worth testing.
+  Rewritten as design rules for screens, without the pricing strategy and the experiment method.
+- `app-store-assets`, in its listing.md, adapts the `aso` skill of **marketingskills**: the stores'
+  character limits, what each field is for, one message per screenshot and what gets a listing
+  rejected. Rewritten as a writing guide; its scoring and its fetch scripts are left out.
+- The Product Hunt launch template (`templates/12-campaigns`) and the launch sizes in
+  `social-formats` follow the `launch` skill of **marketingskills** and the
+  `product-hunt-launch-plan` skill of **founder-skills** by Ognjen Gatalo: the listing's parts and
+  sizes, the first comment and the order of a launch day. Rewritten as a brief for the apps; their
+  advice on gathering votes is left out.
+
+They are used under the MIT License (the text is above, under marketingskills), with these
+copyright lines:
+
+```text
+Copyright (c) 2025 Corey Haines
+Copyright (c) 2026 Ognjen Gatalo
+Copyright (c) 2026 Profound
+Copyright (c) 2026 agricidaniel
+```
+## Media skills from the user's library (Apache 2.0 and MIT)
+
+The skill `motion-direction` adapts material from four projects:
+
+- **motionmaxxing** by Tejas Makwana (https://github.com/Tejashmakwana/motionmaxxing), Apache
+  License 2.0: what a good motion film is, the list of things never shipped, the craft laws
+  (land decelerates and leave accelerates, almost nothing fades, cut on motion, words at the
+  rhythm of speech) and the numbers checked on the render (the end hold, the last shot's share,
+  empty frames, one hero per frame, page furniture). Its NOTICE, for the original work used here:
+
+  ```text
+  motionmaxxing: looksmaxxing for motion graphics
+  Made by Tejas Makwana (x.com/makwanatejas170) · github.com/Tejashmakwana/motionmaxxing
+  Lives inside FinalMotion · finalmotion.video
+
+  This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+  ```
+
+  None of the third-party components that repository bundles is used.
+- **HyperFrames** by HeyGen, Inc. (https://github.com/heygen-com/hyperframes), Apache License
+  2.0, Copyright 2026 HeyGen, Inc.: the motion reference (durations of moves, ease by role,
+  shorter exits, overlap and stagger, the beat grid computed per beat, title entrances, holds,
+  the defaults that look generated, transitions with a cause, what to change when the user says
+  "too fast").
+- **cinetic** by Leonxlnx, MIT License: joins that carry the subject, a first frame that is never
+  empty, the reading time of a line, the length of the closing lockup, the camera that goes to
+  the event.
+- **bang-motion** by Bang Tutorial (https://github.com/bangtutorial/bang-motion), MIT License:
+  the test of whether a piece is a video or a slide deck.
+
+Changes: summarized and rewritten for EffectCraft and FilmCraft; their programs, renderers, command
+lines, account and usage-reporting parts are left out, and nothing here needs them. The Apache
+License text is above (under Anthropic skills and Impeccable) and the MIT License text under
+marketingskills; the MIT copyright lines:
+
+```text
+Copyright (c) 2026 Leonxlnx
+Copyright (c) 2026 Bang Tutorial
+```
+
+The skills `talking-head-edit` and `captions`:
+
+- `talking-head-edit` adapts **ghost-editor** by kurbaitaev
+  (https://github.com/kurbaitaev/ghost-editor), MIT License, whose take selection comes from
+  talking-head-reel by mariagorskikh (MIT): one take per sentence chosen from the transcript
+  (fluent, later over earlier, a run kept whole), cut points from word times with a breath left,
+  which pauses stay, the audit of the rough cut by transcribing it again, mostly hard cuts with a
+  change of shot size, the share of b-roll and the held last frame. Rewritten for FilmCraft;
+  its programs, its speech and video services and its keys are left out. Copyright lines:
+
+  ```text
+  Copyright (c) 2026 kurbaitaev
+  Copyright (c) 2026 mariagorskikh
+  ```
+
+  The choice between a cutaway, a panel and nothing follows the `motion-broll` skill (MIT by its
+  README, which names no copyright holder).
+- `captions` adapts the caption reference of **HyperFrames** (Apache License 2.0, Copyright 2026
+  HeyGen, Inc.): words per group by energy, breaks at pauses, a caption never on frame 0, the
+  safe placement in vertical video, the checks of a transcript. Rewritten for FilmCraft's caption
+  tracks.
+
+The skill `shorts-cutdowns` adapts **claude-shorts** by Daniel Agrici
+(https://github.com/AgriciDaniel/claude-shorts), MIT License: the five scores of a candidate
+segment and their weights, the candidates shown to the user before anything is rendered, the
+snapping of a clip's start and end to sentence boundaries, and the reframing by kind of picture
+(a person, a screen, two people). Rewritten for FilmCraft; its programs and its renderer are left
+out. Copyright line:
+
+```text
+Copyright (c) 2026 Daniel Agrici
+```
+
+The video part of `creative-review` (reference › Video: never ship, and the gates) adapts the
+same two sources as `motion-direction`: the list of things never shipped and the numbers checked
+on the render from **motionmaxxing** (Apache License 2.0, Tejas Makwana; its NOTICE is quoted
+above), and the first frame, the reading time of a line and the length of the closing lockup from
+**cinetic** (MIT License, Copyright (c) 2026 Leonxlnx). Rewritten as review criteria; their
+programs are left out.
+
+Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
+by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
+method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic
+to a word, were written from scratch; no text was copied from any source without a license. The same holds
+for `youtube-package`, which states well-known platform rules (where titles are cut, the chapter
+rules, the end screen) in its own words, and for the additions to `social-formats`,
+`delivery-handoff`, `broll-cutaways`, `brand-kit`, `promo-video`, `spec-ad`, `pitch-deck`,
+`product-3d` and `music-for-video` (delivery rows and checks, the motion block, the price move,
+the loop seam, the motif, the narrated deck, model sizes, the cue map and the licence table):
+facts and methods restated, nothing copied.
+
+## ffmpeg-skill (MIT)
+
+The hub's media tools (`media_tools`, `media_run`) run **ffmpeg-skill** by kajisho5
+(https://github.com/kajisho5/ffmpeg-skill), version 4.40.11: its MCP server and the Python tools
+behind it, unchanged. CraftCrew does not ship it: it is downloaded from the npm registry at the
+user's request into `~/.craftcrew/tools/` (its SHA-256 checked), or the user names their own copy
+(`[media] skill_dir`). No skill here copies its text.
+
+It is used under the MIT License (the text is above, under marketingskills), with this copyright
+line:
+
+```text
+Copyright (c) 2026 kajisho5
+```

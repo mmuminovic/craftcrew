@@ -5,17 +5,24 @@
 //! file transfers between apps, the skills agents get, the prompt templates, the sessions' journals (`crew.md`) and
 //! folders, and the audit log.
 
+pub mod captions;
 pub mod config;
 pub mod db;
+pub mod deps;
 pub mod fetch;
+pub mod handoff;
 pub mod hub;
+pub mod image_info;
 pub mod journal;
 pub mod layout;
 pub mod legacy;
+pub mod media;
 pub mod paths;
 pub mod permissions;
 pub mod policy;
+pub mod render;
 pub mod repo;
+pub mod results;
 pub mod runner;
 pub mod skills;
 pub mod templates;

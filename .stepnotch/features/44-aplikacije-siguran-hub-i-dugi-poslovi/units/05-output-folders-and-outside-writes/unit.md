@@ -2,17 +2,23 @@
 schema_version: 1
 id: 4725f2d8-05c8-4760-8eaa-6cbb9eaafe12
 slug: output-folders-and-outside-writes
-title: "Folderi koji nedostaju i pisanje van radnog foldera"
+title: Folderi koji nedostaju i pisanje van radnog foldera
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: effe12c5cf383deb17b3b10eae1518de77d9b3ff
+git_base: effe12c5cf383deb17b3b10eae1518de77d9b3ff
 acceptance:
-  - "Test: export u `<task>/a/b/c.png` kroz fake-craft i folder postoji; cilj van workspacea se ponaša kao prije"
-  - "Testovi politike za svako osjetljivo mjesto u Standard (pita), Auto (odbija) i Dangerous (dozvoljeno)"
-  - "Cmd+Q je rizičan u Standard režimu (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    Test: export u `<task>/a/b/c.png` kroz fake-craft i folder postoji; cilj van
+    workspacea se ponaša kao prije
+  - >-
+    Testovi politike za svako osjetljivo mjesto u Standard (pita), Auto (odbija)
+    i Dangerous (dozvoljeno)
+  - Cmd+Q je rizičan u Standard režimu (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: normal
 tags:
   - apps-core
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 IMG-07 (audit slika): 148 od 980 palih poziva alata je bio fajl ili folder koji ne postoji. APP-10, APP-11 i PLT-04 (audit
 platforme): nov fajl bilo gdje na disku je u Standard i Auto režimu obična izmjena, pa se export u shell start-up fajl,

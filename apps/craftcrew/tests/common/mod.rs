@@ -6,6 +6,9 @@ use std::process::{Command, Output};
 
 pub const BIN: &str = env!("CARGO_BIN_EXE_craftcrew");
 
+/// How long the sandbox's daemon waits for an app it asked to quit (`CRAFTCREW_STOP_TIMEOUT_MS`).
+pub const STOP_TIMEOUT_MS: &str = "1500";
+
 /// `craftcrew` with `HOME`, `CRAFTCREW_HOME` and `CRAFTCREW_WORKSPACE` in a temporary folder: never
 /// the user's real `~/.craftcrew` or `~/CraftCrew`. `claude` and `codex` on `PATH` are
 /// `fake-agent`, signed in as [`Sandbox::set_fake_auth`] says (the subscription by default),
@@ -20,6 +23,8 @@ pub struct Sandbox {
     curl: PathBuf,
     afconvert: PathBuf,
     afplay: PathBuf,
+    ffmpeg: PathBuf,
+    ffprobe: PathBuf,
 }
 
 impl Sandbox {
@@ -30,8 +35,13 @@ impl Sandbox {
         let curl = craftcrew_testkit::fake_curl(tmp.path()).unwrap();
         let afconvert = craftcrew_testkit::fake_afconvert(tmp.path()).unwrap();
         let afplay = craftcrew_testkit::fake_afplay(tmp.path()).unwrap();
+        // Stand-ins too: a test of media work never needs (or runs) an installed ffmpeg.
+        let media = tmp.path().join("media-bin");
+        fs::create_dir_all(&media).unwrap();
+        let ffmpeg = craftcrew_testkit::fake_ffmpeg(&media).unwrap();
+        let ffprobe = craftcrew_testkit::fake_ffprobe(&media).unwrap();
         craftcrew_testkit::link_fake_agents(&tmp.path().join("agents-bin")).unwrap();
-        Self { tmp, osascript, launchctl, curl, afconvert, afplay }
+        Self { tmp, osascript, launchctl, curl, afconvert, afplay, ffmpeg, ffprobe }
     }
 
     /// How the fake `claude` / `codex` are signed in from now on, also for a daemon that already
@@ -49,6 +59,22 @@ impl Sandbox {
     /// What the stand-in `osascript` / `launchctl` were asked.
     pub fn osascript_log(&self) -> String {
         fs::read_to_string(self.tmp.path().join("osascript.log")).unwrap_or_default()
+    }
+
+    /// The folder of the stand-in `ffmpeg` and `ffprobe` (`CRAFTCREW_FFMPEG`, `CRAFTCREW_FFPROBE`),
+    /// with their logs and what a test scripts for them (`craftcrew_testkit::media::fail_next`).
+    pub fn media_bin(&self) -> PathBuf {
+        self.tmp.path().join("media-bin")
+    }
+
+    /// Every run of the stand-in `ffmpeg`, its arguments.
+    pub fn ffmpeg_calls(&self) -> Vec<Vec<String>> {
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffmpeg.log"))
+    }
+
+    /// Every run of the stand-in `ffprobe`, its arguments.
+    pub fn ffprobe_calls(&self) -> Vec<Vec<String>> {
+        craftcrew_testkit::media::media_calls(&self.media_bin().join("ffprobe.log"))
     }
 
     /// One line per `curl` run.
@@ -88,12 +114,19 @@ impl Sandbox {
             ("CRAFTCREW_CURL".into(), path(&self.curl)),
             ("CRAFTCREW_AFCONVERT".into(), path(&self.afconvert)),
             ("CRAFTCREW_AFPLAY".into(), path(&self.afplay)),
+            ("CRAFTCREW_FFMPEG".into(), path(&self.ffmpeg)),
+            ("CRAFTCREW_FFPROBE".into(), path(&self.ffprobe)),
             // Releases are read for a Mac, also when the tests run on Linux; a test may say otherwise.
             ("CRAFTCREW_PLATFORM".into(), "macos-aarch64".into()),
             ("PATH".into(), format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.tmp.path().join("agents-bin").display())),
+            // The media tools' programs are looked for nowhere: never the ones really installed.
+            ("CRAFTCREW_DEPS_SEARCH".into(), String::new()),
             ("FAKE_AUTH_FILE".into(), path(&self.tmp.path().join("fake-auth"))),
             ("FAKE_AGENT_LOG".into(), path(&self.tmp.path().join("agents.jsonl"))),
             ("FAKE_CRAFT_LOG".into(), path(&self.tmp.path().join("requests.jsonl"))),
+            // An app that keeps asking about unsaved changes is waited for this long, not the
+            // 30 s of a real one; a test about the wait gives the daemon its own value.
+            ("CRAFTCREW_STOP_TIMEOUT_MS".into(), STOP_TIMEOUT_MS.into()),
         ]
     }
 
@@ -117,6 +150,15 @@ impl Sandbox {
     pub fn ok(&self, args: &[&str]) -> String {
         let out = self.craftcrew(args);
         assert!(out.status.success(), "craftcrew {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Runs `craftcrew`, which must end with exit code 6: the work it followed stopped for the user
+    /// (a plan or a phase waits for a decision). Returns stdout.
+    pub fn waits(&self, args: &[&str]) -> String {
+        let out = self.craftcrew(args);
+        assert_eq!(out.status.code(), Some(6), "craftcrew {args:?}: {out:?}");
+        assert!(out.stderr.is_empty() || !String::from_utf8_lossy(&out.stderr).contains("error:"), "craftcrew {args:?}: {out:?}");
         String::from_utf8(out.stdout).unwrap()
     }
 

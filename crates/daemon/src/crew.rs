@@ -29,8 +29,8 @@ use std::sync::PoisonError;
 use craftcrew_core::config::load_config;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
-    NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, get_session, get_task, insert_task, list_tasks, session_tasks, set_task_crew,
-    set_task_crew_session,
+    NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, finish_task_from, get_session, get_task, insert_task, list_tasks, session_tasks,
+    set_task_crew, set_task_crew_session,
 };
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, PermissionSource, RunMode, TaskKind, TaskState};
 use serde::{Deserialize, Serialize};
@@ -50,7 +50,8 @@ pub const MAX_STEPS: usize = 8;
 const RESULT_MAX: usize = 1500;
 /// The characters of a step's prompt in the plan every step is shown.
 const PLAN_PROMPT_MAX: usize = 200;
-/// The files of the session folder the coordinator is shown, at most.
+/// The files of the session folder the coordinator is shown by name, at most (the newest
+/// results; the rest are counted by folder).
 const FOLDER_FILES_MAX: usize = 60;
 
 /// What the steps need of the message (`tasks.crew_json` of the coordinator).
@@ -280,7 +281,8 @@ pub(crate) fn advance(d: &Daemon, task_id: &str) {
                 error: Some(format!("The crew could not go on: {e}")),
                 usage: plan.usage.clone(),
             };
-            if d.db.with(|c| finish_task(c, &plan.id, &outcome)).is_ok() {
+            // Its plan had ended well: failed now, with the message.
+            if d.db.with(|c| finish_task_from(c, &plan.id, &[TaskState::Done], &outcome)).unwrap_or(false) {
                 crate::runner::push_task(d, &plan.id);
             }
         }
@@ -288,6 +290,12 @@ pub(crate) fn advance(d: &Daemon, task_id: &str) {
 }
 
 fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
+    // A cancelled message takes no more moves: a plan that ended well just as it was cancelled is
+    // cancelled with it, so no step and no answer starts.
+    if d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).contains(batch_id) {
+        cancel_plans(d, &batch(d, batch_id))?;
+        return Ok(());
+    }
     let tasks = batch(d, batch_id);
     let coordinators: Vec<&Task> = tasks.iter().filter(|t| role(t) == Some(COORDINATOR)).collect();
     let Some(plan_task) = coordinators.last() else { return Ok(()) };
@@ -395,7 +403,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
         tasks.iter().any(|t| role(t) == Some(STEP) && t.crew_step.as_deref() == Some(step.id.as_str()) && t.state.is_terminal() && !busy(t.state))
     });
     if ended {
-        let mut prompt = merge_prompt(&s, &steps, first, &tasks);
+        let mut prompt = merge_prompt(&s, &steps, n, first, &tasks);
         // A phase of work in phases ends with its report.
         if let Some(note) = crate::phases::merge_note(first) {
             prompt.push_str(&note);
@@ -516,18 +524,16 @@ fn plan_lines(steps: &[Step]) -> String {
         .join("\n")
 }
 
-/// The result of the step task `t`, with the files it made in the session folder.
-fn result_of(s: &Session, t: &Task) -> String {
+/// The result of the step task `t` of message `n`, with the files it made in the session folder:
+/// its own in the message's results manifest (written when it ended), the results first — not
+/// what another step working at the same time made.
+fn result_of(s: &Session, n: usize, t: &Task) -> String {
     let text = match (&t.final_text, &t.error) {
         (Some(text), _) if !text.trim().is_empty() => cut(text, RESULT_MAX),
         (_, Some(error)) => format!("It did not finish: {}", cut(error, 300)),
         _ => format!("(no answer; {})", t.state.label()),
     };
-    let files = match t.started_at {
-        Some(from) => craftcrew_core::journal::changed_files_between(&s.workdir, from, t.finished_at.unwrap_or(i64::MAX)),
-        None => Vec::new(),
-    };
-    let files = if files.is_empty() { "none".to_owned() } else { files.iter().take(30).map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ") };
+    let files = craftcrew_core::results::files_line(&crate::sessions::results_of(s, n, &t.id));
     format!("{text}\n\nFiles it made or changed: {files}")
 }
 
@@ -553,18 +559,18 @@ fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task
     for need in &step.needs {
         let app = steps.iter().find(|s| &s.id == need).map_or("", |s| s.app.display_name());
         if let Some(t) = step_task(tasks, need) {
-            text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, t)));
+            text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, n, t)));
         }
     }
     text
 }
 
 /// The answer's prompt: every step's result, and what to write.
-fn merge_prompt(s: &Session, steps: &[Step], first: &Task, tasks: &[Task]) -> String {
+fn merge_prompt(s: &Session, steps: &[Step], n: usize, first: &Task, tasks: &[Task]) -> String {
     let mut text = String::from("The steps of your plan have ended.\n");
     for step in steps {
         let Some(t) = step_task(tasks, &step.id) else { continue };
-        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, t)));
+        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, n, t)));
     }
     text.push_str(&format!(
         "\nNow write the answer to the user's message (\"{}\"): what was done, where the files are (in the session folder) and what did not \
@@ -611,19 +617,21 @@ pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
             craftcrew_core::journal::FILE
         ));
     }
-    let files = craftcrew_core::journal::changed_files(&folder, 0);
-    if !files.is_empty() {
-        let mut list: Vec<String> = files.iter().take(FOLDER_FILES_MAX).map(|f| format!("- `{f}`")).collect();
-        if files.len() > FOLDER_FILES_MAX {
-            list.push(format!("- … and {} more", files.len() - FOLDER_FILES_MAX));
-        }
-        text.push_str(&format!("\n## Files in the session folder\n\n{}\n", list.join("\n")));
+    // The newest results by name, whatever else is there: a folder full of pieces (frames, cut-outs)
+    // is counted, so it never hides what the next steps build on.
+    if let Some(list) = craftcrew_core::results::overview(&folder, FOLDER_FILES_MAX) {
+        text.push_str(&format!(
+            "\n## Files in the session folder\n\nThe results first (in the apps' version folders), the newest at the top; then everything else, \
+             by folder:\n\n{list}\n"
+        ));
     }
     text
 }
 
 /// `tasks.cancel` of a coordinator: the whole message — its coordinators (a finished plan too, so
 /// nothing more starts) and every one of its tasks that has not ended. `false`: nothing was open.
+/// The message is marked cancelled first, under the lock its moves are taken with: whatever of it
+/// ends while its tasks are stopped (its plan, a step) starts nothing more.
 pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, String> {
     let batch_id = coordinator.batch_id.clone().unwrap_or_else(|| coordinator.id.clone());
     let open: Vec<Task> = {
@@ -632,16 +640,8 @@ pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, Str
         if !is_open(&tasks.iter().collect::<Vec<_>>()) {
             return Ok(false);
         }
-        for t in tasks.iter().filter(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
-            let outcome = TaskOutcome {
-                state: TaskState::Cancelled,
-                final_text: t.final_text.clone(),
-                error: Some("cancelled".into()),
-                usage: t.usage.clone(),
-            };
-            d.db.with(|c| finish_task(c, &t.id, &outcome)).map_err(|e| e.to_string())?;
-            crate::runner::push_task(d, &t.id);
-        }
+        d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(batch_id.clone());
+        cancel_plans(d, &tasks)?;
         tasks.into_iter().filter(|t| busy(t.state)).collect()
     };
     log::info!("message {batch_id}: cancelled ({} of its tasks still open)", open.len());
@@ -651,6 +651,25 @@ pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, Str
         }
     }
     Ok(true)
+}
+
+/// A task of a cancelled message is resumed by the user: the message may go on again.
+pub(crate) fn resumed(d: &Daemon, task: &Task) {
+    if let (Some(_), Some(batch_id)) = (role(task), task.batch_id.as_deref()) {
+        d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(batch_id);
+    }
+}
+
+/// The finished plans among a cancelled message's `tasks` are cancelled with it.
+fn cancel_plans(d: &Daemon, tasks: &[Task]) -> Result<(), String> {
+    for t in tasks.iter().filter(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
+        let outcome =
+            TaskOutcome { state: TaskState::Cancelled, final_text: t.final_text.clone(), error: Some("cancelled".into()), usage: t.usage.clone() };
+        if d.db.with(|c| finish_task_from(c, &t.id, &[TaskState::Done], &outcome)).map_err(|e| e.to_string())? {
+            crate::runner::push_task(d, &t.id);
+        }
+    }
+    Ok(())
 }
 
 /// At most `max` characters of `text`, trimmed, marked when cut.
@@ -678,6 +697,14 @@ mod tests {
         assert_eq!(steps[1].needs, ["logo"]);
         // JSON alone, without a block (a corrected answer).
         assert!(parse_plan(r#"{"steps": [{"id": "a", "app": "vectorcraft", "prompt": "x"}]}"#, BOTH).is_ok());
+    }
+
+    /// The example the coordinator is shown is a plan.
+    #[test]
+    fn the_coordinators_example_is_a_plan() {
+        let steps = parse_plan(craftcrew_core::runner::COORDINATOR_PROMPT, BOTH).unwrap();
+        assert_eq!(steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["logo", "poster"]);
+        assert_eq!(steps[1].needs, ["logo"]);
     }
 
     #[test]

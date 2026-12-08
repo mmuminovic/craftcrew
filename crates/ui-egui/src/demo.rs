@@ -480,15 +480,10 @@ pub fn state() -> UiState {
         recipe(
             "logo-everywhere",
             "Logo in every format",
-            "The active VectorCraft document as SVG, PDF and PNG (1x, 2x), then a preview in PhotoCraft. Without AI.",
+            "The active VectorCraft document as SVG, PDF and PNG (1x, 2x, 3x), then a preview in PhotoCraft. Without AI.",
             vec![VectorCraft, PhotoCraft],
-            vec![var("name", "Base of the file names", Some("logo")), var("sizes", "PNG sizes", Some("1, 2"))],
-            vec![
-                step("svg", "app", &["vectorcraft"], &[], None),
-                step("pdf", "app", &["vectorcraft"], &["svg"], None),
-                step("png", "app", &["vectorcraft"], &["svg"], None),
-                step("preview", "transfer", &["vectorcraft", "photocraft"], &["pdf", "png"], None),
-            ],
+            vec![var("name", "Base of the file names", Some("logo"))],
+            vec![step("files", "app", &["vectorcraft"], &[], None), step("preview", "transfer", &["vectorcraft", "photocraft"], &["files"], None)],
         ),
         recipe(
             "better-of-two",
@@ -682,10 +677,10 @@ fn sessions(s: &mut UiState) {
         summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
     ]);
     // The crew's session is on the list (it opens from there); the one in phases is open.
-    let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer] };
+    let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer], handoff: None };
     let _ = workdir;
     s.sessions.open = Some(phased.id.clone());
-    let phased_info = SessionInfo { summary: phased, messages: phased_messages };
+    let phased_info = SessionInfo { summary: phased, messages: phased_messages, handoff: None };
     if let Ok(mut kept) = SESSIONS.lock() {
         *kept = vec![phased_info.clone(), crew];
     }

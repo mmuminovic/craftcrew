@@ -21,7 +21,7 @@ Make a poster for the event `{{EVENT_NAME}}` by `{{ORGANIZER}}`: a 500×700 mm s
 - `{{LANGUAGE}}` — of the poster's text (default: the language of the user's words).
 - `{{PRINTER_SPEC}}` — the printer's spec (trim, bleed, safe zone, colour profile, PDF standard); it wins over every default below (optional).
 - `{{BLEED}}` — default 5 mm for 500×700 and 3 mm for A3; `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{SLUG}}` — the short name every file starts with (default: from the event name).
 - Material in `{{MATERIAL_FOLDER}}`:
   - `info.txt` — name, date, time, venue, admission, registration, organizer, partners, each as it must be printed (required).
@@ -37,7 +37,7 @@ Make a poster for the event `{{EVENT_NAME}}` by `{{ORGANIZER}}`: a 500×700 mm s
 4. `{{SLUG}}_poster_A3.designcraft` and `{{SLUG}}_poster_A3_print.pdf`, recomposed, not scaled.
 5. `{{SLUG}}_poster_500x700_preview.png` (trimmed, 2000 px tall) and `{{SLUG}}_instagram_1080x1350.png`.
 6. `review.md` — preflight and the checks below with their results.
-7. `handoff.md` — what only the user can do: generate the key art (which prompt, how many takes, where to save them), the QR code if missing, the printer's proof.
+7. `handoff.md` — what only the user can do: generate the key art (which prompt, how many takes, where to save them), the phone scan of the QR code from the printed proof, the printer's proof.
 
 ## Work plan
 
@@ -74,6 +74,7 @@ Only when there is no real photo. Write two directions in `prompts.md`, each in 
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - One focal point: the name; the date is the second thing seen. Palette 60/30/10 from the brand; one bold move, not three.
 - A real photo of the venue or a past edition beats a generated scene: people are coming to a real place. A generated scene is atmosphere, never presented as the event itself.
 - Every fact (date, weekday, time, address, price, partner) comes from `info.txt`; a missing one is left out and listed as MISSING.
@@ -86,5 +87,5 @@ Only when there is no real photo. Write two directions in `prompts.md`, each in 
 - The distance test: render the poster about 480 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the name and the date read.
 - Every piece of information compared with `info.txt` letter by letter; the weekday computed from the date.
 - Contrast of every text against its background at least 4.5:1, measured on the render.
-- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}` character by character; otherwise `review.md` says "not decoded" and the phone scan from the proof goes into `handoff.md`.
+- The QR code: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); for `{{QR_FILE}}`, the link decoded from a render equals `{{URL}}`, otherwise `review.md` says "not decoded". The phone scan from the proof goes into `handoff.md`.
 - `review.md` ends with a table: file, size, bleed, ppi of every image, fonts, result.

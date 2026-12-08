@@ -7,17 +7,26 @@
 //! - [`spawn_fake_craft`] starts a fake app on a free port and records every request.
 //! - [`make_fake_app_bundle`] makes a `<App>.app` whose executable is `fake-craft`.
 //! - [`fake_bin_dir`] makes a folder with `claude` and `codex` that are `fake-agent`, for `PATH`.
+//! - [`fake_browser_bin`] is `fake-browser`, a stand-in headless Chromium for `CRAFTCREW_BROWSER`.
 //! - [`limit_fixtures_dir`] holds agent outputs with and without a usage limit
 //!   (`fixtures/limits/`, expected results in `cases.json`).
 //! - [`fixture_commands`] is an app's `engine.commands` (`fixtures/craft/<app>/commands.json`).
+//! - [`media`] has small real media files (`fixtures/media/`: PNG, JPEG, WebP, WAV, MP4);
+//!   [`fake_ffmpeg`] and [`fake_ffprobe`] are stand-ins that record their arguments and answer with
+//!   those files, and `FAKE_WRITE_FILES` makes a fake agent "generate" them into its task folder.
 //! - [`FakeElevenLabs`] is a stand-in ElevenLabs API on `127.0.0.1` (`fixtures/tts/elevenlabs/`),
 //!   [`FakeEdge`] a stand-in Edge TTS WebSocket (`fixtures/tts/edge/`).
 
 mod bundle;
 pub mod fake_agent;
 pub mod fake_agent_run;
+pub mod fake_browser;
 pub mod fake_craft;
+pub mod fake_deps;
+pub mod fake_ffmpeg_skill;
+pub mod fake_media;
 pub mod fake_tts;
+pub mod media;
 pub mod png;
 mod releases;
 mod spawn;
@@ -25,10 +34,12 @@ mod spawn;
 use std::path::PathBuf;
 
 pub use bundle::{
-    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_launchctl, fake_osascript, make_fake_app_bundle, make_fake_git_repo,
-    make_fake_portable_install, set_fake_bundle_commands,
+    fake_afconvert, fake_afplay, fake_cargo, fake_curl, fake_ffmpeg, fake_ffprobe, fake_launchctl, fake_osascript, make_fake_app_bundle,
+    make_fake_git_repo, make_fake_portable_install, set_fake_bundle_commands,
 };
 pub use fake_craft::{fixture_commands, fixture_headless_commands};
+// The probe stand-ins of `media.info` keep their module path: `bundle` has stand-ins of the same names.
+pub use fake_media::{probe_sound, probe_video_with_sound, set_fake_probe};
 pub use fake_tts::{EDGE_HELLO_MP3, FakeEdge, FakeEdgeConnection, FakeEdgeOptions, FakeElevenLabs, FakeRequest};
 /// macOS on Apple silicon: tests that build `.app` bundles look for them as on a Mac, also when
 /// they run on Linux.
@@ -42,7 +53,10 @@ pub const LINUX_PLATFORM: craftcrew_proto::ipc::Platform =
 pub use releases::{
     make_fake_portable_release, make_fake_release, make_fake_release_with_broken_cli, release_at, release_fixture, write_releases, write_sums,
 };
-pub use spawn::{FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_craft_bin, link_fake_agents, spawn_fake_craft};
+pub use spawn::{
+    FakeCraft, FakeCraftConfig, SpawnAuth, fake_agent_bin, fake_bin_dir, fake_browser_bin, fake_craft_bin, fake_ffmpeg_skill_bin, link_fake_agents,
+    spawn_fake_craft,
+};
 
 /// `fixtures/<agent>/<name>.jsonl`: what `claude -p --output-format stream-json` / `codex exec
 /// --json` print (`success`, `mcp-tools`, `max-turns` / `error`, `limit`), for `FAKE_FIXTURE`.
@@ -59,6 +73,22 @@ pub fn real_agent_fixture(agent: craftcrew_proto::AgentKind) -> PathBuf {
 /// errors that are not one), with the expected `detect_limit` results in `cases.json`.
 pub fn limit_fixtures_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/limits"))
+}
+
+/// Whether this process was started with SIGINT ignored, as every `cmd &` of a non-interactive
+/// shell and everything under `nohup` is. Its children inherit that, so an agent stopped with
+/// SIGINT goes on until SIGTERM; a test about stopping asks here which of the two it must see.
+/// Found by a probe: an `sh` that sends itself SIGINT lives on only when the signal is ignored.
+pub fn sigint_ignored() -> bool {
+    if cfg!(not(unix)) {
+        return false;
+    }
+    std::process::Command::new("/bin/sh")
+        .args(["-c", "kill -INT $$; echo ignored"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| out.stdout.starts_with(b"ignored"))
 }
 
 /// Ports for tests come from one counter, so no two calls in a test process get the same one.
@@ -107,6 +137,8 @@ pub enum TestkitError {
     Build(String),
     #[error("cannot build fake-agent: {0}")]
     BuildAgent(String),
+    #[error("cannot build fake-browser: {0}")]
+    BuildBrowser(String),
     #[error("cannot start fake-craft: {0}")]
     Spawn(std::io::Error),
     #[error("fake-craft did not report its port within {timeout_s} s; stderr:\n{stderr}")]

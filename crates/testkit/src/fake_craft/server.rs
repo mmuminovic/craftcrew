@@ -421,8 +421,14 @@ fn perform(shared: &Shared, command: &str, params: &Value, write: bool) -> Resul
         }
         written = Some(path.clone());
     }
+    // A batch export (`folder` and `formats`, as VectorCraft's `document.exportForScreens`): one
+    // file per row, `<name><suffix>.<format>`, and the list of them as the answer.
+    let batch = if writes { batch_export(shared, command, params)? } else { None };
     let mut doc = shared.doc();
     doc.commands.push(json!({"command": command, "params": params}));
+    if let Some(files) = batch {
+        return Ok((content, json!({"command": command, "executed": doc.commands.len(), "files": files, "warnings": []})));
+    }
     if lower.contains("save") && !lower.contains("copy") {
         if path.is_some() {
             doc.path = path.clone();
@@ -442,6 +448,35 @@ fn perform(shared: &Shared, command: &str, params: &Value, write: bool) -> Resul
         obj.insert("path".into(), Value::String(p));
     }
     Ok((content, result))
+}
+
+/// The files of a batch export: `params.folder` and `params.formats` (rows of `format`, `scale`,
+/// `suffix`), each written as `<name><suffix>.<format>` (`name` from the params, else
+/// `Artboard-1`; without a suffix a scale other than 1 gives `@<n>x`). `None` when the params are
+/// not a batch export's.
+fn batch_export(shared: &Shared, command: &str, params: &Value) -> Result<Option<Vec<String>>, String> {
+    let (Some(folder), Some(rows)) = (params.get("folder").and_then(Value::as_str), params.get("formats").and_then(Value::as_array)) else {
+        return Ok(None);
+    };
+    let name = params.get("name").and_then(Value::as_str).unwrap_or("Artboard-1");
+    let mut files = Vec::new();
+    for row in rows {
+        let format = row.get("format").and_then(Value::as_str).ok_or("a row of `formats` has no `format`")?;
+        let suffix = match (row.get("suffix").and_then(Value::as_str), row.get("scale").and_then(Value::as_f64)) {
+            (Some(suffix), _) => suffix.to_owned(),
+            (None, Some(scale)) if (scale - 1.0).abs() > f64::EPSILON => format!("@{scale}x"),
+            _ => String::new(),
+        };
+        let path = PathBuf::from(folder).join(format!("{name}{suffix}.{format}"));
+        let bytes = if format == "png" {
+            tiny_png(SCREENSHOT_SIZE.0, SCREENSHOT_SIZE.1, [0, 120, 255, 255])
+        } else {
+            format!("fake-craft {} {command}\n", shared.app()).into_bytes()
+        };
+        std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        files.push(path.display().to_string());
+    }
+    Ok(Some(files))
 }
 
 /// `FAKE_NO_DOCUMENT`: the app has no document open (`documents` is empty, `document.*`

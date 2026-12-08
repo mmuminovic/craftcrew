@@ -240,8 +240,10 @@ fn cancel_stops_the_whole_group() {
     wait_dead(child);
     assert!(started.elapsed() < Duration::from_secs(4), "SIGKILL was not needed");
     assert!(result.cancelled && !result.ok);
-    // `sh` ends on SIGINT (by the signal or with 130, depending on the shell).
-    assert!(result.signal == Some(2) || result.exit_code.is_some_and(|c| c != 0), "{result:?}");
+    // `sh` ends on SIGINT (by the signal or with 130, depending on the shell). Started with
+    // SIGINT ignored (`cargo test &`, `nohup`), `sh` ignores it too and SIGTERM ends it.
+    let by = if craftcrew_testkit::sigint_ignored() { 15 } else { 2 };
+    assert!(result.signal == Some(by) || result.exit_code.is_some_and(|c| c != 0), "{result:?}");
     assert!(matches!(&events[0], AgentEvent::Error { message } if message == "Claude Code was cancelled without a result"), "{events:?}");
 }
 

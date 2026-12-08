@@ -5,3 +5,9 @@ Usage of agy:
   --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)
   --model                         Model for the current CLI session
   --print                         Run a single prompt non-interactively and print the response
+
+Available subcommands:
+  help            Show help for subcommands
+  models          List available models
+  update          Update CLI
+  usage           Show account quota usage

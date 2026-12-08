@@ -15,10 +15,11 @@ use serde_json::Value;
 const NAMES: &[(AgentKind, &[&str])] = &[
     (AgentKind::Claude, &["success", "big-context", "mcp-tools", "max-turns", "limit"]),
     (AgentKind::Codex, &["success", "mcp-tools", "error", "limit"]),
-    (AgentKind::Gemini, &["ok", "mcp-tools", "error", "limit"]),
+    (AgentKind::Gemini, &["ok", "mcp-tools", "error", "limit", "signed-out"]),
 ];
 
-/// The fields of each `agy` stream-json event, from its headless docs (no real output recorded yet).
+/// The fields of each `agy` stream-json event, from its headless docs; `finished_reason` is in the
+/// one real output recorded (`signed-out`, agy 1.5.25).
 const GEMINI_FIELDS: &[(&str, &[&str])] = &[
     ("event", &["event", "conversation_id", "init", "step_update", "result"]),
     ("init", &["cwd", "tools", "permission_mode", "model", "agent", "json_schema"]),
@@ -38,7 +39,21 @@ const GEMINI_FIELDS: &[(&str, &[&str])] = &[
         ],
     ),
     ("tool_info", &["name", "parameters", "output", "error"]),
-    ("result", &["conversation_id", "status", "response", "error", "duration_seconds", "num_turns", "usage", "structured_output", "json_schema"]),
+    (
+        "result",
+        &[
+            "conversation_id",
+            "status",
+            "response",
+            "error",
+            "duration_seconds",
+            "num_turns",
+            "usage",
+            "structured_output",
+            "json_schema",
+            "finished_reason",
+        ],
+    ),
     ("usage", &["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens", "total_tokens"]),
 ];
 

@@ -1,6 +1,6 @@
 ---
 name: ui-design-system
-description: Build a UI design system in FigCraft from the brand - color variables with Light and Dark modes, text styles, spacing and radius scales, and core components with variants and states (buttons, inputs, cards, navigation, modals) - so every screen is built from the same parts. Use it before designing app or website screens, or when the user asks for a design system, UI kit, style guide, tokens or components.
+description: For a design system, UI kit, style guide, tokens or components, and before designing app or website screens - built in FigCraft from the brand, with color variables in Light and Dark modes, text styles, spacing and radius scales, and core components with variants and states.
 ---
 
 # UI design system

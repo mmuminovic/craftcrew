@@ -96,7 +96,7 @@ impl AgentAdapter for ClaudeAdapter {
             args.extend(["--setting-sources".to_owned(), "project,local".to_owned()]);
         }
         // Last: `--allowedTools` takes every word after it.
-        args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts { workspace_dir: &opts.workspace_dir, is_resume }));
+        args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(opts.prompt.clone()) }
     }
 
@@ -356,8 +356,35 @@ mod tests {
         let args = ClaudeAdapter.build_command(&o).args;
         let added: Vec<&str> = args.windows(2).filter(|w| w[0] == "--add-dir").map(|w| w[1].as_str()).collect();
         assert_eq!(added, ["/Users/ana/CraftCrew/exchange", "/Users/ana/Pictures/Concert"]);
-        // Edits stay limited to the workspace.
-        assert!(args.contains(&"Edit(//Users/ana/CraftCrew/**)".to_owned()) && !args.iter().any(|a| a.contains("Pictures/Concert/**")), "{args:?}");
+        // `--add-dir` makes the folder editable without a question under `acceptEdits`: a deny
+        // rule keeps the originals as they are, and the workspace stays the only place to edit.
+        let words = |flag: &str| -> Vec<&str> {
+            args.iter().skip_while(|a| *a != flag).skip(1).take_while(|a| !a.starts_with("--")).map(String::as_str).collect()
+        };
+        assert_eq!(words("--disallowedTools"), ["Bash", "Edit(//Users/ana/Pictures/Concert/**)", "Write(//Users/ana/Pictures/Concert/**)"]);
+        assert!(
+            words("--allowedTools").contains(&"Edit(//Users/ana/CraftCrew/**)") && !words("--allowedTools").iter().any(|a| a.contains("Pictures"))
+        );
+        assert_eq!(args.last().map(String::as_str), Some("mcp__craftcrew"), "the allow list stays last");
+        // The same on a resumed session, and for the secrets; nothing of it in the dangerous mode.
+        o.resume_session_id = Some("s1".into());
+        o.secret_dirs = vec!["/Users/ana/.craftcrew/tokens".into()];
+        o.secret_files = vec!["/Users/ana/.craftcrew/config.toml".into()];
+        let resumed = ClaudeAdapter.build_command(&o).args;
+        for rule in [
+            "Write(//Users/ana/Pictures/Concert/**)",
+            "Read(//Users/ana/.craftcrew/tokens/**)",
+            "Edit(//Users/ana/.craftcrew/tokens/**)",
+            "Read(//Users/ana/.craftcrew/config.toml)",
+            "Write(//Users/ana/.craftcrew/config.toml)",
+        ] {
+            assert!(resumed.contains(&rule.to_owned()), "{rule}: {resumed:?}");
+        }
+        o.permission = PermissionMode::Dangerous;
+        let dangerous = ClaudeAdapter.build_command(&o).args;
+        assert_eq!(dangerous.last().map(String::as_str), Some("--dangerously-skip-permissions"));
+        assert!(!dangerous.iter().any(|a| a.contains("disallowed") || a.contains('(')), "no rule at all: {dangerous:?}");
+        assert!(dangerous.windows(2).any(|w| w[0] == "--add-dir" && w[1] == "/Users/ana/Pictures/Concert"), "the material is still added");
     }
 
     #[test]

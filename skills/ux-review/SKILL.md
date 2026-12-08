@@ -1,6 +1,6 @@
 ---
 name: ux-review
-description: A UX and UI audit of app or website screens - a FigCraft design, screenshots or a live product - against usability heuristics, accessibility (WCAG AA contrast, text size, touch targets, focus), consistency with the design system, hierarchy, flow and platform rules, scored 1-5 per screen with the top problems by severity and fixes, in ux-review-<name>.md. Use it when the user asks to review, audit, critique or improve a UI, UX, screen, flow, app or website design.
+description: For a review, audit or critique of a UI, UX, screen, flow, app or website design (a FigCraft design, screenshots or a live product) - usability heuristics, accessibility (WCAG AA), consistency, hierarchy and flow, scored 1-5 per screen with the top problems and fixes, in ux-review-<name>.md.
 ---
 
 # UX review

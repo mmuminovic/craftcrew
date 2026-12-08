@@ -15,7 +15,7 @@ Make the covers of the brochure `{{BROCHURE_TITLE}}` by `{{BRAND}}` in DesignCra
 - `{{PAGE_COUNT}}` — pages including the covers (required); `{{BINDING}}` — saddle-stitched or perfect-bound (required).
 - `{{SPINE_WIDTH}}` — the spine width in mm from the printer, for perfect binding (required then; see Print spec).
 - `{{PHONE}}`, `{{ADDRESS}}`, `{{URL}}` — only from `info.txt`.
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{BOLD_MOVE}}` — one striking idea, such as the title running across the fold onto the back (optional; default: your choice, ASSUMPTION).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
 - `{{LANGUAGE}}` — of the text (default: the language of the user's words).
@@ -58,6 +58,7 @@ Make the covers of the brochure `{{BROCHURE_TITLE}}` by `{{BRAND}}` in DesignCra
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - Buildings, projects, products and people only from real photos: a generated building or project is not the user's work.
 - The cover is also the thumbnail of the PDF in an email: the title must survive at thumbnail size.
 - Contact details only from `info.txt`.
@@ -69,3 +70,4 @@ Make the covers of the brochure `{{BROCHURE_TITLE}}` by `{{BRAND}}` in DesignCra
 - The thumbnail test: render the front cover 200 px tall; the title still reads.
 - Contact details compared with `info.txt` character by character.
 - `preflight.run` and `font.list` clean; in PdfCraft the page size of the spread includes the bleed, every font embedded.
+- The QR code, when the back cover has one: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); it is at least 25×25 mm with its quiet zone.

@@ -170,6 +170,6 @@ CraftCrew is installed.
   Use it from Claude:  claude mcp add craftcrew -- craftcrew mcp
   Guide:               https://github.com/mmuminovic/craftcrew/blob/main/docs/GUIDE.md
 
-Agents run on your Claude (claude.ai) or ChatGPT subscription: sign in with
-\`claude auth login\` and/or \`codex login\`.
+Agents run on your Claude (claude.ai), ChatGPT or Google AI subscription: sign in with
+\`claude auth login\`, \`codex login\`, or by running \`agy\` once (Gemini, Google's Antigravity CLI).
 EOF

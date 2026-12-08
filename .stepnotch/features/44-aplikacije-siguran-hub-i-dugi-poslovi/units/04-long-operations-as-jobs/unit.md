@@ -2,18 +2,24 @@
 schema_version: 1
 id: 63876530-f15d-4c1d-8de0-583592aac6a2
 slug: long-operations-as-jobs
-title: "Dugi exporti i renderi kao poslovi koje hub prati"
+title: Dugi exporti i renderi kao poslovi koje hub prati
 order: 4
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: e0545bcb31693bb94053c497a25f267f82afc754
+git_base: e0545bcb31693bb94053c497a25f267f82afc754
 acceptance:
-  - "Lažni FilmCraft export od 70–90 s vraća svoj rezultat kroz `app_execute` i kroz `transfer`, ne `MaybeApplied` (test)"
-  - "Isto za lažni EffectCraft render; otkazan posao je greška; nijedan zahtjev se ne šalje dvaput"
-  - "Progress događaji stižu dok se posao prati (test)"
-  - "Nijedan ugrađeni skill ne šalje `wait: true`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/apps-core`"
+  - >-
+    Lažni FilmCraft export od 70–90 s vraća svoj rezultat kroz `app_execute` i
+    kroz `transfer`, ne `MaybeApplied` (test)
+  - >-
+    Isto za lažni EffectCraft render; otkazan posao je greška; nijedan zahtjev
+    se ne šalje dvaput
+  - Progress događaji stižu dok se posao prati (test)
+  - 'Nijedan ugrađeni skill ne šalje `wait: true`'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/apps-core`
 priority: high
 tags:
   - apps-core
@@ -22,6 +28,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 APP-04, APP-14 i VID-01 (audit videa): CraftCrew čeka odgovor 55 s, a poslove prati samo za PhotoCraft. Svaki duži FilmCraft
 export ili EffectCraft render vraća se kao "možda je izvršeno" dok još traje. Ovo je najvjerovatniji pad svakog pravog video posla.

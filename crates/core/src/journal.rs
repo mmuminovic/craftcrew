@@ -19,13 +19,17 @@
 //!
 //! It starts at its marker line and ends with its last `**Files:**` line before the next marker;
 //! what is after that, up to the next marker, is the user's.
+//!
+//! `**Files:**` is made of the message's results manifest ([`crate::results`]): the results by
+//! name first, then the rest by folder, counted where a folder has many ("300 files in
+//! `assets/`"), so no result is lost behind a long list of pieces.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
-use std::time::UNIX_EPOCH;
 
 use craftcrew_proto::AgentKind;
+use craftcrew_proto::results::ResultFile;
 
 use crate::repo::Task;
 
@@ -33,8 +37,8 @@ use crate::repo::Task;
 pub const FILE: &str = "crew.md";
 /// The characters of the journal an agent is given.
 pub const TAIL_MAX: usize = 6000;
-/// The files an entry names, at most.
-pub const FILES_MAX: usize = 30;
+/// The files an entry names, at most (the rest are counted by folder).
+pub const FILES_MAX: usize = crate::results::NAMED_MAX;
 /// The characters kept of what was asked.
 const ASKED_MAX: usize = 600;
 /// The characters kept of the result: its beginning and its end (where the conclusion, the paths
@@ -42,26 +46,20 @@ const ASKED_MAX: usize = 600;
 const RESULT_MAX: usize = 1600;
 /// The characters kept of an error.
 const ERROR_MAX: usize = 300;
-/// The folder of the task's screenshots, left out of an entry's files.
-const SCREENSHOTS: &str = "screenshots";
-/// How deep [`changed_files`] looks, and how many paths it looks at.
-const WALK_DEPTH: usize = 8;
-const WALK_MAX: usize = 20_000;
-
 const MARKER_START: &str = "<!-- craftcrew task ";
 const MARKER_END: &str = " -->";
 const FILES_LINE: &str = "**Files:**";
 const HEADER: &str = "# Session journal\n\nWritten by CraftCrew after every message. Agents read it; edit it only to add notes of your own.\n";
 
 /// The entry for message `n` of a session, `task`, that ended (`when`: local time, `files`: the
-/// files it made or changed, relative to the session's folder, sorted).
-pub fn entry(n: usize, task: &Task, when: &str, files: &[String]) -> String {
+/// files it made or changed, as its message's manifest has them).
+pub fn entry(n: usize, task: &Task, when: &str, files: &[ResultFile]) -> String {
     entry_labeled(&format!("Message {n}"), task, when, files)
 }
 
 /// [`entry`] under another name than "Message N": a phase's run (`Phase 02 voice (v1)`) or a plan
 /// (`Plan (v1)`) of work in phases.
-pub fn entry_labeled(label: &str, task: &Task, when: &str, files: &[String]) -> String {
+pub fn entry_labeled(label: &str, task: &Task, when: &str, files: &[ResultFile]) -> String {
     let agent = match task.agent {
         Some(AgentKind::Claude) => "Claude",
         Some(AgentKind::Codex) => "Codex",
@@ -76,11 +74,7 @@ pub fn entry_labeled(label: &str, task: &Task, when: &str, files: &[String]) -> 
         (_, Some(error)) => format!("did not finish: {}", one_line(&cut(error, ERROR_MAX))),
         _ => format!("(no answer; {})", task.state.label()),
     };
-    let mut named: Vec<String> = files.iter().take(FILES_MAX).map(|f| format!("`{f}`")).collect();
-    if files.len() > FILES_MAX {
-        named.push(format!("… and {} more", files.len() - FILES_MAX));
-    }
-    let files = if named.is_empty() { "none".to_owned() } else { named.join(", ") };
+    let files = crate::results::files_line(files);
     // A message done by a crew: its plan, each step, its answer.
     let heading = match (task.crew_role.as_deref(), task.crew_step.as_deref()) {
         (Some("step"), Some(step)) => format!("Step {step} of {} · {when} · {agent} · {apps}", lower_first(label)),
@@ -154,11 +148,29 @@ fn marker(line: &str) -> Option<&str> {
     (!id.is_empty() && !id.contains(char::is_whitespace)).then_some(id)
 }
 
+/// Whether `entry` is a task's own (what it was asked and how it ended), not a decision on it.
+fn is_message(entry: &str) -> bool {
+    entry.contains("\n**Asked:**")
+}
+
 /// The newest entries of a journal whose task is not in `skip`, oldest first, in at most
 /// `max_chars` characters (with "(N older entries left out)" first when some are); `None` when
-/// there is no such entry.
+/// there is no such entry. A task that ended more than once (stopped by a limit and gone on,
+/// resumed after a failure) is told once, as it ended last; the decisions on it all stay.
 pub fn tail(text: &str, skip: &BTreeSet<String>, max_chars: usize) -> Option<String> {
-    let all: Vec<String> = entries(text).into_iter().filter(|(id, _)| !skip.contains(id)).map(|(_, e)| e).collect();
+    let entries = entries(text);
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    for (i, (id, e)) in entries.iter().enumerate() {
+        if is_message(e) {
+            last.insert(id.as_str(), i);
+        }
+    }
+    let all: Vec<String> = entries
+        .iter()
+        .enumerate()
+        .filter(|(i, (id, e))| !skip.contains(id) && (!is_message(e) || last.get(id.as_str()) == Some(i)))
+        .map(|(_, (_, e))| e.clone())
+        .collect();
     if all.is_empty() {
         return None;
     }
@@ -192,50 +204,6 @@ pub fn tail(text: &str, skip: &BTreeSet<String>, max_chars: usize) -> Option<Str
     let kept: Vec<&str> = all.iter().skip(all.len() - picked).map(String::as_str).collect();
     out.push_str(&kept.join(SEPARATOR));
     Some(out)
-}
-
-/// The files under `folder` changed at or after `since_ms` (unix ms), relative to it and sorted:
-/// not in folders starting with a dot (`.claude`, …), not the journal, not `screenshots/`.
-pub fn changed_files(folder: &Path, since_ms: i64) -> Vec<String> {
-    changed_files_between(folder, since_ms, i64::MAX)
-}
-
-/// [`changed_files`] changed at or before `until_ms` too (what one task of several made).
-pub fn changed_files_between(folder: &Path, since_ms: i64, until_ms: i64) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut seen = 0;
-    let mut stack = vec![(folder.to_path_buf(), String::new(), 0)];
-    while let Some((dir, prefix, depth)) = stack.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
-        for item in read.filter_map(Result::ok) {
-            seen += 1;
-            if seen > WALK_MAX {
-                break;
-            }
-            let name = item.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-            let Ok(kind) = item.file_type() else { continue };
-            if kind.is_dir() {
-                if !(prefix.is_empty() && name == SCREENSHOTS) && depth < WALK_DEPTH {
-                    stack.push((item.path(), relative, depth + 1));
-                }
-                continue;
-            }
-            if prefix.is_empty() && name == FILE {
-                continue;
-            }
-            let changed = item.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
-            let changed_ms = changed.map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-            if (since_ms..=until_ms).contains(&changed_ms) {
-                out.push(relative);
-            }
-        }
-    }
-    out.sort();
-    out
 }
 
 /// At most `max` characters of `text`, trimmed, marked when cut.
@@ -308,8 +276,8 @@ mod tests {
         }
     }
 
-    fn files(names: &[&str]) -> Vec<String> {
-        names.iter().map(|n| (*n).to_owned()).collect()
+    fn files(names: &[&str]) -> Vec<ResultFile> {
+        names.iter().map(|n| ResultFile { path: (*n).to_owned(), ..ResultFile::default() }).collect()
     }
 
     #[test]
@@ -322,11 +290,13 @@ mod tests {
              **Asked:** Make a vertical promo video\n\n**Result:** The video is in promo-v2.mp4.\n\n\
              **Files:** `promo-v2-poster.png`, `promo-v2.mp4`\n"
         );
-        // A failure says why; long text is cut; at most 30 files.
+        // A failure says why; long text is cut; many files of a folder are counted, never dropped.
         let mut failed = task("b2", TaskState::Failed);
         failed.prompt = "x".repeat(700);
         failed.error = Some("the agent\nstopped".into());
-        let many: Vec<String> = (0..32).map(|i| format!("f{i:02}.png")).collect();
+        let many: Vec<String> = (0..32).map(|i| format!("assets/f{i:02}.png")).collect();
+        let mut many = files(&many.iter().map(String::as_str).collect::<Vec<_>>());
+        many.push(ResultFile { path: "photocraft/v2/poster.png".into(), role: craftcrew_proto::results::FileRole::Result, ..ResultFile::default() });
         let e = entry(1, &failed, "now", &many);
         assert!(e.contains("· failed\n") && e.contains("**Result:** did not finish: the agent stopped"), "{e}");
         assert!(e.contains(&format!("**Asked:** {}…\n", "x".repeat(600))), "{e}");
@@ -338,7 +308,7 @@ mod tests {
             kept.contains("**Result:** Start. middle") && kept.contains("characters left out …]") && kept.contains(" Shall I start?\n"),
             "{kept}"
         );
-        assert!(e.contains("`f29.png`, … and 2 more\n") && !e.contains("f30"), "{e}");
+        assert!(e.ends_with("**Files:** `photocraft/v2/poster.png`, 32 files in `assets/`\n"), "the result first: {e}");
         let mut step = task("s4", TaskState::Done);
         step.crew_role = Some("step".into());
         step.crew_step = Some("logo".into());
@@ -434,24 +404,27 @@ mod tests {
     }
 
     #[test]
-    fn the_files_of_a_message() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for path in [".claude/skills/x/SKILL.md", ".background/a.png", "screenshots/01.png", "crew.md", "old.svg"] {
-            let p = root.join(path);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(&p, "x").unwrap();
-        }
-        // Files written before the message started are not its own.
-        let old = std::fs::File::options().write(true).open(root.join("old.svg")).unwrap();
-        old.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(500)).unwrap();
-        let since = 1_000_000;
-        for path in ["promo.mp4", "exports/poster.png", "exports/screenshots/kept.png"] {
-            let p = root.join(path);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(&p, "x").unwrap();
-        }
-        assert_eq!(changed_files(root, since), ["exports/poster.png", "exports/screenshots/kept.png", "promo.mp4"]);
-        assert!(changed_files(&root.join("missing"), 0).is_empty());
+    fn the_tail_tells_a_task_once_as_it_ended_last() {
+        let mut text = HEADER.to_owned();
+        let mut add = |e: String| {
+            text.push('\n');
+            text.push_str(&e);
+        };
+        // Stopped by a limit, decided on, gone on and done; another task between.
+        add(entry(1, &task("t1", TaskState::Limited), "10:00", &[]));
+        add(entry(2, &task("t2", TaskState::Done), "10:05", &[]));
+        add(decision_entry("t1", "Phase 01 brief (v1)", "improve by the user", "10:06", Some("Shorter"), &[]));
+        let mut done = task("t1", TaskState::Done);
+        done.final_text = Some("The brief is written.".into());
+        add(entry(1, &done, "10:30", &files(&["assets/brief.md"])));
+        let told = tail(&text, &BTreeSet::new(), TAIL_MAX).unwrap();
+        assert_eq!(told.matches("<!-- craftcrew task t1 -->").count(), 2, "its last end and the decision on it: {told}");
+        assert!(!told.contains("· limited") && told.contains("**Result:** The brief is written."), "{told}");
+        assert!(told.contains("· improve by the user") && told.contains("task t2"), "{told}");
+        // In the journal's order: the other task, the decision, then how it ended.
+        let at = |what: &str| told.find(what).unwrap();
+        assert!(at("task t2") < at("improve by the user") && at("improve by the user") < at("The brief is written."), "{told}");
+        // The journal itself keeps every entry.
+        assert_eq!(entries(&text).len(), 4);
     }
 }

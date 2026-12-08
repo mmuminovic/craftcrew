@@ -1,6 +1,6 @@
 ---
 name: ad-creative
-description: Decide what an ad or social post says and shows before designing it - the strategy in one sentence with a human insight, the obvious ideas set aside, the audience's awareness stage, 3-5 distinct angles, 15-20 headlines, concepts with a key visual that pass a filter, a proven layout template per concept, the hook, the headline and the copy within each platform's limits, every claim taken from real material - written to concepts.md with a recommendation. Use it when the user asks for ads, social media posts, creatives, campaign ideas, hooks, headlines or ad copy, before the skills graphic-design, social-formats, carousel, promo-video or ad-variants make the files.
+description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed - the strategy in one sentence, 3-5 angles, 15-20 headlines, concepts with a key visual and a layout, copy within each platform's limits, in concepts.md with a recommendation.
 ---
 
 # Ad creative
@@ -117,7 +117,9 @@ one sentence each, the filter (step 8) and a recommendation; then offer the full
 12. **Copy** for each placement: the headline, the text above or below the image, the CTA, within
    the limits in [copy.md](copy.md), in one voice ([copy.md](copy.md) › Voices; the one in
    `strategy.md` when there is one, and a second voice as a variant worth testing). Front-load: what shows before "more" must work alone. Check
-   every line against [copy.md](copy.md) › Words that read as generated.
+   every line against [copy.md](copy.md) › Words that read as generated. The lines themselves are
+   written and edited by the rules of the skill `copywriting` (its seven sweeps and its self-check
+   of generated patterns); longer copy (a landing page, an email) is that skill's own work.
 13. **Write `concepts.md`** in the session's folder: the strategy, the insight, "Avoid", every
    headline, then one block per concept:
 

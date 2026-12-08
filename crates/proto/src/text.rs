@@ -44,6 +44,11 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
         "narration_voices" => {
             input.get("language").and_then(Value::as_str).map_or_else(|| "→ narration_voices".to_owned(), |l| format!("→ narration_voices {l}"))
         }
+        "captions_merge" => {
+            let clips = input.get("clips").and_then(Value::as_array).map_or(0, Vec::len);
+            let name = input.get("name").and_then(Value::as_str).unwrap_or("captions");
+            format!("→ captions_merge {name} ({clips} clips)")
+        }
         other => match other.split_once("__") {
             // An official tool: `vectorcraft__command_run`.
             Some((app, tool)) if app.parse::<CraftApp>().is_ok() => {
@@ -109,6 +114,10 @@ mod tests {
             "→ narrate narration: \"A long narration that goes on and on ab…\""
         );
         assert_eq!(line("narration_voices", json!({"language": "bs"})).unwrap(), "→ narration_voices bs");
+        assert_eq!(
+            line("captions_merge", json!({"clips": [{"srt": "a.srt", "at_s": 0}, {"srt": "b.srt", "at_s": 4}], "name": "cut"})).unwrap(),
+            "→ captions_merge cut (2 clips)"
+        );
         assert_eq!(line("mcp__craftcrew__app_execute", json!({})), None, "the hub reports it");
     }
 }

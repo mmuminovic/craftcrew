@@ -340,7 +340,7 @@ fn files_on_the_right_retry_a_failed_message_and_approve_at_the_bottom() {
     let prompt = h.get_by_label("Draw a fox logo").rect();
     assert!(file.left() > prompt.right(), "{file:?} is not right of {prompt:?}");
     h.get_by_label("Files");
-    h.get_by_role_and_label(Role::Button, "Open folder in Finder");
+    h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Open folder"));
 
     // A failed message says why and can be sent again, as it was; what is being typed stays.
     h.get_by_label("Error: claude exited with status 1");
@@ -401,7 +401,7 @@ fn two_answers_with_tables_do_not_share_an_id() {
         json!([message("t1", "Plan the ad", "done", Some(&table("0–2 s"))), message("t2", "And the short one", "done", Some(&table("0–1 s")))]);
     let info: SessionInfo = serde_json::from_value(info).unwrap();
     let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
-    state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
     state.sessions.list = Some(vec![info.summary.clone()]);
     state.sessions.open = Some("s1".into());
     state.sessions.view = Some(SessionView::new(info));
@@ -436,7 +436,7 @@ fn a_fresh_start_is_shown_and_can_be_asked_for() {
         info["messages"] = json!(messages);
         let info: SessionInfo = serde_json::from_value(info).unwrap();
         let mut state = UiState { screen: Screen::Sessions, ..UiState::default() };
-        state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+        state.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
         state.sessions.list = Some(vec![info.summary.clone()]);
         state.sessions.open = Some("s1".into());
         state.sessions.view = Some(SessionView::new(info));

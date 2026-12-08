@@ -17,10 +17,15 @@
 //! | `app_screenshot` | PNG of the window into `<task>/screenshots/NN-<app>.png`, and a copy scaled to fit ([`HubLimits`]) as image content; `scale` and `region` choose what is shown |
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
+//! | `render_html` | an HTML or SVG file of the task into a PNG of a given size in the assets folder, with the Chromium browser on this computer and the network closed ([`crate::render`]) |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
-//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the assets folder (a session's `assets/`) |
+//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`, `.words.json`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
+//! | `captions_merge` | the `.srt` files of several clips as one, each moved to its clip's start and numbered again ([`crate::captions`]) |
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
+//! | `image_info` | what image files are (pixel size, format, color mode, bits, ppi, ICC profile, alpha, bytes), read from their headers ([`crate::image_info`]); in every mode |
+//! | `media_tools` | the media tools (the tool pack's: probe, look, cut, captions, sound, exports…), or one tool's arguments and examples ([`crate::media`]) |
+//! | `media_run` | run one media tool on files, without an app: checked, decided by the policy, its outputs recorded |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
@@ -46,6 +51,7 @@ use serde_json::{Value, json};
 
 use crate::fetch::{FetchArgs, Fetched};
 use crate::policy::{AppCall, Classification, Decision, Policy};
+use crate::render::{RenderArgs, Rendered};
 
 /// What the daemon does for the hub.
 pub trait HubBackend {
@@ -124,6 +130,46 @@ pub trait HubBackend {
         let _ = (req, out_dir);
         Err("Fetching files is not available here.".into())
     }
+    /// Render the page `req.page` into `<out_dir>/<name>.png` (the folder made if missing) of
+    /// `req.width` × `req.height` pixels, never over a file, with nothing loaded from the network
+    /// ([`crate::render`]). An error is already what the agent should be told.
+    fn render_html(&mut self, req: &RenderArgs, out_dir: &Path) -> Result<Rendered, String> {
+        let _ = (req, out_dir);
+        Err("Rendering pages is not available here.".into())
+    }
+
+    /// The folders of the task's material (the user's own files and folders, outside the
+    /// workspace): `image_info` reads there too.
+    fn material_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    /// The permission mode of a task without apps (its own, or the settings' default): what the
+    /// tools that need no app are decided by.
+    fn task_mode(&self) -> PermissionMode {
+        PermissionMode::default()
+    }
+    /// The tools of the media engine (its server's `tools/list`), started for the task on first
+    /// use as `server` says. An error is already what the agent should be told (a missing
+    /// dependency).
+    fn media_tools(&mut self, server: &crate::media::Server<'_>) -> Result<Vec<Value>, String> {
+        let _ = server;
+        Err("The media tools are not available here.".into())
+    }
+    /// Examples of the media tool `tool`, where the tool pack has them.
+    fn media_examples(&mut self, tool: &str) -> Option<Value> {
+        let _ = tool;
+        None
+    }
+    /// One call of a media tool (already allowed by the policy, its paths checked).
+    fn media_call(&mut self, server: &crate::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+        let _ = (server, tool, arguments);
+        Err("The media tools are not available here.".into())
+    }
+    /// Write an audit record of the task.
+    fn audit(&mut self, action: &str, details: &Value) {
+        let _ = (action, details);
+    }
 }
 
 /// The arguments of `narrate`, checked.
@@ -144,6 +190,9 @@ pub struct NarrateArgs {
 
 /// Most characters of one `narrate`, when the task does not say (`narration.max_chars`).
 pub const NARRATION_MAX_CHARS: usize = 5000;
+/// The largest picture `render_html` also returns as image content, in bytes.
+const RENDER_INLINE_MAX: u64 = 3 * 1024 * 1024;
+
 /// Most voices one `narration_voices` answer lists.
 pub const VOICES_MAX: usize = 60;
 
@@ -402,22 +451,30 @@ or be refused, depending on the permission mode; a refusal says why. When an app
 richer tools are offered too: the main ones in the tool list, named <app>__<tool> (e.g. vectorcraft__doc_inspect), and \
 every one of them through app_tools (their names; with a filter, descriptions and arguments) and app_tool (call one by \
 name); they go through the same permissions. \
-For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the assets folder; \
-put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
+For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt, and a .words.json of the \
+words' timings) in the assets folder; put it under the video yourself (captions_merge makes the .srt files of several clips one). Narrate only when the user asked for a voice-over or narration: never add one on your own. \
 Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
 (narration_voices with that language) yourself, and pass both on every clip. \
 When a real reference would make the result much better (a template, a mock-up, a stock photo, a texture, a sound effect, \
 a font), find it on the web and save it with fetch_file into the references folder, then open and edit it in the apps; \
-prefer free-to-use sources and pass the page and the license.";
+prefer free-to-use sources and pass the page and the license. \
+To check an image file (exact pixel size, color mode, bits, ppi, ICC profile, alpha, bytes), call image_info with the files \
+or their folder: it reads the headers itself, in every permission mode, so no shell tool is needed for that. \
+For work on media files themselves (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and \
+loudness, delivery exports), use the media tools, which need no app: media_tools lists them and gives one tool's arguments, \
+media_run runs one.";
 
 /// The tool definitions for `apps` (descriptions in English, for the model). A task without apps
-/// (a session's coordinator, which only plans) gets none that work in an app.
+/// (a session's coordinator, which only plans) gets none that work in an app; the media tools
+/// need none and stay.
 pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
     let all = all_tool_definitions(apps);
     if !apps.is_empty() {
         return all;
     }
-    all.into_iter().filter(|t| matches!(t["name"].as_str(), Some("apps_list" | "workspace_info"))).collect()
+    all.into_iter()
+        .filter(|t| matches!(t["name"].as_str(), Some("apps_list" | "workspace_info" | crate::media::TOOLS_TOOL | crate::media::RUN_TOOL)))
+        .collect()
 }
 
 fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
@@ -460,6 +517,13 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results go (in a session: one folder per app, results_by_app) and the pieces made in the apps, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
+        json!({"name": "render_html", "description": "Render an HTML or SVG file of this task into a PNG of exactly width × height pixels, with the Chromium browser on this computer, saved in the assets folder (see workspace_info), never over another file. For a picture made from code: a poster, a chart, a card, a typographic layout. The page must stand alone: its images, fonts, styles and scripts are files in the task's folders (relative paths) or inline; nothing is loaded from the network, and a page that names a network address is refused. Size the layout with CSS for the given size (width and height are the viewport, one CSS pixel per pixel), not with window.innerHeight read at load. Returns the PNG's path and size, and the picture itself: look at it before you call it done.",
+               "inputSchema": object(json!({
+                   "path": {"type": "string", "description": "The .html or .svg file, absolute or relative to the task folder; inside the task's folders."},
+                   "width": {"type": "integer", "minimum": crate::render::MIN_SIDE, "maximum": crate::render::MAX_SIDE, "description": "The picture's width in pixels."},
+                   "height": {"type": "integer", "minimum": crate::render::MIN_SIDE, "maximum": crate::render::MAX_SIDE, "description": "The picture's height in pixels."},
+                   "name": {"type": "string", "description": "The picture's file name without extension (letters, digits, - and _); default: the page's name. A taken name gets -2, -3, …"}}), &["path", "width", "height"]),
+               "annotations": {"readOnlyHint": false}}),
         json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
                    "text": {"type": "string", "description": "What to say, as it should be spoken."},
@@ -475,6 +539,15 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "language": {"type": "string", "description": "Only voices of this language, e.g. bs-BA or bs."},
                    "provider": {"type": "string", "enum": ["edge", "elevenlabs"]}}), &[]),
                "annotations": {"readOnlyHint": true}}),
+        json!({"name": "captions_merge", "description": "Merge the subtitle files of several clips into one .srt for the whole cut: each clip's subtitles are moved to where the clip starts in the cut (at_s), put in order of time and numbered again from 1. Saved in the assets folder as <name>.srt, never over another file; the clips' own files stay as they are. A subtitle that would still show when the next clip's first one starts ends there. Returns the file, how many subtitles it holds and when the last one ends.",
+               "inputSchema": object(json!({
+                   "clips": {"type": "array", "minItems": 1, "description": "One entry for each clip of the cut, in any order.",
+                       "items": {"type": "object", "properties": {
+                           "srt": {"type": "string", "description": "The clip's .srt file (narrate returns it): absolute, or relative to the assets folder. It must be in this task's folders."},
+                           "at_s": {"type": "number", "minimum": 0, "description": "Where the clip starts in the cut, in seconds (0 for the first)."}},
+                           "required": ["srt", "at_s"]}},
+                   "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default captions. A taken name gets -2, -3, …"}}), &["clips"]),
+               "annotations": {"readOnlyHint": false}}),
         json!({"name": "fetch_file", "description": "Download one file you found on the web (a reference photo, a template, a mock-up, a stock image or video, a texture, a sound effect or music, a font, a PDF) into the references folder (references/ in the assets folder, see workspace_info), never over another file, and note where it came from in SOURCES.md there. Give the file's own address, not the page's (an image's src, a download link). Only images, audio, video, fonts and PDF; at most 200 MB. Prefer free-to-use sources (Unsplash, Pexels, Pixabay, Openverse, Wikimedia Commons, Freesound, Google Fonts) and pass the page and the license. Returns the saved path: open it in the app.",
                "inputSchema": object(json!({
                    "url": {"type": "string", "description": "The file's http(s) address."},
@@ -482,6 +555,11 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "source": {"type": "string", "description": "The page the file was found on."},
                    "license": {"type": "string", "description": "Its license as the page states it (CC0, Unsplash License, CC BY 4.0, …)."}}), &["url"]),
                "annotations": {"readOnlyHint": false, "openWorldHint": true}}),
+        json!({"name": "image_info", "description": "What image files are, read from their headers without opening an app: per file {path, width, height (pixels as stored), format (png, jpeg, webp, tiff, gif, psd, psb, avif, heic), mode (rgb, gray, indexed, cmyk, lab, bitmap, …), bits (per channel), ppi, icc (the embedded color profile's name; null: none), alpha, bytes}; a JPEG also its chroma subsampling, and orientation when a viewer turns the picture. Use it to check your exports and the user's material (exact pixel size, sRGB, 300 ppi, file size) instead of a shell tool. Works in every permission mode, changes nothing. Paths inside ~/CraftCrew or the task's material folders; a relative path is taken from the task folder. A file that is not an image answers with `error`.",
+               "inputSchema": object(json!({
+                   "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                             "description": "Image files, or folders (every image in them, subfolders included). At most 500 files in one answer."}}), &["paths"]),
+               "annotations": {"readOnlyHint": true}}),
         json!({"name": "transfer", "description": "Move the active document of one app into another in one step: export it into ~/CraftCrew/exchange as `<document>-<time>.<format>` (a new file, never over another), then place it into the destination's active document (as: place) or open it there as a new document (as: open). Returns the file and a screenshot of the destination. When an app cannot do a step this way, it says why and does nothing: then do the steps yourself with app_execute.",
                "inputSchema": object(json!({"from_app": app, "to_app": app,
                    "format": {"type": "string", "description": "The export format, as the source app names it (png, jpg, svg, pdf, …)."},
@@ -489,6 +567,9 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "name": {"type": "string", "description": "A file name in exchange instead of the generated one; writing over an existing file is risky (needs the user's approval or is refused)."}}),
                    &["from_app", "to_app", "format", "as"])}),
     ]
+    .into_iter()
+    .chain(crate::media::definitions())
+    .collect()
 }
 
 /// One tool call, checked.
@@ -496,6 +577,8 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
 enum HubCall {
     AppsList,
     WorkspaceInfo,
+    /// Render a page of the task into a PNG in the assets folder.
+    RenderHtml(RenderArgs),
     Commands {
         app: CraftApp,
         filter: Option<String>,
@@ -536,15 +619,39 @@ enum HubCall {
         provider: Option<TtsProvider>,
         language: Option<String>,
     },
+    /// Merge the clips' subtitle files into one in the assets folder.
+    CaptionsMerge(crate::captions::MergeArgs),
     /// Download a file from the web into the references folder.
     Fetch(FetchArgs),
+    /// What image files are, from their headers.
+    ImageInfo {
+        paths: Vec<String>,
+    },
+    /// The media tools, or one tool's arguments and examples.
+    MediaTools {
+        tool: Option<String>,
+    },
+    /// One media tool, on files (no app).
+    MediaRun {
+        tool: String,
+        arguments: Value,
+    },
 }
 
 impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             // A transfer makes both of its apps ready itself.
-            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
+            Self::AppsList
+            | Self::WorkspaceInfo
+            | Self::RenderHtml(_)
+            | Self::Transfer(_)
+            | Self::Narrate(_)
+            | Self::NarrationVoices { .. }
+            | Self::CaptionsMerge(_)
+            | Self::Fetch(_)
+            | Self::ImageInfo { .. } => None,
+            Self::MediaTools { .. } | Self::MediaRun { .. } => None,
             Self::Commands { app, .. }
             | Self::Tools { app, .. }
             | Self::Channel { app, .. }
@@ -699,6 +806,27 @@ impl Hub {
                     "modes": modes,
                 })))
             }
+            HubCall::RenderHtml(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err("render_html writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
+                }
+                let made = backend.render_html(&args, &self.task.assets)?;
+                backend.event(AgentEvent::FileWritten { path: made.path.display().to_string() });
+                let mut answer = json!({"path": made.path, "width": made.width, "height": made.height, "bytes": made.bytes, "page": args.page});
+                if (made.width, made.height) != (args.width, args.height) {
+                    answer["note"] = json!(format!("The browser made {} × {} instead of {} × {}.", made.width, made.height, args.width, args.height));
+                }
+                let mut result = json_text(&answer);
+                // The picture itself, so the agent sees what it made (a large one is opened from the path).
+                if made.bytes <= RENDER_INLINE_MAX
+                    && let Ok(png) = std::fs::read(&made.path)
+                {
+                    result.content.push(json!({"type": "image", "data": base64(&png), "mimeType": "image/png"}));
+                }
+                Ok(result)
+            }
             HubCall::Commands { app, filter } => {
                 self.allowed(backend, app, "engine.commands", &json!({}), Some(&read()))?;
                 let list = backend.commands(app, None)?;
@@ -785,6 +913,68 @@ impl Hub {
                 }
                 Ok(result)
             }
+            HubCall::MediaTools { tool } => {
+                let (mode, folders) = self.media_scope(backend);
+                let tools = backend.media_tools(&folders.server(mode != PermissionMode::Dangerous))?;
+                match tool {
+                    None => Ok(compact_text(&crate::media::listing(&tools))),
+                    Some(name) => {
+                        let definition = crate::media::find(&tools, &name)?;
+                        let examples = backend.media_examples(&name);
+                        Ok(compact_text(&crate::media::detail(definition, examples.as_ref())))
+                    }
+                }
+            }
+            HubCall::MediaRun { tool, arguments } => {
+                let (mode, folders) = self.media_scope(backend);
+                let fenced = mode != PermissionMode::Dangerous;
+                let tools = backend.media_tools(&folders.server(fenced))?;
+                let definition = crate::media::find(&tools, &tool)?;
+                let role = crate::media::Role::of(definition);
+                // Every path is resolved and checked here, before the server hears of the call.
+                let checked = crate::media::check(definition, &arguments, &folders, fenced)?;
+                match self.policy.media(mode, &tool, &checked.effect) {
+                    Decision::Allow => {}
+                    Decision::Deny { reason } => return Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
+                    // The approvals of a tool without an app come with their own unit; until
+                    // then a risky media call is refused, and says how to do it without the risk.
+                    Decision::NeedsApproval { reason, .. } => {
+                        return Err(format!(
+                            "This needs the user's approval ({reason}), and the media tools cannot ask for one yet. It was NOT done. Write a new file in {} instead, or tell the user what you need.",
+                            folders.results.display()
+                        ));
+                    }
+                }
+                if role == crate::media::Role::Looks {
+                    std::fs::create_dir_all(&folders.screenshots).map_err(|e| format!("{}: {e}", folders.screenshots.display()))?;
+                }
+                // What runs, on the task's row, before the first word from the server: a media
+                // tool may work for minutes. The server's own progress follows through the
+                // backend (in the daemon `official::report_progress`).
+                if role == crate::media::Role::Writes {
+                    backend.event(AgentEvent::Progress { text: format!("media {tool}: started"), done: None, total: None });
+                }
+                let since = std::time::SystemTime::now();
+                let mut result = backend.media_call(&folders.server(fenced), &tool, &checked.arguments)?;
+                let files = if role == crate::media::Role::Reads {
+                    Vec::new()
+                } else {
+                    crate::media::written(&result, &checked.outputs, &checked.inputs, since)
+                };
+                for file in &files {
+                    backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
+                }
+                if role != crate::media::Role::Reads || !fenced {
+                    backend.audit(
+                        "media_run",
+                        &json!({"tool": tool, "mode": mode, "fenced": fenced, "role": role.label(), "ok": !result.is_error, "files": files}),
+                    );
+                }
+                if role == crate::media::Role::Looks {
+                    result.content.extend(crate::media::look_images(&files));
+                }
+                Ok(result)
+            }
             HubCall::Narrate(args) => {
                 // The strictest mode of the task's apps, as the agent itself gets.
                 let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
@@ -792,11 +982,11 @@ impl Hub {
                     return Err("Narration writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
                 }
                 let said = backend.narrate(&args, &self.task.assets)?;
-                for file in std::iter::once(&said.audio).chain(said.srt.as_ref()) {
+                for file in std::iter::once(&said.audio).chain(said.srt.as_ref()).chain(said.words.as_ref()) {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
                 }
                 let mut answer = json!({
-                    "audio": said.audio, "srt": said.srt, "duration_s": (said.duration_ms as f64 / 100.0).round() / 10.0,
+                    "audio": said.audio, "srt": said.srt, "words": said.words, "duration_s": (said.duration_ms as f64 / 100.0).round() / 10.0,
                     "provider": said.provider, "voice": said.voice, "language": said.language, "chars": said.chars,
                 });
                 if let Some(note) = &said.note {
@@ -821,6 +1011,12 @@ impl Hub {
                     "note": "Open it in the app that edits it; say in your answer what you took from where.",
                 })))
             }
+            // Reading only: allowed in every mode, inside the workspace and the task's material.
+            HubCall::ImageInfo { paths } => {
+                let mut roots = vec![self.task.workspace.clone()];
+                roots.extend(backend.material_folders());
+                Ok(json_text(&crate::image_info::answer(&paths, &self.task.workdir, &roots)?))
+            }
             HubCall::NarrationVoices { provider, language } => {
                 let voices = backend.narration_voices(provider, language.as_deref())?;
                 let total = voices.len();
@@ -837,6 +1033,31 @@ impl Hub {
                     answer["note"] = json!(format!("The first {VOICES_MAX} of {total}; pass `language` for the voices of one language."));
                 }
                 Ok(compact_text(&answer))
+            }
+            HubCall::CaptionsMerge(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err("Merging subtitles writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
+                }
+                // A clip's file may be anywhere in the task's own folders, nowhere else.
+                let task = &self.task;
+                let mut roots = vec![task.workdir.clone(), task.assets.clone(), task.results.clone(), task.exchange.clone()];
+                roots.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
+                let merged = crate::captions::merge(&args, &roots, &task.assets)?;
+                backend.event(AgentEvent::FileWritten { path: merged.path.display().to_string() });
+                let mut answer = json!({
+                    "srt": merged.path, "subtitles": merged.cues, "clips": args.clips.len(),
+                    "end_s": (merged.end_ms as f64 / 100.0).round() / 10.0,
+                });
+                if merged.shortened > 0 {
+                    answer["shortened"] = json!(merged.shortened);
+                    answer["note"] = json!(format!(
+                        "{} subtitle(s) were cut short where the next clip's first one starts; if that is not meant, check the clips' at_s.",
+                        merged.shortened
+                    ));
+                }
+                Ok(json_text(&answer))
             }
             HubCall::Screenshot { app, view } => {
                 let dir = self.task.workdir.join("screenshots");
@@ -899,6 +1120,28 @@ impl Hub {
         Ok(match name {
             "apps_list" => HubCall::AppsList,
             "workspace_info" => HubCall::WorkspaceInfo,
+            "render_html" => {
+                let roots = [self.task.workdir.clone(), self.task.results.clone(), self.task.assets.clone(), self.task.exchange.clone()];
+                let page = crate::render::page_path(&need("path")?, &self.task.workdir, &roots)?;
+                let whole = |key: &str| args.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)));
+                let (width, height) = crate::render::size(whole("width"), whole("height"))?;
+                let given = text("name");
+                let name = crate::render::picture_name(given.as_deref(), &page)?;
+                let size = std::fs::metadata(&page).map(|m| m.len()).map_err(|e| format!("{}: {e}", page.display()))?;
+                if size > crate::render::MAX_PAGE_BYTES {
+                    return Err(format!(
+                        "{} is {} MB; a page may be at most {} MB.",
+                        page.display(),
+                        size / 1_048_576,
+                        crate::render::MAX_PAGE_BYTES / 1_048_576
+                    ));
+                }
+                let source = std::fs::read(&page).map_err(|e| format!("{}: {e}", page.display()))?;
+                if let Some(address) = crate::render::network_address(&String::from_utf8_lossy(&source)) {
+                    return Err(crate::render::refused(&address));
+                }
+                HubCall::RenderHtml(RenderArgs { page, width, height, name })
+            }
             "app_commands" => HubCall::Commands { app: app()?, filter: text("filter") },
             "app_tools" => HubCall::Tools { app: app()?, filter: text("filter") },
             "app_tool" => {
@@ -945,13 +1188,33 @@ impl Hub {
                 crate::fetch::check_url(&url)?;
                 let given = text("name");
                 let name = crate::fetch::file_name(given.as_deref(), &url)?;
-                let opt = |key: &str| text(key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                // One line each: they are written into `SOURCES.md`.
+                let opt = |key: &str| text(key).and_then(|s| crate::fetch::clean_field(&s));
                 HubCall::Fetch(FetchArgs { url, name, source: opt("source"), license: opt("license") })
+            }
+            "image_info" => {
+                // One path as a string is taken as a list of one.
+                let paths: Vec<String> = match args.get("paths") {
+                    Some(Value::String(one)) => vec![one.clone()],
+                    Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    _ => Vec::new(),
+                };
+                let paths: Vec<String> = paths.into_iter().filter(|p| !p.trim().is_empty()).collect();
+                if paths.is_empty() {
+                    return Err("`image_info` needs `paths`: a list of image files or folders".into());
+                }
+                if paths.len() > crate::image_info::MAX_FILES {
+                    return Err(format!("`image_info` takes at most {} paths; give their folder instead", crate::image_info::MAX_FILES));
+                }
+                HubCall::ImageInfo { paths }
             }
             "narration_voices" => HubCall::NarrationVoices {
                 provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
                 language: text("language").filter(|l| !l.trim().is_empty()),
             },
+            "captions_merge" => HubCall::CaptionsMerge(crate::captions::merge_args(args)?),
+            crate::media::TOOLS_TOOL => HubCall::MediaTools { tool: text("tool").map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) },
+            crate::media::RUN_TOOL => HubCall::MediaRun { tool: need("tool")?.trim().to_owned(), arguments: object("arguments")? },
             "transfer" => {
                 let mine = |key: &str| -> Result<CraftApp, String> {
                     let given = need(key)?;
@@ -1057,7 +1320,7 @@ impl Hub {
         let status = backend.app_status(app)?;
         let name = app.display_name();
         match status.state {
-            AppState::NotInstalled => Err(format!("{name} is not installed on this Mac.")),
+            AppState::NotInstalled => Err(format!("{name} is not installed on this computer.")),
             AppState::NotRunning => {
                 log::info!("hub: starting {name} with its channel for task {}", self.task.id);
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))
@@ -1230,6 +1493,28 @@ impl Hub {
             result.content.push(json!({"type": "text", "text": format!("{head}…")}));
         }
         result
+    }
+
+    /// The mode the media tools are decided in and the folders they work in: the strictest mode
+    /// of the task's apps, as the agent itself gets (a task without apps: its own); the task's
+    /// folders to write in, and with them the material and the workspace to read.
+    fn media_scope(&self, backend: &mut dyn HubBackend) -> (PermissionMode, crate::media::Folders) {
+        let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_else(|| backend.task_mode());
+        let task = &self.task;
+        let mut writable = vec![task.workdir.clone(), task.results.clone(), task.assets.clone(), task.exchange.clone()];
+        writable.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
+        writable.dedup();
+        let mut readable = writable.clone();
+        readable.extend(backend.material_folders());
+        readable.push(task.workspace.clone());
+        let folders = crate::media::Folders {
+            home: task.workdir.clone(),
+            writable,
+            readable,
+            screenshots: task.workdir.join("screenshots"),
+            results: task.results.clone(),
+        };
+        (mode, folders)
     }
 
     /// In a session, each app's folder for this message's results (`<app>/v<K>`); none for a
@@ -1806,14 +2091,24 @@ mod tests {
                 "app_screenshot",
                 "app_ui",
                 "workspace_info",
+                "render_html",
                 "narrate",
                 "narration_voices",
+                "captions_merge",
                 "fetch_file",
-                "transfer"
+                "image_info",
+                "transfer",
+                "media_tools",
+                "media_run"
             ]
         );
         let tool = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(tool("render_html")["inputSchema"]["required"], json!(["path", "width", "height"]));
+        assert_eq!(tool("captions_merge")["inputSchema"]["required"], json!(["clips"]));
+        assert_eq!(tool("captions_merge")["inputSchema"]["properties"]["clips"]["items"]["required"], json!(["srt", "at_s"]));
         assert_eq!(tool("fetch_file")["inputSchema"]["required"], json!(["url"]));
+        assert_eq!(tool("image_info")["inputSchema"]["required"], json!(["paths"]));
+        assert_eq!(tool("image_info")["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tool("transfer")["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tool("narrate")["inputSchema"]["required"], json!(["text"]));
         assert_eq!(tool("narration_voices")["annotations"]["readOnlyHint"], json!(true));
@@ -1826,7 +2121,8 @@ mod tests {
     #[test]
     fn no_apps_no_app_tools() {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        assert_eq!(names, ["apps_list", "workspace_info"]);
+        // The media tools need no app.
+        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
     }
 
     fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {
@@ -1933,6 +2229,7 @@ mod tests {
             Ok(Said {
                 audio: out_dir.join(format!("{}.wav", req.name)),
                 srt: Some(out_dir.join(format!("{}.srt", req.name))),
+                words: Some(out_dir.join(format!("{}.words.json", req.name))),
                 duration_ms: 3456,
                 provider: TtsProvider::Edge,
                 voice: "en-US-AriaNeural".into(),
@@ -2848,6 +3145,7 @@ mod tests {
         let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
         assert_eq!(answer["audio"], "/w/tasks/t/intro.wav");
         assert_eq!(answer["srt"], "/w/tasks/t/intro.srt");
+        assert_eq!(answer["words"], "/w/tasks/t/intro.words.json");
         assert_eq!(answer["duration_s"], 3.5);
         assert_eq!(
             (answer["provider"].as_str(), answer["voice"].as_str(), answer["chars"].as_u64()),
@@ -2876,7 +3174,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(written, ["/w/tasks/t/intro.wav", "/w/tasks/t/intro.srt"]);
+        assert_eq!(written, ["/w/tasks/t/intro.wav", "/w/tasks/t/intro.srt", "/w/tasks/t/intro.words.json"]);
         // Without a name: narration.
         hub.call(&mut backend, "narrate", &json!({"text": "Hi"}));
         assert_eq!(backend.asked[1].0.name, "narration");
@@ -2896,6 +3194,112 @@ mod tests {
         let info: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "workspace_info", &json!({})))).unwrap();
         assert_eq!((info["results"].as_str(), info["assets"].as_str()), (Some("/w/sessions/s1/filmcraft/v2"), Some("/w/sessions/s1/assets")));
         assert_eq!(info["results_by_app"], json!({"filmcraft": "/w/sessions/s1/filmcraft/v2"}));
+    }
+
+    #[test]
+    fn image_info_reads_in_every_mode_inside_the_tasks_folders_and_starts_no_app() {
+        struct Reading {
+            mode: PermissionMode,
+            material: Vec<PathBuf>,
+            touched: Vec<&'static str>,
+        }
+        impl HubBackend for Reading {
+            fn mode(&self, _: CraftApp) -> PermissionMode {
+                self.mode
+            }
+            fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
+                self.touched.push("app_status");
+                Err("no app".into())
+            }
+            fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+                self.touched.push("start_app");
+                Err("no app".into())
+            }
+            fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+                self.touched.push("call");
+                Err("no app".into())
+            }
+            fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+                Err("no app".into())
+            }
+            fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+                Err("no app".into())
+            }
+            fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+                self.touched.push("ask_approval");
+                Err("no".into())
+            }
+            fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn event(&mut self, _: AgentEvent) {}
+            fn official_tools(&mut self, _: CraftApp) -> Official {
+                Official::NoCli
+            }
+            fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+                Err("no".into())
+            }
+            fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+                Err("no".into())
+            }
+            fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+                Ok(Vec::new())
+            }
+            fn material_folders(&self) -> Vec<PathBuf> {
+                self.material.clone()
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let (workspace, material, private) = (dir.path().join("CraftCrew"), dir.path().join("Shoot"), dir.path().join("Private"));
+        let workdir = workspace.join("sessions/s1");
+        for folder in [&workdir.join("photocraft/v1"), &material, &private] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        // The smallest GIF header: 3 × 2 pixels, no color table.
+        let gif = b"GIF89a\x03\0\x02\0\0\0\0;";
+        for file in [workdir.join("photocraft/v1/hero.gif"), material.join("raw.gif"), private.join("secret.gif")] {
+            std::fs::write(file, gif).unwrap();
+        }
+        let mut t = task(&[CraftApp::PhotoCraft], &workdir);
+        t.workspace = workspace.clone();
+        let hub = Hub::new(t);
+
+        // Read only: the tool changes nothing, so it answers; no app is asked or started for it.
+        let mut backend = Reading { mode: PermissionMode::Read, material: vec![material.clone()], touched: Vec::new() };
+        let r = hub.call(&mut backend, "image_info", &json!({"paths": ["photocraft/v1", material.join("raw.gif")]}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let got: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(got["count"], 2);
+        assert_eq!(
+            got["files"][0],
+            json!({"path": workdir.join("photocraft/v1/hero.gif"), "width": 3, "height": 2, "format": "gif", "mode": "indexed", "bits": 8,
+                   "ppi": null, "icc": null, "alpha": false, "bytes": 14})
+        );
+        assert_eq!(got["files"][1]["path"], json!(material.join("raw.gif")));
+        assert!(backend.touched.is_empty(), "{:?}", backend.touched);
+
+        // Outside the workspace and the material: refused, in every mode.
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Dangerous] {
+            backend.mode = mode;
+            let r = hub.call(&mut backend, "image_info", &json!({"paths": [private.join("secret.gif")]}));
+            assert!(r.is_error && text_of(&r).contains("outside this task's folders"), "{mode:?}: {}", text_of(&r));
+            let r = hub.call(&mut backend, "image_info", &json!({"paths": ["../../../Private"]}));
+            assert!(r.is_error && text_of(&r).contains("outside this task's folders"), "{mode:?}: {}", text_of(&r));
+        }
+        // A folder that is not the task's material is outside too.
+        backend.material.clear();
+        assert!(hub.call(&mut backend, "image_info", &json!({"paths": [material.join("raw.gif")]})).is_error);
+
+        // One path as a string is taken; none is an error that says what to pass.
+        let r = hub.call(&mut backend, "image_info", &json!({"paths": "photocraft/v1/hero.gif"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        for nothing in [json!({}), json!({"paths": []}), json!({"paths": [" "]})] {
+            let r = hub.call(&mut backend, "image_info", &nothing);
+            assert!(r.is_error && text_of(&r).contains("needs `paths`"), "{}", text_of(&r));
+        }
+        let many: Vec<String> = (0..=crate::image_info::MAX_FILES).map(|i| format!("{i}.png")).collect();
+        assert!(text_of(&hub.call(&mut backend, "image_info", &json!({"paths": many}))).contains("at most 500"));
     }
 
     #[test]
@@ -2992,6 +3396,47 @@ mod tests {
     }
 
     #[test]
+    fn captions_merge_makes_one_file_of_two_clips_in_the_assets_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("tasks/t");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("intro.srt"), "1\n00:00:00,100 --> 00:00:01,400\nWelcome to the show.\n\n").unwrap();
+        std::fs::write(dir.join("outro.srt"), "1\n00:00:00,000 --> 00:00:01,300\nSee you soon.\n\n2\n00:00:01,400 --> 00:00:02,400\nBye.\n\n")
+            .unwrap();
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], &dir));
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let clips = json!([{"srt": dir.join("intro.srt"), "at_s": 0}, {"srt": "outro.srt", "at_s": 8.5}]);
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": clips, "name": "cut"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        let out = dir.join("cut.srt");
+        assert_eq!(answer, json!({"srt": out, "subtitles": 3, "clips": 2, "end_s": 10.9}));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            "1\n00:00:00,100 --> 00:00:01,400\nWelcome to the show.\n\n\
+             2\n00:00:08,500 --> 00:00:09,800\nSee you soon.\n\n\
+             3\n00:00:09,900 --> 00:00:10,900\nBye.\n\n"
+        );
+        assert!(backend.events.contains(&AgentEvent::FileWritten { path: out.display().to_string() }));
+        assert!(backend.asked.is_empty(), "nothing is spoken");
+
+        // A file outside the task's folders is not read, and what is wrong is said.
+        let outside = tmp.path().join("other.srt");
+        std::fs::write(&outside, "1\n00:00:00,000 --> 00:00:01,000\nNo.\n\n").unwrap();
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": [{"srt": outside, "at_s": 0}]}));
+        assert!(r.is_error && text_of(&r).contains("clip 1:") && text_of(&r).contains("outside this task's folders"), "{}", text_of(&r));
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": [{"srt": "intro.srt"}]}));
+        assert!(r.is_error && text_of(&r).contains("clip 1 needs `at_s`"), "{}", text_of(&r));
+        assert!(!dir.join("captions.srt").exists());
+
+        // Read only: nothing is written.
+        let mut read = Narrating::new(PermissionMode::Read);
+        let r = hub.call(&mut read, "captions_merge", &json!({"clips": [{"srt": "intro.srt", "at_s": 0}]}));
+        assert!(r.is_error && text_of(&r).contains("Merging subtitles writes a file; this task is read only"), "{}", text_of(&r));
+        assert!(!dir.join("captions.srt").exists());
+    }
+
+    #[test]
     fn narrate_is_refused_in_read_mode_and_checked_before_speaking() {
         let hub = Hub::new(task(&[CraftApp::FilmCraft], Path::new("/w/tasks/t"))).with_max_narration_chars(10);
         let mut backend = Narrating::new(PermissionMode::Read);
@@ -3058,5 +3503,241 @@ mod tests {
         let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         assert!(names.contains(&"narrate".to_owned()) && names.contains(&"narration_voices".to_owned()));
         assert!(INSTRUCTIONS.contains("narrate"));
+    }
+    /// A media engine with three tools, which writes what a call's `output` names.
+    struct Media {
+        mode: PermissionMode,
+        material: Vec<PathBuf>,
+        /// The calls that reached the server, with whether it was fenced.
+        calls: Vec<(String, Value, bool)>,
+        events: Vec<AgentEvent>,
+        audit: Vec<Value>,
+        /// Why the engine cannot start (a missing dependency).
+        missing: Option<String>,
+    }
+
+    impl Media {
+        fn new(mode: PermissionMode) -> Self {
+            Self { mode, material: Vec::new(), calls: Vec::new(), events: Vec::new(), audit: Vec::new(), missing: None }
+        }
+
+        fn written(&self) -> Vec<String> {
+            self.events.iter().filter_map(|e| if let AgentEvent::FileWritten { path } = e { Some(path.clone()) } else { None }).collect()
+        }
+    }
+
+    impl HubBackend for Media {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            self.mode
+        }
+        fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
+            Err("no apps here".into())
+        }
+        fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no apps here".into())
+        }
+        fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+            Err("no apps here".into())
+        }
+        fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            Err("no apps here".into())
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no apps here".into())
+        }
+        fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            Err("no approvals here".into())
+        }
+        fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("no apps here".into())
+        }
+        fn event(&mut self, event: AgentEvent) {
+            self.events.push(event);
+        }
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            Official::NoCli
+        }
+        fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+            Err("no official tools here".into())
+        }
+        fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+            Err("no narrator here".into())
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Err("no narrator here".into())
+        }
+        fn task_mode(&self) -> PermissionMode {
+            self.mode
+        }
+        fn material_folders(&self) -> Vec<PathBuf> {
+            self.material.clone()
+        }
+        fn media_tools(&mut self, _: &crate::media::Server<'_>) -> Result<Vec<Value>, String> {
+            if let Some(why) = &self.missing {
+                return Err(why.clone());
+            }
+            let tool = |name: &str, read_only: bool| {
+                json!({"name": name, "description": format!("{name} a media file."),
+                       "inputSchema": {"type": "object", "properties": {"input": {"type": "string"}, "output": {"type": "string"}}},
+                       "annotations": {"readOnlyHint": read_only}})
+            };
+            Ok(vec![tool("probe", true), tool("look", false), tool("cut", false)])
+        }
+        fn media_examples(&mut self, tool: &str) -> Option<Value> {
+            (tool == "cut").then(|| json!([{"command": "cut.py in.mp4 --start 1:20 --end 2:05"}]))
+        }
+        fn media_call(&mut self, server: &crate::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
+            self.calls.push((tool.to_owned(), arguments.clone(), server.roots.is_some()));
+            let Some(output) = arguments.get("output").and_then(Value::as_str) else { return Ok(ToolResult::text("{\"duration\": 4.0}")) };
+            std::fs::write(output, b"\x89PNG\r\n\x1a\n").map_err(|e| format!("{output}: {e}"))?;
+            Ok(ToolResult::text(json!({"output": output}).to_string()))
+        }
+        fn audit(&mut self, action: &str, details: &Value) {
+            self.audit.push(json!({"action": action, "details": details}));
+        }
+    }
+
+    /// A workspace with the task's folder, a material folder and a file outside both.
+    fn media_lab() -> (tempfile::TempDir, PathBuf, Hub) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        for dir in ["w/tasks/t", "material", "elsewhere"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["material/clip.mp4", "w/tasks/t/done.mp4", "elsewhere/clip.mp4"] {
+            std::fs::write(root.join(file), b"x").unwrap();
+        }
+        let workdir = root.join("w/tasks/t");
+        let task = HubTask {
+            id: "t".into(),
+            apps: Vec::new(),
+            workdir: workdir.clone(),
+            workspace: root.join("w"),
+            exchange: root.join("w/exchange"),
+            results: workdir.clone(),
+            results_by_app: Vec::new(),
+            assets: workdir,
+            narrator: None,
+        };
+        (tmp, root, Hub::new(task))
+    }
+
+    #[test]
+    fn media_tools_are_listed_and_described_without_an_app() {
+        let (_tmp, _, hub) = media_lab();
+        let mut backend = Media::new(PermissionMode::Read);
+        let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({})))).unwrap();
+        assert_eq!(list["tools"][0], json!({"tool": "probe", "does": "probe a media file.", "role": "reads", "reads_only": true}));
+        assert_eq!(list["tools"].as_array().unwrap().len(), 3);
+        let cut: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({"tool": "cut"})))).unwrap();
+        assert_eq!((&cut["role"], &cut["examples"][0]["command"]), (&json!("writes"), &json!("cut.py in.mp4 --start 1:20 --end 2:05")));
+        assert!(cut["arguments"]["properties"]["output"].is_object());
+        assert!(text_of(&hub.call(&mut backend, "media_tools", &json!({"tool": "nope"}))).contains("no media tool `nope`"));
+        assert!(text_of(&hub.call(&mut backend, "media_run", &json!({"arguments": {}}))).contains("needs `tool`"));
+        assert!(INSTRUCTIONS.contains("media_tools") && INSTRUCTIONS.contains("media_run"));
+    }
+
+    #[test]
+    fn media_run_by_mode() {
+        use PermissionMode::{Auto, Dangerous, Read, Standard};
+        let (_tmp, root, hub) = media_lab();
+        let home = root.join("w/tasks/t");
+        let clip = root.join("material/clip.mp4");
+        // The same four calls in every mode: a reading, a new file in the task's folder, one over
+        // a file that is there, and one outside the task's folders.
+        let reading = json!({"tool": "probe", "arguments": {"input": clip}});
+        let new_file = |n: usize| json!({"tool": "cut", "arguments": {"input": clip, "output": format!("cut-{n}.mp4")}});
+        let over = json!({"tool": "cut", "arguments": {"input": clip, "output": "done.mp4"}});
+        let outside = json!({"tool": "cut", "arguments": {"input": clip, "output": root.join("elsewhere/out.mp4")}});
+        for (n, (mode, expected)) in
+            [(Read, [true, false, false, false]), (Standard, [true, true, false, false]), (Auto, [true, true, false, false]), (Dangerous, [true; 4])]
+                .into_iter()
+                .enumerate()
+        {
+            std::fs::write(home.join("done.mp4"), b"x").unwrap();
+            let _ = std::fs::remove_file(root.join("elsewhere/out.mp4"));
+            let mut backend = Media::new(mode);
+            backend.material = vec![root.join("material")];
+            let results: Vec<ToolResult> =
+                [&reading, &new_file(n), &over, &outside].into_iter().map(|c| hub.call(&mut backend, "media_run", c)).collect();
+            let allowed: Vec<bool> = results.iter().map(|r| !r.is_error).collect();
+            assert_eq!(allowed, expected, "{mode}: {:?}", results.iter().map(text_of).collect::<Vec<_>>());
+            // What was refused never reached the server.
+            assert_eq!(backend.calls.len(), expected.iter().filter(|ok| **ok).count(), "{mode}");
+            assert!(backend.calls.iter().all(|(_, _, fenced)| *fenced == (mode != Dangerous)), "{mode}");
+            let said: Vec<String> = results.iter().map(text_of).collect();
+            match mode {
+                Read => assert!(said[1].contains("Not allowed in mode \"Read only\"") && said[1].contains("writes a file"), "{}", said[1]),
+                Standard => {
+                    assert!(said[2].contains("needs the user's approval") && said[2].contains("write over the existing file"), "{}", said[2]);
+                    assert!(said[3].contains("outside this task's folders") && said[3].contains("NOT done"), "{}", said[3]);
+                }
+                Auto => assert!(said[2].contains("in Auto mode risky actions are denied without asking"), "{}", said[2]),
+                Dangerous => assert!(root.join("elsewhere/out.mp4").is_file()),
+            }
+            if expected[1] {
+                // The new file is an event of the task and a record in the audit.
+                let file = home.join(format!("cut-{n}.mp4")).display().to_string();
+                assert!(backend.written().contains(&file), "{mode}: {:?}", backend.written());
+                let record = &backend.audit[if mode == Dangerous { 1 } else { 0 }];
+                assert_eq!(
+                    (&record["action"], &record["details"]["tool"], &record["details"]["files"][0]),
+                    (&json!("media_run"), &json!("cut"), &json!(file))
+                );
+                assert_eq!(record["details"]["fenced"], json!(mode != Dangerous));
+            }
+            // A reading is audited only where nothing fences it.
+            assert_eq!(backend.audit.iter().filter(|a| a["details"]["tool"] == "probe").count(), usize::from(mode == Dangerous), "{mode}");
+        }
+    }
+
+    #[test]
+    fn a_media_path_outside_what_the_task_may_read_is_refused_before_the_server() {
+        let (_tmp, root, hub) = media_lab();
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Auto] {
+            let mut backend = Media::new(mode);
+            let r = hub.call(&mut backend, "media_run", &json!({"tool": "probe", "arguments": {"input": root.join("elsewhere/clip.mp4")}}));
+            assert!(r.is_error && text_of(&r).contains("outside the folders this task may read"), "{mode}: {}", text_of(&r));
+            // The material is readable only when the task has it.
+            let r = hub.call(&mut backend, "media_run", &json!({"tool": "probe", "arguments": {"input": root.join("material/clip.mp4")}}));
+            assert!(r.is_error, "{mode}");
+            let r = hub.call(&mut backend, "media_run", &json!({"tool": "cut", "arguments": {"input": root.join("material/clip.mp4")}}));
+            assert!(r.is_error);
+            assert!(backend.calls.is_empty(), "{mode}: {:?}", backend.calls);
+        }
+    }
+
+    #[test]
+    fn a_look_works_in_read_mode_and_comes_back_as_pictures() {
+        let (_tmp, root, hub) = media_lab();
+        let mut backend = Media::new(PermissionMode::Read);
+        backend.material = vec![root.join("material")];
+        let r = hub.call(&mut backend, "media_run", &json!({"tool": "look", "arguments": {"input": root.join("material/clip.mp4")}}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let shot = root.join("w/tasks/t/screenshots/01-look.png");
+        assert!(shot.is_file());
+        assert_eq!(backend.calls[0].1["output"], json!(shot));
+        assert_eq!(r.content.iter().filter(|c| c["type"] == "image" && c["mimeType"] == "image/png").count(), 1);
+        assert_eq!(backend.written(), [shot.display().to_string()]);
+        // Anywhere else it is a file like any other, which the Read only mode does not write.
+        let r = hub.call(
+            &mut backend,
+            "media_run",
+            &json!({"tool": "look", "arguments": {"input": root.join("material/clip.mp4"), "output": "sheet.png"}}),
+        );
+        assert!(r.is_error && text_of(&r).contains("Read only"), "{}", text_of(&r));
+    }
+
+    #[test]
+    fn a_missing_dependency_is_told_in_a_sentence() {
+        let (_tmp, _, hub) = media_lab();
+        let mut backend = Media::new(PermissionMode::Standard);
+        backend.missing = Some("The media tools are not ready on this computer: FFmpeg is missing. Tell the user.".into());
+        for (tool, args) in [("media_tools", json!({})), ("media_run", json!({"tool": "probe", "arguments": {}}))] {
+            let r = hub.call(&mut backend, tool, &args);
+            assert!(r.is_error && text_of(&r).contains("FFmpeg is missing"), "{}", text_of(&r));
+        }
     }
 }

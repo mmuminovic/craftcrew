@@ -31,7 +31,7 @@ fn run(bin: &Path, args: &[&str]) -> String {
 
 /// Every argument of every mode, new session and resume.
 fn all_args(agent: AgentKind, is_resume: bool) -> Vec<String> {
-    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume };
+    let opts = PermissionArgsOpts::new(Path::new("/Users/ana/CraftCrew"), is_resume);
     PermissionMode::ALL.iter().flat_map(|m| permission_args(agent, *m, &opts)).collect()
 }
 
@@ -105,7 +105,7 @@ fn gemini_uses_only_documented_flags() {
             }
         }
     }
-    let opts = PermissionArgsOpts { workspace_dir: Path::new("/Users/ana/CraftCrew"), is_resume: false };
+    let opts = PermissionArgsOpts::new(Path::new("/Users/ana/CraftCrew"), false);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Read, &opts), ["--mode", "plan", "--sandbox"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Standard, &opts), ["--mode", "accept-edits", "--sandbox"]);
     assert_eq!(permission_args(AgentKind::Gemini, PermissionMode::Auto, &opts), ["--mode", "auto"]);
