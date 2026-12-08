@@ -49,6 +49,7 @@
 //! craftcrew build <APP> [--ref <TAG>] [--yes]
 //! craftcrew doctor [--json]
 //! craftcrew agents models [claude|codex|gemini] [--refresh] [--json]
+//! craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]
 //! craftcrew mcp --task <ID>
 //! craftcrew approvals [--all] [--watch] [--json]
 //! craftcrew approve <ID> [--deny | --always | --always-command]
@@ -703,7 +704,7 @@ enum Command {
         #[command(subcommand)]
         action: SessionCommand,
     },
-    /// The agent CLIs: which models and efforts each offers
+    /// The agent CLIs: which models and efforts each offers, and what each can make
     #[command(
         help_template = HELP_TEMPLATE,
         override_usage = "craftcrew agents <COMMAND>",
@@ -1003,6 +1004,31 @@ enum AgentsCommand {
         #[arg(value_name = "AGENT", help_heading = "Arguments")]
         agent: Option<String>,
         /// Read the CLIs again instead of what was kept
+        #[arg(long)]
+        refresh: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// What each agent can make from a prompt (pictures, video) and the programs that render code
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Codex: its built-in image tool, from `codex features list` (the feature image_generation); Gemini: the\n\
+                      Antigravity CLI's generate_image, assumed when agy is installed and signed in; Claude Code makes no\n\
+                      picture. No agent makes a video on a subscription. Nothing is spent: only the sign-in and the\n\
+                      feature list are asked (the list is kept a day; --refresh asks again). Never an API key."
+    )]
+    Capabilities {
+        /// One agent: claude, codex or gemini (default: all three)
+        #[arg(value_name = "AGENT", help_heading = "Arguments")]
+        agent: Option<String>,
+        /// Ask Codex for its feature list again instead of what was kept
         #[arg(long)]
         refresh: bool,
         /// As JSON
@@ -1760,6 +1786,11 @@ where
             .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
             .transpose()
             .and_then(|agent| daemon().and_then(|c| agents_cmd::models(c, agent, refresh, json))),
+        Some(Command::Agents { action: AgentsCommand::Capabilities { agent, refresh, json, .. }, .. }) => agent
+            .as_deref()
+            .map(|a| a.parse::<craftcrew_proto::AgentKind>().map_err(|e| e.to_string()))
+            .transpose()
+            .and_then(|agent| daemon().and_then(|c| agents_cmd::capabilities(c, agent, refresh, json))),
         Some(Command::Tts { action, .. }) => cmd_tts(action),
         Some(Command::Config { action, .. }) => cmd_config(action),
         // `craftcrew` alone shows what it is.
@@ -2487,7 +2518,7 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
     format!("\nNarrator\n  Edge TTS:    {edge}\n  ElevenLabs:  {key}\n  afconvert:   {afconvert}\n  afplay:      {afplay}\n")
 }
 
-/// Agents, apps, the narrator, updates and the shell, in that order.
+/// Agents, what they can make, apps, the narrator, updates and the shell, in that order.
 fn describe_doctor(r: &DoctorReport) -> String {
     let mut text = String::from("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
@@ -2504,6 +2535,12 @@ fn describe_doctor(r: &DoctorReport) -> String {
     let mark = if r.codex_user.loads_something() { "⚠" } else { "·" };
     for line in r.codex_user.lines() {
         text.push_str(&format!("               {mark} {line}\n"));
+    }
+    if !r.capabilities.is_empty() {
+        text.push_str("\nWhat the agents can make (`craftcrew agents capabilities`)\n");
+        for c in &r.capabilities {
+            text.push_str(&agents_cmd::capability_line(c));
+        }
     }
     text.push_str("\nApps\n");
     for s in &r.apps {

@@ -987,6 +987,89 @@ The agent's instructions (`## Material that makes it better`) and the skill `cra
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
 
+## AI generation
+
+Pictures and video are only ever made by an agent CLI's own built-in tool, on its subscription
+(hard rule 2): CraftCrew calls no image or video service and holds no key for one.
+
+- **What each agent can make** (`craftcrew_agents::capabilities`, `craftcrew_proto::capabilities`):
+  - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
+    `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
+    may be several words); that line is the check, asked with the cleaned environment and
+    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
+    the command fails or prints nothing recognizable → `unknown`.
+  - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
+    Google account → `image: yes`, `checked: assumed`.
+  - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
+  - `video` is `no` for all three: no agent CLI makes a clip on a subscription. Video stays a
+    hand-off (the prompts are written for the user's own tool).
+- **`agents.capabilities {agent?, refresh?}`** → `Capabilities {agents: [AgentCapabilities {agent,
+  image, video, how, reason, checked: cli|assumed|known, cli_version}], render: [RenderTool {name,
+  path, note}]}`. The sign-in is asked each time; Codex's feature list is kept in
+  `cache/agents/codex-features.json` for a day and for the same CLI version (`refresh` asks again),
+  and only an answer that could be read is kept. `render` lists the programs that turn code into a
+  picture: `chromium` (Chrome, Chromium, Edge or Brave; `CRAFTCREW_BROWSER`, when set, is the only
+  one considered) and `node`.
+- `craftcrew agents capabilities [claude|codex|gemini] [--refresh] [--json]`; `doctor` carries the
+  same list (`DoctorReport.capabilities`) and prints a line per agent. Nothing is spent: no prompt
+  is sent, only `--version`, the sign-in and `features list` are asked.
+- **Pictures from code** (hub tool `render_html {path, width, height, name?}`;
+  `craftcrew_core::render` has the rules, `craftcrew-daemon`'s `render` runs the browser). What an
+  agent without an image tool can still deliver: it writes an HTML or SVG file and gets a PNG.
+  - The page is a `.html`, `.htm`, `.xhtml` or `.svg` file inside the task's folders (the task or
+    session folder, its results, assets and exchange), checked after symlinks are followed; at
+    most 20 MB. The size is 16–8192 px a side and at most 40 million pixels.
+  - A page that names a network address where a browser would load it (a tag's attribute, a
+    `<style>`, a `<script>`, an `<?xml-stylesheet?>`; `http`, `https`, `ws`, `wss`, `ftp` and
+    `//host`) is refused before a browser starts. Text between tags, comments, the doctype,
+    `xmlns…` and `rdf:…` attributes, `<a href>` and names under `http://www.w3.org/` load nothing
+    and pass.
+  - One render is one headless process of the browser found (`--headless=new --screenshot`), with
+    a profile of its own under `cache/render/<id>/` (removed afterwards; the user's profile is
+    never used), `--window-size=<w>,<h>` at device scale 1, 3 s of virtual time for the page's
+    timers, and the network closed for what the scan cannot see: `--host-resolver-rules="MAP *
+    ~NOTFOUND"`, `--proxy-server=http://127.0.0.1:9` and `--proxy-bypass-list=<-loopback>` (this
+    computer's own ports too, so a page cannot reach an app's control channel).
+  - 45 s at most (`CRAFTCREW_RENDER_TIMEOUT_MS`), then the process is stopped. The picture is
+    written to the scratch folder first and gets its name in the assets folder only when it is a
+    PNG: `<name>.png`, `-2`, … when taken, never over a file. `FileWritten`, an audit entry
+    (`render_html`), and the answer carries the path, the real size and the picture itself (up to
+    3 MB). Refused in the Read only mode. No browser: "No Chromium browser was found on this
+    computer…", and nothing else is tried.
+- **The video hand-off** (`craftcrew_core::handoff`, `craftcrew_proto::handoff`). No CLI makes a
+  video on a subscription, so the agent writes the prompts and the user brings the clips:
+  - `handoff.md`, written by the agent anywhere in the session's folder (the one changed last
+    counts; `_declined/`, `exchange/`, `screenshots/` and hidden folders are not looked in). Each
+    clip or still to bring is a section: a heading whose first word is the name its file gets
+    (`## clip01 — the pour`), and the prompt in a fenced block marked `prompt`. The section's
+    other lines are its notes (tool, settings, start frame). Sections without such a block are
+    for people only, and a hand-off with none of them is not a video hand-off.
+  - `assets/takes/` is the inbox the hand-off names (`layout::takes_dir`; the note with every
+    `generator` template, the session's folder instructions and the skills `video-prompts` and
+    `ai-commercial` say so). A file there is a clip's take when its name starts with the clip's
+    name and ends there (`clip01.mp4`, `clip01_takeB.mov`; with two clips that fit, the longer
+    name wins). Pictures, video and sound count; hidden files, empty files and unfinished
+    downloads (`.part`, `.crdownload`, …) do not.
+  - `sessions.handoff {id}` and `SessionInfo.handoff` → `SessionHandoff {file?, inbox, clips:
+    [{id, title, prompt, notes?, takes}], other_takes, expected, received, new_takes, state:
+    waiting|new_takes|complete, status, continue_message?}`; `null` when the session asks for no
+    clip and its inbox is empty. `status` is the line for people ("Waiting for your clips (0 of
+    6)"), `prompt` is what "Copy prompt" copies, `inbox` what "Reveal folder" shows (made when
+    clips are asked for).
+  - A take is **new** when it came into the inbox after the session's last message started (the
+    later of the file's last change and of when it was put there: the inode's change time on
+    Unix, the creation time on Windows). New takes give `state: new_takes` and, once that message
+    is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
+    (the files that came in, and the clips still to come). The message it sends has then seen
+    them. Nothing is watched: the state is read from the folder when asked.
+- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
+  tool, which event carries the picture, where the file lands and whether a permission is asked.
+  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
+  picture to the real CLI and records the command, the events, the pictures that appeared, the
+  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
+  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
+  agent. `generate_image` is built on those answers.
+
 ## Folders
 
 - `~/CraftCrew/` — the user's workspace: `tasks/<id>/` (the agent's working folder, results,

@@ -75,6 +75,7 @@ fn connected_with_badges_and_running_tasks() {
         narration: Default::default(),
         gemini_user_mcp_servers: vec![],
         codex_user: Default::default(),
+        capabilities: vec![],
     }));
     state.apply(LinkEvent::Tasks(vec![craftcrew_proto::ipc::TaskSummary {
         id: "abc123".into(),

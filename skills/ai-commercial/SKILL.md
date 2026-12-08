@@ -6,9 +6,10 @@ description: For an AI commercial, product ad, TV-style spot or brand film from 
 # AI commercial
 
 A commercial made from generated stills and clips, finished in FilmCraft. CraftCrew does not
-generate pictures or video: **you write the prompts into `prompts.md`, the user runs them in
-their own AI tool (such as ArtCraft) and puts the takes in the session's folder, and you judge
-the takes and do everything else in the apps.**
+generate pictures or video: **you write the prompts into `prompts.md` and hand them over in
+`handoff.md`, the user runs them in their own AI tool (such as ArtCraft) and puts the takes in
+`assets/takes/` in the session's folder, and you judge the takes and do everything else in the
+apps.**
 
 Generated footage gives itself away in four places: the product changes from shot to shot, the
 label comes out as warped letters, the person is a slightly different person in every shot, and
@@ -104,6 +105,15 @@ Everything goes into `commercial.md` before a single prompt is written.
 
 Check every command and its parameters with `app_commands` for the installed version first.
 
+**The hand-off.** Each time the user has something to generate (the stills, then the clips), write
+`handoff.md` in the session's `work/` folder anew, in the shape the skill `video-prompts` › The
+hand-off gives: a section per still or clip whose heading starts with the file's name
+(`## still01 — …` for the stills, later `## clip01 — …` for the clips, numbered as the shots), a
+line with the settings and the reference images, and the whole prompt in a fenced block marked
+`prompt`. Say at its top that the results go in **`assets/takes/`**, named as their section
+(`still01.png`, `still01_takeB.png`, `clip01.mp4`). CraftCrew shows the user each prompt, counts
+what comes back and offers them to continue; stop there and wait for the takes.
+
 1. **Stills first.** In `prompts.md`, one still prompt per shot: the look bible, the product lock,
    the presenter reference (by file name), the framing, the action frozen at its start, the
    format's aspect ratio. The real product photo goes in as the reference image of every prompt;
@@ -192,8 +202,9 @@ When the session works in phases, the plan takes its phases from this table: eac
 - A poster frame per cut as PNG with the same name; the corrected stills as
   `<campaign>_shot<nn>.png` with their `.psd`; the presenter reference as
   `<campaign>_presenter.png`.
-- `commercial.md`, `prompts.md` and the FilmCraft and EffectCraft projects in the session's
-  folder so the next message can change them.
+- `commercial.md`, `prompts.md`, `handoff.md` and the FilmCraft and EffectCraft projects in the
+  session's folder so the next message can change them; the user's takes stay in `assets/takes/`,
+  untouched.
 
 ## At the end
 

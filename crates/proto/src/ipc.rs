@@ -513,6 +513,10 @@ pub struct SessionInfo {
     #[serde(flatten)]
     pub summary: SessionSummary,
     pub messages: Vec<SessionMessage>,
+    /// The clips the user was asked to make in a tool of their own and what came back in
+    /// `assets/takes/` (`sessions.handoff`); `None`: the session hands nothing over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<crate::handoff::SessionHandoff>,
 }
 
 /// What an agent CLI reported a task used: its own numbers, never an amount of money (on a
@@ -1353,6 +1357,10 @@ pub struct DoctorReport {
     /// settings leave them out; absent in answers of a daemon from before it.
     #[serde(default)]
     pub codex_user: crate::isolation::CodexUserExtras,
+    /// What each agent can make from a prompt (`agents.capabilities`), in `agents`' order; absent in
+    /// answers of a daemon from before it.
+    #[serde(default)]
+    pub capabilities: Vec<crate::capabilities::AgentCapabilities>,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.

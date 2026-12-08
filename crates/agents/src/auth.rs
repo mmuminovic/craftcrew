@@ -134,6 +134,18 @@ pub fn windows_install_dirs(agent: AgentKind, local_app_data: Option<&Path>) -> 
 
 /// [`locate`] with `PATH`, the home folder and `NVM_DIR` given.
 pub fn locate_in(agent: AgentKind, path: &std::ffi::OsStr, home: Option<&Path>, nvm_dir: Option<&Path>) -> Option<PathBuf> {
+    locate_program_in(bin_name(agent), path, home, nvm_dir)
+}
+
+/// Another program the agents' work may need (`node`): the first executable `name` on `PATH`,
+/// then in the folders [`locate`] looks in.
+pub fn locate_program(name: &str) -> Option<PathBuf> {
+    let nvm = std::env::var_os("NVM_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+    locate_program_in(name, &std::env::var_os("PATH").unwrap_or_default(), std::env::home_dir().as_deref(), nvm.as_deref())
+}
+
+/// [`locate_program`] with `PATH`, the home folder and `NVM_DIR` given.
+pub fn locate_program_in(name: &str, path: &std::ffi::OsStr, home: Option<&Path>, nvm_dir: Option<&Path>) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
     if let Some(home) = home {
         dirs.extend(HOME_BIN_DIRS.iter().map(|d| home.join(d)));
@@ -143,7 +155,7 @@ pub fn locate_in(agent: AgentKind, path: &std::ffi::OsStr, home: Option<&Path>, 
     }
     dirs.extend(SYSTEM_BIN_DIRS.iter().map(PathBuf::from));
     let pathext = if cfg!(windows) { Some(std::env::var("PATHEXT").unwrap_or_else(|_| DEFAULT_PATHEXT.to_owned())) } else { None };
-    let names = program_names(bin_name(agent), pathext.as_deref());
+    let names = program_names(name, pathext.as_deref());
     dirs.into_iter().flat_map(|dir| names.iter().map(move |name| dir.join(name))).find(|p| is_executable(p))
 }
 

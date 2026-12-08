@@ -127,6 +127,26 @@ Check every command and its parameters with `app_commands` for the installed ver
   VectorCraft; text set in PhotoCraft only for photo-led posts.
 - Start from the template's layout (reference › Layouts), not from an empty frame.
 
+### A picture from code (`render_html`)
+
+For a layout that is mostly type, shapes, a chart or a table, the page can be the design: write
+one HTML (or SVG) file in the session's folder and turn it into a PNG with `render_html {path,
+width, height, name}`. It is rendered by the Chromium browser on this computer (Chrome, Edge,
+Brave); without one the tool says so, and the layout is built in the apps instead.
+
+- **One file per format**, sized for it: `html, body { margin: 0; width: 1080px; height: 1350px }`
+  and the same `width` and `height` in the call. Size with CSS (px, `vw`, `vh`), not with script
+  that measures the window.
+- **Everything local.** Pictures, fonts (`@font-face` with a file from `fetch_file`, or a font
+  the computer has) and scripts are files next to the page, linked by a relative path, or
+  inline. A page that names a web address (a CDN script, a web font link) is refused, and
+  nothing is loaded from the network.
+- The same rules as any layout here: the grid, the type scale, one focal point, the brand's
+  colors and fonts.
+- The PNG lands in the assets folder and comes back in the answer: **look at it**, fix the page,
+  render again (a new file each time, never over the last). Place it in FigCraft, PhotoCraft or
+  VectorCraft with `file.import` when it is one piece of a bigger design.
+
 ## Look, fix, look again (at least two rounds)
 
 1. **Full size:** `app_screenshot` of the frame. Is everything on the grid, the spacing even, any

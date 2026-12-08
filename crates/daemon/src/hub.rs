@@ -173,6 +173,10 @@ impl HubBackend for DaemonHub<'_> {
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
+
+    fn render_html(&mut self, req: &craftcrew_core::render::RenderArgs, out_dir: &Path) -> Result<craftcrew_core::render::Rendered, String> {
+        crate::render::for_task(self.d, &self.task.id, req, out_dir)
+    }
 }
 
 /// Official tools that run a command by id, inspect the document, take a picture.

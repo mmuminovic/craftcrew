@@ -1,11 +1,14 @@
 //! `craftcrew agents models [AGENT] [--refresh] [--json]`: what models and efforts each agent CLI
 //! offers, as the daemon read them (`agents.models`); `craftcrew agents install <AGENT|all>`
-//! (`agents.install`) and `craftcrew agents sign-in <AGENT>` (`agents.sign_in`).
+//! (`agents.install`) and `craftcrew agents sign-in <AGENT>` (`agents.sign_in`);
+//! `craftcrew agents capabilities [AGENT] [--refresh] [--json]`: what each can make from a prompt
+//! (`agents.capabilities`).
 
 use std::time::Duration;
 
 use craftcrew_ipc::Client;
 use craftcrew_proto::AgentKind;
+use craftcrew_proto::capabilities::{AgentCapabilities, Capabilities, Capability};
 use craftcrew_proto::ipc::{AgentInstall, AgentLogin, AgentModels, AgentSignIn, CatalogSource};
 use serde_json::json;
 
@@ -22,6 +25,54 @@ pub fn models(client: Client, agent: Option<AgentKind>, refresh: bool, json: boo
     let text: Vec<String> = catalogs.iter().map(describe).collect();
     out!("{}", text.join("\n"));
     Ok(())
+}
+
+pub fn capabilities(client: Client, agent: Option<AgentKind>, refresh: bool, json: bool) -> Result<(), String> {
+    let client = client.with_timeout(MODELS_TIMEOUT);
+    let all: Capabilities = client.call("agents.capabilities", &json!({"agent": agent, "refresh": refresh})).map_err(|e| e.to_string())?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    out!("{}", describe_capabilities(&all));
+    Ok(())
+}
+
+/// One agent on one line: `Codex:  images ✓  video ✗  <how, or why not>` (`craftcrew doctor` too).
+pub fn capability_line(c: &AgentCapabilities) -> String {
+    let mark = |c: Capability| match c {
+        Capability::Yes => "✓",
+        Capability::No => "✗",
+        Capability::Unknown => "?",
+    };
+    let note = c.how.clone().or_else(|| c.reason.clone()).unwrap_or_default();
+    format!("  {:<12} images {}  video {}  {note}", format!("{}:", display_name(c.agent)), mark(c.image), mark(c.video)).trim_end().to_owned() + "\n"
+}
+
+/// What every agent can make and the render programs, for people.
+pub fn describe_capabilities(all: &Capabilities) -> String {
+    let mut text = String::from("What each agent can make from a prompt (subscription only, no API keys)\n");
+    for c in &all.agents {
+        text.push_str(&capability_line(c));
+    }
+    if !all.render.is_empty() {
+        text.push_str("\nPictures from code\n");
+        for tool in &all.render {
+            let place = tool.path.as_deref().map_or_else(|| "✗ not found".to_owned(), |p| format!("✓ {p}"));
+            text.push_str(&format!("  {:<12} {place}\n               {}\n", format!("{}:", tool.name), tool.note));
+        }
+    }
+    text.push_str(&format!(
+        "\n{}\n",
+        match all.image_maker() {
+            Some(agent) => format!(
+                "Pictures are made by {}; no agent makes a video on a subscription, so video prompts are written for your own tool.",
+                display_name(agent)
+            ),
+            None => "No agent on this computer makes a picture from a prompt: prompts are written for your own image or video tool.".to_owned(),
+        }
+    ));
+    text
 }
 
 /// An installer may take a while (downloads, then its own setup).
@@ -170,6 +221,49 @@ mod tests {
             efforts: efforts.iter().map(|e| (*e).to_owned()).collect(),
             default_effort: default.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn capabilities_for_people() {
+        let codex = AgentCapabilities {
+            agent: AgentKind::Codex,
+            image: Capability::Yes,
+            video: Capability::No,
+            how: Some("Codex's built-in image_gen tool".into()),
+            reason: None,
+            checked: craftcrew_proto::capabilities::CapabilitySource::Cli,
+            cli_version: Some("0.171.0".into()),
+        };
+        let claude = AgentCapabilities::none(
+            AgentKind::Claude,
+            craftcrew_proto::capabilities::CapabilitySource::Known,
+            "Claude Code has no image or video tool.",
+        );
+        let unknown = AgentCapabilities {
+            image: Capability::Unknown,
+            ..AgentCapabilities::none(AgentKind::Gemini, craftcrew_proto::capabilities::CapabilitySource::Cli, "")
+        };
+        assert_eq!(capability_line(&codex), "  Codex:       images ✓  video ✗  Codex's built-in image_gen tool\n");
+        assert_eq!(capability_line(&claude), "  Claude Code: images ✗  video ✗  Claude Code has no image or video tool.\n");
+        assert_eq!(capability_line(&unknown), "  Gemini:      images ?  video ✗\n");
+        let render = vec![
+            craftcrew_proto::capabilities::RenderTool { name: "chromium".into(), path: Some("/x/chrome".into()), note: "Google Chrome".into() },
+            craftcrew_proto::capabilities::RenderTool { name: "node".into(), path: None, note: "Node.js was not found".into() },
+        ];
+        let text = describe_capabilities(&Capabilities { agents: vec![claude.clone(), codex], render });
+        assert!(
+            text.contains("\nPictures from code\n  chromium:    ✓ /x/chrome\n               Google Chrome\n  node:        ✗ not found\n"),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("Pictures are made by Codex; no agent makes a video on a subscription, so video prompts are written for your own tool.\n"),
+            "{text}"
+        );
+        let none = describe_capabilities(&Capabilities { agents: vec![claude], render: vec![] });
+        assert!(
+            none.ends_with("No agent on this computer makes a picture from a prompt: prompts are written for your own image or video tool.\n"),
+            "{none}"
+        );
     }
 
     #[test]

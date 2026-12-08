@@ -164,7 +164,7 @@ struct AgentParams {
     agent: craftcrew_proto::AgentKind,
 }
 
-/// `agents.models`: one agent (or all), read anew with `refresh`.
+/// `agents.models` / `agents.capabilities`: one agent (or all), read anew with `refresh`.
 #[derive(Deserialize, Default)]
 struct ModelsParams {
     agent: Option<craftcrew_proto::AgentKind>,
@@ -477,6 +477,10 @@ pub fn builtin() -> Registry {
         let ModelsParams { agent, refresh } = params("agents.models", p)?;
         to_value(crate::agent_models::models(d, agent, refresh))
     });
+    r.add("agents.capabilities", |d, _, p| {
+        let ModelsParams { agent, refresh } = params("agents.capabilities", p)?;
+        to_value(crate::agent_models::capabilities(d, agent, refresh))
+    });
     r.add("agents.install", |d, _, p| {
         let AgentParams { agent } = params("agents.install", p)?;
         to_value(crate::agent_install::install(d, agent)?)
@@ -690,6 +694,10 @@ pub fn builtin() -> Registry {
     r.add("sessions.get", |d, _, p| {
         let SessionParams { id, .. } = params("sessions.get", p)?;
         to_value(crate::sessions::get(d, &id.ok_or("sessions.get: missing `id`")?)?)
+    });
+    r.add("sessions.handoff", |d, _, p| {
+        let SessionParams { id, .. } = params("sessions.handoff", p)?;
+        to_value(crate::sessions::handoff(d, &id.ok_or("sessions.handoff: missing `id`")?)?)
     });
     r.add("sessions.send", |d, _, p| to_value(crate::sessions::send(d, params("sessions.send", p)?)?));
     r.add("sessions.answer", |d, _, p| {

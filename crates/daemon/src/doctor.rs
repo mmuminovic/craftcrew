@@ -1,4 +1,4 @@
-//! `doctor`: the agents (signed in through the subscription?), every app, the narrator and the
+//! `doctor`: the agents (signed in through the subscription? what can each make?), every app, the narrator and the
 //! updates the cache knows of, in one answer for `craftcrew doctor` and the desktop app.
 
 use craftcrew_agents::auth;
@@ -21,7 +21,10 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
     for a in agents.iter().filter(|a| !a.ok()) {
         log::warn!("doctor: {}: {}", a.agent, a.problem.as_deref().unwrap_or("not signed in through the subscription"));
     }
+    // From the sign-ins just checked; Codex's feature list is kept a day (`agents.capabilities`).
+    let capabilities = agents.iter().map(|a| crate::agent_models::capabilities_of(d, a, false)).collect();
     Ok(DoctorReport {
+        capabilities,
         agents,
         apps: apps?,
         updates: crate::updates::cached(d)?,

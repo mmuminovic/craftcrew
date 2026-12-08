@@ -31,7 +31,10 @@ one question.
    `insert.chart {range, type, title}` and `chart.set {title, legend, dataLabels}`. GridCraft
    **cannot export a chart or a sheet as a picture**: when the chart belongs in a deck or a
    document, read the numbers (`sheet.read {range}`) and make the chart there with DeckCraft's or
-   WordCraft's `insert.chart` (skills `pitch-deck`, `business-documents`).
+   WordCraft's `insert.chart` (skills `pitch-deck`, `business-documents`). For a chart as a
+   picture (a post, a slide background, an e-mail), write it as one HTML or SVG file with the
+   numbers inline and call `render_html {path, width, height}`: the PNG lands in the assets
+   folder (skill `graphic-design` › A picture from code).
 7. **Print set-up:** `pageLayout.orientation`, the print area and print titles (`app_commands
    "pageLayout"`), fit to one page wide.
 8. **Look** with `app_screenshot` (the window shows the sheet; a PDF page can be checked after
