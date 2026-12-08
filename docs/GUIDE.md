@@ -545,6 +545,20 @@ through CraftCrew's tools in the apps.
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`;
+  - `copywriting` — the words of any piece (a headline, a page, a caption, a CTA, screen and
+    store text, or an edit of your draft): who reads it, what they believe now and the one action,
+    two complete versions on two frameworks with a recommendation, seven editing sweeps and a
+    self-check of generated-sounding patterns, in the language you wrote in, in `copy.md`; the
+    skills that write text (`ad-creative`, `carousel`, `graphic-design`, `ui-screens`,
+    `pitch-deck`…) bring it along;
+  - `web-images` — images for a website: the format per image (WebP, AVIF, JPEG, PNG, SVG), the
+    shown size with a 2x file, weight targets, the link preview (`og.jpg`, 1200 × 630), the
+    favicon and app icon set, names and alt text, exported from the apps into `web/` with
+    `alt.md` and every file measured;
+  - `revision-notes` — what to do with feedback on a delivered file: each note sorted into
+    revision, new request or vague, a vague one ("make it pop") turned into a choice between two
+    concrete changes, only what was asked changed in a new version, and every round logged in
+    `revisions.md`;
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
@@ -567,7 +581,8 @@ through CraftCrew's tools in the apps.
     script asks), each clip's length checked against the script, placed on a voice track in
     FilmCraft or EffectCraft with captions from its `.srt` and the music ducked 12–18 dB under it;
   - `app-store-assets` — App Store and Google Play screenshots (sizes, a consistent set with
-    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview;
+    device frames and benefit headlines in FigCraft), the Play feature graphic and an app preview,
+    and the listing's text counted against Apple's and Google's limits (`listing.md`);
   - `ad-variants` — A/B variants of an ad from one master, one change each, named
     `…_<variant>_<w>x<h>` and listed with their hypotheses in `variants.csv`;
   - `product-photo` — a matching set of product photos: developed and matched in LightCraft (also
@@ -580,7 +595,8 @@ through CraftCrew's tools in the apps.
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
-    sizes, prototype and Dev Mode hand-off, with the rules of each product type;
+    sizes, prototype and Dev Mode hand-off, with the rules of each product type and of the
+    screens that ask for a decision (pricing page, paywall, popup, signup, first run);
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
     the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
@@ -628,7 +644,10 @@ through CraftCrew's tools in the apps.
   Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
-  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). The licenses and sources are in
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). `copywriting` adapts marketingskills
+  and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and claude-seo by
+  AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`' listing text
+  marketingskills (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

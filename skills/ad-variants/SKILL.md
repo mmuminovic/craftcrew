@@ -20,7 +20,8 @@ A test only teaches something when each variant differs from the control in **on
    4. the **layout** (text top vs. bottom, big number vs. headline);
    5. the **color** of the background or CTA (within the brand palette).
    Usually 3–5 variants. A new headline means a new *reason* (another angle from `ad-creative`),
-   not the same promise in other words. Write each one's hypothesis so a result can prove it
+   not the same promise in other words; every new headline and CTA passes the checks of the skill
+   `copywriting`. Write each one's hypothesis so a result can prove it
    wrong: the metric, what it is compared with, and the direction: "Beats `a` on click-through
    among people who already have the problem", not "will resonate".
 3. **Same everything else:** size, logo, brand colors and fonts, image quality, copy length within

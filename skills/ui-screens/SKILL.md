@@ -21,6 +21,11 @@ Read only the one(s) that fit (they have sizes, required screens, patterns and c
 - online store, product pages, checkout: [ecommerce.md](ecommerce.md)
 - productivity (tasks, notes, documents, calendar, mail): [productivity.md](productivity.md)
 
+And, with any of them, when the work includes a screen that asks for a decision — a pricing page,
+a paywall or upgrade screen, a popup or banner, a signup form, the first run: what each must
+have, its order, the common mistakes and three ideas to test are in
+[conversion.md](conversion.md).
+
 The sizes and platform conventions are as of 2026-10; say which ones you used, and the user's win.
 
 ## Steps
@@ -47,7 +52,8 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
    `sizingH`/`sizingV`), instances of the system's components (`instance.create`), only its
    variables and styles. Every text uses one of the system's text styles (`style.apply`), never a
    font, size or weight set on the layer; a role the system lacks is added there first. Real content: names, numbers and copy that fit the product (no lorem
-   ipsum where you can avoid it).
+   ipsum where you can avoid it); headlines, buttons, empty states and errors are written with the
+   skill `copywriting`.
 6. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
    (what happened, how to fix it), success, long content, no permission, offline (mobile).
 7. **Sizes:** the breakpoints or devices of the product type; re-lay out, do not just scale.

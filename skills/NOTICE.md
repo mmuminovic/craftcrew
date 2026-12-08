@@ -291,3 +291,42 @@ Copyright (c) 2026 Every Media, Inc.
 Copyright (c) 2026 NOVO SpA
 Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
 ```
+
+## Copywriting, web images, conversion and launch (MIT)
+
+- `copywriting` adapts the `copywriting` and `copy-editing` skills of **marketingskills** by Corey
+  Haines (https://github.com/coreyhaines31/marketingskills): what was given and how much may
+  change, the three questions for every line, the CTA rules, the page orders and headline shapes,
+  the seven editing sweeps and the list of generated-sounding patterns with its self-check (which
+  itself draws on Profound's **skills-marketing-library**,
+  https://github.com/retieedra-profound/skills-marketing-library); and the `brand-copywriter` skill
+  of **founder-skills** by Ognjen Gatalo (https://github.com/ognjengt/founder-skills): two complete
+  versions on two different frameworks with one recommendation, and the choice of a framework by
+  awareness, length and angle. Rewritten as one skill that names no program, for any language.
+- `web-images` adapts the image optimization part of the `image` skill of **marketingskills** (the
+  format guide, the checklist, the link preview) and the image checks of the `seo-images` skill of
+  **claude-seo** by AgriciDaniel (https://github.com/AgriciDaniel/claude-seo): weight targets by
+  place, alt text, file names, and what the page's markup needs. Rewritten for export through the
+  ArtCraft apps, without its programs and scripts.
+- `ui-screens`, in its conversion.md, adapts the `cro`, `pricing`, `paywalls`, `popups`, `signup` and
+  `onboarding` skills of **marketingskills**: what a pricing page, a paywall, a popup, a signup
+  form and a first run must have, their order, the common mistakes and what is worth testing.
+  Rewritten as design rules for screens, without the pricing strategy and the experiment method.
+- `app-store-assets`, in its listing.md, adapts the `aso` skill of **marketingskills**: the stores'
+  character limits, what each field is for, one message per screenshot and what gets a listing
+  rejected. Rewritten as a writing guide; its scoring and its fetch scripts are left out.
+- The Product Hunt launch template (`templates/12-campaigns`) and the launch sizes in
+  `social-formats` follow the `launch` skill of **marketingskills** and the
+  `product-hunt-launch-plan` skill of **founder-skills** by Ognjen Gatalo: the listing's parts and
+  sizes, the first comment and the order of a launch day. Rewritten as a brief for the apps; their
+  advice on gathering votes is left out.
+
+They are used under the MIT License (the text is above, under marketingskills), with these
+copyright lines:
+
+```text
+Copyright (c) 2025 Corey Haines
+Copyright (c) 2026 Ognjen Gatalo
+Copyright (c) 2026 Profound
+Copyright (c) 2026 agricidaniel
+```

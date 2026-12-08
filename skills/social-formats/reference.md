@@ -46,6 +46,20 @@ screenshot of the platform when it matters.
 | X header | 1500 × 500 | the profile photo covers the bottom left; keep y 60–440 |
 | YouTube channel banner | 2560 × 1440 | everything important in the middle 1546 × 423 |
 
+## Launch and listing pages (as of 2026-12)
+
+| Placement | Size | Note |
+|---|---|---|
+| Product Hunt thumbnail | 240 × 240 (make 480 × 480 too) | the logo or icon alone; PNG, or a short GIF under 3 MB; read at the size of a list entry |
+| Product Hunt gallery | 1270 × 760 | at least 2, usually 4–6; the first is what shows when the launch is shared; one line and one real screen each |
+| Product Hunt demo | a link to a hosted video, 16:9, under 2 min | not uploaded as a file; the product on screen in the first seconds |
+| Link preview of the product's page | 1200 × 630 | the skill `web-images` has the safe area |
+| Repository social preview | 1280 × 640 (2:1) | keep text inside the middle; shown in link cards |
+| LinkedIn personal cover | 1584 × 396 (4:1) | the profile photo covers the bottom left |
+
+Listing limits change: confirm them on the submission form (Product Hunt: tagline 60 characters,
+description 260).
+
 ## Export settings
 
 - **Stills:** PNG for graphics and text, JPG (quality ~85) for photos, sRGB.

@@ -95,6 +95,8 @@ Risky actions (quitting, closing without saving, writing over a file, deleting) 
 user's approval or be denied. If one is denied, do not look for a way around it: say what you
 need and why.
 
+Feedback on a file you delivered ("make it pop", "the logo is too small"): use the skill `revision-notes` before you change anything.
+
 ## At the end
 
 A short summary: what you made, in which apps, the paths of the results, and what did not work.

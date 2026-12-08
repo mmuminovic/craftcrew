@@ -45,7 +45,8 @@ Do not change the original while you review it.
    letter shapes on zoomed frames (`typography`, step 7) and write in the Typography row that it
    is an estimate.
 4. **Score** each criterion in [reference.md](reference.md) 1–5, each with one line of why, based on
-   what you saw (name the frame or time).
+   what you saw (name the frame or time). The Copy row is judged against the generated patterns
+   and the competitor test of the skill `copywriting`.
 5. **The three changes that matter most**, most impact first: what to change, where (time or area),
    how, and why it helps. Concrete: "At 0–2 s show the app screen with the headline 'Never miss a
    prayer' instead of the logo animation", not "make the hook stronger". A video that fails the

@@ -15,7 +15,9 @@ and the details where the headings say they are.
    (skill `brand-kit`); every fact, price and date from the user's material, never invented —
    unknowns stay as marked `[TBD]` placeholders.
 2. **The outline** in `document.md` in the task or session folder: headings (level 1–3) with one
-   line each on what the section says. The summary or the offer comes first.
+   line each on what the section says. The summary or the offer comes first. The text itself
+   follows the skill `copywriting`: the reader, what they believe now and the one action, then
+   its editing sweeps and its self-check of generated patterns.
 3. **Set up WordCraft** (`app_commands` with `"file layout styles"` for the parameters):
    `file.new {template: "blank"}` (or `file.open` the user's template), `layout.size {name: "A4"}`,
    `layout.margins`, `file.properties {title, author, subject}`.

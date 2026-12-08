@@ -12,7 +12,8 @@ say what they accept today: if the user gives other sizes, theirs win; say which
 
 1. **The story.** 5–8 screens, each one benefit, in the order a new user cares: the main promise
    first, then the top features, then trust (ratings, privacy, "free"). One short headline per
-   screen (≤ 6 words, a benefit, not a feature name), optionally a line under it.
+   screen (≤ 6 words, a benefit, not a feature name), optionally a line under it. Write them with
+   the skill `copywriting`: in the store's language, specific, free of generated-sounding phrases.
 2. **The screens.** Real app screens from the material (screenshots or screen recordings in the
    folders the user gave). Never invent UI the app does not have; if a screen is missing, say so.
    No screens in the material and this message may ask: ask in the quick quiz as a `files`
@@ -51,6 +52,14 @@ Check every command and its parameters with `app_commands` for the installed ver
    headline shows the planned letter shapes (`typography`, step 7). A fallback font is an error:
    fix it before handing over.
 
+## The listing's text
+
+When the user asks for the listing itself, or for "launch assets" without saying which: the name,
+subtitle or short description, keywords, description, What's New and the line on every
+screenshot, each counted against Apple's and Google's limits, with what gets a listing rejected,
+are in [listing.md](listing.md). Deliver them as `listing.md` in the session's folder, and take
+the screenshot headlines of step 1 from its table (one message per screenshot).
+
 ## App preview (optional)
 
 15–30 s, real app footage, portrait at the reference's size, captions burned in, no device frame,
@@ -72,6 +81,8 @@ no price or "best" claims. Use the skill `promo-video` for the edit (FilmCraft o
       images).
 - [ ] Only real app UI; no other brands' devices or logos without permission.
 - [ ] Feature graphic: no important content within 10% of the edges.
+- [ ] Listing text, when made: every field counted within its limit and free of what the stores
+      reject (listing.md › Checks).
 
 ## At the end
 

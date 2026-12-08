@@ -14,7 +14,8 @@ and the spacing for each size.
 
 1. **The concept.** What it says and which template it follows (skill `ad-creative`;
    `concepts.md` in the session's folder). Without a concept, write one line: the message, the
-   audience, the one action.
+   audience, the one action. The headline, the supporting line and the CTA are written with the
+   skill `copywriting`.
 2. **The brand.** `brand.json` (skill `brand-kit`): colors, fonts, logo. Without one, choose a
    restrained palette (one dark, one light, one accent) and one sans-serif family, and say so.
 3. **The material.** The picture carries most posts, so look first for the real one: the

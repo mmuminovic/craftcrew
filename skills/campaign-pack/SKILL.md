@@ -14,7 +14,9 @@ Check every command and its parameters with `app_commands` for the installed ver
 1. **Inventory.** List what the session made (the session's folder; `workspace_info` says where):
    for each piece the newest version (`-v3` over `-v2`) unless the user chose another. Write the
    list down before you export anything, and ask yourself what is missing (a format, a size, a
-   poster). Say what is missing rather than inventing it.
+   poster). Say what is missing rather than inventing it. Captions and post texts that go into the
+   pack come from `copy.md` (skill `copywriting`), in the campaign's language, the same CTA words
+   in every piece.
 2. **Fonts**, once for the whole campaign: the ones in `brand.json` (skill `brand-kit`, with the
    name for each app in `fonts.<role>.apps.<app>`), else a pair from the skill `typography`
    reference, written into `brand.json`. Every format, platform and app uses the same fonts for the
