@@ -100,7 +100,8 @@ names below are examples; they change between versions).
    pair from its reference; check the font in this app with the list command from `docs/APPS.md`
    › Fonts (`typography`, reference › Per app). In PhotoCraft take the style from
    `type.fonts {family}`. Never put text on the web shop and marketplace crops.
-10. **Check the files and look at the whole set together.** Every file: the exact size, quality,
+10. **Check the files and look at the whole set together.** `image_info` on the results folder
+    answers for every file its pixels, `icc`, `ppi` and `bytes`. Every file: the exact size, quality,
     sRGB, the resolution the user's documents use (LightCraft writes 240 ppi; reference › Files),
     no photo left with a crop in LightCraft, and no export older than a later change of its
     photo's settings (export it again). Then a contact sheet of every result (LightCraft
@@ -133,7 +134,8 @@ file names in ASCII (no accents). JPG (sRGB) for photos: quality 100 for finals 
       after they chose).
 - [ ] The product's color matches across the set (and the real product, if the user gave a reference).
 - [ ] No halo or leftover background at the edges; the shadow is soft and consistent.
-- [ ] Same framing and margin per channel; exact pixel sizes (no 1599 × 1999); products centered.
+- [ ] Same framing and margin per channel; exact pixel sizes (no 1599 × 1999), sRGB and the file
+      size each channel asks for, read with `image_info`; products centered.
 - [ ] Sharp at 100%, no grain, no stair-stepped edges or moiré; no retouch that changes the product.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for

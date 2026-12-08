@@ -54,6 +54,11 @@ What each app reads and writes, and the usual way between apps: [reference.md](r
   that blocks the app until a person closes it.
 - An app that works without its window (PdfCraft) sees only the task folder: export or copy the
   files there first. `transfer` does not reach it; export a file and open it with the app's tools.
+- Check every image you export with `image_info {paths: [<the files or their folder>]}`: per file
+  the exact `width` and `height` in pixels, `format`, `mode` (rgb, gray, cmyk…), `bits`, `ppi`,
+  `icc` (the embedded color profile; `null` means none), `alpha` and `bytes`, read from the file
+  itself. It works in every permission mode and on the user's material too. A screenshot shows
+  how a file looks, not what it is; a shell tool is not needed for this.
 
 ## Placing an image into PhotoCraft
 

@@ -49,7 +49,8 @@ spec, theirs wins).
 
 ## Checklist
 
-- [ ] Every requested format, exact pixel size.
+- [ ] Every requested format, exact pixel size (`image_info` on the folder of the exports reads
+      each image's pixels, color profile and bytes).
 - [ ] Nothing important outside the safe area; nothing cut at the edges.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for

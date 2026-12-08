@@ -9,6 +9,7 @@ pub mod config;
 pub mod db;
 pub mod fetch;
 pub mod hub;
+pub mod image_info;
 pub mod journal;
 pub mod layout;
 pub mod legacy;

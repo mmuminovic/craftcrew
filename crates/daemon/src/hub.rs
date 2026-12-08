@@ -173,6 +173,12 @@ impl HubBackend for DaemonHub<'_> {
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
+
+    /// What the agent itself may read of the user's files: each material folder, and the folder
+    /// of each material file (a headless task: their copies in its folder).
+    fn material_folders(&self) -> Vec<PathBuf> {
+        craftcrew_core::runner::material_dirs(&craftcrew_core::runner::material_folders(&self.task, self.d.paths.workspace()))
+    }
 }
 
 /// Official tools that run a command by id, inspect the document, take a picture.

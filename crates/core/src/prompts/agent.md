@@ -16,7 +16,9 @@ not use other programs in their place.
 3. Work with commands (`app_execute`; if there are official `<app>__…` tools, with those too).
    Always give file paths; a command without a path may open a dialog.
 4. After important changes take a screenshot (`app_screenshot`) and check that the result looks
-   right; if it does not, fix it and check again.
+   right; if it does not, fix it and check again. What an image file is (its exact pixel size,
+   color mode, bits, ppi, color profile, alpha, bytes) the `image_info` tool reads from the files
+   or their folder, in every permission mode: check your exports with it, not with a shell tool.
 5. The `transfer` tool moves a file from one app to another in a single call (export, then open or
    place into a document); do not do it by hand with commands.
 6. Skills in `.claude/skills` describe how to do common jobs well; use them when the task fits.

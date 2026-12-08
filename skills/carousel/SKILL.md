@@ -66,7 +66,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] Every inside slide uses the same template; slide numbers or dots in the same place.
 - [ ] Text readable at phone size (nothing under 32 px on 1080 wide).
 - [ ] One CTA, on the last slide.
-- [ ] Numbered PNGs (and the PDF for LinkedIn) and `caption.md` in the session's folder.
+- [ ] Numbered PNGs (and the PDF for LinkedIn) and `caption.md` in the session's folder; every
+      slide the format's exact size (`image_info` on the folder).
 
 ## At the end
 

@@ -163,7 +163,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] One look across the set: light direction, temperature, grade, camera height.
 - [ ] Text and callouts set in the apps, in the planned fonts (no fallback font), claims from
       the user, readable at phone size, inside the safe zones.
-- [ ] Every crop its exact size, re-laid out, nothing stretched; resampled once.
+- [ ] Every crop its exact size (read with `image_info`), re-laid out, nothing stretched;
+      resampled once.
 - [ ] The takes and the original photos untouched; every result in the session's folder.
 
 ## At the end

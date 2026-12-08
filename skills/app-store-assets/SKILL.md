@@ -64,7 +64,8 @@ no price or "best" claims. Use the skill `promo-video` for the edit (FilmCraft o
 
 ## Checklist
 
-- [ ] Exact pixel sizes; PNG or JPG; no transparency.
+- [ ] Exact pixel sizes; PNG or JPG; no transparency (`image_info` on the folder: `width`,
+      `height`, `format` and `alpha: false` for every screenshot).
 - [ ] Same layout, fonts and colors on every screen; the order tells one story.
 - [ ] Headlines readable when the screenshot is shown small.
 - [ ] No fallback font: every text is in the planned font (checked in the app and on the export).

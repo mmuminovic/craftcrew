@@ -77,7 +77,7 @@ Check every command and its parameters with `app_commands` for the installed ver
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
       images).
 - [ ] Every hypothesis names a metric, the comparison and the direction.
-- [ ] Every variant in every requested size.
+- [ ] Every variant in every requested size (`image_info` on the folder reads each file's pixels).
 - [ ] `variants.csv` lists every file.
 
 ## At the end
