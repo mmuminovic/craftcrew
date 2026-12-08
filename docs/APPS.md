@@ -13,13 +13,13 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 
 | app | first written from (HEAD) | version in repo then | refreshed against (tag, published UTC) | installed (2026-10-24) |
 |---|---|---|---|---|
-| VectorCraft | `2ac3ba2b` (2026-10-12) | 0.9.0 (`vectorcraft/Cargo.toml:6-7`) | `v0.16.0` = `10190753`, 2026-10-23 01:01 ([release](https://github.com/storytold/vectorcraft/releases/tag/v0.16.0)) | 0.16.0 |
-| PhotoCraft | `308ef632` (2026-10-11) | 0.7.0 (`photocraft/Cargo.toml:6-7`) | `v0.15.1` = `60c87b98`, 2026-10-23 22:44 ([release](https://github.com/storytold/photocraft/releases/tag/v0.15.1)) | 0.15.1 |
-| LightCraft | `76b53778` (2026-10-11) | 0.6.0 (`lightcraft/Cargo.toml:5-6`) | `v0.13.0` = `23e18128`, 2026-10-23 00:35 ([release](https://github.com/storytold/lightcraft/releases/tag/v0.13.0)) | 0.13.0 |
-| DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | `v0.12.0` = `5e8ef678`, 2026-10-22 20:50 ([release](https://github.com/storytold/designcraft/releases/tag/v0.12.0)) | 0.12.0 |
+| VectorCraft | `2ac3ba2b` (2026-10-12) | 0.9.0 (`vectorcraft/Cargo.toml:6-7`) | `v0.16.0` = `10190753`, 2026-10-23 01:01 ([release](https://github.com/storytold/vectorcraft/releases/tag/v0.16.0)) | 0.16.0; **0.24.1** on 2026-12-08 |
+| PhotoCraft | `308ef632` (2026-10-11) | 0.7.0 (`photocraft/Cargo.toml:6-7`) | `v0.15.1` = `60c87b98`, 2026-10-23 22:44 ([release](https://github.com/storytold/photocraft/releases/tag/v0.15.1)) | 0.15.1; **0.23.1** on 2026-12-08 |
+| LightCraft | `76b53778` (2026-10-11) | 0.6.0 (`lightcraft/Cargo.toml:5-6`) | `v0.13.0` = `23e18128`, 2026-10-23 00:35 ([release](https://github.com/storytold/lightcraft/releases/tag/v0.13.0)) | 0.13.0; **0.21.1** on 2026-12-08 |
+| DesignCraft | `835edae` (2026-10-11) | 0.6.0 (`designcraft/Cargo.toml:6-7`) | `v0.12.0` = `5e8ef678`, 2026-10-22 20:50 ([release](https://github.com/storytold/designcraft/releases/tag/v0.12.0)) | 0.12.0; **0.22.0** on 2026-12-08 |
 | EffectCraft | `0b2d85b8` (2026-10-12) | 0.8.0 (`effectcraft/Cargo.toml:6-7`) | `v0.16.0` = `9581b53c`, 2026-10-23 00:35 ([release](https://github.com/storytold/effectcraft/releases/tag/v0.16.0)) | 0.16.0 |
 | FilmCraft | `0800a8b0` (2026-10-11) | 0.6.0 (`filmcraft/Cargo.toml:7`) | `v0.12.0` = `274c4cf8`, 2026-10-23 00:35 ([release](https://github.com/storytold/filmcraft/releases/tag/v0.12.0)) | 0.12.0 |
-| FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0 |
+| FigCraft | `833f0d2` (2026-10-14, "Release 0.6.0") | 0.6.0 (`figcraft/Cargo.toml`) | `v0.10.0` = `80f91632`, 2026-10-22 20:44 ([release](https://github.com/storytold/figcraft/releases/tag/v0.10.0)) | 0.10.0; **0.19.0** on 2026-12-08 |
 | SoundCraft | `f3a1948` (2026-10-15) | 0.7.0 (release `v0.7.0`, 2026-10-14) | `v0.12.1` = `e85a4801`, 2026-10-22 20:30 ([release](https://github.com/storytold/soundcraft/releases/tag/v0.12.1)) | 0.12.1 |
 | DeckCraft | — (added 2026-11-07 from the tag) | — | `v0.16.0` = `a3e2254d`, 2026-11-06 20:21 ([release](https://github.com/storytold/deckcraft/releases/tag/v0.16.0)) | not installed |
 | GridCraft | — (added 2026-11-07 from the tag) | — | `v0.17.0` = `a6a6a49a`, 2026-11-06 20:21 ([release](https://github.com/storytold/gridcraft/releases/tag/v0.17.0)) | not installed |
@@ -32,6 +32,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
+- **The five image apps were read again on 2026-12-08** (`plutil`, the apps not launched): VectorCraft 0.24.1, PhotoCraft 0.23.1, LightCraft 0.21.1, DesignCraft 0.22.0, FigCraft 0.19.0. Their sections have a second "Since …" part, written only from the command lists CraftCrew stored for those versions and from `<app>-cli --help`; the repos and GitHub were not read for it, and each part says what that leaves unchecked. The other apps' rows are as on 2026-10-24.
 
 The installed apps were only read: `plutil -p` on `Info.plist` and a listing of `Contents/MacOS`. None was launched (also not for the refresh of 2026-10-24: only their `<app>-cli` ran, headless).
 
@@ -797,7 +798,7 @@ Repo `vectorcraft` HEAD `2ac3ba2b` (2026-10-12), version `0.9.0` (`vectorcraft/C
 
 ### Since 0.9.0 (refreshed for 0.16.0, 2026-10-24)
 
-Installed now: 0.16.0 (`vectorcraft/Cargo.toml@v0.16.0:7`). Releases in between: 0.10.0, 0.11.0, 0.12.0, 0.13.1, 0.14.0, 0.15.0, 0.16.0. The rest of this section describes 0.9.0; what changed is here, and marked where it stood.
+Installed on 2026-10-24 (now 0.24.1, see the next part): 0.16.0 (`vectorcraft/Cargo.toml@v0.16.0:7`). Releases in between: 0.10.0, 0.11.0, 0.12.0, 0.13.1, 0.14.0, 0.15.0, 0.16.0. The rest of this section describes 0.9.0; what changed is here, and marked where it stood.
 
 **Control channel**
 - `--control` must be a port 1–65535, given once; `--control=PORT` works; a missing, `0`, non-numeric or repeated port, or a non-empty invalid `VECTORCRAFT_CONTROL_PORT`, stops the app before it starts (#1383, 0.11.0; `vectorcraft/apps/vectorcraft/src/automation_args.rs@v0.16.0:59-95`; `vectorcraft/apps/vectorcraft/src/main.rs@v0.16.0:770-805`; `vectorcraft/docs/control-protocol.md@v0.16.0:5-7`).
@@ -834,6 +835,38 @@ Installed now: 0.16.0 (`vectorcraft/Cargo.toml@v0.16.0:7`). Releases in between:
 **Releases**
 - `v0.16.0` (2026-10-23) has every package CraftCrew uses (§ How CraftCrew checks official releases); FreeBSD x86_64 only since 0.14.0 ([v0.14.0](https://github.com/storytold/vectorcraft/releases/tag/v0.14.0)).
 - The release workflow now calls `storytold/craft-common-actions/.github/workflows/release.yml@main` like the others (`vectorcraft/.github/workflows/release.yml@v0.16.0:23-30`). The Windows MSI puts `vectorcraft-cli.exe` beside the app (`vectorcraft/docs/mcp.md@v0.16.0:55-70`).
+
+### Since 0.16.0 (refreshed for 0.24.1, 2026-12-08, from the stored lists and `--help`)
+
+Installed now: **0.24.1** (`CFBundleShortVersionString` of `/Applications/VectorCraft.app`, read with `plutil` on 2026-12-08; `~/.craftcrew/bin/vectorcraft/0.24.1/vectorcraft-cli --version` says `vectorcraft-cli 0.24.1`). Versions CraftCrew stored in between: 0.17.0, 0.18.0, 0.19.0, 0.20.0, 0.21.0, 0.21.1, 0.22.0, 0.23.0.
+
+Sources of this part, and only these: **list 0.16.0** and **list 0.24.1** are the app's `engine.commands` as CraftCrew stored them (table `capabilities` of `~/.craftcrew/craftcrew.db`; both read from the running app, on 2026-10-24 and 2026-11-13), **tools** the official MCP tool lists stored with them, and **help** the text of `vectorcraft-cli --help` of `~/.craftcrew/bin/vectorcraft/<version>/`. A claim below is what a command's own parameter text or the help says. The repo and GitHub were not read: launch flags of the window, connection limits and release packages are as the part above and the sections below describe them for 0.16.0, not checked again.
+
+**Command list** (list 0.16.0 → list 0.24.1)
+- 1,119 → 1,429 commands: 310 added, none removed, the parameter text of 330 changed. Every command of both lists has a parameter text.
+- Added, by family: `addon.*` 77 (`addon.arrange.*`, `addon.cleanup.*`, `addon.color.*`, `addon.pathtools.*`, `addon.pen.*`, `addon.shapes.*`, `addon.select.*`, `addon.type.*`, `addon.document.*`, `addon.contour.set`), `window.*` 43 (toolbars, window arrangement, symbol and brush library menus), `ui.*` 39 (style and action dialogs, `ui.runScript`), `view.*` 22, `text.*` 15 (`text.spelling.*`, `text.glyphAlternates`), `type.*` 14 (`type.compositeFonts.*`, bullets and numbers), `symbol.*` 12, `object.*` 11 (`object.compoundShape.*`, `object.pathfinder.trap`), `script.*` 7, `plugin.*` 6, `select.*` 6, `document.*` 5, `imageTrace.*` 5, `brush.*` 5, `svgFilter.*` 5, `gradient.*` 4, `artboard.*` 4, and 30 more in 17 families.
+- For work on images and exports: `document.compare {path, artboard?, background?, threshold?, diffPath?}` renders an artboard at an image's size and compares the two (`rmse`, the pixels over the threshold, an optional difference PNG); `artboard.rename`, `artboard.deleteEmpty`, `artboard.switchOrientation`, `artboard.selectAll`; `document.exportPresets.import` / `.export` (a `.vcexportpresets` file); `assets.add3D`, `assets.set3DFormat`, `assets.export3D`; `imageTrace.presets.save` / `.delete`, `imageTrace.preview`; `gradient.presets.list` / `.apply` / `.save` / `.delete`; `svgFilter.list` / `.define` / `.delete` / `.import` / `.apply`; `document.switchUnits`; `engine.apiReference` (the command reference as Markdown, written from the parameter schemas).
+
+**Document commands**
+- `document.export`: without `ppi` and `scale` a raster export now has **the document's raster effects resolution** (list 0.16.0 gave the defaults `ppi?: 72`, `scale?: 1`; list 0.24.1 gives `ppi?: number … without either, the document's raster effects resolution`). New `includeArtboardFill?: true`. A key no format takes, and an unknown key inside a PDF or EPS option's object, are refused; a key only another format takes is ignored. `#rrggbbaa` and `#rgba` are refused as `background` and `matte`.
+- `document.exportForScreens`: new `artboard?: index`, `includeArtboardFill?: true`, `pdfs?: multiple|single`; the zip's files are deflated or stored, whichever is smaller (list 0.16.0: store-only); a row whose file would take another row's name gets `-2`, `-3…`, identical rows write one file; unknown keys are refused.
+- `document.exportSelection`: new `ppi`; the bounds are those the renderer measures for the art. `document.exportDxf`: `dxfPreset?: custom|cnc`. `document.exportEps`: with two or more artboards also a central `{stem}.eps` of the whole document. `document.exportPdf`: pages longer than 14,400 pt (`longPagesInPoints`).
+- `document.open`: a PSD's layers become layers (names, visibility, opacity, blend modes, groups, masks), `hiddenLayers?: false`, `legacyNameEncoding?` for the names in a `.ai` or EPS. `document.save` and `file.saveAs` also write `eps`; new `precision?: 0..9` (`document.save`, `file.saveAs`, `file.saveCopy`).
+- All 30 commands this section's "Document commands" names are in list 0.24.1; the parameter text of 14 of them changed (those above, and `document.exportForWeb`, `file.exportForScreens`, `file.open`, `file.saveAsTemplate`).
+
+**Risky actions** (for the policy; § Risky actions below is not changed here)
+- Every command id § Risky actions names (26) is in list 0.24.1. The text of six changed: `plugin.install` (a module that lists permissions installs only with `grant`, a heavy filter only with `allowHeavy`, a module that would take another's place only with `replace`), `plugin.remove` (also deletes the plug-in's settings and cache), `plugin.run`, `ui.installPlugin` (asks the user before such an install), `prefs.set` (a new `recoveryFolder` or `pluginsFolder` is checked), `command.batch`.
+- **New commands that run code:** `script.run {path? | source?, args?, answers?, maxFuel?}` runs a JavaScript file against the open documents ("any file it wrote stays written"); `ui.runScript` does the same after a warning dialog (`scriptRun`) unless that preference is off, `ui.runInstalledScript {path}` runs a script of the Scripts folder without the warning; `script.stop` puts every document back as it was before the run.
+- **New commands that write files:** `addon.document.exportAllOpen {folder, format?}` (a copy of every open document), `addon.document.batchTraceFolder {folder, destinationFolder, …}` (opens, traces and saves up to 500 images), `addon.document.saveTimestampedCopy` — all three add `-2`, `-3…` "so no file is replaced"; `document.exportPresets.export`, `prefs.export`, `type.compositeFonts.export`, `symbol.saveLibrary`, `brush.saveLibrary`, `variable.saveLibrary`, `ui.actionSet.save`, `assets.export3D`, each with a `path` or `folder`; `document.compare {diffPath}`.
+- **New commands that delete or replace what the app keeps:** `gradient.presets.delete`, `imageTrace.presets.delete`, `window.toolbar.delete`, `ui.actionSet.delete`, `ui.action.deleteStep`, `text.spelling.removeWord` and `text.spelling.editDictionary` (the custom dictionary is saved), `plugin.clearCache`, `script.engine.drop`; `prefs.import {path | data}` applies a preferences file; `document.exportPresets.import {replace?: false}` replaces saved presets of the same names only with `replace`; `plugin.setEnabled` turns a plug-in on or off for the next launch. In the document, as one undo step: `artboard.deleteEmpty`, `svgFilter.delete`, `type.compositeFonts.import` (a composite font of the same name is replaced).
+- `file.openWith {importer: "plugin.<id>", path?}` opens a file with an importer plug-in.
+
+**`vectorcraft-cli`** (help 0.16.0 → help 0.24.1)
+- New `vectorcraft-cli --safe-mode SUBCOMMAND …`: no plug-in loads or runs; `--safe-mode mcp` serves a headless session and does not take `--connect`.
+- `mcp`: still `[--connect ADDR | --headless]` and the two root flags, each repeatable; new **`--allow-plugin-grants`**, which lets `plugin.install`'s `grant` and `allowHeavy` take effect "with nobody approving them", implies `--headless` and cannot be used with the root flags. The same flag on `run`. CraftCrew never passes it (no occurrence in `crates/` or `apps/`).
+- `run` and `convert`: new `--ppi N` (wins over `--scale`); without either a raster export has the document's raster effects resolution (help 0.16.0: `--scale`, default 1). `convert`: new `--legacy-name-encoding ENC` and `--preserve-editing` ("A PDF OUT omits the embedded native document unless --preserve-editing is given"). `perf`: new `--native-io [--artboards 1..4]`.
+- Readable formats added: `.pns`, `.dib`, `.rle`, `.pcx`, `.pxr`, `.jpf`, `.jpx`, `.jp2`, `.j2k`, `.j2c`, `.jpc`, `.heic`, `.heif`, `.pdd`, `.jxl`.
+- Official MCP tools: 32 → 33 (tools 0.16.0 → tools 0.24.1); the new one is `answer_dialog {set, action}`, which sets the fields of the app's open dialog and confirms or cancels it in one request. No tool was removed.
 
 ### Package (macOS)
 
@@ -1051,7 +1084,7 @@ Repo `photocraft` HEAD `308ef632` (2026-10-11), version `0.7.0` (`photocraft/Car
 
 ### Since 0.7.0 (refreshed for 0.15.1, 2026-10-24)
 
-Installed now: 0.15.1 (`photocraft/Cargo.toml@v0.15.1:6-7`; `photocraft-cli --version` says `photocraft-cli 0.15.1 (60c87b988, 2026-10-23)`). Releases in between: 0.8.2, 0.9.0, 0.10.0, 0.11.1, 0.12.0, 0.13.0, 0.14.0, 0.15.1. The rest of this section describes 0.7.0; what changed is here, and marked where it stood.
+Installed on 2026-10-24 (now 0.23.1, see the next part): 0.15.1 (`photocraft/Cargo.toml@v0.15.1:6-7`; `photocraft-cli --version` says `photocraft-cli 0.15.1 (60c87b988, 2026-10-23)`). Releases in between: 0.8.2, 0.9.0, 0.10.0, 0.11.1, 0.12.0, 0.13.0, 0.14.0, 0.15.1. The rest of this section describes 0.7.0; what changed is here, and marked where it stood.
 
 **Control channel**
 - Flags as before (`--control`, the token, the roots, `PHOTOCRAFT_CONFIG_DIR`), plus `--help`, `--new-instance` (`PHOTOCRAFT_NEW_INSTANCE`), `--present-mode`, `--frame-latency`, `--stroke-trace`; an unknown option, or a control or automation flag without a value, is a usage error with exit code 2 (#6435, #6499; `photocraft/apps/photocraft/src/main.rs@v0.15.1:1-11`, `:170-195`, `:258-286`).
@@ -1096,6 +1129,32 @@ Installed now: 0.15.1 (`photocraft/Cargo.toml@v0.15.1:6-7`; `photocraft-cli --ve
 **Notes**
 - `docs/control-protocol.md` still says `app.save` refuses absolute paths; the code accepts one inside the write root (`photocraft/docs/control-protocol.md@v0.15.1:93`; `photocraft/crates/automation/src/workspace.rs@v0.15.1:174-189`).
 - The documentation shows the unsaved-changes prompt (`:69`) but not that `app.quit` and `engine.execute file.close*` skip it (`:93-99`).
+
+### Since 0.15.1 (refreshed for 0.23.1, 2026-12-08, from the stored lists and `--help`)
+
+Installed now: **0.23.1** (`CFBundleShortVersionString` of `/Applications/PhotoCraft.app`, read with `plutil` on 2026-12-08; `~/.craftcrew/bin/photocraft/0.23.1/photocraft-cli --version` says `photocraft-cli 0.23.1 (45066c482, 2026-11-12)`). Versions CraftCrew stored in between: 0.16.0, 0.17.0, 0.18.0, 0.19.0, 0.20.1, 0.20.2, 0.21.0, 0.22.0.
+
+Sources of this part, and only these: **list 0.15.1** and **list 0.23.1** are the app's `engine.commands` as CraftCrew stored them (table `capabilities` of `~/.craftcrew/craftcrew.db`; both read from the running app, on 2026-10-24 and 2026-11-13), **tools** the official MCP tool lists stored with them, and **help** the text of `photocraft-cli --help` and `photocraft-cli <subcommand> --help` of `~/.craftcrew/bin/photocraft/<version>/`. A claim below is what a command's own parameter text or the help says. The repo and GitHub were not read: the window's launch flags, the token, the connection limits and the release packages are as the part above and the sections below describe them for 0.15.1, not checked again.
+
+**Command list** (list 0.15.1 → list 0.23.1)
+- 935 → 1,009 commands: 74 added, none removed, the parameter text of 161 changed, 13 labels changed (`filter.cameraRaw` is now "RAW Develop Filter…", `edit.preferences.rawDefaults` "RAW Defaults…", `layer.smartObjects.convertToEmbedded` "Embed Linked").
+- Added: `type.*` 33 (`type.openType.numerals.*` 9, `type.openType.stylisticSets.set1`–`set20`, `type.setPathPlacement`, `type.fillPath`, `type.font.favorite`, `type.font.library`); `layer.*` 12 (`layer.frame.set` / `.info` / `.convert` / `.setContent` / `.fit`, `layer.smartObjects.exportSvg` / `.updateSvg` / `.updateVectorSource` / `.resetTransform` / `.embedAllLinked`, `layer.layerMask.moveTo`, `layer.copyCSS`); `actions.*` 9 (`actions.menuItem`, `.insertMenuItem`, `.insertPath`, `.allowToolRecording`, `.recordAgain`, `.duplicate`, `.newSet`, `.setHistory`, `.setPlayback`); `path.*` 6 (`path.addToSelection`, `.subtractFromSelection`, `.intersectWithSelection`, `.toShape`, `.mergeShapeComponents`, `.setOperation`); `brush.mixer.*` 4, `paint.mixerLoad`, `paint.artHistoryBrush`; `style.presets.importAsl` / `.exportAsl`, `shape.presets.importCsh`; `file.openAsSmartObject`, `file.approveMemory`; `history.options`, `help.checkForUpdates`, `updates.status`.
+- **Changed defaults and parameters the skills use:** `select.subject`'s `sampleAllLayers` is now **`false`** by default (list 0.15.1: `true`): it "samples the selected layer; the composite when no pixel layer is selected". `layer.copyToDocument` has `selectionOnly`; `history.newSnapshot` has `replaceExisting`; `layerComp.apply` also takes `{index}`, `{id}` and `{ordinal}`; `image.imageSize` has `units` (`px` or `pt`) and `scaleStyles`; `paint.remove` and `paint.spotHealing` have `smoothing` and the target `filterMask`, and `paint.remove` takes strokes with their own size, hardness and spacing; `document.sampleColor` has `zoom`; `image.crop` crops to the selection's bounds without `x`/`y`/`width`/`height`; `file.new` has `artboard`.
+
+**Document commands**
+- The 12 engine commands this section's "Document commands" names are in list 0.23.1 (`file.open`, `file.save`, `file.saveAs` and `file.exit` are in neither list: they are the window's menu commands). Whether the automation filter still refuses the commands that table marks as refused cannot be read from a command list. Changed texts: `file.close` now has `save: "discard"|"ask"|false`, default `discard` ("ask refuses to close a changed document in headless playback"); `file.openAs`, `file.placeEmbedded` and `file.placeLinked` have `approveHighMemory`, the two place commands also `frame`; `file.saveACopy` has `tiffTransparency`, `tiffPyramid`, `maximizeCompatibility`, `pdfSpotPlates`, `pcraftFullComposite`; `document.activate` takes a zero-based tab index or `{index}` in one-based opening order.
+- New: `file.openAsSmartObject {path, confirmDamage?}` "opens the file as a new untitled document … holding one embedded smart object layer named after the file"; `file.approveMemory {id, approve?, background?}` ("Approve High Memory PSD Import"), next to the `approveHighMemory` parameter ("explicitly approve high memory usage").
+- Exports: `file.export.saveForWebLegacy` also writes `webp` (`lossless`) and takes `folder`; `file.export.layersToFiles` has `trim`; `file.automate.batch` has `action`, `set`, `source: "folder"|"open"`, `errorLog`, `suppressOpenOptions`, `suppressWarnings`.
+
+**Risky actions** (for the policy; § Risky actions below is not changed here)
+- All 16 commands of § Risky actions are in list 0.23.1; the text of one changed (`file.close`, above: without `save` it still discards).
+- New commands that replace or write: `style.presets.importAsl {path | data, group?, replace: bool = true}` replaces a style group of the same name (built-in groups are never replaced); `style.presets.exportAsl {path?}` writes an `.asl` file (without `path` the bytes come back); `layer.smartObjects.updateSvg` and `.updateVectorSource` change a smart object's contents; `layer.smartObjects.embedAllLinked` embeds every linked smart object in one history step. `shape.presets.importCsh` "never replaces existing presets".
+
+**`photocraft-cli`** (help 0.15.1 → help 0.23.1)
+- The same eight subcommands: `convert`, `info`, `run`, `batch`, `droplet`, `commands`, `mcp`, `serve`. `--help` now prints only their list; each has its own `photocraft-cli <subcommand> --help` (help 0.15.1 printed one text for all).
+- `mcp`: `--bridge <127.0.0.1:PORT>` ("a bare port means 127.0.0.1:<PORT>", also from `PHOTOCRAFT_CONTROL_PORT`), `--control-token`, `--control-token-file` ("a server creates it when missing"), `--automation-read-root <DIR>` ("repeat for more roots"), `--automation-write-root <DIR>`, and new `--gpu` / `--no-gpu`. "Bridge: set the roots on the desktop app; root flags are refused. The token flags require --bridge (or PHOTOCRAFT_CONTROL_PORT)." Still no `--connect`.
+- Flags the help of 0.15.1 did not have: `--approve-high-memory`, `--gpu`, `--no-gpu`, `--tiff-transparency <on|off>`, `--tiff-pyramid`, `--pcraft-full-composite`, `--no-maximize-compatibility`, `--metadata <none|all>` (`run`, `convert`, `batch`); `--pdf-dpi`, `--pdf-editable`, `--pdf-pages` (`convert`); `--error-log`, `--naming`, `--recursive`, `--start-serial`, `--stop-on-error` (`batch`).
+- Official MCP tools: 25 → 26 (tools 0.15.1 → tools 0.23.1); the new one is `doc_replace_smart_object {layer?, path, index?}`, which replaces a smart object's contents with a file beneath the read root. No tool was removed.
 
 ### Package (macOS)
 
@@ -1333,7 +1392,7 @@ Repo `lightcraft` HEAD `76b53778` (2026-10-11), version `0.6.0` (`lightcraft/Car
 
 ### Since 0.6.0 (refreshed for 0.13.0, 2026-10-24)
 
-Installed now: 0.13.0 (`lightcraft/Cargo.toml@v0.13.0:6`; `/Applications/LightCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.1, 0.10.0, 0.11.0, 0.12.0, 0.13.0; from 0.11.0 to 0.13.0 the command list is the same apart from `app.export`'s new `fit` (`lightcraft-cli` 0.11.0 and 0.13.0, headless). The rest of this section describes 0.6.0.
+Installed on 2026-10-24 (now 0.21.1, see the next part): 0.13.0 (`lightcraft/Cargo.toml@v0.13.0:6`; `/Applications/LightCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.1, 0.10.0, 0.11.0, 0.12.0, 0.13.0; from 0.11.0 to 0.13.0 the command list is the same apart from `app.export`'s new `fit` (`lightcraft-cli` 0.11.0 and 0.13.0, headless). The rest of this section describes 0.6.0.
 
 **Control channel**
 - **An idle connection is closed after 5 minutes** without incoming bytes (0.12.0+): first one line without `id`, `{"ok": false, "error": "control connection idle read timed out; closing the connection"}`, then the close. The documentation says "Reconnect before sending another request after an idle close" (#2027 for #1952; `IDLE_TIMEOUT` in `lightcraft/apps/lightcraft/src/control_server.rs@v0.13.0:67`, set as the read timeout at `:86`, the line at `:180`, written without `id` at `:225`; `lightcraft/docs/control-protocol.md@v0.13.0:20-28`). CraftCrew sees that line before its next request and reconnects (§ How CraftCrew sends requests).
@@ -1361,6 +1420,30 @@ Installed now: 0.13.0 (`lightcraft/Cargo.toml@v0.13.0:6`; `/Applications/LightCr
 
 **Notes**
 - The idle close is new against this section's "an idle connection is not closed" (§ Connection limits below, corrected there).
+
+### Since 0.13.0 (refreshed for 0.21.1, 2026-12-08, from the stored lists and `--help`)
+
+Installed now: **0.21.1** (`CFBundleShortVersionString` of `/Applications/LightCraft.app`, read with `plutil` on 2026-12-08; `~/.craftcrew/bin/lightcraft/0.21.1/lightcraft-cli --version` says `lightcraft-cli 0.21.1`). Versions CraftCrew stored in between: 0.14.0, 0.15.0, 0.16.0, 0.17.0, 0.18.0, 0.18.1, 0.19.0, 0.20.0.
+
+Sources of this part, and only these: the command lists CraftCrew stored (table `capabilities` of `~/.craftcrew/craftcrew.db`), the official MCP tool lists stored with them (**tools**), and **help**, the text of `lightcraft-cli --help` of `~/.craftcrew/bin/lightcraft/<version>/`. No list of 0.13.0 is stored; the nearest is **list 0.14.0**, read headless on 2026-10-26. **List 0.20.0** was read headless (2026-11-10) and **list 0.21.1** from the running app (2026-11-25). A claim below is what a command's own parameter text or the help says. The repo and GitHub were not read: the window's launch flags, the connection limits and the release packages are as the part above and the sections below describe them for 0.13.0, not checked again.
+
+**Command list**
+- **A headless list and the app's list are not the same kind.** The headless lists hold the engine commands, each with its parameter text: 376 in list 0.14.0, 389 in list 0.20.0. The app's list 0.21.1 has 604 entries: 391 with a parameter text and 213 commands of the window without one (menus, dialogs, panels, views; 70 `view.*`, 47 `app.*`, 25 `dialog.*`, 14 `panel.*`, 14 `file.*`).
+- **`app.export` shows that difference:** the headless lists give its parameters (`path | dir`, `ids`, `preset`, `format`, `longEdge | shortEdge | width | height | megapixels | percent`, `fit`, `dontEnlarge`, `ppi`, `quality`, `limitKb`, `colorSpace`, `bitDepth`, `sharpen`, `metadata`, `naming`, `conflict: unique|overwrite|skip`, `watermark`, …), the app's list 0.21.1 lists it as the menu command "Export Now" without parameters. It was not removed: the id is in list 0.21.1, although CraftCrew's stored comparison of 0.21.1 with 0.20.0 (`diff_json`) lists it under `removed`. Its default size is unchanged: "default longEdge 3000; longEdge 0 = full size" (list 0.20.0; the same in the official `export` tool of tools 0.21.1).
+- Engine commands added since list 0.14.0 (16): `lensBlur.findSubject`, `lensBlur.brushStroke`, `lensBlur.brushReset` (0.21.1); `keyword.shortcut`, `keyword.setShortcut`, `keyword.toggleShortcut`; `prefs.backgroundPrep`, `prefs.setBackgroundPrep`; `lens.downloadDatabase`, `lens.databaseStatus`, `library.refreshLensProfiles`; `profiles.camera`, `profile.deleteCamera`; `preset.saveRecipe`; `photo.clearLabel`; `app.hotPixelLimit`. None was removed.
+- Parameter text changed in 26 commands. For photo work: `library.import` takes `recipe` (develop controls set on every photo the import adds, as one History step "Import adjustments"); `library.importPreview` answers `scanLimited` and `skipped`; `library.filter` takes `flags`; `mask.adjust` takes the lens blur controls (`lens_blur`, `lens_blur_off`, `lens_blur_outside`, `lens_blur_boost`, `lens_blur_transition`); `develop.resetSection` takes `profile`; `profile.import` also takes DNG camera profiles (`.dcp`); `library.importLightroom` and `library.inspectLightroom` also take a Lightroom catalog backup `.zip`; `app.gpu` takes `wait`.
+
+**Document commands**
+- Every command id this section's "Document commands" names (30) is in list 0.21.1. Of those in the headless lists, the text of three changed: `app.export` (`tiffCompression` now says "default zip"), `library.import` and `library.importPreview` (above).
+
+**Risky actions** (for the policy; § Risky actions below is not changed here)
+- Every command id § Risky actions names is in list 0.21.1 (36; 33 of them in the headless lists). Changed texts: `folder.move` and `folder.rename` are now "refused for the home folder and its Pictures, Desktop and Downloads"; `profile.deleteImported` also takes `dcp:…` ids; `profile.import`, `library.import`, `app.export` as above.
+- `app.export`'s `conflict: "overwrite"` writes over an existing file; the default is not named in the text.
+- New: `lens.downloadDatabase {}` fetches the lens database from the network into the app's data folder in the background; `profile.deleteCamera {id}` deletes an imported camera profile; `lensBlur.brushReset` removes a brush's strokes.
+
+**`lightcraft-cli`** (help 0.13.0 → help 0.21.1)
+- The two help texts differ in two places only: `bench` now also names Canon CRW, and there is a new `bench-cull FOLDER …` (it times culling on a folder's own files; its libraries are made in a new folder under `--work` or the temp folder, "nothing is written next to the photos"). The `mcp` lines are the same: headless by default, `--connect [ADDR]` (default `127.0.0.1:7980`), `--demo`, `--library DIR`, `--compact`.
+- Official MCP tools: 393 in tools 0.14.0, 409 in tools 0.21.1. The 17 tools that are not one command each are the same in both (`command_list`, `command_run`, `command_batch`, `doc_inspect`, `render_preview`, `list_commands`, `run_command`, `import`, `query_photos`, `select_photos`, `list_controls`, `get_develop`, `set_develop`, `apply_preset`, `crop`, `render_photo`, `export`); the rest are one `cmd_<command id>` tool per engine command, 16 more than in 0.14.0.
 
 ### Package (macOS)
 
@@ -1598,7 +1681,7 @@ Repo `designcraft` HEAD `835edae` (2026-10-11), version `0.6.0` (`designcraft/Ca
 
 ### Since 0.6.0 (refreshed for 0.12.0, 2026-10-24)
 
-Installed now: 0.12.0 (`designcraft/Cargo.toml@v0.12.0:7`; `/Applications/DesignCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0. The rest of this section describes 0.6.0.
+Installed on 2026-10-24 (now 0.22.0, see the next part): 0.12.0 (`designcraft/Cargo.toml@v0.12.0:7`; `/Applications/DesignCraft.app`). Releases in between: 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.11.0, 0.12.0. The rest of this section describes 0.6.0.
 
 **Control channel**
 - `designcraft/apps/designcraft/src/control_server.rs` is the same at `v0.12.0`: 16 connections, **no idle close**, a 60 s deadline (the request may still run), a 4 MiB line. It still clones the socket (`:59`), which on Windows lets launched programs inherit the connection; LightCraft fixed that in #1991 (that DesignCraft is affected is an inference, not tested).
@@ -1622,6 +1705,35 @@ Installed now: 0.12.0 (`designcraft/Cargo.toml@v0.12.0:7`; `/Applications/Design
 
 **Releases**
 - `v0.12.0` (2026-10-22) has every package CraftCrew uses; FreeBSD x86_64 only since 0.11.0 ([v0.11.0](https://github.com/storytold/designcraft/releases/tag/v0.11.0)). The document type's extension is now `designcraft`, not `pcraft` (`designcraft/packaging/macos/Info.plist.in@v0.12.0:96-98`).
+
+### Since 0.12.0 (refreshed for 0.22.0, 2026-12-08, from the stored lists and `--help`)
+
+Installed now: **0.22.0** (`CFBundleShortVersionString` of `/Applications/DesignCraft.app`, read with `plutil` on 2026-12-08). Versions CraftCrew stored in between: 0.13.0, 0.14.0, 0.15.2, 0.16.0, 0.17.0, 0.17.1, 0.17.2, 0.18.0, 0.19.0, 0.20.1. The newest `designcraft-cli` under `~/.craftcrew/bin/designcraft/` is **0.20.1** (`designcraft-cli --version`: `designcraft-cli 0.20.1`); there is none of 0.22.0, and no MCP tool list of 0.22.0 is stored.
+
+Sources of this part, and only these: **list 0.12.0** and **list 0.22.0** are the app's `engine.commands` as CraftCrew stored them (table `capabilities` of `~/.craftcrew/craftcrew.db`; both read from the running app, on 2026-10-24 and 2026-12-01), **tools** the official MCP tool lists stored with 0.12.0 and 0.20.1, and **help** the text of `designcraft-cli --help` of `~/.craftcrew/bin/designcraft/<version>/` (0.12.0 and 0.20.1). A claim below is what a command's own parameter text or the help says. The repo and GitHub were not read: the window's launch flags, the connection limits and the release packages are as the part above and the sections below describe them for 0.12.0, not checked again.
+
+**Command list** (list 0.12.0 → list 0.22.0)
+- 693 → 768 commands: 75 added, none removed, the parameter text of 97 changed. Every command of both lists has a parameter text. 23 of the 75 came after 0.20.1 (list 0.20.1 has 745).
+- **Exports of several layouts and formats in one call:** `file.exportBatch {job?: {layouts?, combine?, fileName?, versions: [{name, format: pdf|png|jpeg, bleed?, marks?, standard?, spreads?, compressImages?, ppi?, quality?}], folders?}, preset?, dir?, dryRun?, date?}` → `{files, warnings}`; `file.exportPresets {}` lists the presets and the ready-made versions; `file.saveExportPreset {name, job}` ("a saved preset of that name is replaced, built-in names are refused"); `file.deleteExportPreset {name}`. The window's command for the dialog is `app.exportBatch`.
+- **Placing many images** (the `place.*` commands and `edit.pasteImage` are not yet in list 0.20.1): `place.contactSheet {columns?: 3, rows?: 4, gutter?: 6, margin?: 36}` places all loaded images on new pages; `place.grid {spread?, rect, columns?, rows?, gutter?}` places the queued images in row order; `place.skip`, `place.cycle {dir}`, `place.cancel`; `file.place` has `append` (queue an image after those loaded) and `embed`; `edit.pasteImage {base64, name?, spread?, at?}`.
+- Also added: `file.info` / `file.info.get` (title, author, description, keywords, copyright); `file.idmlLosses`; `ink.separations {page?, dpi?, inkLimit?, standard?}`; `layout.alternate.duplicate` / `.delete` / `.options`, `layout.parents.duplicate`, `layout.parentPageSize`, `layout.selectParentPage`; `links.unembed`, `links.relinkFiles`, `links.progress`; `layer.duplicate`; `list.bullets`, `list.numbers`; `variables.convertToText`, `variables.convertAllToText`; `document.epubSplit`; `story.options`; `note.*` 4; `table.*` 3; `window.*` 9 (workspaces, panels, shortcut sets), `app.*` 13 (dialogs), `view.*` 6, `ui.dock`.
+- `object.qrCode` is in both lists with the same text: `{type?: url|text|sms|email|vcard (default url), content, …, color?, rect?, spread?}` → `{id, content}`.
+
+**Document commands**
+- The 39 commands this section's "Document commands" names are in list 0.22.0; the text of 13 changed.
+- `file.save`, `file.saveAs` and `file.saveACopy` write **IDML when the path ends in `.idml`** (images embedded; "refused when IDML can't keep some of the document, see file.idmlLosses, unless allowLoss") and answer `warnings`; `file.saveACopy` has `embedLinks`. `prefs.set` has `saveFormat: designcraft|idml` ("Save documents as").
+- `file.exportPdf`: `standard` also takes `"x1a"` (PDF/X-1a:2003, flattened, only CMYK, gray and spot color); new `created` (a fixed creation date, for reproducible files); `pages` are 1-based positions, "which ui.render and app.export take as page 0". `file.exportIdml` answers `warnings` for images written as links. `file.exportEpub` and `app.exportEpub` changed too.
+- `file.package {pdf}` takes `true` or the options of `file.exportPdf` and answers `warnings`. `file.open` answers `warningItems` for IDML and InDesign files. `file.new` has `binding: leftToRight|rightToLeft`. `font.list` also answers each face's embedding rights (`fsType`, `restrictedLicence`, `bitmapOnly`, `noSubsetting`, `editable`, `previewPrint`).
+
+**Risky actions** (for the policy; § Risky actions below is not changed here)
+- The 19 commands of § Risky actions are in list 0.22.0; the text of eight changed: the three saves and `file.package` (above), `file.print` (`layouts`, `separateJobs`, the PDF settings of `file.exportPdf`), `file.recovery.save` (`background`), `links.embed` (fails when the file is missing or has changed), `prefs.set`.
+- New commands that delete or replace: `layout.alternate.delete {layout}` ("delete the layout's pages and their objects; the last layout cannot be deleted"), `file.deleteExportPreset`, `file.saveExportPreset` (replaces a saved preset of that name), `window.workspace.delete`.
+- New commands that write files: `file.exportBatch {dir}` (its text does not say what happens to a file that is already there; `dryRun: true` lists the files without writing), `links.unembed {asset, dir?}` (the embedded graphic becomes a file in `dir`; "an existing one with the same bytes is reused").
+
+**`designcraft-cli`** (help 0.12.0 → help 0.20.1)
+- `mcp`: `[--connect PORT] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...`: each root may now be given more than once (help 0.12.0 showed each without `...`), "a kind left out grants none of its access", and the roots still conflict with `--connect` ("a running app is not confined by them"). Still no `--bridge` or `--headless`.
+- New subcommands: `validate-pdf FILE.pdf [--standard x4|x1a]` (the built-in PDF/X checks) and `thumbnail FILE.designcraft OUT.png [SIZE]` (the saved first-page preview). The others are as in help 0.12.0: `run`, `commands`, `describe`, `script`, `app`, `perf`, `bench`, `links`.
+- Official MCP tools: 26 in tools 0.12.0 and 26 in tools 0.20.1, the same names.
 
 ### Package (macOS)
 
@@ -2339,7 +2451,7 @@ Repo `storytold/figcraft` HEAD `833f0d2` (2026-10-14, "Release 0.6.0"), version 
 
 ### Since 0.6.0 (refreshed for 0.10.0, 2026-10-24)
 
-Installed now: 0.10.0 (`figcraft/Cargo.toml@v0.10.0:9`; `/Applications/FigCraft.app`). Releases in between: 0.7.0, 0.8.0, 0.9.0, 0.10.0; 0.9.0 → 0.10.0 changed only security, CI and the README, and the command lists are the same ([v0.10.0](https://github.com/storytold/figcraft/releases/tag/v0.10.0); compared with `figcraft-cli commands --json` of both, 2026-10-24). The rest of this section describes 0.6.0.
+Installed on 2026-10-24 (now 0.19.0, see the next part): 0.10.0 (`figcraft/Cargo.toml@v0.10.0:9`; `/Applications/FigCraft.app`). Releases in between: 0.7.0, 0.8.0, 0.9.0, 0.10.0; 0.9.0 → 0.10.0 changed only security, CI and the README, and the command lists are the same ([v0.10.0](https://github.com/storytold/figcraft/releases/tag/v0.10.0); compared with `figcraft-cli commands --json` of both, 2026-10-24). The rest of this section describes 0.6.0.
 
 **Control channel**
 - **Automation roots since 0.7.0**: `--automation-read-root DIR` / `--automation-write-root DIR` (each may repeat, `=` works, flags only, no env) confine the window **and** the channel; a refusal is `automation path rejected: …`. Not covered: files named on the command line, documents opened from Finder, and the app's own folders (#746, #883; `figcraft/apps/figcraft/src/args.rs@v0.10.0:1-21`, `:66-75`; `figcraft/apps/figcraft/src/main.rs@v0.10.0:138-147`; `figcraft/docs/control-protocol.md@v0.10.0:60-84`). A root that is not an existing folder exits 2.
@@ -2362,6 +2474,32 @@ Installed now: 0.10.0 (`figcraft/Cargo.toml@v0.10.0:9`; `/Applications/FigCraft.
 
 **Releases**
 - `v0.10.0` (2026-10-22) has every package CraftCrew uses, plus `figcraft-server-<v>-linux-{x86_64,aarch64}.tar.gz`; FreeBSD x86_64 only since 0.9.0 ([v0.9.0](https://github.com/storytold/figcraft/releases/tag/v0.9.0)).
+
+### Since 0.10.0 (refreshed for 0.18.1, 2026-12-08, from the stored lists and `--help`; 0.19.0 is installed)
+
+Installed now: **0.19.0** (`CFBundleShortVersionString` of `/Applications/FigCraft.app`, read with `plutil` on 2026-12-08). **CraftCrew has no command list of 0.19.0 yet** (no row for it in `capabilities`) and no `figcraft-cli` of it; the newest of both is **0.18.1** (`~/.craftcrew/bin/figcraft/0.18.1/figcraft-cli --version`: `figcraft-cli 0.18.1`), so this part describes 0.18.1. Versions CraftCrew stored in between: 0.11.2, 0.12.1, 0.13.1, 0.14.0, 0.15.0, 0.15.1, 0.16.0, 0.17.0.
+
+Sources of this part, and only these: **list 0.10.0** and **list 0.18.1** are the app's `engine.commands` as CraftCrew stored them (table `capabilities` of `~/.craftcrew/craftcrew.db`; both read from the running app, on 2026-10-24 and 2026-11-13), **tools** the official MCP tool lists stored with them, and **help** the text of `figcraft-cli --help` and `figcraft-cli mcp --help` of `~/.craftcrew/bin/figcraft/<version>/`. A claim below is what a command's own parameter text or the help says. The repo and GitHub were not read: the window's launch flags, the connection limits and the release packages are as the part above and the sections below describe them for 0.10.0, not checked again.
+
+**Command list** (list 0.10.0 → list 0.18.1)
+- 569 → 645 commands: 76 added, none removed, the parameter text of 100 changed, three labels changed (`view.devMode` is now "Developer Mode"). Every command of both lists has a parameter text.
+- Added: `board.*` 23 and `tool.*` 9 for boards (`file.newBoard {name?}`: "sticky notes, shapes with text, connectors, marker and stamps on a light page"; `board.sticky`, `board.shape`, `board.connector`, `board.mindMap`, `board.table`, `board.template`, `board.templates`, `board.vote`, `board.timer`, …); `text.*` 7 (`text.fit`, `text.wrapStyle`, `text.direction*`, `text.openLink`); `image.replace`, `image.crop`; `font.download`, `font.downloads`; `file.fontReport`, `file.markSaved`; `node.find`; `data.fill`; `selection.createColorStyle`, `selection.bindColorVariable`, `selection.detachColor`; `fill.copy` / `.paste`, `stroke.copy` / `.paste`, `effect.copy` / `.paste`; `devMode.addMeasurement`, `.removeMeasurement`, `.measurements`; `widget.*` 3; `vector.fillRule`, `vector.reverseLoop`; `variable.extendCollection`; `library.check`; `layout.removeAll`; `pref.*` 4; `view.minimize`; `proto.linkNotice`; `comment.prompt`; `collab.reconnect`.
+- For layouts and series: `data.fill {id, rows: [{<layer name>: text | {text?, fill?, visible?, fit?}, name?}]}` repeats a frame once per row (up to 500 rows); `text.fit {ids?, maxLines?, minSize?, orphans?}` sizes text to its box (it needs a fixed width); `image.replace {ids?, target?, index?, data | path}` puts another image into a paint "keeping its fill mode, crop, position and adjustments"; `node.find {root?, name?, type?, text?, component?, limit?}`; `file.fontReport {}` lists the fonts text layers use and which families are available, without changing anything; `text.missingFonts` also answers `source`, the font store source `font.download` would use.
+
+**Document commands**
+- The 13 engine commands this section's "Document commands" names are in list 0.18.1; the text of nine changed.
+- `file.export`: `format` also takes `xml` (an Android Vector Drawable) and `penpot` (the whole file as a Penpot 2.x archive); new `contentsOnly`, `includeBoundingBox`, `svgOutlineText`, `svgSimplifyStroke`, `svgIdAttribute`, `vdCompat`. `export.add` and `export.update` take `colorProfile: sameAsFile|srgb|displayP3` and `quality` (JPG, 1–100, default 90). `file.exportLayers` has `zip` (without `dir`: one base64 zip) and `colorProfile` / `vdCompat` for every file.
+- `file.save` has **`overwrite`**: "replace what another app wrote to the file since it was opened or saved: without it that save is refused". `file.saveAs` has `data: true` (no path: the file comes back as base64); `file.markSaved {}` then clears the unsaved state. `file.open` has `reload` and answers `stale: true` when the file changed on disk; it and `file.import` also read `.penpot` and `.sketch` (Sketch 48 or newer, best effort). `file.placeImage` has `width`, `height`, `parent`, `name`, `target`, `mode`.
+
+**Risky actions** (for the policy; § Risky actions below is not changed here)
+- The 30 commands of § Risky actions are in list 0.18.1; the text of nine changed: `file.save`, `file.saveAs`, `file.export`, `file.exportLayers`, `file.exportSvg` (above), `variable.export`, `component.playground`, `collab.share` (`access` is now `edit` (default) | `comment` | `view`; new `key`) and `collab.join`.
+- New: `font.download {family}` "downloads a missing font family from the font store (Google Fonts, Noto: pinned, checksum-verified files installed into the Craft apps' shared font folder)"; it is "refused while the user has downloading turned off (only the user turns it on, in Text ▸ Missing fonts)". `text.openLink {}` hands the link at the caret to the UI to open ("only a web or mail link opens"). `layout.removeAll {ids?}` takes the auto layout off frames and every frame nested in them; `devMode.removeMeasurement`.
+
+**`figcraft-cli`** (help 0.10.0 → help 0.18.1)
+- `--help` now prints a list of subcommands with their own help (help 0.10.0 printed one text): `info`, `export`, `convert`, `render`, `run`, `commands`, `mcp`, `plugin`, `perf` as before, and new **`connect`** ("Publish a code repository's component mappings (code connect) to a design file"). `--no-system-fonts` is an option of every subcommand, as before.
+- `mcp` (`figcraft-cli mcp --help` of 0.18.1): `--attach <PORT>` ("a bare port means 127.0.0.1:PORT. Refuses the automation roots"), `--automation-read-root <DIR>` and `--automation-write-root <DIR>` (each repeatable; the folder must exist), `--no-system-fonts`, and **`--timeout <SECONDS>`**: "How long the attached app may take over each request, in seconds (1–600; default 60)", which help 0.10.0 did not list. Still no `--connect` or `--bridge`.
+- Files: help 0.18.1 also names `.penpot` (Penpot 2.x) and `.sketch` (Sketch 48 or newer, best effort); `convert` also writes `.penpot`.
+- Official MCP tools: 18 → 19 (tools 0.10.0 → tools 0.18.1); the new one is `wait_for_changes {after?, limit?, timeoutMs?, topics?}`, which waits for new comment events in the attached app (headless it returns at once). No tool was removed.
 
 ### Package (macOS)
 
