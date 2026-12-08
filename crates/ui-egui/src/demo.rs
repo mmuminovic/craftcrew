@@ -197,6 +197,9 @@ pub fn catalogs() -> std::collections::BTreeMap<AgentKind, crate::state::Catalog
     .collect()
 }
 
+/// A followed job's report, as the hub words it.
+const EXPORT_JOB: &str = "PhotoCraft: file.export 42% (job 7, 35 s)";
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
 }
@@ -380,11 +383,26 @@ pub fn state() -> UiState {
             },
         ];
     }
+    // What Settings › Health shows: all well but an API key in the shell and the user's own MCP
+    // servers in Antigravity.
+    s.health = crate::health::Health {
+        known: true,
+        narration: craftcrew_proto::ipc::NarrationHealth { edge_ok: Some(true), afconvert: true, afplay: true, ..Default::default() },
+        shell_api_vars: vec!["ANTHROPIC_API_KEY".into()],
+        gemini_mcp_servers: vec!["figma".into(), "notion".into()],
+        ..Default::default()
+    };
+    // An export a running task waits for, as the sidebar's list shows it.
+    s.jobs.insert("dmo002".into(), crate::progress::Job { text: EXPORT_JOB.into(), fraction: Some(0.42) });
     s.catalogs = catalogs();
     s.agent_defaults.insert(AgentKind::Codex, crate::state::AgentChoice { model: "gpt-6-sol".into(), effort: String::new() });
     s.tasks = vec![
         task("dmo001", VectorCraft, AgentKind::Claude, PermissionMode::Standard, "Logo for Sarajevo Jazz"),
-        task("dmo002", PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous, "Contrast and stage lights"),
+        // Belongs to the crew's session: the sidebar's list of what works leads there.
+        TaskSummary {
+            session: Some("jz8k2q".into()),
+            ..task("dmo002", PhotoCraft, AgentKind::Codex, PermissionMode::Dangerous, "Contrast and stage lights")
+        },
         TaskSummary {
             state: TaskState::Done,
             apps: vec![VectorCraft, PhotoCraft],
@@ -753,7 +771,13 @@ fn sessions(s: &mut UiState) {
     let warmer = message(
         task_of("dmo030", ph, None, None, "Make the poster's colors a little warmer.", TaskState::Running, 40_000),
         None,
-        vec![call("photocraft", "app.open"), AgentEvent::Text { text: "Opening poster.png and warming the midtones.".into() }],
+        vec![
+            call("photocraft", "app.open"),
+            AgentEvent::Text { text: "Opening poster.png and warming the midtones.".into() },
+            call("photocraft", "file.export"),
+            // A followed job: the hub reports it every few seconds, the view keeps the last.
+            AgentEvent::Progress { text: EXPORT_JOB.into(), done: Some(42), total: Some(100) },
+        ],
     );
     let mut open = summary("jz8k2q", "Sarajevo Jazz poster", 6, TaskState::Running, 60_000);
     open.mode = SessionMode::PerApp;

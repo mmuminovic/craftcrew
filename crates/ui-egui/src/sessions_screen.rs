@@ -31,7 +31,7 @@ use crate::files::{FileEntry, Listing};
 use crate::icons::{self, Icon};
 use crate::kit::{self, Button, Chip, IconButton};
 use crate::shell::{Action, TtsCall};
-use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
+use crate::state::{Screen, StreamLine, UiState, agent_name};
 use crate::task_detail::{event_app, size_text};
 use crate::tasks_screen::{SHOT_SIZE, approval_card, duration, short_tokens};
 use crate::theme::{RADIUS, TOKENS, font, mix};
@@ -141,7 +141,11 @@ pub struct SessionView {
 
 impl SessionView {
     /// The session as the daemon gave it; its files are still to be read ([`Self::stale`]).
-    pub fn new(info: SessionInfo) -> Self {
+    pub fn new(mut info: SessionInfo) -> Self {
+        // An hour of a followed job is hundreds of progress reports: one line of each run.
+        for m in &mut info.messages {
+            crate::progress::collapse(&mut m.events);
+        }
         Self { info, files: Arc::default(), stale: true, scanning: false }
     }
 
@@ -483,7 +487,7 @@ impl SessionsState {
         let Some(view) = self.view.as_mut() else { return };
         let changed = matches!(event, AgentEvent::Screenshot { .. } | AgentEvent::FileWritten { .. } | AgentEvent::Done { .. });
         let Some(m) = view.message_mut(task_id) else { return };
-        m.events.push(event.clone());
+        crate::progress::push(&mut m.events, event.clone());
         if changed {
             view.stale = true;
         }
@@ -1277,7 +1281,6 @@ fn answer_header(
     role: Option<String>,
     shown: TaskState,
     cancel: Option<&str>,
-    actions: &mut Vec<Action>,
 ) {
     let t = TOKENS;
     ui.horizontal(|ui| {
@@ -1295,10 +1298,13 @@ fn answer_header(
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
+            // Stopping asks first, as the shortcut does: one confirmation, the same dialog.
             if let Some(hint) = cancel
                 && ui.add(IconButton::new(Icon::Stop, "Cancel").size(26.0).color(t.danger)).on_hover_text(hint).clicked()
+                && state.dialog.is_none()
             {
-                actions.push(Action::Cancel(task.id.clone()));
+                let title = task.title.lines().next().unwrap_or_default().to_owned();
+                state.dialog = Some(crate::state::Dialog::StopMessage { task: task.id.clone(), title });
             }
             if ui
                 .add(IconButton::new(Icon::Reveal, "Details").size(26.0))
@@ -1345,6 +1351,11 @@ struct Phased<'a> {
 impl Phased<'_> {
     fn part(&self) -> Option<crate::phases_view::Part> {
         self.placed.map(|p| p.part)
+    }
+
+    /// How many phases the message's plan has, once it is known.
+    fn phases(&self) -> Option<usize> {
+        self.project.and_then(|p| p.plan.as_ref()).map(|plan| plan.phases.len()).filter(|n| *n > 0)
     }
 
     /// The message's own project is the one the session shows: its cards can be decided on.
@@ -1424,13 +1435,13 @@ fn message(
         _ => None,
     };
     // A message waiting for the plan's limit can be cancelled too: it holds the session meanwhile.
-    let stop_hint = format!("Stops the agent ({} asks first, then stops it).", crate::platform::keys("."));
+    let stop_hint = format!("Stops the agent, after asking ({} does the same).", crate::platform::keys("."));
     let cancel = busy(task.state).then_some(if task.state == TaskState::Limited {
         "Cancels this message instead of waiting for the limit to reset, so the session can take another one (e.g. to the other agent)."
     } else {
         stop_hint.as_str()
     });
-    answer_header(ui, state, task, label, role, task.state, cancel, actions);
+    answer_header(ui, state, task, label, role, task.state, cancel);
     answer_card(ui, |ui| {
         if let Some(text) = &m.task.final_text {
             // A quick quiz: what the agent says around it, then the questions to answer. Or "shall
@@ -1454,18 +1465,20 @@ fn message(
                 crate::proposal_card::show(ui, state, &task.id, &proposal, answerable, actions);
             }
         } else if busy(task.state) {
-            let doing = match task.state {
-                TaskState::Queued => "Waiting to start…",
-                TaskState::WaitingApproval => "Waiting for your approval (at the bottom of the chat)…",
-                TaskState::Limited => "The plan's limit was reached; it goes on by itself when the limit resets.",
-                _ => "Working…",
+            // What it does now, the steps so far, how long it has run, and how far a followed job
+            // (an export, a render) is when the hub says.
+            let waiting = match task.state {
+                TaskState::Queued => Some("Waiting to start…"),
+                TaskState::WaitingApproval => Some("Waiting for your approval (at the bottom of the chat)…"),
+                TaskState::Limited => Some("The plan's limit was reached; it goes on by itself when the limit resets."),
+                _ => None,
             };
-            ui.horizontal(|ui| {
-                if task.state == TaskState::Running {
-                    ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
-                }
-                ui.label(kit::text(doing, font::body(), t.muted));
-            });
+            let mut line = crate::progress::Line::of(&m.events, waiting, crate::tasks_screen::duration(task));
+            if let (Some(crate::phases_view::Part::Phase { n, .. }), Some(phases)) = (phased.part(), phased.phases()) {
+                let steps = line.steps.take();
+                line.steps = Some([Some(format!("phase {n} of {phases}")), steps].into_iter().flatten().collect::<Vec<_>>().join(" · "));
+            }
+            crate::progress::show(ui, &line);
         }
         phased.card(ui, state, thumbs, &task.id, m.task.final_text.as_deref(), actions);
         // A phase's report lists its files and previews itself.
@@ -1751,7 +1764,7 @@ fn folding_card(
 /// FigCraft · 1 min 15 s".
 fn activity(ui: &mut egui::Ui, m: &SessionMessage, open: bool) {
     let t = TOKENS;
-    let lines: Vec<StreamLine> = m.events.iter().flat_map(stream_lines).collect();
+    let lines = crate::progress::lines(&m.events);
     if lines.is_empty() {
         return;
     }
@@ -2091,8 +2104,8 @@ fn crew_message(
         v
     });
     let role = if apps.is_empty() { "· coordinator".to_owned() } else { format!("· coordinator of {}", apps.join(", ")) };
-    let cancel = crew.open().then_some("Stops the whole message: the plan, every step, the answer.");
-    answer_header(ui, state, task, label, Some(role), shown_state, cancel, actions);
+    let cancel = crew.open().then_some("Stops the whole message, after asking: the plan, every step, the answer.");
+    answer_header(ui, state, task, label, Some(role), shown_state, cancel);
     let planning = crew.coordinators.last().is_some_and(|c| busy(c.task.summary.state));
     // The plan: a card per step, across the column (after the FigCraft design).
     if crew.questions().is_none() && crew.talk().is_none() && !plan.is_empty() {
@@ -2138,11 +2151,7 @@ fn crew_message(
             let said = phased.prose(text);
             ui.push_id(("answer", task.id.as_str()), |ui| CommonMarkViewer::new().show(ui, markdown, &said));
         } else if crew.open() && !planning {
-            let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
-            ui.horizontal(|ui| {
-                ui.add(egui::Spinner::new().size(14.0).color(t.accent_text));
-                ui.label(kit::text(doing, font::body(), t.muted));
-            });
+            crate::progress::show(ui, &crew_line(crew, &plan));
         }
         // Why it ended without an answer: its plan or its answer failed, or it was cancelled.
         let ended = crew.merge.or(crew.coordinators.last().copied());
@@ -2185,6 +2194,35 @@ fn crew_message(
                 .on_hover_text("The plan, every step and the answer together, as the agent CLI reported them; nothing is billed per token.");
         }
     });
+}
+
+/// The line of a crew's message while its steps run or its answer is written: the step that works
+/// now (its app, and what it does or how far its followed job is), how many steps are done, how
+/// long the whole message has run.
+pub fn crew_line(crew: &Crew<'_>, plan: &[PlanStep]) -> crate::progress::Line {
+    let done = plan.iter().filter(|step| step_state(crew.step(&step.id)) == "done").count();
+    let started = crew.tasks().iter().filter_map(|m| m.task.summary.started_at).min();
+    let elapsed = started.map(|at| crate::task_detail::duration_text(now_ms() - at));
+    let steps = (!plan.is_empty()).then(|| format!("{done} of {} steps done", plan.len()));
+    // The answer is being written, or a step works: the oldest one that does.
+    let running =
+        crew.merge.filter(|m| busy(m.task.summary.state)).or_else(|| crew.steps.iter().copied().find(|m| m.task.summary.state == TaskState::Running));
+    let Some(m) = running else {
+        let doing = if crew.merge.is_some() { "Writing the answer…" } else { "The app agents are working on the steps…" };
+        return crate::progress::Line { doing: doing.to_owned(), steps, elapsed, fraction: None, working: true };
+    };
+    let own = crate::progress::Line::of(&m.events, None, None);
+    let doing = if crew.merge.is_some_and(|merge| std::ptr::eq(merge, m)) {
+        "Writing the answer…".to_owned()
+    } else {
+        // A followed job names its app itself ("FilmCraft: file.exportMedia 42% …").
+        match (m.task.summary.apps.first(), crate::progress::job(&m.events)) {
+            (_, Some(job)) => job.text,
+            (Some(app), None) => format!("{}: {}", app.display_name(), own.doing),
+            (None, None) => own.doing.clone(),
+        }
+    };
+    crate::progress::Line { doing, steps, elapsed, fraction: own.fraction, working: true }
 }
 
 /// The crew's plan: "⌄ Plan · 3 steps … 2 of 3 done", then a card per step (folded with the

@@ -44,6 +44,9 @@ pub struct TaskDetail {
 impl TaskDetail {
     /// The task as the daemon gave it; its folder is still to be read ([`Self::stale`]).
     pub fn new(info: TaskInfo, events: Vec<AgentEvent>, approvals: Vec<ApprovalInfo>) -> Self {
+        // An hour of a followed job is hundreds of progress reports: one line of each run.
+        let mut events = events;
+        crate::progress::collapse(&mut events);
         Self {
             info,
             events,
@@ -73,7 +76,7 @@ impl TaskDetail {
     /// A pushed event: kept, and the folder is read again when it changed.
     pub fn push_event(&mut self, event: AgentEvent) {
         let changed = matches!(event, AgentEvent::Screenshot { .. } | AgentEvent::FileWritten { .. } | AgentEvent::Done { .. });
-        self.events.push(event);
+        crate::progress::push(&mut self.events, event);
         if changed {
             self.stale = true;
         }
@@ -129,6 +132,10 @@ pub fn group_events(events: &[AgentEvent], task_apps: &[CraftApp]) -> Vec<Group>
             current = Some(app);
         }
         let mut lines = stream_lines(event);
+        // A followed job (an export, a render): its last report, as one step.
+        if let AgentEvent::Progress { text, .. } = event {
+            lines.push(StreamLine::Tool(craftcrew_proto::text::progress_line(text)));
+        }
         if let AgentEvent::Screenshot { path, .. } = event {
             lines
                 .push(StreamLine::Tool(format!("screenshot: {}", Path::new(path).file_name().map_or(path.as_str(), |n| n.to_str().unwrap_or(path)))));

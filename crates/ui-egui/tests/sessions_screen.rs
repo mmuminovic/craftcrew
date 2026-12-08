@@ -212,7 +212,10 @@ fn a_session_is_a_conversation() {
     until(&mut h, "the new message", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.info.messages.len() == 2));
     assert_eq!(h.state().state.screen, Screen::Sessions);
     assert!(h.state().state.prompt.text.is_empty());
-    h.get_by_label("Working…");
+    // The working message says what it does now, the steps so far and how long it has run.
+    assert!(h.query_by_label("Working…").is_none(), "the line names the last step instead");
+    assert!(h.query_all_by_label("Drawing the fox.").count() >= 1);
+    assert_eq!(h.query_all_by_label_contains("2 steps · ").count(), 1);
     // While it works, the next one waits.
     h.state_mut().state.prompt.text = "And bigger".into();
     h.get_by_role_and_label(Role::Button, &format!("Send  {SEND_KEYS}")).click();

@@ -904,6 +904,11 @@ pub struct UiState {
     pub composer_top: Option<f32>,
     /// What the daemon said about the videos and sounds on screen, and the sound playing.
     pub media: crate::media::Media,
+    /// From `doctor`, and `Push::Settings` since: what Settings › Health says.
+    pub health: crate::health::Health,
+    /// The followed job (an export, a render) each working task is in, by task id: its last
+    /// progress report, until anything else comes from the task.
+    pub jobs: HashMap<String, crate::progress::Job>,
     /// From `doctor` (`agents.capabilities`): what each agent CLI can make from a prompt; empty
     /// until it answers, and with a daemon from before it.
     pub capabilities: Vec<craftcrew_proto::capabilities::AgentCapabilities>,
@@ -1053,6 +1058,8 @@ impl UiState {
                 self.media.disconnected();
             }
             LinkEvent::Doctor(report) => {
+                self.health = crate::health::Health::of(&report);
+                self.settings_changed();
                 self.agents = report.agents;
                 self.capabilities = report.capabilities;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
@@ -1090,6 +1097,7 @@ impl UiState {
                 // A finished task's stream is not shown anywhere any more.
                 if task.state.is_terminal() {
                     self.streams.remove(&task.id);
+                    self.jobs.remove(&task.id);
                 }
                 match self.tasks.iter_mut().find(|t| t.id == task.id) {
                     Some(t) => *t = task,
@@ -1112,6 +1120,17 @@ impl UiState {
                 }
                 self.transfer.task_event(&task_id, &event);
                 self.sessions.event(&task_id, &event);
+                // The job the task is in: its last report, until anything else comes.
+                let job = crate::progress::job(std::slice::from_ref(&event));
+                let ended_now = self.tasks.iter().any(|t| t.id == task_id && t.state.is_terminal());
+                match job {
+                    Some(job) if !ended_now => {
+                        self.jobs.insert(task_id.clone(), job);
+                    }
+                    _ => {
+                        self.jobs.remove(&task_id);
+                    }
+                }
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
                     d.push_event(event.clone());
                 }
@@ -1342,9 +1361,12 @@ impl UiState {
             }
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
-            // `config.toml` became unusable or got unknown settings: `doctor` carries the same
-            // (`DoctorReport::settings`); nothing shows the push yet.
-            LinkEvent::Push(Push::Settings(_)) => {}
+            // `config.toml` became unusable or got unknown settings (or reads again): Settings ›
+            // Health shows it, and an unusable file is said on every screen.
+            LinkEvent::Push(Push::Settings(settings)) => {
+                self.health.settings = settings;
+                self.settings_changed();
+            }
             LinkEvent::Sessions(list) => {
                 self.sessions.list = Some(list);
                 self.sessions.list_error = None;
@@ -1783,7 +1805,21 @@ impl UiState {
             let Some(oldest) = self.tasks.iter().rposition(|t| t.state.is_terminal()) else { return };
             let gone = self.tasks.remove(oldest);
             self.streams.remove(&gone.id);
+            self.jobs.remove(&gone.id);
         }
+    }
+
+    /// The settings file's state changed: an unusable one is said once on every screen (the same
+    /// notice twice is one).
+    fn settings_changed(&mut self) {
+        if let Some((text, details)) = crate::health::settings_notice(&self.health.settings) {
+            self.notices.error(text, Some(details));
+        }
+    }
+
+    /// The tasks that work or wait now, newest first: what the sidebar's counter counts.
+    pub fn working_tasks(&self) -> Vec<&TaskSummary> {
+        self.tasks.iter().filter(|t| !t.state.is_terminal()).collect()
     }
 
     /// The shortcut that stops the open session's running message: asks first (the dialog).
