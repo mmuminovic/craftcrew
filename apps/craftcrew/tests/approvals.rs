@@ -204,6 +204,7 @@ fn no_answer_in_time_is_a_refusal() {
 }
 
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "macOS only: needs the macOS `script` for a terminal")]
 fn the_question_in_a_terminal() {
     let (s, task) = lab();
     let call = Agent::new(&s, &task).call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));

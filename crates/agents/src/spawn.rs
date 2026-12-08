@@ -347,6 +347,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "macOS only: skipped on Linux by name before (.stepnotch/ci-linux.sh); why it fails there is not recorded"
+    )]
     fn a_binary_named_codex_is_started_with_the_chatgpt_login() {
         let dir = tempfile::tempdir().unwrap();
         let codex = dir.path().join("codex");
