@@ -1,6 +1,6 @@
 ---
 name: technical-drawing
-description: For a plan or layout to scale, a floor plan, a dimensioned part drawing, a packaging dieline, a cut file, a CAD or DXF file or a print-ready template in CADCraft: millimetres at 1:1, layers, line weights, dimensions and a title block; PDF plus DXF (DWG or SVG when asked).
+description: For a plan or layout to scale, a floor plan, a dimensioned part drawing, a packaging dieline, a cut file, a CAD or DXF file or a print-ready template in CADCraft - millimetres at 1:1, layers, line weights, dimensions and a title block; PDF plus DXF (DWG or SVG when asked).
 ---
 
 # Technical drawing

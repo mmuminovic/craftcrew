@@ -1,6 +1,6 @@
 ---
 name: music-for-video
-description: For a video that needs music, a soundtrack, a beat, a jingle or a score and has none: composed and mixed in SoundCraft with its synths, tempo and structure fitted to the cuts, sound design hits on their own stem, bounced at about -14 LUFS with stems and 15/30/60 s versions.
+description: For a video that needs music, a soundtrack, a beat, a jingle or a score and has none - composed and mixed in SoundCraft with its synths, tempo and structure fitted to the cuts, sound design hits on their own stem, bounced at about -14 LUFS with stems and 15/30/60 s versions.
 ---
 
 # Music for video

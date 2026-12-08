@@ -379,31 +379,42 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("broll-cutaways", &[CraftApp::FilmCraft]),
     ("business-documents", &[CraftApp::WordCraft]),
     ("campaign-plan", &[]),
+    ("captions", &[CraftApp::FilmCraft]),
     ("carousel", &[CraftApp::FigCraft, CraftApp::VectorCraft]),
+    ("copywriting", &[]),
     ("craftcrew-basics", &[]),
     ("creative-review", &[]),
     ("data-report", &[CraftApp::GridCraft, CraftApp::DeckCraft, CraftApp::WordCraft]),
     ("delivery-handoff", &[]),
     ("graphic-design", &[CraftApp::PhotoCraft, CraftApp::VectorCraft, CraftApp::FigCraft, CraftApp::DesignCraft]),
     ("marketing-strategy", &[]),
+    ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("music-for-video", &[CraftApp::SoundCraft]),
     ("pdf-delivery", &[CraftApp::PdfCraft]),
+    ("photo-batch", &[CraftApp::LightCraft]),
+    ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),
     ("product-3d", &[CraftApp::SolidCraft, CraftApp::TextureCraft, CraftApp::MaterialCraft]),
     ("product-photo", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("product-scenes", &[CraftApp::PhotoCraft]),
     ("promo-video", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
+    ("revision-notes", &[]),
+    ("shorts-cutdowns", &[CraftApp::FilmCraft]),
     ("social-formats", &[]),
     ("spec-ad", &[CraftApp::EffectCraft, CraftApp::SoundCraft]),
     ("storyboard", &[CraftApp::VectorCraft, CraftApp::FigCraft]),
+    ("talking-head-edit", &[CraftApp::FilmCraft]),
     ("technical-drawing", &[CraftApp::CADCraft]),
     ("typography", &[]),
     ("ugc-video", &[CraftApp::FilmCraft]),
     ("ui-design-system", &[CraftApp::FigCraft]),
     ("ui-screens", &[CraftApp::FigCraft]),
     ("ux-review", &[CraftApp::FigCraft]),
+    ("video-editing", &[CraftApp::FilmCraft]),
     ("video-prompts", &[]),
     ("voice-over", &[CraftApp::FilmCraft, CraftApp::EffectCraft]),
+    ("web-images", &[]),
+    ("youtube-package", &[]),
 ];
 
 /// The apps of the skill `name` ([`APPS`]); empty: for any app.
@@ -1855,6 +1866,19 @@ mod tests {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
 
+    /// The [`COMPANIONS`] of `skill`.
+    fn listed(skill: &str) -> &'static [&'static str] {
+        COMPANIONS.iter().find(|(n, _)| *n == skill).map_or(&[], |(_, c)| c)
+    }
+
+    /// The first `count` skills that came along, sorted: the ones a list names come before the
+    /// ones a text names, in an order that follows how often the text names them too.
+    fn first_added(chosen: &Chosen, count: usize) -> Vec<&str> {
+        let mut first: Vec<&str> = chosen.added.iter().take(count).map(|(n, _)| n.as_str()).collect();
+        first.sort_unstable();
+        first
+    }
+
     /// A skill the session chose brings the ones it names, the most named first: `typography` with
     /// every visual skill, once, unless it is turned off; the companion is the user's skill of
     /// that name when there is one, and nothing when there is none.
@@ -1898,7 +1922,8 @@ mod tests {
     }
 
     /// With no choice of the session, a task gets the skills of its apps, not all: a FilmCraft
-    /// task fewer than 12, `craftcrew-basics` first, the video skills, and none of another app.
+    /// task fewer than 12, `craftcrew-basics` first, the video skills its words fit, and none of
+    /// another app.
     #[test]
     fn a_task_gets_the_skills_of_its_apps_by_default() {
         let all = builtin();
@@ -1908,7 +1933,9 @@ mod tests {
         let given = names(&film.skills);
         assert!(given.len() < 12, "{given:?}");
         assert_eq!(given[0], "craftcrew-basics");
-        for wanted in ["promo-video", "broll-cutaways", "ugc-video", "typography"] {
+        // FilmCraft has more skills than a task gets: the ones the words fit best, and what those
+        // name (`captions` and `motion-direction` come either way).
+        for wanted in ["video-editing", "promo-video", "captions", "motion-direction", "typography"] {
             assert!(given.contains(&wanted), "{wanted}: {given:?}");
         }
         for skill in &film.skills {
@@ -1934,7 +1961,8 @@ mod tests {
         assert_eq!(names(&deck.skills)[1], "pitch-deck");
         // Without words that fit (another language): the skills of the apps, the narrower first.
         let logo = names(&default(&[CraftApp::CADCraft], "Nacrtaj tlocrt radnje").skills).join(" ");
-        assert_eq!(logo, "craftcrew-basics technical-drawing typography");
+        // (`revision-notes` is named by the basics, for a message that is feedback on a file.)
+        assert_eq!(logo, "craftcrew-basics technical-drawing typography revision-notes");
     }
 
     /// What the user turned off is not given by default, not even the basics; their own skills
@@ -1972,7 +2000,8 @@ mod tests {
         assert_eq!(list[..3], ["pitch-deck", "promo-video", "house-rules"], "{list:?}");
         assert!(!list.contains(&"craftcrew-basics") && !list.contains(&"typography"), "turned off: {list:?}");
         assert!(!list.contains(&"broll-cutaways") && !list.contains(&"ugc-video"), "a template names what it needs: {list:?}");
-        assert!(list.contains(&"social-formats") && given.added.iter().any(|(n, by)| n == "social-formats" && by == "promo-video"), "{list:?}");
+        // (`pitch-deck` names it too, and is the first to: `added` says who named a skill first.)
+        assert!(list.contains(&"motion-direction") && given.added.iter().any(|(n, by)| n == "motion-direction" && by == "pitch-deck"), "{list:?}");
         // The session's choice with a template: both, and no basics of CraftCrew's own.
         let session = strings(&["house-rules"]);
         let both = strings(&["pdf-delivery"]);
@@ -2093,9 +2122,37 @@ mod tests {
         for core in CORE {
             assert!(apps_of(core).is_empty() && all.iter().any(|s| s.name == *core), "{core}");
         }
+        // Every built-in skill has its line, so the rule above holds for all of them.
+        for skill in &all {
+            assert!(APPS.iter().any(|(n, _)| *n == skill.name), "{}: no line in APPS", skill.name);
+        }
     }
 
-    /// The skills that write the words of their piece: each brings `copywriting`, after `typography`.
+    /// The frontmatter of a built-in skill is YAML that any parser reads: Codex and Claude Code
+    /// read it with a real one, [`parse_frontmatter`] only takes lines apart. Two keys, each a
+    /// plain value on its line, with nothing in it that YAML takes for more than text (`: ` starts
+    /// a map, ` #` a comment).
+    #[test]
+    fn the_frontmatter_of_a_built_in_skill_is_plain_yaml() {
+        for (name, files) in BUILTIN {
+            let text = files.iter().find(|(path, _)| *path == SKILL_FILE).map(|(_, t)| *t).unwrap_or_default();
+            let lines: Vec<&str> = text.lines().skip(1).take_while(|l| l.trim_end() != "---").collect();
+            let keys: Vec<&str> = lines.iter().filter_map(|l| l.split_once(": ").map(|(k, _)| k)).collect();
+            assert_eq!(keys, ["name", "description"], "{name}: the frontmatter is {lines:?}");
+            assert_eq!(lines.len(), 2, "{name}: a value goes on over more than one line");
+            for line in lines {
+                let value = line.split_once(": ").map(|(_, v)| v).unwrap_or_default();
+                assert!(!value.contains(": ") && !value.ends_with(':'), "{name}: `: ` in {value:?} starts a map in YAML");
+                assert!(!value.contains(" #"), "{name}: ` #` in {value:?} starts a comment in YAML");
+                let first = value.chars().next().unwrap_or(' ');
+                assert!(first.is_ascii_alphanumeric(), "{name}: {value:?} starts with {first:?}, which YAML does not take for text");
+                assert_eq!(value, value.trim(), "{name}");
+            }
+        }
+    }
+
+    /// The skills that write the words of their piece: each brings `copywriting` and `typography`,
+    /// before any skill it only names.
     #[test]
     fn a_skill_that_writes_copy_brings_copywriting() {
         const WRITE_COPY: &[&str] = &[
@@ -2103,19 +2160,22 @@ mod tests {
             "ad-variants",
             "app-store-assets",
             "business-documents",
-            "campaign-pack",
             "carousel",
             "creative-review",
+            "delivery-handoff",
             "graphic-design",
             "pitch-deck",
             "ui-screens",
         ];
         let all = builtin();
-        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
-        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        // A task that may use every app: no companion is left out for its apps.
+        let chosen = |session: &[&str], disabled: &[&str]| {
+            let (session, disabled) = (strings(session), strings(disabled));
+            choose(&all, &Request { session: Some(&session), apps: CraftApp::ALL, disabled: &disabled, ..Default::default() })
+        };
 
         for skill in WRITE_COPY {
-            assert!(companions_of(skill).contains(&"copywriting"), "{skill}");
+            assert!(listed(skill).contains(&"copywriting"), "{skill}");
             let text = all
                 .iter()
                 .find(|s| s.name == *skill)
@@ -2123,24 +2183,35 @@ mod tests {
                 .map(|(_, t)| t.as_str())
                 .unwrap_or_default();
             assert!(text.contains("`copywriting`"), "{skill}: its SKILL.md does not name the skill it brings");
+            let given = chosen(&[skill], &[]);
+            assert!(given.added.contains(&("copywriting".to_owned(), (*skill).to_owned())), "{skill}: {:?}", given.added);
+            assert!(given.added.contains(&("typography".to_owned(), (*skill).to_owned())), "{skill}: {:?}", given.added);
         }
-        // Only those: a skill that writes no copy of its own does not bring it.
+        // Only those: a skill that writes no copy of its own does not list it.
         for (skill, companions) in COMPANIONS {
             assert_eq!(companions.contains(&"copywriting"), WRITE_COPY.contains(skill), "{skill}");
         }
-        let (given, added) = with_companions(pick(&["carousel"]), &all, &[]);
-        assert_eq!(names(&given), ["carousel", "typography", "copywriting"]);
-        assert_eq!(added, [("typography".to_owned(), "carousel".to_owned()), ("copywriting".to_owned(), "carousel".to_owned())]);
+        // The two of its list come first, then the ones it names most in its text.
+        let given = chosen(&["carousel"], &[]);
+        assert_eq!(names(&given.skills).first(), Some(&"carousel"));
+        assert_eq!(first_added(&given, 2), ["copywriting", "typography"]);
+        assert_eq!(given.added.len(), NAMED_COMPANIONS);
+        assert!(given.added.iter().all(|(_, by)| by == "carousel"));
         // Chosen by two skills, or already chosen: once.
-        let (given, _) = with_companions(pick(&["ad-creative", "carousel"]), &all, &[]);
-        assert_eq!(names(&given).iter().filter(|n| *n == "copywriting").count(), 1);
-        let (given, added) = with_companions(pick(&["copywriting", "typography", "carousel"]), &all, &[]);
-        assert_eq!((given.len(), added.len()), (3, 0));
+        let given = chosen(&["ad-creative", "carousel"], &[]);
+        assert_eq!(names(&given.skills).iter().filter(|n| **n == "copywriting").count(), 1);
+        let given = chosen(&["copywriting", "typography", "carousel"], &[]);
+        for name in ["copywriting", "typography", "carousel"] {
+            assert_eq!(names(&given.skills).iter().filter(|n| **n == name).count(), 1, "{name}");
+            assert!(!given.added.iter().any(|(n, _)| n == name), "{name}");
+        }
         // Turned off: not added, and the other companion still is.
-        let (given, _) = with_companions(pick(&["carousel"]), &all, &["copywriting".to_owned()]);
-        assert_eq!(names(&given), ["carousel", "typography"]);
-        // It brings nothing itself and names no tool: it only writes.
-        assert!(companions_of("copywriting").is_empty());
+        let given = chosen(&["carousel"], &["copywriting"]);
+        assert!(!names(&given.skills).contains(&"copywriting") && !given.added.iter().any(|(n, _)| n == "copywriting"));
+        assert_eq!(first_added(&given, 1), ["typography"]);
+        // It has no list of its own (what it names in its text comes with it, as with any skill)
+        // and names no tool: it only writes.
+        assert!(listed("copywriting").is_empty());
         let (_, files) = BUILTIN.iter().find(|(n, _)| *n == "copywriting").unwrap_or_else(|| panic!("no copywriting skill"));
         let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
             .iter()
@@ -2155,8 +2226,8 @@ mod tests {
             }
         }
         // Codex is told about it too.
-        let (given, _) = with_companions(pick(&["carousel"]), &all, &[]);
-        assert!(index_text(Path::new("/w"), &given).contains("copywriting"));
+        let given = chosen(&["carousel"], &[]);
+        assert!(index_text(Path::new("/w"), &given.skills).contains("copywriting"));
     }
 
     /// The reference files of the copy, web and conversion skills are linked from their `SKILL.md`:
@@ -2183,31 +2254,45 @@ mod tests {
         }
     }
 
-    /// A video skill brings `motion-direction` along (and `typography`), unless it is turned off;
-    /// a skill for stills does not.
+    /// A video skill brings `motion-direction` along (and `typography`) in a task that may use a
+    /// video app, unless it is turned off; a skill for stills does not.
     #[test]
     fn a_video_skill_brings_motion_direction() {
         let all = builtin();
-        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
-        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let chosen_in = |apps: &[CraftApp], session: &[&str], disabled: &[&str]| {
+            let (session, disabled) = (strings(session), strings(disabled));
+            choose(&all, &Request { session: Some(&session), apps, disabled: &disabled, ..Default::default() })
+        };
+        let video_apps = [CraftApp::EffectCraft, CraftApp::FilmCraft];
+        let chosen = |session: &[&str], disabled: &[&str]| chosen_in(&video_apps, session, disabled);
 
-        for video in ["promo-video", "spec-ad", "ai-commercial", "ugc-video", "broll-cutaways", "talking-head-edit", "shorts-cutdowns"] {
-            let (given, added) = with_companions(pick(&[video]), &all, &[]);
-            assert!(names(&given).contains(&"motion-direction".to_owned()), "{video}: {:?}", names(&given));
-            assert!(names(&given).contains(&"typography".to_owned()), "{video}");
-            assert!(added.contains(&("motion-direction".to_owned(), video.to_owned())), "{video}: {added:?}");
+        for video in
+            ["promo-video", "spec-ad", "ai-commercial", "ugc-video", "broll-cutaways", "talking-head-edit", "shorts-cutdowns", "video-editing"]
+        {
+            assert!(listed(video).contains(&"motion-direction"), "{video}");
+            let given = chosen(&[video], &[]);
+            assert!(names(&given.skills).contains(&"motion-direction"), "{video}: {:?}", names(&given.skills));
+            assert!(names(&given.skills).contains(&"typography"), "{video}");
+            assert!(given.added.contains(&("motion-direction".to_owned(), video.to_owned())), "{video}: {:?}", given.added);
         }
-        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
-        assert_eq!(names(&given), ["promo-video", "typography", "motion-direction"]);
+        // The two of its list come first, then the ones it names most in its text.
+        let given = chosen(&["promo-video"], &[]);
+        assert_eq!(names(&given.skills).first(), Some(&"promo-video"));
+        assert_eq!(first_added(&given, 2), ["motion-direction", "typography"]);
+        assert_eq!(given.added.len(), NAMED_COMPANIONS);
         // Two video skills: once. Turned off: not added. A skill for stills: not added.
-        let (given, _) = with_companions(pick(&["promo-video", "spec-ad"]), &all, &[]);
-        assert_eq!(names(&given).iter().filter(|n| *n == "motion-direction").count(), 1);
-        let (given, _) = with_companions(pick(&["promo-video"]), &all, &["motion-direction".to_owned()]);
-        assert_eq!(names(&given), ["promo-video", "typography"]);
-        assert!(!names(&with_companions(pick(&["graphic-design"]), &all, &[]).0).contains(&"motion-direction".to_owned()));
+        let given = chosen(&["promo-video", "spec-ad"], &[]);
+        assert_eq!(names(&given.skills).iter().filter(|n| **n == "motion-direction").count(), 1);
+        let given = chosen(&["promo-video"], &["motion-direction"]);
+        assert!(!names(&given.skills).contains(&"motion-direction"));
+        assert_eq!(first_added(&given, 1), ["typography"]);
+        assert!(!names(&chosen(&["graphic-design"], &[]).skills).contains(&"motion-direction"));
+        // It is for the two video apps: a task that may use neither does not get it.
+        assert_eq!(apps_of("motion-direction"), video_apps);
+        assert!(!names(&chosen_in(&[CraftApp::SoundCraft], &["promo-video"], &[]).skills).contains(&"motion-direction"));
         // It points to its reference and carries the licenses of what it adapts.
-        let skill = pick(&["motion-direction"]);
-        let files: Vec<&str> = skill.first().map(|s| s.files.iter().map(|(p, _)| p.as_str()).collect()).unwrap_or_default();
+        let files: Vec<&str> =
+            all.iter().find(|s| s.name == "motion-direction").map(|s| s.files.iter().map(|(p, _)| p.as_str()).collect()).unwrap_or_default();
         assert_eq!(files, ["SKILL.md", "reference.md", "NOTICE.md"]);
     }
 
@@ -2370,6 +2455,11 @@ mod tests {
             for name in std::iter::once(skill).chain(companions.iter()) {
                 assert!(BUILTIN.iter().any(|(n, _)| n == name), "companions: {name} is not a built-in skill");
             }
+            // One line a skill, without itself, and no more than come with a skill a session
+            // chose: so every one of a line does come.
+            assert_eq!(COMPANIONS.iter().filter(|(n, _)| n == skill).count(), 1, "companions: {skill} twice");
+            assert!(!companions.contains(skill) && companions.len() <= NAMED_COMPANIONS, "companions: {skill}: {companions:?}");
+            assert_eq!(companions.iter().collect::<BTreeSet<_>>().len(), companions.len(), "companions: {skill}: {companions:?}");
         }
         for (name, files) in BUILTIN {
             assert!(names.insert(*name), "{name} twice");

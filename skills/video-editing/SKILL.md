@@ -1,6 +1,6 @@
 ---
 name: video-editing
-description: Edit a recording or a finished video that already exists - shorten and clean it (pauses, fillers, retakes), cut it to a rhythm, caption it from its transcript, reframe it for another format, clean and level its sound, grade it, mark chapters - in FilmCraft, and do the mechanical jobs (a cut without re-encoding, joining, a reformat, loudness, a GIF, a contact sheet) and every check of a finished file with CraftCrew's media tools. Use it when the user gives footage, a podcast, a talking-head take, a screen recording or a finished video and wants it edited, shortened, captioned, reformatted, cleaned or checked. Not for building an ad from nothing (promo-video, ugc-video, spec-ad).
+description: For footage, a podcast, a talking-head take, a screen recording or a finished video to edit, shorten, caption, reformat, clean, grade or check - in FilmCraft, with the mechanical jobs (a lossless cut, joining, loudness) and every check of a file by CraftCrew's media tools. Not for making an ad.
 ---
 
 # Video editing

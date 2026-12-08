@@ -1,6 +1,6 @@
 ---
 name: ad-creative
-description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed: the strategy in one sentence, 3-5 angles, 15-20 headlines, concepts with a key visual and a layout, copy within each platform's limits, in concepts.md with a recommendation.
+description: For ads, social posts, campaign ideas, hooks, headlines or ad copy, before anything is designed - the strategy in one sentence, 3-5 angles, 15-20 headlines, concepts with a key visual and a layout, copy within each platform's limits, in concepts.md with a recommendation.
 ---
 
 # Ad creative

@@ -1,6 +1,6 @@
 ---
 name: ui-design-system
-description: For a design system, UI kit, style guide, tokens or components, and before designing app or website screens: built in FigCraft from the brand, with color variables in Light and Dark modes, text styles, spacing and radius scales, and core components with variants and states.
+description: For a design system, UI kit, style guide, tokens or components, and before designing app or website screens - built in FigCraft from the brand, with color variables in Light and Dark modes, text styles, spacing and radius scales, and core components with variants and states.
 ---
 
 # UI design system

@@ -1,6 +1,6 @@
 ---
 name: product-photo
-description: For product photos or a RAW shoot to edit, e-commerce or catalog images, packshots, web layouts like 1600 x 2000 or a matching photo set: developed and matched in LightCraft, clean or white backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay untouched.
+description: For product photos or a RAW shoot to edit, e-commerce or catalog images, packshots, web layouts like 1600 x 2000 or a matching photo set - developed and matched in LightCraft, clean or white backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay untouched.
 ---
 
 # Product photos

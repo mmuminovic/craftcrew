@@ -1,6 +1,6 @@
 ---
 name: copywriting
-description: Use when a piece needs words - a headline, page or screen copy, a caption, a CTA, store or product text, or an edit of a draft. Who reads it, what they believe now and the one action; two versions on two frameworks with a recommendation; seven editing sweeps; in the request's language, in copy.md.
+description: For the words of a piece (a headline, page or screen copy, a caption, a CTA, store or product text) or an edit of a draft - who reads it, what they believe now and the one action; two versions on two frameworks with a recommendation; seven editing sweeps; in the request's language, in copy.md.
 ---
 
 # Copywriting

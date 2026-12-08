@@ -1,6 +1,6 @@
 ---
 name: data-report
-description: For a spreadsheet, KPI or campaign report, budget, price list, dashboard table, forecast or chart from data in GridCraft: CSV or JSON imported and cleaned, checked formulas and totals, formats, the right chart, print setup; .xlsx, .csv and .pdf, and charts for DeckCraft or WordCraft.
+description: For a spreadsheet, KPI or campaign report, budget, price list, dashboard table, forecast or chart from data in GridCraft - CSV or JSON imported and cleaned, checked formulas and totals, formats, the right chart, print setup; .xlsx, .csv and .pdf, and charts for DeckCraft or WordCraft.
 ---
 
 # Data report

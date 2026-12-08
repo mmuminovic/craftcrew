@@ -1,6 +1,6 @@
 ---
 name: shorts-cutdowns
-description: Use when the user wants short vertical clips (Shorts, Reels, TikTok) cut out of a long video, podcast, talk or webinar in FilmCraft - 8-12 candidates scored from the transcript with their time ranges, the user picks, then each is cut on sentence ends, reframed to 9:16 and captioned.
+description: For short vertical clips (Shorts, Reels, TikTok) cut out of a long video, podcast, talk or webinar in FilmCraft - 8-12 candidates scored from the transcript with their time ranges, the user picks, then each is cut on sentence ends, reframed to 9:16 and captioned.
 ---
 
 # Shorts from a long video

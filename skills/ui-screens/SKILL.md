@@ -1,6 +1,6 @@
 ---
 name: ui-screens
-description: For UI or UX design, screens, a landing page, a dashboard, an app design, a prototype, wireframes or mockups of a website, web, desktop or mobile app or store in FigCraft: brief, flows, wireframes, high-fidelity screens with every state, responsive sizes, a prototype and a Dev Mode hand-off.
+description: For UI or UX design, screens, a landing page, a dashboard, an app design, a prototype, wireframes or mockups of a website, web, desktop or mobile app or store in FigCraft - brief, flows, wireframes, high-fidelity screens with every state, responsive sizes, a prototype and a Dev Mode hand-off.
 ---
 
 # UI screens

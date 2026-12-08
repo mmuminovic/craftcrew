@@ -1,6 +1,6 @@
 ---
 name: revision-notes
-description: Use when a message is feedback on a delivered file ("make it pop", "the logo is too small", a list of changes). Sort each note into revision, new request or vague, turn a vague one into a choice between two concrete changes, change only what was asked in a new version, and log it in revisions.md.
+description: For feedback on a delivered file ("make it pop", "the logo is too small", a list of changes) - each note sorted into revision, new request or vague, a vague one turned into a choice between two concrete changes, only what was asked changed in a new version, logged in revisions.md.
 ---
 
 # Revision notes

@@ -1,6 +1,6 @@
 ---
 name: pitch-deck
-description: For a deck, slides, a presentation, a pitch, a keynote, a sales or investor presentation, a KPI review or a webinar deck in DeckCraft: one message per slide, the brand's theme and fonts, real charts, speaker notes, checked slide by slide; .pptx, .pdf and a PNG per slide.
+description: For a deck, slides, a presentation, a pitch, a keynote, a sales or investor presentation, a KPI review or a webinar deck in DeckCraft - one message per slide, the brand's theme and fonts, real charts, speaker notes, checked slide by slide; .pptx, .pdf and a PNG per slide.
 ---
 
 # Pitch deck

@@ -1,6 +1,6 @@
 ---
 name: brand-kit
-description: For brand material the user gives (logo, style guide, colors), anything on-brand, and before any marketing skill when there is no brand.json yet: the brand's colors, fonts, logo versions and tone collected into brand.json in the session folder, so every file of a campaign matches.
+description: For brand material the user gives (logo, style guide, colors), anything on-brand, and before any marketing skill when there is no brand.json yet - the brand's colors, fonts, logo versions and tone collected into brand.json in the session folder, so every file of a campaign matches.
 ---
 
 # Brand kit

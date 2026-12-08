@@ -1,6 +1,6 @@
 ---
 name: youtube-package
-description: Use when a YouTube video needs its packaging - title options within the 60 and 40 character cut-offs, a thumbnail of at most three words that never repeats the title, chapters from the transcript, the description, the end screen and a short sting - handed over as youtube.md and the thumbnail files.
+description: For the packaging of a YouTube video - title options within the 60 and 40 character cut-offs, a thumbnail of at most three words that never repeats the title, chapters from the transcript, the description, the end screen and a short sting, handed over as youtube.md and the thumbnail files.
 ---
 
 # YouTube package

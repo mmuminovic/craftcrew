@@ -1,6 +1,6 @@
 ---
 name: promo-video
-description: For a promo, teaser, ad, reel, trailer or launch video for social media in EffectCraft or FilmCraft: hook-first, the first 3 seconds designed, motion on every shot, burned-in captions, 6, 15, 30 and 60 s cuts with 2-3 hook variants, each format framed for itself, MP4 and a poster frame.
+description: For a promo, teaser, ad, reel, trailer or launch video for social media in EffectCraft or FilmCraft - hook-first, the first 3 seconds designed, motion on every shot, burned-in captions, 6, 15, 30 and 60 s cuts with 2-3 hook variants, each format framed for itself, MP4 and a poster frame.
 ---
 
 # Promo video

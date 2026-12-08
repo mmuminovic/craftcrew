@@ -588,6 +588,10 @@ through CraftCrew's tools in the apps.
     the caption;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
     feed, thumbnails, covers) and how to make every format from one master;
+  - `typography` — the fonts of any piece with text: text roles, a pairing, a size hierarchy per
+    format, text over footage and captions, and the check that every app really used the font
+    (a missing one is silently drawn in a fallback); it comes along with every skill that puts
+    text on a piece;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
@@ -616,8 +620,6 @@ through CraftCrew's tools in the apps.
   - `photo-batch` — the same thing done to a whole folder (resize, convert, rename, one look, a
     size limit): three sample photos through the whole chain first, then all, with a manifest of
     what went in and came out;
-  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
-    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
@@ -664,10 +666,10 @@ through CraftCrew's tools in the apps.
     lay, floating, close-up, on-model, seasonal, infographic, creative) around your real product,
     its packshot and label composited in PhotoCraft;
   - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
-    transcript's words, the sound running on and the length unchanged.
+    transcript's words, the sound running on and the length unchanged;
   - `motion-direction` — how things move, for every video skill (it comes along with them): one
     motion character, easing by role, durations, stagger, reading time, transitions with a cause,
-    depth and camera, and the moves that make a film look generated.
+    depth and camera, and the moves that make a film look generated;
   - `talking-head-edit` — a raw recording of someone talking, edited in FilmCraft: the best take
     of each sentence chosen from the transcript, the cut list approved before any cut, pauses and
     fillers out, jump cuts hidden, graphics and cutaways while the voice runs; the recording
@@ -680,8 +682,7 @@ through CraftCrew's tools in the apps.
   - `youtube-package` — a YouTube video's packaging in `youtube.md`: ten titles checked against the
     60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
     repeats the title (looked at 320 px wide), chapters from the transcript, the description,
-    the end plate and a short sting.
-    transcript's words, the sound running on and the length unchanged;
+    the end plate and a short sting;
   - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
     its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
     cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
@@ -694,16 +695,14 @@ through CraftCrew's tools in the apps.
   Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
-  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). `copywriting` adapts marketingskills
-  and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and claude-seo by
-  AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`' listing text
-  marketingskills (MIT). The licenses and sources are in
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
-  Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
-  caption reference of HyperFrames (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici
-  (MIT). The licenses and sources are in
-  `skills/NOTICE.md`.
+  Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit`
+  ghost-editor by kurbaitaev (MIT) and `captions` the caption reference of HyperFrames
+  (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
+  marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
+  claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
+  listing text marketingskills (MIT). The licenses and sources are in `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown
@@ -713,7 +712,8 @@ through CraftCrew's tools in the apps.
   ---
   ```
 
-  and any other files it points to. One named like a built-in replaces it. The folder may be a
+  and any other files it points to (a description with a colon and a space in it goes in quotes
+  or under `description: >`: the frontmatter is YAML). One named like a built-in replaces it. The folder may be a
   link to a skill you keep elsewhere, and a link inside it may point to another file of the same
   skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
   description, a name that is not the folder's, a link that leaves the skill).

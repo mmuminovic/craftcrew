@@ -1,6 +1,6 @@
 ---
 name: creative-review
-description: For a review, audit or critique of a finished image, ad, video, deck, document, spreadsheet, drawing or 3D render, or when asked what could be better: hook, message, readability, typography, pacing, brand and hand-over scored 1-5 with concrete fixes, in review-<file>.md.
+description: For a review, audit or critique of a finished image, ad, video, deck, document, spreadsheet, drawing or 3D render, or when asked what could be better - hook, message, readability, typography, pacing, brand and hand-over scored 1-5 with concrete fixes, in review-<file>.md.
 ---
 
 # Creative review

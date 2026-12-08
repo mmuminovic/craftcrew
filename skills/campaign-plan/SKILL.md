@@ -1,6 +1,6 @@
 ---
 name: campaign-plan
-description: For a campaign, launch plan, content calendar, media plan or ad budget, content pillars, a creator program, email flows or a marketing report plan, before the files are made: idea, stages, channels, paid media, KPIs and UTMs in campaign-plan.md with an asset list.
+description: For a campaign, launch plan, content calendar, media plan or ad budget, content pillars, a creator program, email flows or a marketing report plan, before the files are made - idea, stages, channels, paid media, KPIs and UTMs in campaign-plan.md with an asset list.
 ---
 
 # Campaign plan

@@ -1,6 +1,6 @@
 ---
 name: photo-batch
-description: Do the same thing to a whole folder of photos - resize and convert for a web shop or a website, rename by a scheme, one look for a shoot or an event developed once and copied to all, a watermark, a file-size limit - with three sample photos taken through the whole chain and checked before the full pass, a manifest of what went in and came out, and every result checked with image_info. Use it when the user gives a folder or many photos and asks to resize, convert, compress, rename, watermark, develop, color-correct or export them all the same way. For one photo use photo-edit; for product photos that must match a reference use product-photo.
+description: For the same operation on a folder or many photos (resize, convert, compress, rename, watermark, develop, color-correct, export for a web shop or site) - three samples checked first, then the full pass in LightCraft or with images_batch, a manifest and image_info checks. One photo is photo-edit.
 ---
 
 # Photos in a batch

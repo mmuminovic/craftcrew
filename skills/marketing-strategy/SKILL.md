@@ -1,6 +1,6 @@
 ---
 name: marketing-strategy
-description: For how to position or differentiate a brand, what to say, why marketing is not working, where to start, or a launch with no strategy.md yet: the position, a positioning statement, the copy voice, the brand world, the broken funnel element and paid-ad economics, in strategy.md.
+description: For how to position or differentiate a brand, what to say, why marketing is not working, where to start, or a launch with no strategy.md yet - the position, a positioning statement, the copy voice, the brand world, the broken funnel element and paid-ad economics, in strategy.md.
 ---
 
 # Marketing strategy

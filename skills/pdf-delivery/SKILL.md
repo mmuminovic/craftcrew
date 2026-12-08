@@ -1,6 +1,6 @@
 ---
 name: pdf-delivery
-description: For a final, combined, print or email PDF, a press PDF check, a PDF portfolio or proposal pack, or a PDF another skill hands over: made in PdfCraft (no window) from exported PDFs and images in order, with page labels, bookmarks, title, links and a smaller email copy, checked page by page.
+description: For a final, combined, print or email PDF, a press PDF check, a PDF portfolio or proposal pack, or a PDF another skill hands over - made in PdfCraft (no window) from exported PDFs and images in order, with page labels, bookmarks, title, links and a smaller email copy, checked page by page.
 ---
 
 # PDF delivery

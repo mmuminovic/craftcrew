@@ -1,6 +1,6 @@
 ---
 name: motion-direction
-description: Use with any video or animation skill, whenever something moves on screen - one motion character for the piece, easing by role, durations, stagger, holds and reading time, transitions with a cause, depth and camera, and the list of moves that make a film look generated.
+description: For anything that moves on screen, together with the video or animation skill for the piece - one motion character, easing by role, durations, stagger, holds and reading time, transitions with a cause, depth and camera, and the list of moves that make a film look generated.
 ---
 
 # Motion direction

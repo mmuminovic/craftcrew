@@ -1,6 +1,6 @@
 ---
 name: photo-edit
-description: Edit one photo or a few, start to finish - look at it, straighten and crop, fix exposure and color in LightCraft, then the pixels in PhotoCraft (dust, blemishes, an unwanted object, the background removed or replaced, a larger size within its limits), with a named version before every step that cannot be undone, a before/after board and exports for the web, social, print or a cut-out, checked with image_info. Use it when the user gives a photo to fix, improve, retouch, clean up, brighten, color-correct, crop, straighten, restore, enlarge, cut out or put on another background. For a matching set of product photos use product-photo; for the same operation on a whole folder use photo-batch.
+description: For one photo or a few to fix, improve, retouch, clean up, brighten, color-correct, crop, straighten, restore, enlarge, cut out or put on another background - exposure and color in LightCraft, pixels in PhotoCraft, a named version before each step that cannot be undone. A folder is photo-batch.
 ---
 
 # Photo editing

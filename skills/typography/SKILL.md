@@ -1,6 +1,6 @@
 ---
 name: typography
-description: For any text on an image, a video or a UI screen, together with the skill for the piece itself: text roles, font pairing, size hierarchy per format, text over footage and captions, and the check that every app really used the font (a missing font is silently drawn in a fallback).
+description: For any text on an image, a video or a UI screen, together with the skill for the piece itself - text roles, font pairing, size hierarchy per format, text over footage and captions, and the check that every app really used the font (a missing font is silently drawn in a fallback).
 ---
 
 # Typography

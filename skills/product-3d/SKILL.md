@@ -1,6 +1,6 @@
 ---
 name: product-3d
-description: For a 3D product shot, a mockup of a bottle, box, can or device, a packshot without a photo shoot, an AR or web 3D model or a model to print: the model in SolidCraft, its material in MaterialCraft, labels in TextureCraft, renders finished in PhotoCraft; PNG, GLB/USDZ, STEP/STL.
+description: For a 3D product shot, a mockup of a bottle, box, can or device, a packshot without a photo shoot, an AR or web 3D model or a model to print - the model in SolidCraft, its material in MaterialCraft, labels in TextureCraft, renders finished in PhotoCraft; PNG, GLB/USDZ, STEP/STL.
 ---
 
 # Product in 3D
