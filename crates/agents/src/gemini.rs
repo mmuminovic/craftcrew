@@ -34,7 +34,8 @@
 //! joined, `Text` once the step is `DONE`; of a `tool` → `ToolCall` (`ACTIVE`) and `ToolResult`
 //! (`DONE`, + `Screenshot` for the hub's `app_screenshot`); `result` → `Usage` + `Done`, and a
 //! `status` other than `SUCCESS` → `Error` first (`LimitReached` before it when it is the usage
-//! limit, [`GEMINI_NOT_LOGGED_IN`] for "authentication required") and `Done { ok: false }`.
+//! limit, [`GEMINI_NOT_LOGGED_IN`] for a run without a sign-in:
+//! [`is_gemini_auth_error`]) and `Done { ok: false }`.
 //! `context_tokens` is the `input_tokens` of the last agent response step that reports usage.
 
 use std::collections::HashSet;
@@ -618,6 +619,12 @@ mod tests {
         let events = p.parse_line(r#"{"event":"result","result":{"conversation_id":"x","status":"ERROR","error":"authentication required"}}"#);
         assert_eq!(events.first(), Some(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }));
         assert!(matches!(events.last(), Some(AgentEvent::Done { ok: false, .. })));
+        // What a signed-out agy 1.5.25 printed after its minute of waiting, as recorded.
+        let mut p = GeminiParser::new(None);
+        let events = parse_all(&mut p, &fixture("signed-out.jsonl"));
+        assert_eq!(events.first(), Some(&AgentEvent::Error { message: GEMINI_NOT_LOGGED_IN.into() }), "{events:?}");
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::LimitReached { .. } | AgentEvent::SessionStarted { .. })), "{events:?}");
+        assert_eq!(events.last(), Some(&AgentEvent::Done { ok: false, final_text: Some(GEMINI_NOT_LOGGED_IN.into()) }));
         let canceled = p.parse_line(r#"{"event":"result","result":{"conversation_id":"x","status":"CANCELED"}}"#);
         assert_eq!(canceled.first(), Some(&AgentEvent::Error { message: "Gemini did not finish the task (status CANCELED)".into() }));
     }

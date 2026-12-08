@@ -1,5 +1,6 @@
 //! Gemini (`agy`, the Antigravity CLI) end to end: the daemon runs `fake-agent` as `agy` (on the
-//! sandbox's `PATH`), signed in when the sandbox home has `~/.gemini/antigravity-cli/`.
+//! sandbox's `PATH`), signed in when the sandbox home has `~/.gemini/antigravity-cli/` and the fake
+//! answers `agy usage --json` (it does unless its state is `gemini=none`).
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -196,7 +197,9 @@ fn without_a_sign_in_the_task_fails_with_what_to_do() {
     assert!(task.error.as_deref().unwrap().contains("sign in by running `agy` once"), "{:?}", task.error);
     assert!(runs(&s).is_empty(), "agy was not started");
 
-    // Signed in once, but `agy` says "authentication required": failed, with the same advice.
+    // `agy` ran here once (its folder is there) but is signed out: `agy usage --json` says so, the
+    // task fails with the same advice and no run starts (a real one would wait a minute for a
+    // sign-in in a browser).
     let s = lab(true, &[]);
     s.set_fake_auth("gemini=none");
     let out = s.craftcrew(&["run", "Draw a logo", "--agent", "gemini", "--apps", "vectorcraft"]);
@@ -204,6 +207,7 @@ fn without_a_sign_in_the_task_fails_with_what_to_do() {
     let task = tasks(&s).pop().unwrap();
     assert_eq!(task.state, TaskState::Failed);
     assert!(task.error.as_deref().unwrap().contains("sign in by running `agy` once"), "{:?}", task.error);
+    assert!(runs(&s).is_empty(), "agy was not started");
 }
 
 #[test]

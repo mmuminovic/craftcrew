@@ -209,13 +209,22 @@ fn agy_answers_its_version_runs_a_fixture_and_needs_a_sign_in() {
     let (out, _) = run(&agy, &["-p", "hi", "--output-format", "stream-json"], &[("FAKE_FIXTURE_GEMINI", fixture.to_str().unwrap())], "", work.path());
     assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(&fixture).unwrap());
 
-    // Not signed in: exit 1, "authentication required", nothing on stdout.
+    // Not signed in, as agy 1.5.25: exit 1, an `ERROR` result on stdout, the sign-in on stderr.
     for state in [("FAKE_AUTH_GEMINI", "none"), ("FAKE_AGENT_STATE", "gemini=none")] {
         let (out, _) = run(&agy, &argv, &[state], stdin, work.path());
         assert_eq!(out.status.code(), Some(1), "{state:?}");
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), std::fs::read_to_string(agent_fixture(AgentKind::Gemini, "signed-out")).unwrap());
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.starts_with("Authentication required. Please visit the URL to log in:"), "{state:?}: {stderr}");
+        // `agy usage --json`, the sign-in question, says so at once.
+        let (out, _) = run(&agy, &["usage", "--json"], &[state], "", work.path());
+        assert_eq!(out.status.code(), Some(1), "{state:?}");
         assert!(out.stdout.is_empty());
-        assert!(String::from_utf8(out.stderr).unwrap().contains("authentication required"), "{state:?}");
+        assert_eq!(String::from_utf8(out.stderr).unwrap().trim_end(), craftcrew_testkit::fake_agent::GEMINI_USAGE_SIGNED_OUT);
     }
+    let (out, _) = run(&agy, &["usage", "--json"], &[], "", work.path());
+    assert_eq!(out.status.code(), Some(0));
+    assert!(serde_json::from_slice::<Value>(&out.stdout).is_ok(), "signed in: JSON");
     // Another agent's state is not Gemini's.
     let (out, _) = run(&agy, &argv, &[("FAKE_AGENT_STATE", "claude=none")], stdin, work.path());
     assert_eq!(out.status.code(), Some(0));

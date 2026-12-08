@@ -416,6 +416,10 @@ fn finish(
             (false, final_text)
         }
     };
+    // Signed out in the middle of a trusted pass: the next task is checked, not started.
+    if final_text.as_deref() == Some(crate::auth::GEMINI_NOT_LOGGED_IN) {
+        crate::auth::forget_pass(agent);
+    }
     AgentResult {
         agent,
         exit_code,

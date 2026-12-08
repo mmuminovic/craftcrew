@@ -9,7 +9,7 @@ runs in their place (`crates/testkit/src/fake_agent.rs`, `fake_agent_run.rs`).
 |---|---|---|
 | Claude Code | 2.1.296 | 2026-10-12, `cargo xtask record-fixtures` |
 | Codex | codex-cli 0.162.1 | 2026-10-12, `cargo xtask record-fixtures` |
-| Gemini (`agy`, Antigravity CLI) | — | not recorded: `gemini/` is written from the docs (below) |
+| Gemini (`agy`, Antigravity CLI) | agy 1.5.25 | 2026-12-08, by hand: only `gemini/signed-out` and `models/agy-usage.json`; the rest of `gemini/` is written from the docs (below) |
 
 When a CLI updates, run `cargo xtask record-fixtures` again (it uses a little of the subscription
 and is not part of `ci`). Then run `cargo test -p craftcrew-testkit --test agent_fixtures`: if the
@@ -61,7 +61,13 @@ new output lacks a field a hand-written fixture uses, the test says so.
     available");
   - `limit` — `result` `ERROR` with "You have exhausted your quota on this model. Your quota will
     reset after 2h30m." — the docs give no quota wording, so it follows the Gemini CLI's.
-  Once `agy` is installed, record its real output (`cargo xtask record-fixtures` does not do it yet)
+  - `signed-out` — **recorded** (agy 1.5.25, an empty home folder, an empty prompt): the one line a
+    run without a sign-in prints on stdout after waiting a minute for one, `result` `ERROR` with
+    "authentication failed or timed out" and `finished_reason`. On stderr it printed
+    "Authentication required. Please visit the URL to log in: …", "Waiting for authentication
+    (timeout 60s)...", "Error: authentication timed out." and exited with 1; `fake-agent` prints
+    the same (the address cut down) without waiting.
+  Record the real output of a signed-in run too (`cargo xtask record-fixtures` does not do it yet)
   and compare.
 - `models/` — what each CLI says it offers (`craftcrew_agents::models`), answered by `fake-agent`:
   - `codex-debug-models.json` — `codex debug models` of codex-cli 0.163.0 on 2026-10-21, cut down:
@@ -71,8 +77,12 @@ new output lacks a field a hand-written fixture uses, the test says so.
     wrapped by the CLI;
   - `agy-models.txt` — `agy models` of agy 1.4.3 (stdout; "Fetching available models..." is on
     stderr);
-  - `agy-help.txt` — some lines of `agy --help` of agy 1.4.3, among them `--effort` (the real one
-    prints on stderr).
+  - `agy-help.txt` — some lines of `agy --help` of agy 1.4.3, among them `--effort`, and the
+    subcommands as agy 1.5.25 lists them, among them `usage` (the real one prints on stderr);
+  - `agy-usage.json` — `agy usage --json` of a signed-in agy 1.5.25 (stdout, exit 0), the sign-in
+    question (`craftcrew_agents::auth`). Signed out it prints nothing there, "Error: Please sign in
+    to view account usage. Launch the CLI without arguments to sign in." on stderr, and exits
+    with 1.
 - `limits/` — texts of limit messages (`craftcrew_agents::limits`); `gemini-*` are made up the same
   way as `gemini/limit`.
 - `craft/`, `releases/` — fake ArtCraft apps and releases.

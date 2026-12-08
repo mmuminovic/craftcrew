@@ -32,11 +32,17 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `GOOGLE_CLOUD_LOCATION` (and every `GEMINI_*KEY|TOKEN|BASE_URL`, `GOOGLE_GEMINI_BASE_URL`,
    `AGY_ADC_AUTH`, `GOOGLE_CLOUD_QUOTA_PROJECT`; `craftcrew_agents::env`). Before a run it checks:
    `claude auth status --json` → `loggedIn: true` and `authMethod: "claude.ai"`;
-   `codex login status` → "Logged in using ChatGPT"; `agy` has no status command and keeps its
-   tokens in the system keyring, which CraftCrew never reads: `~/.gemini/antigravity-cli/` must
-   exist and its `settings.json` must not choose a Gemini API key (`modelProvider: "gemini"`,
-   `auth.type` `gemini-api-key` / `agent-platform`); a run that is not signed in ends with
-   "authentication required" (`craftcrew_agents::auth`).
+   `codex login status` → "Logged in using ChatGPT"; `agy usage --json` → exit 0 and
+   `status: "SUCCESS"` (signed out it says "Please sign in to view account usage" and exits with
+   1; it sends no prompt and opens no sign-in). `agy` keeps its tokens in the system keyring,
+   which CraftCrew never reads, and its folder `~/.gemini/antigravity-cli/` proves nothing (a
+   signed-out `agy` makes it too): the folder must exist for `agy` to be asked at all, its
+   `settings.json` must not choose a Gemini API key (`modelProvider: "gemini"`, `auth.type`
+   `gemini-api-key` / `agent-platform`), and an `agy` whose `--help` names no `usage` (before
+   1.5) is not asked and does not run. A run that starts signed out all the same waits a minute
+   for a sign-in and ends with "authentication failed or timed out" on stdout and
+   "Authentication required" on stderr: both become "Gemini … is not signed in", and the passed
+   check is forgotten so the next task is checked, not started (`craftcrew_agents::auth`).
 3. **The user chooses permissions, including "Dangerously skip permissions".** The mode is
    chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
    it is only clearly marked (red badge) and written to the audit log.
