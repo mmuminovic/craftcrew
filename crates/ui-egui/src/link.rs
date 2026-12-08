@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 use craftcrew_ipc::{Client, IpcError};
 use craftcrew_proto::CraftApp;
 use craftcrew_proto::ipc::{ApprovalInfo, HelloReply, TaskEvent, TaskInfo, TaskSummary};
+use craftcrew_proto::results::SessionResults;
 use serde_json::{Value, json};
 
+use crate::files::{self, Listing};
 use crate::state::{AppOp, Defaults, LinkEvent};
 use crate::task_detail::TaskDetail;
 
@@ -149,13 +151,47 @@ impl DaemonLink {
                 let info: TaskInfo = client.call("tasks.get", &json!({"id": id}))?;
                 let events: Vec<TaskEvent> = client.call("tasks.events", &json!({"id": id}))?;
                 let approvals: Vec<ApprovalInfo> = client.call("approvals.list", &json!({"task_id": id}))?;
-                Ok(TaskDetail::new(info, events.into_iter().map(|e| e.event).collect(), approvals))
+                // The folder is read here, on this thread, with the task.
+                let found = task_files(Some(&client), &id, info.summary.session.as_deref(), &info.workdir);
+                let mut detail = TaskDetail::new(info, events.into_iter().map(|e| e.event).collect(), approvals);
+                detail.scanned(found);
+                detail.stale = false;
+                Ok(detail)
             })();
             let event = match loaded {
                 Ok(detail) => LinkEvent::TaskLoaded(Box::new(detail)),
                 Err(e) => LinkEvent::TaskError { task_id: id, error: e.to_string() },
             };
             send(&tx, &ctx, event);
+        });
+    }
+
+    /// What task `id` made, or what is in its folder `workdir` (read on a thread of its own):
+    /// [`LinkEvent::TaskFiles`]. `session`: the session it is a message of, whose manifests say
+    /// what it made.
+    pub fn scan_task(&self, id: &str, session: Option<&str>, workdir: &str) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx) = (self.sender.clone(), self.ctx.clone());
+        let (id, session, workdir) = (id.to_owned(), session.map(str::to_owned), workdir.to_owned());
+        std::thread::spawn(move || {
+            let found = task_files(client.as_deref(), &id, session.as_deref(), &workdir);
+            send(&tx, &ctx, LinkEvent::TaskFiles { task_id: id, found });
+        });
+    }
+
+    /// What the messages of `session` made (`sessions.results`; none from a daemon without it)
+    /// and what else is in its folder `workdir`, read on a thread of its own:
+    /// [`LinkEvent::SessionFiles`].
+    pub fn scan_session(&self, session: &str, workdir: &str) {
+        let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (tx, ctx, session, workdir) = (self.sender.clone(), self.ctx.clone(), session.to_owned(), workdir.to_owned());
+        std::thread::spawn(move || {
+            let manifests = client
+                .and_then(|c| c.call::<_, SessionResults>("sessions.results", &json!({"id": session})).ok())
+                .map(|r| r.manifests)
+                .unwrap_or_default();
+            let listing = Listing::new(&workdir, &manifests, files::scan(std::path::Path::new(&workdir)));
+            send(&tx, &ctx, LinkEvent::SessionFiles { session, listing: Box::new(listing) });
         });
     }
 
@@ -456,6 +492,16 @@ fn find_shots(config: &LinkConfig, tasks: &[TaskSummary], tx: &Sender<LinkEvent>
             }
         }
     });
+}
+
+/// What task `id` made: its message's manifest when it is a session's (and the daemon keeps
+/// them), else its folder.
+fn task_files(client: Option<&Client>, id: &str, session: Option<&str>, workdir: &str) -> files::Scan {
+    let manifest = session
+        .zip(client)
+        .and_then(|(session, c)| c.call::<_, SessionResults>("sessions.results", &json!({"id": session, "message": id})).ok())
+        .and_then(|r| r.manifests.into_iter().next());
+    files::of_task(id, workdir, manifest.as_ref())
 }
 
 /// The last `NN-<app>.png` in `dir` (the names sort by their number).

@@ -210,7 +210,7 @@ start separate, parallel agents that could not continue one conversation. They s
 
 | Screen | What it is for |
 |---|---|
-| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) and **More**: **Rename**, **Show files** (the session folder's files, on the right), **Cancel project…**, **Delete** (the files stay). |
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) **Files · N** (what the session made and the rest of its folder, on the right), **Open folder** and **More**: **Rename**, **Cancel project…**, **Delete** (the files stay). |
 | **Apps** | Every app, in groups (Images & design, Video & audio, Documents, 3D & CAD): installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
@@ -406,9 +406,15 @@ coordinator: talk it answers itself, with no plan and no app started.
 - **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
   message again, with the same apps, agent, permission and material, as the next message of the
   session. What you are typing in the bar stays.
-- **Files on the right.** More › **Show files · N** lists everything in the session's folder on
-  the right of the chat (Show, Transfer to…); the panel can be made wider, and **Hide files** in
-  the same menu puts it away.
+- **What a message made, in its answer.** The pictures a message made are shown under its answer
+  as thumbnails with their names (results first; a click enlarges one), its other files as chips
+  (a click shows the file in the file manager; a secondary click offers Transfer to…). An answer
+  shows six at most; **+N more** opens the session's files.
+- **Files on the right.** **Files · N** in the session's header lists what the agents made and
+  everything else in the session's folder, with what is in its subfolders: the results' folders
+  first, pictures as thumbnails, each file with its folder and size (Show, Transfer to…). The
+  panel can be made wider; the same button (or the ✕) puts it away. On a small window it opens
+  over the chat.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.

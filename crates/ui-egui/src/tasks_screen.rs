@@ -25,6 +25,10 @@ const LIST_WIDTH: f32 = 320.0;
 const SIDE_WIDTH: f32 = 260.0;
 /// Files listed before "+ N more files".
 const FILES_SHOWN: usize = 8;
+/// The most of a task's files drawn when all are asked for; the folder has the rest.
+const FILES_ALL: usize = 200;
+/// The width a file row's thumbnail is decoded at.
+const FILE_PIXELS: usize = 96;
 pub(crate) const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
 /// The widest a screenshot is shown large.
 const ZOOM_WIDTH: usize = 1800;
@@ -893,39 +897,49 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
         }
         ui.add_space(8.0);
     }
-    section(ui, &format!("Files · {}", d.files.len()));
+    section(ui, &format!("Files · {}", d.files.len() + d.files_more));
     if d.files.is_empty() {
-        ui.label(kit::text("The agent has not made any files yet.", font::small(), t.faint));
+        let none = if d.scanning || d.stale { "Reading the folder…" } else { "The agent has not made any files yet." };
+        ui.label(kit::text(none, font::small(), t.faint));
     }
     let more_id = egui::Id::new(("craftcrew-task-files-all", d.id()));
     let all: bool = ui.data(|m| m.get_temp(more_id)).unwrap_or(false);
-    let shown = if all { d.files.len() } else { d.files.len().min(FILES_SHOWN) };
+    let shown = d.files.len().min(if all { FILES_ALL } else { FILES_SHOWN });
     ui.spacing_mut().item_spacing.y = 2.0;
     for f in d.files.iter().take(shown) {
         ui.horizontal(|ui| {
             ui.set_min_height(30.0);
             ui.spacing_mut().item_spacing.x = 8.0;
-            kit::file_tile(ui, &f.name, f.dir, 22.0);
-            let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 30.0, 30.0)));
+            // A picture is its thumbnail (a click enlarges it); any other file a tile by type.
+            if f.is_picture() {
+                let (tile, r) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Enlarge {}", f.name)));
+                crate::sessions_screen::paint_preview(ui, thumbs, &f.path, FILE_PIXELS, tile, r.hovered(), true);
+                if r.on_hover_text("Click to enlarge").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    state.zoom = Some(f.path.clone());
+                }
+            } else {
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                kit::paint_file_tile(ui.painter(), tile.shrink(2.0), &f.name, false);
+            }
+            let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 34.0, 30.0)));
             let right = if hovered { 64.0 } else { 52.0 };
             let chars = (((ui.available_width() - right) / 7.0) as usize).max(8);
-            let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
-            ui.label(kit::text(kit::middle_truncate(&name, chars), font::body(), t.text)).on_hover_text(&f.path);
+            ui.label(kit::text(kit::middle_truncate(&f.rel(), chars), font::body(), t.text)).on_hover_text(&f.path);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 if hovered {
                     if ui.add(kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(24.0)).clicked() {
                         actions.push(Action::Reveal(f.path.clone()));
                     }
-                    if !f.dir
-                        && ui
-                            .add(kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0))
-                            .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
-                            .clicked()
+                    if ui
+                        .add(kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0))
+                        .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
+                        .clicked()
                     {
                         crate::transfer_screen::open_with_file(state, &f.path);
                     }
-                } else if !f.dir {
+                } else {
                     ui.label(kit::text(size_text(f.size), font::small(), t.faint));
                 }
             });
@@ -933,7 +947,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
     }
     ui.spacing_mut().item_spacing.y = 8.0;
     if d.files.len() > FILES_SHOWN {
-        let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() - FILES_SHOWN) };
+        let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() + d.files_more - FILES_SHOWN) };
         if ui
             .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_text)).sense(Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1015,7 +1029,7 @@ pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbn
                         .clicked()
                 }
                 None => {
-                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the screenshot." } else { "Loading screenshot…" };
+                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the picture." } else { "Loading the picture…" };
                     ui.label(RichText::new(text).color(TOKENS.muted));
                     ui.label(RichText::new(path.as_str()).font(font::small()).color(TOKENS.faint));
                     ui.add(Button::secondary("Close")).clicked()

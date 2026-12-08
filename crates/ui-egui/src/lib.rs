@@ -13,6 +13,7 @@ pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
+pub mod files;
 pub mod history_view;
 pub mod icons;
 pub mod kit;
@@ -65,6 +66,9 @@ struct PendingScreenshot {
 /// How often the releases are asked for while notifications are on.
 const RELEASES_EVERY: Duration = Duration::from_secs(30 * 60);
 
+/// The least time between two readings of an open folder.
+const SCAN_EVERY: Duration = Duration::from_millis(700);
+
 /// How long a screenshot may wait for a presented frame.
 const SCREENSHOT_DEADLINE: Duration = Duration::from_secs(7);
 /// Frames between a `ui.screenshot` and the capture, so what it changed is drawn.
@@ -91,6 +95,9 @@ pub struct CraftCrewApp {
     loaded_task: Option<String>,
     /// The session last asked for (`sessions.get`).
     loaded_session: Option<String>,
+    /// When the open session's and the open task's folders were last read.
+    session_scanned: Option<Instant>,
+    task_scanned: Option<Instant>,
     /// `updates.list` was asked since connecting (once the Updates screen is opened).
     updates_asked: bool,
     /// The settings were asked since connecting (once the Settings screen is opened).
@@ -137,6 +144,8 @@ impl CraftCrewApp {
             markdown: egui_commonmark::CommonMarkCache::default(),
             loaded_task: None,
             loaded_session: None,
+            session_scanned: None,
+            task_scanned: None,
             updates_asked: false,
             settings_asked: false,
             last_screen: state::Screen::Apps,
@@ -329,6 +338,7 @@ impl CraftCrewApp {
         self.collect_screenshots(&ctx);
         self.load_open_task();
         self.load_sessions();
+        self.scan_folders(&ctx);
         // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
@@ -849,7 +859,7 @@ impl CraftCrewApp {
             if sessions.open != self.loaded_session || sessions.view.is_none() {
                 self.loaded_session = sessions.open.clone();
                 if let Some(info) = sessions.open.as_deref().and_then(demo::session) {
-                    sessions.view = Some(crate::sessions_screen::SessionView::new(info));
+                    sessions.view = Some(demo::session_view(info));
                 }
             }
             return;
@@ -880,6 +890,33 @@ impl CraftCrewApp {
                 link.call("sessions.get", json!({"id": id}), |r| {
                     Some(LinkEvent::SessionLoaded(r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))))
                 });
+            }
+        }
+    }
+
+    /// The folders of the open session and of the open task, read again when they changed: by
+    /// the link, on its threads, one reading of each at a time and not more often than
+    /// [`SCAN_EVERY`] (an agent writing frames changes its folder many times a second).
+    fn scan_folders(&mut self, ctx: &egui::Context) {
+        let Some(link) = self.link.as_ref().filter(|_| self.state.connection.is_connected()) else { return };
+        let now = Instant::now();
+        let due = |last: Option<Instant>| last.is_none_or(|at| now.duration_since(at) >= SCAN_EVERY);
+        if let Some(view) = self.state.sessions.view.as_mut().filter(|v| v.stale && !v.scanning) {
+            if due(self.session_scanned) {
+                (view.stale, view.scanning) = (false, true);
+                self.session_scanned = Some(now);
+                link.scan_session(view.id(), &view.info.summary.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
+            }
+        }
+        if let Some(d) = self.state.detail.as_mut().filter(|d| d.stale && !d.scanning) {
+            if due(self.task_scanned) {
+                (d.stale, d.scanning) = (false, true);
+                self.task_scanned = Some(now);
+                link.scan_task(d.id(), d.info.summary.session.as_deref(), &d.info.workdir);
+            } else {
+                ctx.request_repaint_after(SCAN_EVERY);
             }
         }
     }

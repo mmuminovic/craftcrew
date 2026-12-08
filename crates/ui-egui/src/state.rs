@@ -232,6 +232,17 @@ pub enum LinkEvent {
     Sessions(Vec<craftcrew_proto::ipc::SessionSummary>),
     /// `sessions.get`: the open session in full.
     SessionLoaded(Result<craftcrew_proto::ipc::SessionInfo, String>),
+    /// What a session's messages made and what else is in its folder, read by the link
+    /// ([`crate::link::DaemonLink::scan_session`]).
+    SessionFiles {
+        session: String,
+        listing: Box<crate::files::Listing>,
+    },
+    /// The open task's files, read again by the link ([`crate::link::DaemonLink::scan_task`]).
+    TaskFiles {
+        task_id: String,
+        found: crate::files::Scan,
+    },
     /// The answer to the prompt bar's `sessions.send`.
     SessionSent(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// `skills.list` (for the Sessions screen).
@@ -1061,7 +1072,7 @@ impl UiState {
                 self.transfer.task_changed(&task);
                 if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task.id) {
                     if d.info.summary.state != task.state {
-                        d.rescan();
+                        d.stale = true;
                     }
                     d.info.summary = task.clone();
                 }
@@ -1337,6 +1348,12 @@ impl UiState {
                     self.prompt.take_settings(&info.summary.settings, &installed);
                 }
                 self.sessions.loaded(result);
+            }
+            LinkEvent::SessionFiles { session, listing } => self.sessions.listed(&session, *listing),
+            LinkEvent::TaskFiles { task_id, found } => {
+                if let Some(d) = self.detail.as_mut().filter(|d| d.id() == task_id) {
+                    d.scanned(found);
+                }
             }
             LinkEvent::Skills(list) => self.sessions.skills = Some(list),
             LinkEvent::Templates(list) => self.sessions.templates = Some(list),
