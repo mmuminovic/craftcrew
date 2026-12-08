@@ -19,7 +19,7 @@ use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
-    Harness::builder().with_size(egui::vec2(1400.0, 2400.0)).build_ui_state(
+    Harness::builder().with_size(egui::vec2(1400.0, 4200.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
