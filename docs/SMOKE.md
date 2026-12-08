@@ -29,14 +29,22 @@ cargo xtask smoke --generate codex     # ChatGPT plan, Codex's built-in image to
 cargo xtask smoke --generate gemini    # Google AI plan, agy's generate_image
 ```
 
-Before: `craftcrew agents capabilities` says `image: yes` for that agent. With Codex's
-`image_generation` feature off the smoke sends nothing and says how to turn it on
-(`codex features enable image_generation`). No app needs to run, and the real `~/.craftcrew` and
-`~/CraftCrew` are not used; the run shows up as one conversation in the CLI's own history.
+Before: `craftcrew agents capabilities` says `image: yes` for that agent. A Codex that does not
+list the `image_generation` feature is too old: the smoke sends nothing and says so (`codex
+update`). No app needs to run, and the real `~/.craftcrew` and `~/CraftCrew` are not used. For
+Codex the run keeps no conversation (`--ephemeral`); for `agy` it shows up as one conversation in
+the CLI's own history.
 
 What it does: checks the sign-in (subscription only), sends **one** prompt asking for **one**
-picture (a red circle; the file is to stay where the tool saved it) with the flags of a standard
-task and no apps, waits at most 5 minutes, and appends a section to this file. Everything the CLI
+picture (a red circle; the file is to stay where the tool saved it), waits at most 5 minutes, and
+appends a section to this file. For Codex the command is the very one the hub's `generate_image`
+starts for a picture (`craftcrew_agents::codex::image_command`: the image tool on, nothing of your
+Codex configuration, a read-only sandbox, no hub), so the run answers for that command too, and
+the section has a line "What `generate_image` reads from these events": the files CraftCrew's own
+reader (`image_output`) takes from the output. A file named there that is the picture means the
+tool works as built; "no file" with a picture under "Pictures that appeared" means the reader
+must be changed to the event the run really printed (answer 2). For `agy` the command is the one
+of a standard task without apps. Everything the CLI
 printed stays in the temporary folder the section names: `events.jsonl` (stdout), `stderr.txt`,
 `command.txt`. It deletes nothing, also not the picture.
 

@@ -7,7 +7,7 @@
 //!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
 //!       [-c features.plugins=false [-c skills.config=[{path="…/SKILL.md",enabled=false},…]]]
-//!       [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
+//!       -c features.image_generation=false [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
 //!       <-c sandbox_mode=… | dangerous flag> <the same MCP, plugin and skill settings> [-m <model>]
 //!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
@@ -32,6 +32,11 @@
 //!     first: an inline table for `mcp_servers` drops the dotted settings before it. Only servers
 //!     that are in the file may be named: for any other, Codex stops with "invalid transport in
 //!     `mcp_servers.<name>`".
+//! - **No picture from Codex's own image tool in a task** ([`IMAGES_OFF`], what `--disable
+//!   image_generation` sets), new and resumed alike: a Codex agent that used it would leave the
+//!   file in `$CODEX_HOME/generated_images`, outside the task, with no trace and no count. Every
+//!   agent asks the hub's `generate_image` instead, and that starts the one run with the tool on
+//!   ([`image_command`]).
 //! - The MCP hub is given with `-c`, so the user's `~/.codex/config.toml` stays untouched. Checked
 //!   on codex-cli 0.162.1: `codex -c 'mcp_servers.craftcrew.command="/usr/local/bin/craftcrew"' -c
 //!   'mcp_servers.craftcrew.args=["mcp","--task","abc123"]' mcp list` lists `craftcrew
@@ -84,6 +89,15 @@ pub const HUB_SERVER: &str = "craftcrew";
 /// Turns Codex's plugins off for one run (what `--disable plugins` sets): their skills, hooks and
 /// MCP servers.
 pub const PLUGINS_OFF: &str = "features.plugins=false";
+
+/// Turns Codex's own image tool off for one run (what `--disable image_generation` sets). Every
+/// task's run gets it: a picture is made only through the hub's `generate_image`, which logs the
+/// prompt, counts the pictures of a message and asks the user past the limit. The key rather
+/// than the flag, as for [`PLUGINS_OFF`]: a Codex that does not know the feature still starts.
+pub const IMAGES_OFF: &str = "features.image_generation=false";
+
+/// Turns the image tool on: for the run that makes one picture ([`image_command`]).
+pub const IMAGES_ON: &str = "features.image_generation=true";
 
 /// Under `~/.codex/skills`: the CLI's own skills (`imagegen`, …), which stay.
 pub const SYSTEM_SKILLS_DIR: &str = ".system";
@@ -143,6 +157,8 @@ impl AgentAdapter for CodexAdapter {
                 args.extend(["-c".to_owned(), setting]);
             }
         }
+        // No picture from Codex's own tool in a task: only through the hub's `generate_image`.
+        args.extend(["-c".to_owned(), IMAGES_OFF.to_owned()]);
         if let Some(model) = &opts.model {
             args.extend(["-m".to_owned(), model.clone()]);
         }
@@ -163,6 +179,139 @@ impl AgentAdapter for CodexAdapter {
     fn new_parser(&self, opts: &AgentRunOptions) -> Box<dyn LineParser> {
         Box::new(CodexParser::new(opts.max_turns))
     }
+}
+
+/// One picture from Codex's own image tool, for the hub's `generate_image`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageRun {
+    /// An empty folder of its own: the run's working root.
+    pub cwd: PathBuf,
+    /// What to make (`craftcrew_core::generate::generator_prompt`); goes on stdin.
+    pub prompt: String,
+    /// Pictures to go by, absolute.
+    pub references: Vec<PathBuf>,
+    /// The CLI to run; `None`: `codex`.
+    pub bin: Option<PathBuf>,
+}
+
+/// The command for one picture:
+///
+/// ```text
+/// codex -c forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check
+///       --ephemeral --ignore-user-config --ignore-rules -C <cwd> --sandbox read-only
+///       -c features.image_generation=true -c features.plugins=false -c model_reasoning_effort="low" -
+/// ```
+///
+/// - Only generation: the image tool on, nothing of the user's loaded (`--ignore-user-config`: no
+///   MCP servers, model or profile of theirs; the sign-in still comes from `CODEX_HOME`,
+///   `--ignore-rules`, plugins off), no hub, a read-only sandbox in an empty folder, and no
+///   session kept (`--ephemeral`), so the user's Codex history does not fill with one-picture
+///   conversations.
+/// - `-i` takes several files, so each reference has its own `-i` and they stand before the
+///   other options: what follows the last one is an option, never taken for a file.
+/// - **Not confirmed by a real run** (docs/SMOKE.md › How to check an agent's image tool; `cargo
+///   xtask smoke --generate codex` runs exactly this command): that `codex exec` offers the image
+///   tool at all, that it saves the picture under a read-only sandbox and with `--ephemeral`,
+///   and that `-i` files reach the tool as references. What the run leaves is read by
+///   [`image_output`].
+pub fn image_command(run: &ImageRun) -> CommandSpec {
+    let mut args: Vec<String> = CODEX_FORCE_CHATGPT_ARGS.iter().map(|a| (*a).to_owned()).collect();
+    args.push("exec".to_owned());
+    for reference in &run.references {
+        args.extend(["-i".to_owned(), reference.display().to_string()]);
+    }
+    args.extend(["--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "-C"].map(str::to_owned));
+    args.push(run.cwd.display().to_string());
+    args.extend(["--sandbox", "read-only", "-c", IMAGES_ON, "-c", PLUGINS_OFF, "-c", "model_reasoning_effort=\"low\"", "-"].map(str::to_owned));
+    CommandSpec { bin: run.bin.clone().unwrap_or_else(|| PathBuf::from("codex")), args, stdin: Some(run.prompt.clone()) }
+}
+
+/// What an image run left, as far as its output says ([`image_output`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ImageOutput {
+    /// Files the output names as the picture, the most trusted first: the image tool's own item,
+    /// then the agent's answer, then any other event. None of them is checked here.
+    pub named: Vec<PathBuf>,
+    /// Folders the picture may be in when nothing names it: where Codex keeps what its tool made.
+    pub folders: Vec<PathBuf>,
+    /// The prompt as the tool rewrote it.
+    pub revised_prompt: Option<String>,
+    /// The agent's last message.
+    pub answer: Option<String>,
+    /// The run's own error (`error`, `turn.failed`), when it printed one.
+    pub error: Option<String>,
+}
+
+const PICTURE_TYPES: &[&str] = &["png", "jpg", "jpeg", "webp"];
+
+fn is_picture_path(text: &str) -> bool {
+    let path = Path::new(text);
+    path.is_absolute() && path.extension().and_then(|e| e.to_str()).is_some_and(|e| PICTURE_TYPES.iter().any(|p| e.eq_ignore_ascii_case(p)))
+}
+
+/// Every string in `v` that is the absolute path of a picture.
+fn picture_paths(v: &Value, out: &mut Vec<PathBuf>) {
+    match v {
+        Value::String(s) if is_picture_path(s.trim()) => out.push(PathBuf::from(s.trim())),
+        Value::Array(list) => list.iter().for_each(|x| picture_paths(x, out)),
+        Value::Object(map) => map.values().for_each(|x| picture_paths(x, out)),
+        _ => {}
+    }
+}
+
+/// What the image run printed (`stdout`, the `--json` events) says of the picture; `codex_home`
+/// is the run's `CODEX_HOME` (`~/.codex`).
+///
+/// **Every fact that no real run has confirmed yet is in this one function** (the audit found
+/// them in Codex's binary and its `imagegen` skill, not in a run; `cargo xtask smoke --generate
+/// codex` records what a real run prints, and this function is then made to fit):
+///
+/// 1. *The event.* The binary has an `ImageGenerationItem` with `saved_path` and
+///    `revised_prompt`, so the picture is expected as `item.completed` with an item whose type
+///    names an image (`image_generation`) and whose `saved_path` is the file. Whether `codex exec
+///    --json` prints that item at all is not known.
+/// 2. *The file.* Codex's own skill says the tool saves under `$CODEX_HOME/generated_images/`;
+///    the layout below it is not known.
+///
+/// So nothing here depends on one of them alone: the item's path comes first, then picture paths
+/// in the agent's answer (the prompt asks for the path on a line of its own), then any picture
+/// path in any event, and `folders` names where to look for a new file when nothing was named.
+pub fn image_output(stdout: &str, codex_home: &Path) -> ImageOutput {
+    let (mut from_tool, mut from_answer, mut from_events) = (Vec::new(), Vec::new(), Vec::new());
+    let mut out = ImageOutput { folders: vec![codex_home.join("generated_images")], ..ImageOutput::default() };
+    for v in stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        match v["type"].as_str() {
+            Some("error") => out.error = v["message"].as_str().map(str::to_owned).or(out.error),
+            Some("turn.failed") => out.error = v["error"]["message"].as_str().map(str::to_owned).or(out.error),
+            _ => {}
+        }
+        let item = &v["item"];
+        let kind = item["type"].as_str().unwrap_or_default();
+        if v["type"] == "item.completed" && kind == "agent_message" {
+            if let Some(text) = item["text"].as_str().filter(|t| !t.trim().is_empty()) {
+                out.answer = Some(text.to_owned());
+                from_answer = text.lines().map(|l| l.trim().trim_matches('`')).filter(|l| is_picture_path(l)).map(PathBuf::from).collect();
+            }
+        } else if kind.contains("image") {
+            for key in ["saved_path", "savedPath", "path"] {
+                if let Some(path) = item[key].as_str().filter(|p| !p.trim().is_empty()) {
+                    from_tool.push(PathBuf::from(path.trim()));
+                }
+            }
+            if let Some(revised) = item["revised_prompt"].as_str().or_else(|| item["revisedPrompt"].as_str()).filter(|r| !r.trim().is_empty()) {
+                out.revised_prompt = Some(revised.trim().to_owned());
+            }
+            picture_paths(item, &mut from_events);
+        } else {
+            picture_paths(&v, &mut from_events);
+        }
+    }
+    for path in from_tool.into_iter().chain(from_answer).chain(from_events) {
+        if !out.named.contains(&path) {
+            out.named.push(path);
+        }
+    }
+    out
 }
 
 /// A TOML basic string: a JSON string is one (`"`, `\\`, `\n`, `\uXXXX` escapes).
@@ -467,7 +616,7 @@ mod tests {
             o.resume_session_id = resume.map(str::to_owned);
             (o.isolate_skills, o.isolate_mcp) = (true, true);
             let args = CodexAdapter.build_command(&o).args;
-            assert_eq!(settings(&args, "features."), ["features.plugins=false"], "resume={resume:?}");
+            assert_eq!(settings(&args, "features.plugins"), ["features.plugins=false"], "resume={resume:?}");
             assert_eq!(settings(&args, "skills."), [skills_off], "resume={resume:?}");
             // The hub is never turned off; a name with a dot goes in an inline table, first.
             assert_eq!(
@@ -482,25 +631,25 @@ mod tests {
             // Only the skills switch: plugins and skills off, the user's servers as they are.
             (o.isolate_skills, o.isolate_mcp) = (true, false);
             let args = CodexAdapter.build_command(&o).args;
-            assert_eq!((settings(&args, "features.").len(), settings(&args, "skills.").len()), (1, 1));
+            assert_eq!((settings(&args, "features.plugins").len(), settings(&args, "skills.").len()), (1, 1));
             assert_eq!(settings(&args, "mcp_servers").len(), 3, "only the hub: {args:?}");
 
             // Only the servers switch.
             (o.isolate_skills, o.isolate_mcp) = (false, true);
             let args = CodexAdapter.build_command(&o).args;
-            assert!(settings(&args, "features.").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
+            assert!(settings(&args, "features.plugins").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
             assert_eq!(settings(&args, "mcp_servers").len(), 6);
 
             // Isolation off: not one of the flags, whatever the user has.
             (o.isolate_skills, o.isolate_mcp) = (false, false);
             let args = CodexAdapter.build_command(&o).args;
-            assert!(settings(&args, "features.").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
+            assert!(settings(&args, "features.plugins").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
             assert_eq!(settings(&args, "mcp_servers"), settings(&args, "mcp_servers.craftcrew."), "only the hub: {args:?}");
             assert!(!args.iter().any(|a| a.contains("enabled=false") || a == "--disable"), "{args:?}");
         }
         // Nothing of the user's to turn off: only the plugins switch, and no empty list.
         let args = CodexAdapter.build_command(&opts()).args;
-        assert_eq!(settings(&args, "features."), ["features.plugins=false"]);
+        assert_eq!(settings(&args, "features.plugins"), ["features.plugins=false"]);
         assert!(settings(&args, "skills.").is_empty() && !args.iter().any(|a| a.contains("enabled=false")), "{args:?}");
     }
 
@@ -587,6 +736,8 @@ mod tests {
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-c",
                 "features.plugins=false",
+                "-c",
+                "features.image_generation=false",
                 "-",
             ])
         );
@@ -622,6 +773,8 @@ mod tests {
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
                 "-c",
                 "features.plugins=false",
+                "-c",
+                "features.image_generation=false",
                 "-m",
                 "gpt-5.5-codex",
                 "-",
@@ -630,6 +783,114 @@ mod tests {
         assert_eq!(spec.stdin.as_deref(), Some("Draw a logo"), "the session keeps the instructions");
         o.permission = PermissionMode::Dangerous;
         assert!(CodexAdapter.build_command(&o).args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
+    }
+
+    /// A task's own run never has Codex's image tool (new, resumed, in every permission mode, with
+    /// or without the user's skills): pictures go through the hub's `generate_image`.
+    #[test]
+    fn a_tasks_run_has_the_image_tool_off() {
+        let off = |o: &AgentRunOptions| {
+            let args = CodexAdapter.build_command(o).args;
+            args.windows(2).filter(|w| w[0] == "-c" && w[1] == IMAGES_OFF).count() == 1 && !args.iter().any(|a| a == IMAGES_ON)
+        };
+        assert_eq!(IMAGES_OFF, "features.image_generation=false");
+        let mut o = opts();
+        assert!(off(&o));
+        o.isolate_skills = false;
+        o.isolate_mcp = false;
+        assert!(off(&o));
+        for mode in [PermissionMode::Read, PermissionMode::Standard, PermissionMode::Auto, PermissionMode::Dangerous] {
+            o.permission = mode;
+            assert!(off(&o), "{mode}");
+        }
+        o.resume_session_id = Some("0199d1a2-7c3e-7f10-9b2a-5e8d4c6f1a20".into());
+        assert!(off(&o), "a resumed run");
+    }
+
+    #[test]
+    fn the_image_run_has_only_the_image_tool() {
+        let mut run = ImageRun { cwd: "/tmp/gen".into(), prompt: "Make exactly one picture".into(), references: Vec::new(), bin: None };
+        let spec = image_command(&run);
+        assert_eq!(spec.bin, PathBuf::from("codex"));
+        assert_eq!(
+            spec.args,
+            strings(&[
+                "-c",
+                "forced_login_method=\"chatgpt\"",
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "-C",
+                "/tmp/gen",
+                "--sandbox",
+                "read-only",
+                "-c",
+                "features.image_generation=true",
+                "-c",
+                "features.plugins=false",
+                "-c",
+                "model_reasoning_effort=\"low\"",
+                "-",
+            ])
+        );
+        // The prompt is on stdin, never an argument; no hub, no folder besides its own.
+        assert_eq!(spec.stdin.as_deref(), Some("Make exactly one picture"));
+        assert!(!spec.args.iter().any(|a| a.contains("mcp_servers") || a == "--add-dir" || a.contains("bypass") || a == IMAGES_OFF));
+
+        // Each reference has its own `-i`, before the other options.
+        run.references = vec!["/s/assets/product.png".into(), "/s/assets/person.jpg".into()];
+        run.bin = Some("/opt/codex".into());
+        let spec = image_command(&run);
+        assert_eq!(spec.bin, PathBuf::from("/opt/codex"));
+        assert_eq!(spec.args[2..7], strings(&["exec", "-i", "/s/assets/product.png", "-i", "/s/assets/person.jpg"]));
+        assert_eq!(spec.args[7], "--json");
+    }
+
+    #[test]
+    fn the_image_runs_output_names_the_picture() {
+        let home = Path::new("/home/ana/.codex");
+        // The tool's own item first, then the answer, then anything else; each once.
+        let out = image_output(
+            concat!(
+                r#"{"type":"thread.started","thread_id":"t1"}"#,
+                "\n",
+                r#"{"type":"item.completed","item":{"id":"i0","type":"image_generation","saved_path":"/home/ana/.codex/generated_images/t1/ig_1.png","revised_prompt":" A glass jar "}}"#,
+                "\n",
+                r#"{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"ls","aggregated_output":"/tmp/other.webp"}}"#,
+                "\n",
+                r#"{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Done.\n`/home/ana/.codex/generated_images/t1/ig_1.png`\n/home/ana/copy.JPG\nrelative/x.png"}}"#,
+                "\n",
+                "not json\n"
+            ),
+            home,
+        );
+        assert_eq!(
+            out.named,
+            [PathBuf::from("/home/ana/.codex/generated_images/t1/ig_1.png"), "/home/ana/copy.JPG".into(), "/tmp/other.webp".into()]
+        );
+        assert_eq!(out.folders, [PathBuf::from("/home/ana/.codex/generated_images")]);
+        assert_eq!(out.revised_prompt.as_deref(), Some("A glass jar"));
+        assert!(out.answer.as_deref().unwrap().starts_with("Done."));
+        assert_eq!(out.error, None);
+
+        // No item of the tool: the answer's path still counts, and the folder is there to look in.
+        let out = image_output(r#"{"type":"item.completed","item":{"type":"agent_message","text":"/home/ana/.codex/generated_images/a.png"}}"#, home);
+        assert_eq!(out.named, [PathBuf::from("/home/ana/.codex/generated_images/a.png")]);
+        // Nothing named, and the run's own error.
+        let out = image_output(
+            concat!(
+                r#"{"type":"error","message":"You've hit your usage limit."}"#,
+                "\n",
+                r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit. Try again at 3:05 PM."}}"#
+            ),
+            home,
+        );
+        assert!(out.named.is_empty() && out.answer.is_none());
+        assert_eq!(out.error.as_deref(), Some("You've hit your usage limit. Try again at 3:05 PM."));
+        assert_eq!(image_output("", home), ImageOutput { folders: vec![home.join("generated_images")], ..ImageOutput::default() });
     }
 
     #[test]

@@ -54,6 +54,7 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub images: Images,
 }
 
 impl Default for Config {
@@ -79,6 +80,7 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            images: Images::default(),
         }
     }
 }
@@ -300,6 +302,23 @@ impl Default for Sessions {
             auto_accept: false,
             auto_next: false,
         }
+    }
+}
+
+/// `[images]`: pictures made from a prompt by an agent CLI's own image tool, on that agent's
+/// subscription (the hub's `generate_image`). A session's Options › Images may say otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Images {
+    /// Agents may make pictures with `generate_image`.
+    pub generate: bool,
+    /// How many pictures one message may make before the user is asked to allow each further one.
+    pub max_per_message: u32,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Self { generate: true, max_per_message: crate::generate::MAX_PER_MESSAGE }
     }
 }
 
@@ -589,6 +608,15 @@ stability = 0.5
 # How closely the voice keeps to the original, 0 to 1.
 similarity = 0.75
 url = "https://api.elevenlabs.io"
+
+# Pictures from a prompt: an agent asks CraftCrew's generate_image tool, and CraftCrew has the
+# image tool of an agent CLI make it on that CLI's subscription (Codex on the ChatGPT plan), saves
+# it in assets/generated and logs the prompt in GENERATED.md there. No API key is used, ever.
+[images]
+# false: agents make no pictures from a prompt (a session's Options > Images can say otherwise).
+generate = true
+# Pictures one message may make before you are asked to allow each further one.
+max_per_message = 8
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -681,6 +709,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("images.generate", Kind::Bool),
+    ("images.max_per_message", Kind::Int { min: 0, max: 1000 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

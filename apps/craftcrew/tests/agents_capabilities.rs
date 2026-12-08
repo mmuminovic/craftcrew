@@ -93,14 +93,15 @@ fn three_agents_with_the_image_tool_on() {
 #[test]
 fn the_image_tool_turned_off_or_not_listed() {
     let s = lab(&[("FAKE_FEATURES_CODEX", "off".into())]);
+    // Off in the user's Codex settings: the tool is there, and the run that makes a picture
+    // turns it on itself, so Codex still counts.
     let c = codex(&s, &[]);
-    assert_eq!((c.image, c.checked), (Capability::No, CapabilitySource::Cli));
-    assert!(c.reason.as_deref().unwrap().contains("codex features enable image_generation"), "{c:?}");
-    assert_eq!(capabilities(&s, &[]).image_maker(), None);
+    assert_eq!((c.image, c.checked, c.reason.as_deref()), (Capability::Yes, CapabilitySource::Cli, None));
+    assert!(c.how.as_deref().unwrap().contains("off in your Codex settings"), "{c:?}");
+    assert_eq!(capabilities(&s, &[]).image_maker(), Some(AgentKind::Codex));
     let text = s.ok(&["agents", "capabilities"]);
-    assert!(text.contains("\n  Codex:       images ✗  video ✗  Image generation is turned off in Codex"), "{text}");
     assert!(
-        text.ends_with("No agent on this computer makes a picture from a prompt: prompts are written for your own image or video tool.\n"),
+        text.contains("\n  Codex:       images ✓  video ✗  Codex's built-in image_gen tool (image_generation: stable; off in your Codex settings"),
         "{text}"
     );
 
@@ -168,8 +169,8 @@ fn the_feature_list_is_kept_a_day_and_per_version_but_the_sign_in_is_not() {
     let file = s.home().join("cache/agents/codex-features.json");
     assert!(file.is_file());
 
-    // Kept: the CLI's new answer is not read…
-    std::fs::write(list.path(), "image_generation  stable  false\n").unwrap();
+    // Kept: the CLI's new answer (a list without the feature, as an older Codex gives) is not read…
+    std::fs::write(list.path(), "hooks  stable  true\n").unwrap();
     assert_eq!(codex(&s, &[]).image, Capability::Yes);
     assert_eq!(feature_calls(&s), 1);
     // …until --refresh.
@@ -185,7 +186,7 @@ fn the_feature_list_is_kept_a_day_and_per_version_but_the_sign_in_is_not() {
     assert_eq!(feature_calls(&s), 3);
 
     // Older than a day: asked again.
-    std::fs::write(list.path(), "image_generation  stable  false\n").unwrap();
+    std::fs::write(list.path(), "hooks  stable  true\n").unwrap();
     let mut kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     kept["fetched_at"] = (kept["fetched_at"].as_i64().unwrap() - 25 * 3_600_000).into();
     std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();

@@ -638,6 +638,28 @@ pub enum AgentEvent {
     FileWritten {
         path: String,
     },
+    /// A picture made from a prompt by an agent CLI's own image tool (the hub's `generate_image`),
+    /// on that agent's subscription. A `FileWritten` for the same file follows.
+    Generated {
+        path: String,
+        /// What was asked for, as the agent wrote it.
+        prompt: String,
+        /// Whose image tool made it.
+        generator: AgentKind,
+        #[serde(default)]
+        width: u32,
+        #[serde(default)]
+        height: u32,
+        /// Which picture of its message this is (from 1), and how many a message may make before
+        /// the user is asked (`images.max_per_message`, or the session's).
+        #[serde(default)]
+        n: u32,
+        #[serde(default)]
+        max: u32,
+        /// How long the generator took.
+        #[serde(default)]
+        seconds: u32,
+    },
     /// What the CLI reported at the end of a run. `input_tokens` is everything read, cached or
     /// not; `cache_read_tokens` / `cache_write_tokens` are the parts of it read from / written to
     /// the prompt cache; `context_tokens` is the size of the last request (Claude only). The last

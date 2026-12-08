@@ -1016,6 +1016,8 @@ The most useful ones:
 | `sessions.auto_accept` | `false` | work in phases, for new projects: the plan and every phase that ends well are approved by themselves (section 6.7) |
 | `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
+| `images.generate` | `true` | agents may make a picture from a prompt with `generate_image` (Codex's own image tool, on your ChatGPT plan; no key); `false`: never. A session can say otherwise (Options › Images) |
+| `images.max_per_message` | `8` | how many pictures one message may make before each further one asks you; `0`: every picture asks. In "Auto" the pictures past the limit are refused, in "Dangerously skip permissions" nothing is asked |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |
 | `narration.elevenlabs.voice` / `model` | — / `eleven_multilingual_v2` | ElevenLabs' voice (a voice_id) and model; the key itself is never in this file |

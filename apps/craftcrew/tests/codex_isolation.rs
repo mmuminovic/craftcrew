@@ -64,7 +64,11 @@ fn a_codex_task_leaves_out_the_users_own_and_says_so() {
     let isolating = |run: &[String]| -> Vec<String> {
         run.iter()
             .filter(|c| {
-                c.starts_with("features.") || c.starts_with("skills.") || (c.starts_with("mcp_servers") && !c.starts_with("mcp_servers.craftcrew."))
+                // `features.image_generation=false` is on every run whatever the isolation says
+                // (pictures go through the hub's `generate_image`): not one of these.
+                c.starts_with("features.plugins")
+                    || c.starts_with("skills.")
+                    || (c.starts_with("mcp_servers") && !c.starts_with("mcp_servers.craftcrew."))
             })
             .cloned()
             .collect()

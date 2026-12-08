@@ -16,6 +16,7 @@ mod commands;
 mod crew;
 mod doctor;
 mod fetch;
+mod generate;
 mod hub;
 mod install;
 mod media_info;

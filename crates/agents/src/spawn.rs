@@ -243,6 +243,89 @@ fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec
     Ok(AgentProcess { child, args, removed_env })
 }
 
+/// What a CLI that was run to its end left ([`run_to_end`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    /// The arguments it really got.
+    pub args: Vec<String>,
+    /// Names of the variables left out of its environment.
+    pub removed_env: Vec<String>,
+    /// It ended by itself with exit code 0.
+    pub success: bool,
+    /// How it ended, for people ("exit status: 1", "signal: 9 (SIGKILL)").
+    pub status: String,
+    pub stdout: String,
+    pub stderr: String,
+    /// It was ended at the time limit.
+    pub timed_out: bool,
+    /// It was ended because `stop` said so.
+    pub stopped: bool,
+    pub took: std::time::Duration,
+}
+
+fn read_all(pipe: Option<impl std::io::Read + Send + 'static>) -> Option<std::thread::JoinHandle<String>> {
+    std::thread::Builder::new()
+        .name("agent-output".into())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+        .ok()
+}
+
+/// Starts `bin` like [`spawn_agent_process`] and waits for its end, keeping everything it prints:
+/// for a short run whose output is read afterwards (one picture from an agent's image tool), not
+/// for a task (that is [`crate::run::run_adapter`]). At `limit`, or as soon as `stop` says so (it
+/// is asked about ten times a second), the whole process group is ended.
+pub fn run_to_end(
+    bin: &Path,
+    args: &[String],
+    options: SpawnOptions,
+    limit: std::time::Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<Finished, SpawnError> {
+    let started = std::time::Instant::now();
+    let mut p = spawn_agent_process(bin, args, options)?;
+    let out = read_all(p.child.stdout.take());
+    let err = read_all(p.child.stderr.take());
+    let (mut timed_out, mut stopped) = (false, false);
+    let ended = loop {
+        match p.child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) => {
+                timed_out = started.elapsed() >= limit;
+                stopped = !timed_out && stop();
+                if timed_out || stopped {
+                    let _ = p.signal_group(GroupSignal::Kill);
+                    let _ = p.child.kill();
+                    break p.child.wait();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => {
+                let _ = p.signal_group(GroupSignal::Kill);
+                let _ = p.child.kill();
+                break Err(e);
+            }
+        }
+    };
+    let text = |reader: Option<std::thread::JoinHandle<String>>| reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    Ok(Finished {
+        args: p.args.clone(),
+        removed_env: p.removed_env.clone(),
+        success: !timed_out && !stopped && ended.as_ref().is_ok_and(std::process::ExitStatus::success),
+        status: ended.map_or_else(|e| format!("could not be waited for: {e}"), |s| s.to_string()),
+        stdout: text(out),
+        stderr: text(err),
+        timed_out,
+        stopped,
+        took: started.elapsed(),
+    })
+}
+
 /// `PATH=<folder of bin>:<this process's PATH>`: a Node CLI (`#!/usr/bin/env node`) found outside
 /// `PATH` (nvm, `~/.local/bin`) needs its own folder there. `None` for a bare name.
 pub fn path_with_bin_dir(bin: &Path) -> Option<(String, String)> {

@@ -12,9 +12,11 @@
 //! 4. whether a permission is asked, and what a headless run does then.
 //!
 //! How: the CLI is found and its sign-in checked as for a task (subscription only; for Codex the
-//! `image_generation` feature must be on, else nothing is sent). Then **one** prompt goes to it
-//! through `spawn_agent_process` with the command CraftCrew's own adapter builds for a standard
-//! task, without the hub, in a temporary folder. The whole output is kept there
+//! `image_generation` feature must be listed, else nothing is sent). Then **one** prompt goes to it
+//! through `spawn_agent_process`, in a temporary folder: for Codex with the very command the hub's
+//! `generate_image` starts (`craftcrew_agents::codex::image_command`), and the section says what
+//! CraftCrew's own reader of that output (`image_output`) made of it; for `agy` with the command
+//! the adapter builds for a standard task, without the hub. The whole output is kept there
 //! (`events.jsonl`, `stderr.txt`, `command.txt`); pictures that appeared are looked for in that
 //! folder, in the CLI's own folder and at every path the events name; a section with the command,
 //! the kinds of events, the pictures, the lines about a permission and the time is appended to
@@ -25,7 +27,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use craftcrew_agents::adapter::{AgentRunOptions, CommandSpec, get_adapter};
-use craftcrew_agents::capabilities::{CODEX_IMAGES_OFF, CODEX_NO_IMAGE_FEATURE, ImageFeature, ask_features, image_feature};
+use craftcrew_agents::capabilities::{CODEX_NO_IMAGE_FEATURE, ImageFeature, ask_features, image_feature};
+use craftcrew_agents::codex::{ImageRun, image_command, image_output};
 use craftcrew_agents::spawn::{AgentStdin, GroupSignal, SpawnOptions, path_with_bin_dir, spawn_agent_process};
 use craftcrew_proto::{AgentKind, PermissionMode};
 use serde_json::Value;
@@ -67,9 +70,15 @@ pub fn agent(name: &str) -> Result<AgentKind, String> {
     }
 }
 
-/// The command CraftCrew's adapter builds for a standard task in `dir/work`, without the hub: the
-/// flags a real task runs with, and [`PROMPT`] on stdin.
+/// The command, with [`PROMPT`] on stdin. Codex: the very command the hub's `generate_image`
+/// starts for a picture ([`image_command`]: the image tool on, nothing of the user's
+/// configuration, a read-only sandbox, no session kept), so the run answers for it. `agy`, which
+/// is no generator yet: what the adapter builds for a standard task in `dir/work`, without the
+/// hub.
 pub fn command(agent: AgentKind, bin: &Path, dir: &Path) -> CommandSpec {
+    if agent == AgentKind::Codex {
+        return image_command(&ImageRun { cwd: dir.join("work"), prompt: PROMPT.to_owned(), references: Vec::new(), bin: Some(bin.to_owned()) });
+    }
     let mut opts = AgentRunOptions::new(dir.join("work"), dir, PROMPT, PermissionMode::Standard);
     opts.bin = Some(bin.to_owned());
     get_adapter(agent).build_command(&opts)
@@ -388,6 +397,22 @@ pub fn section(date: &str, cli: &Cli, dir: &Path, o: &Outcome, pictures: &[Pictu
         }
     }
 
+    // What the hub's own reader makes of this output: the files `generate_image` would take.
+    if cli.agent == AgentKind::Codex {
+        let codex_home = own_folder(AgentKind::Codex).unwrap_or_else(|| dir.to_owned());
+        let read = image_output(&o.stdout, &codex_home);
+        let named = if read.named.is_empty() {
+            "no file".to_owned()
+        } else {
+            read.named.iter().map(|p| format!("`{}`{}", p.display(), if p.is_file() { "" } else { " (not there)" })).collect::<Vec<_>>().join(", ")
+        };
+        t.push_str(&format!(
+            "- What `generate_image` reads from these events (`image_output`): {named}; rewritten prompt: {}; error: {}.\n",
+            read.revised_prompt.as_deref().map_or_else(|| "none".to_owned(), |r| format!("\"{}\"", shortened(r))),
+            read.error.as_deref().map_or_else(|| "none".to_owned(), |e| format!("\"{}\"", shortened(e))),
+        ));
+    }
+
     let places = searched.iter().map(|p| format!("`{}`", p.display())).collect::<Vec<_>>().join(", ");
     if pictures.is_empty() {
         t.push_str(&format!("- Pictures that appeared: **none** (looked in {places} and at the paths the events name).\n"));
@@ -483,7 +508,7 @@ pub fn cmd(root: &Path, agent: AgentKind) -> Result<(), String> {
         let extra_env: Vec<(String, String)> = path_with_bin_dir(&bin).into_iter().collect();
         Some(match ask_features(&bin, &extra_env).map(|text| image_feature(&text)) {
             Ok(ImageFeature::On(stage)) => format!("`image_generation` is on ({stage})"),
-            Ok(ImageFeature::Off(_)) => return Err(CODEX_IMAGES_OFF.to_owned()),
+            Ok(ImageFeature::Off(stage)) => format!("`image_generation` is off in your settings ({stage}); the run turns it on itself"),
             Ok(ImageFeature::Missing) => return Err(CODEX_NO_IMAGE_FEATURE.to_owned()),
             Ok(ImageFeature::Unreadable(why)) | Err(why) => format!("not readable ({why})"),
         })
@@ -550,10 +575,12 @@ mod tests {
         let codex = command(AgentKind::Codex, Path::new("/bin/codex"), dir);
         assert_eq!(codex.bin, Path::new("/bin/codex"));
         let args = codex.args.join(" ");
-        assert!(
-            args.contains("forced_login_method=\"chatgpt\"") && args.contains("exec --json") && args.contains("--sandbox workspace-write"),
-            "{args}"
-        );
+        // Codex: the command of the hub's `generate_image`, flag for flag.
+        assert!(args.contains("forced_login_method=\"chatgpt\"") && args.contains("exec --json") && args.contains("--sandbox read-only"), "{args}");
+        assert!(args.contains("--ephemeral --ignore-user-config --ignore-rules") && args.contains("-c features.image_generation=true"), "{args}");
+        let hubs =
+            image_command(&ImageRun { cwd: dir.join("work"), prompt: PROMPT.to_owned(), references: Vec::new(), bin: Some("/bin/codex".into()) });
+        assert_eq!(codex, hubs);
         assert!(args.contains("-C /tmp/run/work") && args.ends_with(" -"), "{args}");
         assert!(!args.contains("mcp_servers") && !args.contains("bypass"), "{args}");
         assert_eq!(codex.stdin.as_deref(), Some(PROMPT));
@@ -686,6 +713,7 @@ mod tests {
             "- End: exit status: 0, after ",
             "`thread.started` 1, `item.completed/image_generation` 1, `item.completed/agent_message` 1.",
             "  - `item.completed/image_generation`: ",
+            "- What `generate_image` reads from these events (`image_output`): `",
             "ig_1.png` (1024×1024, 1 kB): outside the run's folder",
             "  - `stderr: approval: never`",
             "- The agent's answer: \"image_gen\"",

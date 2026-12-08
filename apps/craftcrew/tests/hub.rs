@@ -91,6 +91,7 @@ fn every_tool_against_a_fake_app() {
             "app_ui",
             "workspace_info",
             "render_html",
+            "generate_image",
             "narrate",
             "narration_voices",
             "captions_merge",

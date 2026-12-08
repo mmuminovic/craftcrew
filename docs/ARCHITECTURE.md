@@ -1092,8 +1092,10 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
     `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
     may be several words); that line is the check, asked with the cleaned environment and
-    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
-    the command fails or prints nothing recognizable → `unknown`.
+    `forced_login_method="chatgpt"`. Listed (on, or off in the user's settings: the run that makes
+    a picture turns the feature on itself, and `how` says so) → `image: yes`; not listed → `no`
+    with what to do (`codex update`); the command fails or prints nothing recognizable →
+    `unknown`.
   - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
     Google account → `image: yes`, `checked: assumed`.
   - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
@@ -1158,13 +1160,73 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
     (the files that came in, and the clips still to come). The message it sends has then seen
     them. Nothing is watched: the state is read from the folder when asked.
-- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
-  tool, which event carries the picture, where the file lands and whether a permission is asked.
-  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
-  picture to the real CLI and records the command, the events, the pictures that appeared, the
-  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
-  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
-  agent. `generate_image` is built on those answers.
+- **A picture from a prompt** (hub tool `generate_image {prompt, references?, size?, name?}`;
+  `craftcrew_core::generate`, `craftcrew_daemon::generate`). Every agent asks the hub, Claude and
+  Codex alike; the hub has the picture made by the one CLI that can, on that CLI's subscription.
+  - **The generator is Codex**: installed, signed in with a ChatGPT account, and of a version that
+    lists the `image_generation` feature. Each of the three missing is its own error ("No picture
+    generator is available on this computer: …"), which names what to do instead (`render_html`,
+    `fetch_file`, the prompt in `handoff.md`). `agy` is not used yet.
+  - **A task's own Codex run never has the image tool**: `CodexAdapter::build_command` adds `-c
+    features.image_generation=false` (what `--disable image_generation` sets; the key, because
+    Codex refuses to start for a feature flag it does not know and ignores an unknown key) to
+    every run, new and resumed. A picture made behind the hub's back would land in
+    `$CODEX_HOME/generated_images`, outside the task, with no log and no count.
+  - **One run per picture** (`craftcrew_agents::codex::image_command`): `codex -c
+    forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check --ephemeral
+    --ignore-user-config --ignore-rules -C <scratch> --sandbox read-only -c
+    features.image_generation=true -c features.plugins=false -c model_reasoning_effort="low" -`,
+    the prompt on stdin (`generate::generator_prompt`: make exactly one picture, no other work,
+    answer with the file's path or `CANNOT: <why>`). Nothing of the user's configuration, no hub,
+    no session kept, the cleaned environment of every agent (no API key reaches it), an empty
+    folder under `cache/generate/<id>/` (removed afterwards). One run at a time in the whole
+    daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped at once when the
+    task that asked ends.
+  - **What is checked first** (`Hub::generate`, before anything starts): the mode (refused in
+    Read only), the switch (`images.generate`, or the session's `generate_images`), the prompt
+    (1–4000 characters), `size` (`auto`, `square`, `landscape`, `portrait`, a ratio like `16:9` or
+    pixels like `1536x1024`: only the shape goes on, as words in the prompt), `name` (a file name
+    without extension; `image`), and up to 4 `references`: PNG, JPEG or WebP files of at most
+    20 MB inside the task's folders or its material, resolved through links.
+  - **The limit per message**: `images.max_per_message` (8), or the session's
+    `images_per_message`. The pictures of a message are the `generate_image` audit rows of its
+    tasks (the task and those with its `batch_id`). Past the limit each further picture asks the
+    user (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this
+    task" lifts the limit for the task). Standard: asked; Auto: refused without asking;
+    "Dangerously skip permissions": never asked. A limit of 0 asks for every picture.
+  - **The result**: the file the run made must be a PNG, JPEG or WebP by its own bytes
+    (`image_info`) and at most 50 MB; it is **copied** (the CLI's own copy stays) to
+    `<assets>/generated/<name>.<ext>` (`layout::generated_dir`; `-2`, … when taken, never over a
+    file). `GENERATED.md` beside it gets an entry (file, size, generator and its version, time,
+    seconds, the references, the prompt, the prompt as the tool rewrote it), the audit a row
+    (`generate_image`: task, generator, file, prompt, references, size, seconds), and the task
+    the events `Generated {path, prompt, generator, width, height, n, max, seconds}` and
+    `FileWritten`. The answer carries the path, the size, the count and the picture itself (up to
+    3 MB).
+  - **Errors, each its own**: no generator; turned off; read only; the limit (asked, refused,
+    not answered); the plan's limit (`detect_limit` on the run's output, with when it resets; it
+    is not recorded as the agent's limit, since the allowance for pictures is not the one for
+    tasks); the run said `CANNOT:`; it failed; it ran out of time; it left no file; the file is
+    not a picture. None of them leaves a file, a log entry, an audit row or an event.
+  - **Not confirmed by a real run yet.** What `codex exec` prints for a picture and where it
+    saves it were read from Codex's binary and its `imagegen` skill, not seen in a run. All of it
+    is in one function, `craftcrew_agents::codex::image_output` (the item `image_generation` with
+    `saved_path` and `revised_prompt`; the folder `$CODEX_HOME/generated_images`), and the command
+    in `image_command`. So that neither fact is relied on alone, the picture is looked for in
+    this order (`generate::find_picture`): a file the tool's item names, a picture path in the
+    agent's answer, a picture path in any other event, and only then the newest file that was not
+    in Codex's folder (or the scratch folder) before the run. The last is a guess: a picture
+    another Codex conversation of the user's saved in the same minute would be taken. Also open:
+    whether the tool is offered under `--sandbox read-only` and with `--ephemeral`, and whether
+    `-i` files reach it as references.
+  - `cargo xtask smoke --generate codex` (`xtask/src/generate.rs`) starts exactly this command
+    once against the real CLI and records the command, the events, what `image_output` read from
+    them, the pictures that appeared, the lines about a permission and the time in
+    `docs/SMOKE.md`. It spends a little of the plan's image allowance: the user runs it, never
+    `ci` or an agent. `--generate gemini` records the same for `agy`, with the adapter's ordinary
+    command, for the generator that is still to come.
+  - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
+    fixture where the real CLI is said to save and prints the events as they are expected.
 ## Reading image files
 
 The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent

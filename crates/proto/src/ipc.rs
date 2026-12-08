@@ -355,6 +355,14 @@ pub struct SessionSettings {
     pub auto_accept: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with `generate_image`; `None`: as the settings say
+    /// (`images.generate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked; `None`:
+    /// `images.max_per_message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_per_message: Option<u32>,
 }
 
 impl SessionSettings {

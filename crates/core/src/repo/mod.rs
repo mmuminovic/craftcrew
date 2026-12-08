@@ -19,7 +19,7 @@ mod updates;
 
 pub use approvals::{Approval, NewApproval, decide_approval, delete_approval, get_approval, insert_approval, list_approvals, pending_approvals};
 pub use apps::{AppRecord, delete_app, get_app, list_apps, upsert_app};
-pub use audit::{AuditEntry, insert_audit, list_audit};
+pub use audit::{AuditEntry, count_message_audit, insert_audit, list_audit};
 pub use capabilities::{
     Capabilities, CommandsSource, delete_capabilities, get_capabilities, list_capabilities, list_summaries, put_capabilities, put_summary, put_tools,
 };

@@ -9,6 +9,7 @@ pub mod captions;
 pub mod config;
 pub mod db;
 pub mod fetch;
+pub mod generate;
 pub mod handoff;
 pub mod hub;
 pub mod image_info;
