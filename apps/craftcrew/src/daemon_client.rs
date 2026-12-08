@@ -100,7 +100,7 @@ impl Link {
     /// running. Requests wait up to `timeout` for their answer.
     pub fn open(timeout: Duration) -> Result<Self, String> {
         let paths = Paths::from_env().map_err(|e| e.to_string())?;
-        let (client, _, _) = connect_or_start(&paths)?;
+        let (client, _, _) = connect_or_start(&paths).map_err(|e| crate::exit::with(crate::exit::Exit::NoDaemon, e))?;
         Ok(Self { paths, client: Mutex::new(Arc::new(client.with_timeout(timeout))), timeout, reconnecting: Mutex::new(()) })
     }
 

@@ -36,9 +36,10 @@ fn work_in_phases_from_the_terminal() {
     assert!(!out.status.success());
     assert!(stderr(&out).contains("--auto-accept, --auto-next and --wait go with --plan-first"), "{}", stderr(&out));
 
-    // The plan: followed, then shown with what to do next.
+    // The plan: followed, then shown with what to do next. The command ends with 6: the work
+    // stopped for the user.
     let out =
-        s.ok(&["session", "send", "--plan-first", "--single", "--apps", "vectorcraft,photocraft", "--agent", "claude", "A fox logo and a poster"]);
+        s.waits(&["session", "send", "--plan-first", "--single", "--apps", "vectorcraft,photocraft", "--agent", "claude", "A fox logo and a poster"]);
     let id = session_of(&out);
     assert!(out.contains("Work in phases · the plan waits for your decision · plan v1 · auto-accept off, auto-next off"), "{out}");
     assert!(
@@ -52,7 +53,7 @@ fn work_in_phases_from_the_terminal() {
     assert_eq!((p.state, p.phases.len(), p.session.as_str()), (ProjectState::PlanReview, 2, id.as_str()));
 
     // Approve the plan and wait: phase 1's report, with full paths.
-    let out = s.ok(&["session", "decide", &id, "plan", "approve", "--wait"]);
+    let out = s.waits(&["session", "decide", &id, "plan", "approve", "--wait"]);
     assert!(out.starts_with("the plan: approve\n"), "{out}");
     assert!(out.contains("Work in phases · phase 1 waits for your decision"), "{out}");
     assert!(out.contains("Phase 1 (logo) v1 — waits for your decision:\nThe logo is drawn."), "{out}");
@@ -66,7 +67,7 @@ fn work_in_phases_from_the_terminal() {
     assert!(!out.status.success() && stderr(&out).contains("improve needs --comment"), "{}", stderr(&out));
     let out = s.craftcrew(&["session", "decide", &id, "first", "approve"]);
     assert!(!out.status.success() && stderr(&out).contains("is not a target"), "{}", stderr(&out));
-    let out = s.ok(&["session", "decide", &id, "1", "improve", "--comment", "Thicker lines", "--wait"]);
+    let out = s.waits(&["session", "decide", &id, "1", "improve", "--comment", "Thicker lines", "--wait"]);
     assert!(out.contains("Phase 1 (logo) v2 — waits for your decision:\nThe logo, thicker."), "{out}");
     // A daemon's refusal is an error.
     let out = s.craftcrew(&["session", "next", &id]);
@@ -79,7 +80,7 @@ fn work_in_phases_from_the_terminal() {
     assert!(out.contains("auto-accept off, auto-next on"), "{out}");
     let out = s.craftcrew(&["session", "auto", &id]);
     assert!(!out.status.success() && stderr(&out).contains("--accept on|off and/or --next on|off"));
-    let out = s.ok(&["session", "next", &id, "--wait"]);
+    let out = s.waits(&["session", "next", &id, "--wait"]);
     assert!(out.contains("phase 2 started") && out.contains("Phase 2 (poster) v1 — waits for your decision:\nThe poster."), "{out}");
     let out = s.ok(&["session", "decide", &id, "2", "approve"]);
     assert!(out.contains("Work in phases · done"), "{out}");

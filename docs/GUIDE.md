@@ -751,6 +751,32 @@ craftcrew continue <id> "Now a square version"
 craftcrew open <id>                       # its folder in Finder
 ```
 
+**From a script**
+
+Every command that lists or shows something takes `--json`. How a command ended is in its exit
+code, so a script does not have to read the text:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | Failed (anything not named below). |
+| 2 | Wrong usage: an unknown command or option, a missing or invalid argument. |
+| 3 | The daemon is not available: it does not run and cannot be started, does not answer, or is another version. |
+| 4 | Not found: no task, session, recipe, recipe run, template, skill or approval with that name. |
+| 5 | The work the command followed failed or was cancelled (`run`, `continue`, `resume`, `attach`, `session send`, `recipe run`, work in phases). |
+| 6 | The work the command followed stopped for you: a plan or a phase waits for your decision, or the agent asked questions (or "shall I start?") instead of working. What waits is printed; this is not an error. |
+| 130 | Left with a second Ctrl+C. |
+
+With `--json` an error is one JSON object on stdout, where the script reads, and nothing on
+stderr: `{"error": "no task \"ab12\"", "kind": "not_found", "exit_code": 4}` (`kind`: `failed`,
+`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Output that nobody
+reads is dropped quietly: `craftcrew tasks --json | head -1` ends with 0.
+
+```sh
+craftcrew session send --plan-first --app vectorcraft "A fox logo"; code=$?
+[ "$code" = 6 ] && echo "the plan waits for a decision"
+```
+
 ## 8. Recipes
 
 A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
@@ -950,4 +976,4 @@ craftcrew config set max_turns 100
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
-| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. |
+| Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. For a more detailed daemon log, start it with `CRAFTCREW_LOG=debug craftcrew daemon` (after `craftcrew daemon --stop`). |

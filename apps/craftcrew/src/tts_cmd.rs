@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 pub const TTS_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 fn print_json<T: serde::Serialize>(value: &T) -> Result<(), String> {
-    println!("{}", serde_json::to_string_pretty(value).map_err(|e| e.to_string())?);
+    outln!("{}", serde_json::to_string_pretty(value).map_err(|e| e.to_string())?);
     Ok(())
 }
 
@@ -30,7 +30,7 @@ pub fn status(client: &Client, refresh: bool, json: bool) -> Result<(), String> 
     if json {
         return print_json(&status);
     }
-    print!("{}", describe_status(&status));
+    out!("{}", describe_status(&status));
     Ok(())
 }
 
@@ -70,10 +70,10 @@ pub fn voices(client: &Client, provider: Option<TtsProvider>, language: Option<&
         return print_json(&voices);
     }
     if voices.is_empty() {
-        println!("No voices{}.", language.map(|l| format!(" for \"{l}\"")).unwrap_or_default());
+        outln!("No voices{}.", language.map(|l| format!(" for \"{l}\"")).unwrap_or_default());
         return Ok(());
     }
-    print!("{}", voice_table(&voices));
+    out!("{}", voice_table(&voices));
     Ok(())
 }
 
@@ -96,11 +96,11 @@ pub fn languages(client: &Client, provider: Option<TtsProvider>, json: bool) -> 
         return print_json(&languages);
     }
     if languages.is_empty() {
-        println!("No languages.");
+        outln!("No languages.");
     }
     let width = languages.iter().map(|l| l.code.len()).max().unwrap_or(0);
     for l in &languages {
-        println!("{:<width$}  {}", l.code, l.name);
+        outln!("{:<width$}  {}", l.code, l.name);
     }
     Ok(())
 }
@@ -113,7 +113,7 @@ pub fn models(client: &Client, refresh: bool, json: bool) -> Result<(), String> 
     }
     for m in &models {
         let codes: Vec<&str> = m.languages.iter().map(|l| l.code.as_str()).collect();
-        println!("{:<28} {}  ({} languages: {})", m.id, m.name, codes.len(), codes.join(", "));
+        outln!("{:<28} {}  ({} languages: {})", m.id, m.name, codes.len(), codes.join(", "));
     }
     Ok(())
 }
@@ -126,9 +126,9 @@ pub fn key_set(client: &Client) -> Result<(), String> {
         return Err("no key given".into());
     }
     let status: TtsStatus = client.call("tts.set_key", &json!({"key": key})).map_err(|e| e.to_string())?;
-    println!("ElevenLabs key {} saved.", status.elevenlabs.key_masked.as_deref().unwrap_or(""));
+    outln!("ElevenLabs key {} saved.", status.elevenlabs.key_masked.as_deref().unwrap_or(""));
     if let Some(c) = &status.elevenlabs.credits {
-        println!("{} of {} characters used this month.", c.used, c.limit);
+        outln!("{} of {} characters used this month.", c.used, c.limit);
     }
     Ok(())
 }
@@ -142,7 +142,7 @@ fn read_stdin() -> Result<String, String> {
 /// A line typed with echo off (`stty -echo`), so the key is not shown.
 fn read_hidden(prompt: &str) -> Result<String, String> {
     let stty = |arg: &str| Command::new("/bin/stty").arg(arg).stdin(Stdio::inherit()).status().is_ok_and(|s| s.success());
-    print!("{prompt}");
+    out!("{prompt}");
     std::io::stdout().flush().map_err(|e| e.to_string())?;
     let hidden = stty("-echo");
     let mut line = String::new();
@@ -150,7 +150,7 @@ fn read_hidden(prompt: &str) -> Result<String, String> {
     if hidden {
         stty("echo");
     }
-    println!();
+    outln!();
     read.map_err(|e| format!("cannot read the key: {e}"))?;
     Ok(line)
 }
@@ -158,11 +158,11 @@ fn read_hidden(prompt: &str) -> Result<String, String> {
 /// `craftcrew tts key clear`.
 pub fn key_clear(client: &Client, yes: bool) -> Result<(), String> {
     if !yes && !crate::confirm("Remove the ElevenLabs API key from this Mac?")? {
-        println!("Nothing removed.");
+        outln!("Nothing removed.");
         return Ok(());
     }
     client.request("tts.clear_key", Value::Null).map_err(|e| e.to_string())?;
-    println!("ElevenLabs key removed.");
+    outln!("ElevenLabs key removed.");
     Ok(())
 }
 
@@ -184,12 +184,12 @@ pub fn say(client: &Client, text: &str, opts: SayOptions, json: bool) -> Result<
     if json {
         return print_json(&said);
     }
-    println!("{} ({:.1} s, {}, {})", said.audio.display(), said.duration_ms as f64 / 1000.0, said.provider.display_name(), said.voice);
+    outln!("{} ({:.1} s, {}, {})", said.audio.display(), said.duration_ms as f64 / 1000.0, said.provider.display_name(), said.voice);
     if let Some(srt) = &said.srt {
-        println!("{}", srt.display());
+        outln!("{}", srt.display());
     }
     if let Some(note) = &said.note {
-        println!("⚠ {note}");
+        outln!("⚠ {note}");
     }
     Ok(())
 }

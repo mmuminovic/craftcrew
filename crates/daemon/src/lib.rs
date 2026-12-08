@@ -320,15 +320,24 @@ fn spawn_watchdog(socket: PathBuf, inode: u64, server: ServerHandle) {
     });
 }
 
+/// The variable the log level is read from: `CRAFTCREW_LOG`, or `ORK_LOG` (its old name) when
+/// only that one is set.
+fn log_variable(is_set: impl Fn(&str) -> bool) -> &'static str {
+    if is_set("CRAFTCREW_LOG") || !is_set("ORK_LOG") { "CRAFTCREW_LOG" } else { "ORK_LOG" }
+}
+
 /// Log to `~/.craftcrew/logs/daemon.log`, and to stderr too when it is a terminal
-/// (`craftcrew daemon --foreground` by hand). The level comes from `ORK_LOG` (default `info`).
+/// (`craftcrew daemon --foreground` by hand). The level comes from `CRAFTCREW_LOG` (default
+/// `info`; the syntax of `env_logger`, e.g. `debug` or `craftcrew_daemon=debug`), or from `ORK_LOG`,
+/// the name it had before, when that one is not set.
 pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     paths.ensure(Dir::Logs)?;
     let path = log_file(paths);
     let file = OpenOptions::new().create(true).append(true).open(&path).map_err(|source| DaemonError::Io { path: path.clone(), source })?;
     let tee = Tee { file, stderr: std::io::stderr().is_terminal() };
     // Already set up in this process (tests): keep the first logger.
-    let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or("ORK_LOG", "info"))
+    let variable = log_variable(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or(variable, "info"))
         .target(env_logger::Target::Pipe(Box::new(tee)))
         .format_timestamp_millis()
         .try_init();
@@ -351,5 +360,18 @@ impl Write for Tee {
 
     fn flush(&mut self) -> std::io::Result<()> {
         self.file.flush()
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::log_variable;
+
+    #[test]
+    fn the_log_level_comes_from_craftcrew_log_and_the_old_name_still_works() {
+        assert_eq!(log_variable(|_| false), "CRAFTCREW_LOG");
+        assert_eq!(log_variable(|name| name == "CRAFTCREW_LOG"), "CRAFTCREW_LOG");
+        assert_eq!(log_variable(|name| name == "ORK_LOG"), "ORK_LOG");
+        assert_eq!(log_variable(|_| true), "CRAFTCREW_LOG", "the new name wins");
     }
 }

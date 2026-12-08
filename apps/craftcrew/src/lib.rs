@@ -64,6 +64,9 @@
 
 // The commands clap parses once per run: their largest variants (larger on Windows) cost nothing.
 #![allow(clippy::large_enum_variant)]
+// stdout may be a closed pipe (`craftcrew tasks --json | head -1`): `println!` would panic there.
+// Everything is printed with `outln!` / `out!` below, which drop what no one reads.
+#![deny(clippy::print_stdout)]
 
 /// `println!` that does not panic when stdout is closed (`craftcrew app … inspect | head`): what no
 /// one reads is dropped.
@@ -85,6 +88,7 @@ macro_rules! out {
 mod agents_cmd;
 mod approval_prompt;
 mod daemon_client;
+mod exit;
 mod mcp_bridge;
 mod mcp_control;
 mod permission_args;
@@ -121,12 +125,14 @@ fn apps_after_help() -> String {
 const HELP_TEMPLATE: &str = "{about-with-newline}\nUsage: {usage}\n\n{all-args}{after-help}";
 
 /// CraftCrew: drive the ArtCraft apps (VectorCraft, PhotoCraft, FilmCraft, DeckCraft and the others:
-/// `craftcrew apps`) with Claude Code and Codex, on your monthly subscription.
+/// `craftcrew apps`) with Claude Code, Codex and Gemini (the Antigravity CLI, `agy`), on your monthly
+/// subscriptions.
 #[derive(Debug, Parser)]
 #[command(
     name = "craftcrew",
     version,
     help_template = HELP_TEMPLATE,
+    after_help = exit::HELP,
     override_usage = "craftcrew [OPTIONS] [COMMAND]",
     disable_help_flag = true,
     disable_version_flag = true,
@@ -1734,7 +1740,20 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
-    let cli = Cli::parse_from(args);
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    // With `--json` a script reads stdout: an error goes there too, as one JSON object.
+    let as_json = args.iter().skip(1).take_while(|a| *a != "--").any(|a| a == "--json");
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        // Help and the version are not errors; clap prints them and ends with 0.
+        Err(e) if !e.use_stderr() || !as_json => e.exit(),
+        Err(e) => {
+            let message = e.render().to_string();
+            let message = message.trim().strip_prefix("error: ").unwrap_or(message.trim());
+            outln!("{}", exit::json(message, exit::Exit::Usage));
+            return ExitCode::from(exit::Exit::Usage.code());
+        }
+    };
     let result = match cli.command {
         Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, effort, detach, .. }) => {
             cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, &model, &effort, detach)
@@ -1802,8 +1821,16 @@ where
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
-            ExitCode::FAILURE
+            let exit = exit::of(&e);
+            // Work that stopped for the user is no error: the command has said where it stands.
+            if exit != exit::Exit::Waits || !e.is_empty() {
+                if as_json {
+                    outln!("{}", exit::json(&e, exit));
+                } else {
+                    eprintln!("error: {e}");
+                }
+            }
+            ExitCode::from(exit.code())
         }
     }
 }
@@ -1811,7 +1838,7 @@ where
 /// The daemon for this `~/.craftcrew`, started if needed.
 fn daemon() -> Result<Client, String> {
     let paths = Paths::from_env().map_err(|e| e.to_string())?;
-    let (client, _, _) = daemon_client::connect_or_start(&paths)?;
+    let (client, _, _) = daemon_client::connect_or_start(&paths).map_err(|e| exit::with(exit::Exit::NoDaemon, e))?;
     Ok(client)
 }
 
@@ -1834,7 +1861,7 @@ fn cmd_apps(json: bool) -> Result<(), String> {
 }
 
 fn parse_app(name: &str) -> Result<CraftApp, String> {
-    name.trim().to_ascii_lowercase().parse::<CraftApp>().map_err(|e| e.to_string())
+    name.trim().to_ascii_lowercase().parse::<CraftApp>().map_err(|e| exit::with(exit::Exit::Usage, e.to_string()))
 }
 
 fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
@@ -3008,7 +3035,7 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool, if_idle: bool, other_b
     if stop {
         return daemon_stop(&paths, if_idle, other_build);
     }
-    let (_, hello, started) = daemon_client::connect_or_start(&paths)?;
+    let (_, hello, started) = daemon_client::connect_or_start(&paths).map_err(|e| exit::with(exit::Exit::NoDaemon, e))?;
     if started {
         outln!("daemon started (pid {})", hello.pid);
     } else {
@@ -3034,10 +3061,11 @@ fn daemon_status(paths: &Paths) -> Result<(), String> {
             return Ok(());
         }
         None => {
-            return Err(match lock_state(paths) {
+            let why = match lock_state(paths) {
                 LockState::Held { pid } => format!("daemon{} does not answer", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
                 LockState::Free => "daemon is not running".to_owned(),
-            });
+            };
+            return Err(exit::with(exit::Exit::NoDaemon, why));
         }
     };
     let s: DaemonStatus = client.call("status", &json!({})).map_err(|e| e.to_string())?;
@@ -3080,7 +3108,8 @@ fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), St
                     Some(p) => format!("end it with `kill {p}`"),
                     None => "end its process".to_owned(),
                 };
-                return Err(format!("daemon{which} holds its lock but does not answer on {}; {by_hand}", paths.socket().display()));
+                let why = format!("daemon{which} holds its lock but does not answer on {}; {by_hand}", paths.socket().display());
+                return Err(exit::with(exit::Exit::NoDaemon, why));
             }
             outln!("daemon is not running");
             return Ok(());

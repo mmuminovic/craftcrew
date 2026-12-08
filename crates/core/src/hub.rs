@@ -704,7 +704,7 @@ impl Hub {
         let status = backend.app_status(app)?;
         let name = app.display_name();
         match status.state {
-            AppState::NotInstalled => Err(format!("{name} is not installed on this Mac.")),
+            AppState::NotInstalled => Err(format!("{name} is not installed on this computer.")),
             AppState::NotRunning => {
                 log::info!("hub: starting {name} with its channel for task {}", self.task.id);
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))

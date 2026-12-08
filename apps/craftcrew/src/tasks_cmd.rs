@@ -19,12 +19,12 @@ fn get(client: &Client, id: &str) -> Result<TaskInfo, String> {
 pub fn list(client: &Client, state: Option<TaskState>, app: Option<CraftApp>, limit: u32, json: bool) -> Result<(), String> {
     let value = client.request("tasks.list", json!({"state": state, "app": app, "limit": limit})).map_err(|e| e.to_string())?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
         return Ok(());
     }
     let tasks: Vec<TaskSummary> = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     if tasks.is_empty() {
-        println!("No tasks.");
+        outln!("No tasks.");
         return Ok(());
     }
     let mut rows = vec![["id", "created (UTC)", "apps", "agent", "permissions", "state", "prompt"].map(str::to_owned)];
@@ -42,7 +42,7 @@ pub fn list(client: &Client, state: Option<TaskState>, app: Option<CraftApp>, li
     let widths: Vec<usize> = (0..7).map(|c| rows.iter().filter_map(|r| r.get(c)).map(|x| x.chars().count()).max().unwrap_or(0)).collect();
     for row in &rows {
         let cells: Vec<String> = row.iter().zip(&widths).map(|(c, w)| format!("{c:<w$}")).collect();
-        println!("{}", cells.join("  ").trim_end());
+        outln!("{}", cells.join("  ").trim_end());
     }
     Ok(())
 }
@@ -51,15 +51,15 @@ pub fn list(client: &Client, state: Option<TaskState>, app: Option<CraftApp>, li
 pub fn show(client: &Client, id: &str, json: bool) -> Result<(), String> {
     let info = get(client, id)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?);
+        outln!("{}", serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?);
         return Ok(());
     }
     let t = &info.summary;
-    println!("Task {} — {}", t.id, state_label(t.state));
-    let line = |label: &str, value: &str| println!("  {:<14}{value}", format!("{label}: "));
+    outln!("Task {} — {}", t.id, state_label(t.state));
+    let line = |label: &str, value: &str| outln!("  {:<14}{value}", format!("{label}: "));
     line("prompt", info.prompt.lines().next().unwrap_or_default());
     for more in info.prompt.lines().skip(1) {
-        println!("  {:<14}{more}", "");
+        outln!("  {:<14}{more}", "");
     }
     line("apps", &t.apps.iter().map(|a| a.display_name()).collect::<Vec<_>>().join(", "));
     let model = info.model.as_deref().map(|m| format!(", model {m}")).unwrap_or_default()
@@ -93,25 +93,25 @@ pub fn show(client: &Client, id: &str, json: bool) -> Result<(), String> {
     shots.sort();
     line(&format!("screenshots ({})", shots.len()), if shots.is_empty() { "—" } else { "" });
     for s in &shots {
-        println!("    {}", dir.join("screenshots").join(s).display());
+        outln!("    {}", dir.join("screenshots").join(s).display());
     }
     let (_, names) = files(dir);
     line("files", if names.is_empty() { "—" } else { "" });
     for n in &names {
-        println!("    {}", dir.join(n).display());
+        outln!("    {}", dir.join(n).display());
     }
     let continued: Vec<TaskSummary> = client.call("tasks.list", &json!({"parent": t.id})).unwrap_or_default();
     if !continued.is_empty() {
         line("continued by", &continued.iter().map(|c| format!("{} ({})", c.id, state_label(c.state))).collect::<Vec<_>>().join(", "));
     }
     if let Some(text) = &info.final_text {
-        println!("\nFinal text:\n{}", text.trim());
+        outln!("\nFinal text:\n{}", text.trim());
     }
     if let Some(e) = &info.error {
-        println!("\nError: {e}");
+        outln!("\nError: {e}");
     }
     if t.state.is_terminal() && info.session_id.is_some() {
-        println!("\nContinue the same session: `craftcrew continue {} \"…\"`", t.id);
+        outln!("\nContinue the same session: `craftcrew continue {} \"…\"`", t.id);
     }
     Ok(())
 }
@@ -143,7 +143,7 @@ pub fn continue_task(client: &Client, id: &str, prompt: &str, model: Option<Stri
         client.call("tasks.continue", &json!({"id": id, "prompt": prompt, "model": model, "effort": effort})).map_err(|e| e.to_string())?;
     match pushes {
         None => {
-            println!("{} continued: task {}", prefix(&child), child.id);
+            outln!("{} continued: task {}", prefix(&child), child.id);
             Ok(())
         }
         Some(pushes) => follow(client, &pushes, std::slice::from_ref(&child)),
@@ -157,7 +157,7 @@ pub fn resume(client: &Client, id: &str, detach: bool) -> Result<(), String> {
     let task: TaskSummary = client.call("tasks.resume", &json!({"id": id})).map_err(|e| e.to_string())?;
     match pushes {
         None => {
-            println!("{} resumed: task {} is {}", prefix(&task), task.id, state_label(task.state));
+            outln!("{} resumed: task {} is {}", prefix(&task), task.id, state_label(task.state));
             Ok(())
         }
         Some(pushes) => follow(client, &pushes, std::slice::from_ref(&task)),
@@ -171,10 +171,10 @@ pub fn cancel(client: &Client, id: Option<&str>) -> Result<(), String> {
         None => client.call("tasks.cancel_all", &json!({})).map_err(|e| e.to_string())?,
     };
     if cancelled.is_empty() {
-        println!("No task is running or waiting.");
+        outln!("No task is running or waiting.");
     }
     for t in &cancelled {
-        println!("{} {}: {}", prefix(t), t.id, if t.state == TaskState::Cancelled { "cancelled" } else { "cancelling…" });
+        outln!("{} {}: {}", prefix(t), t.id, if t.state == TaskState::Cancelled { "cancelled" } else { "cancelling…" });
     }
     Ok(())
 }
@@ -202,6 +202,6 @@ pub fn open(client: &Client, id: &str) -> Result<(), String> {
     if !status.success() && !cfg!(windows) {
         return Err(format!("`open {}` failed ({status})", dir.display()));
     }
-    println!("{}", dir.display());
+    outln!("{}", dir.display());
     Ok(())
 }

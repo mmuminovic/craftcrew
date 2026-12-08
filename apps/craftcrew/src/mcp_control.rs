@@ -62,7 +62,7 @@ fn wait_prop() -> Value {
 pub fn definitions() -> Vec<Value> {
     let permission = json!({"type": "string", "enum": MODES, "description": "Permission mode for the agent: read, standard (risky actions ask the user), auto, dangerous (Dangerously skip permissions: nothing is asked). Default: the user's settings."});
     vec![
-        json!({"name": "apps_status", "description": "The ArtCraft apps on this Mac: installed version, running, control channel.",
+        json!({"name": "apps_status", "description": "The ArtCraft apps on this computer: installed version, running, control channel.",
             "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "run_task", "description": "Start a CraftCrew task: an agent does the prompt in the given apps. Returns the task ids (several with mode per_app or agent both); follow with task_status.",
             "inputSchema": object(json!({
