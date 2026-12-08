@@ -71,6 +71,14 @@ background is a lighter or darker shade of that color, never gray. Light text on
 little more line height and one step more weight. Never text straight on a busy photo: put it on
 the photo's empty area, a solid panel, or a scrim (reference › Photos and text).
 
+**One bright element, quiet chrome.** The richness goes to one place. The focal picture, object
+or chart carries the color, the material and the detail; everything around it (panels, labels,
+buttons, the logo line) stays in the neutrals and the one accent, so the bright element reads at
+once. A generated look does the reverse: it spreads color and effects over the chrome (the
+backgrounds, borders, buttons and labels) and leaves nothing to look at. You can say in one
+sentence what the bright element shows and why it belongs to this product; if you cannot, it is
+decoration.
+
 **Space.** At least a third of the frame is empty. Five or six elements at most: headline,
 support line, picture, logo, CTA, and one badge only if it matters. When it looks crowded, remove
 something; do not shrink everything. Rhythm comes from contrast between tight and generous
@@ -195,6 +203,8 @@ Brave); without one the tool says so, and the layout is built in the apps instea
 - [ ] Nothing from the "never" list.
 - [ ] `design-direction.md` written and checked against the defaults; one bold move, the rest
       quiet.
+- [ ] One bright element carries the color and the detail; no effect or second color on the
+      chrome around it.
 - [ ] Passes the specificity test: only this brand could publish it.
 - [ ] Two rounds of look-and-fix done and the last remove-one pass, noted in `design-notes.md`.
 
@@ -204,4 +214,5 @@ The files, and for each one the reading order you aimed for, the one bold move, 
 between the rounds.
 
 Parts adapted from the `frontend-design` and `canvas-design` skills of Anthropic and from
-Impeccable by Paul Bakaus (Apache 2.0; the license is in NOTICE.md next to this file).
+Impeccable by Paul Bakaus (Apache 2.0), and the rule of one bright element and quiet chrome from
+unslop by Damir Sokolovsky (CC BY 4.0). The licenses are in NOTICE.md next to this file.

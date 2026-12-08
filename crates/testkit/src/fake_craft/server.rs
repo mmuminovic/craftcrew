@@ -318,6 +318,12 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, Stri
                 return Err("no document open".into());
             }
             let command_params = params.get("params").cloned().unwrap_or_else(|| json!({}));
+            // An export, a render, a bounce: work that takes time (`long.rs`).
+            if super::long::handles(shared.app(), command) {
+                let (content, result) =
+                    if super::long::steers(command) { (Vec::new(), Value::Null) } else { perform(shared, command, &command_params, false)? };
+                return super::long::run(shared.app(), command, &command_params, content, result);
+            }
             let result = execute(shared, command, &command_params);
             if shared.config.profile.jobs && params.get("wait") == Some(&Value::Bool(false)) {
                 let mut doc = shared.doc();
@@ -389,20 +395,30 @@ fn app_method(shared: &Shared, method: &str, params: &Value) -> Result<Value, St
 /// Run a command from the fixture. Open/save/export-like commands (and SoundCraft's bounces, which
 /// render the mix to a file) move or write the document; everything else just marks it changed.
 fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, String> {
+    perform(shared, command, params, true).map(|(_, result)| result)
+}
+
+/// [`execute`]; with `write` false the file is not written: its content is given back with the
+/// result, for work that writes it when it ends (`long.rs`).
+fn perform(shared: &Shared, command: &str, params: &Value, write: bool) -> Result<(Vec<u8>, Value), String> {
     if !shared.commands.iter().any(|c| c["id"].as_str() == Some(command)) {
         return Err(format!("unknown command `{command}`"));
     }
-    let path = params.get("path").and_then(Value::as_str).map(str::to_owned);
+    // EffectCraft names the file of a queued render `output`.
+    let path = ["path", "output"].iter().find_map(|k| params.get(*k).and_then(Value::as_str)).map(str::to_owned);
     let lower = command.to_ascii_lowercase();
     let writes = ["save", "export", "render", "bounce"].iter().any(|w| lower.contains(w));
     let mut written = None;
+    let mut content = Vec::new();
     if let (true, Some(path)) = (writes, &path) {
-        let bytes = if path.to_ascii_lowercase().ends_with(".png") {
+        content = if path.to_ascii_lowercase().ends_with(".png") {
             tiny_png(SCREENSHOT_SIZE.0, SCREENSHOT_SIZE.1, [0, 120, 255, 255])
         } else {
             format!("fake-craft {} {command}\n", shared.app()).into_bytes()
         };
-        std::fs::write(path, bytes).map_err(|e| format!("cannot write {path}: {e}"))?;
+        if write {
+            std::fs::write(path, &content).map_err(|e| format!("cannot write {path}: {e}"))?;
+        }
         written = Some(path.clone());
     }
     // A batch export (`folder` and `formats`, as VectorCraft's `document.exportForScreens`): one
@@ -411,7 +427,7 @@ fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, Stri
     let mut doc = shared.doc();
     doc.commands.push(json!({"command": command, "params": params}));
     if let Some(files) = batch {
-        return Ok(json!({"command": command, "executed": doc.commands.len(), "files": files, "warnings": []}));
+        return Ok((content, json!({"command": command, "executed": doc.commands.len(), "files": files, "warnings": []})));
     }
     if lower.contains("save") && !lower.contains("copy") {
         if path.is_some() {
@@ -431,7 +447,7 @@ fn execute(shared: &Shared, command: &str, params: &Value) -> Result<Value, Stri
     if let (Some(obj), Some(p)) = (result.as_object_mut(), written.or(path)) {
         obj.insert("path".into(), Value::String(p));
     }
-    Ok(result)
+    Ok((content, result))
 }
 
 /// The files of a batch export: `params.folder` and `params.formats` (rows of `format`, `scale`,
@@ -490,9 +506,18 @@ fn inspect(shared: &Shared) -> Value {
     })
 }
 
+/// `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs instead of
+/// [`SCREENSHOT_SIZE`] (a Retina window is 3024x1694; the PNG is stored uncompressed).
+fn screenshot_size() -> (u32, u32) {
+    std::env::var("FAKE_SCREENSHOT_SIZE")
+        .ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.trim().parse().ok()?, h.trim().parse().ok()?))))
+        .unwrap_or(SCREENSHOT_SIZE)
+}
+
 /// A small PNG: written to `path`, or returned as base64 without one.
 fn screenshot(shared: &Shared, params: &Value) -> Result<Value, String> {
-    let (w, h) = SCREENSHOT_SIZE;
+    let (w, h) = screenshot_size();
     let png = tiny_png(w, h, [40, 40, 40, 255]);
     shared.doc().screenshots += 1;
     if shared.config.command_run {

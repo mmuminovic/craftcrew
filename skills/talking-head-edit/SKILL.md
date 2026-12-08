@@ -153,7 +153,8 @@ For every line, one of three:
 | **Overlay** | the person, with one thing drawn over the shot: a keyword, a number counting up, an icon, a logo, a short list building | a line with one concrete thing worth seeing while the speaker is still worth watching |
 | **Cover** | a full-frame graphic or cutaway while the voice carries on | numbers and comparisons, a process, how something works, a screen, anything with three or more parts |
 
-- **Open on the speaker and close on the speaker.**
+- **Open on the speaker and close on the speaker.** The strap with their name and role is the
+  skill `lower-thirds`.
 - No stretch of speaker alone longer than about 8 s; a cover runs 3–8 s, and the speaker
   returns for at least 2 s between covers, or the film becomes a slideshow with a voice.
 - A line that does not need a picture gets none: speaker is a choice, not a gap. Covers and

@@ -66,7 +66,7 @@ Only when there is no real photo of the product in use. Write it in `prompts.md`
 - The product at the moment of the result, about 45 % of the frame, three-quarter view at the angle of a real photo you have.
 - A calm, evenly toned zone in the top 30 % for the headline.
 - The setting is where the product is really used, from the brief; any hand is an adult's, fictional, with no face in frame.
-- No text, logo or label drawn by the generator. 2–4 takes, named `demo_<n>.png`, into `{{MATERIAL_FOLDER}}/takes/`.
+- No text, logo or label drawn by the generator. 2–4 takes, named `demo_<n>.png`, into `assets/takes/` in the session's folder.
 
 `handoff.md` says: which prompt, with which image attached, how many takes, where they go, whether the platform asks for an AI-generated label, and that compositing the real product into the chosen take and the final export are the next job.
 

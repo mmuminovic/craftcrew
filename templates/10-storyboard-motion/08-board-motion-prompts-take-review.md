@@ -19,14 +19,14 @@ Write the image-to-video motion prompt for every clip of the approved storyboard
 - Material in `{{MATERIAL_FOLDER}}`:
   - `key-frames/` — the approved key frame of every generated panel (required for those clips).
   - `product/` and `person/` — the references used for the key frames, passed in the same order.
-  - `takes/` — the user's takes, when there already are some, named `{{SLUG}}_clip-<nn>_take-<a|b|c>.mp4`.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's takes, when there already are some, named `{{SLUG}}_clip-<nn>_take-<a|b|c>.mp4`.
 
 ## Deliverables
 
 1. `brief.md` — the filled brief, ASSUMPTION for each choice, MISSING for each gap; the panels that are not `approved` and so get no prompt.
 2. `prompts.md` — one entry per clip in the skill's format: panels covered, tool, model, settings, media in order, the whole prompt, the avoid list (for a negative field, where the tool has one), and takes A–C with the one thing each changes.
 3. `handoff.md` — for each clip: the prompt to use, the media in order, the settings, how many takes, the file names and the folder for the takes.
-4. `review.md` — only when takes are in `takes/`: frames every 0.5 s per take, the verdict per take in one line, the chosen take per clip and why, and the clips that failed in every take with a proposed change to their panel.
+4. `review.md` — only when takes are in `assets/takes/`: frames every 0.5 s per take, the verdict per take in one line, the chosen take per clip and why, and the clips that failed in every take with a proposed change to their panel.
 
 ## Work plan
 
@@ -34,7 +34,7 @@ Write the image-to-video motion prompt for every clip of the approved storyboard
 2. Read the video-prompts skill and the section of `skills/video-prompts/reference.md` for `{{VIDEO_MODEL}}`.
 3. Group the panels into clips (one cut per panel, hard cuts between them where the clip holds several) and write every clip's prompt before any is made: the look, what the clip is, the timed beats, the camera in every beat, the person and hands, the audio per `{{AUDIO_MODE}}`, the closing block.
 4. Write the take plan and `handoff.md`.
-5. If takes are in `takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame` with `time`), judge motion first and look second, choose one per clip; write `review.md`. Check the commands with `app_commands` first.
+5. If takes are in `assets/takes/`: import them into FilmCraft (`file.import` with `paths`, then `timeline.place`), export a frame every 0.5 s (`file.exportFrame` with `time`), judge motion first and look second, choose one per clip; write `review.md`. Check the commands with `app_commands` first.
 6. Review the prompts against **Checks** and fix them.
 
 ## Craft rules

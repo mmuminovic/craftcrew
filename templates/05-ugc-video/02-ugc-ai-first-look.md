@@ -25,7 +25,7 @@ Make a 20 s UGC first look at `{{PRODUCT}}` by `{{BRAND}}` with a fictional AI p
   - `product/` — photos of the real product: front, three-quarter, the part that does the work, and a packshot with the logo (required).
   - `facts.md` — what it does, specifications, compatibility, limits, each with its source.
   - `footage/` — real phone clips of the product working (optional; the only way the product is shown performing).
-  - `takes/` — the user's generated presenter reference, stills and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated presenter reference, stills and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -35,9 +35,9 @@ Always:
 2. `storyboard.md` and the storyboard sheets as PNG and PDF (rough frames, one panel per shot).
 3. `prompts.md` — the presenter reference prompt, one still prompt per generated shot, one motion prompt per clip, the product lock text.
 4. With `{{SPEECH}}` = `voice-over`: `{{SLUG}}_vo_hookA.wav`, `_hookB.wav` and the body recorded with the narrator, and their timings in `brief.md`.
-5. `handoff.md` — what the user generates, in which order, with which prompt, how the takes are named and where they go (`takes/`), the AI-content label each platform needs at upload, and that this template is sent again for the edit.
+5. `handoff.md` — what the user generates, in which order, with which prompt, how the takes are named and where they go (`assets/takes/`), the AI-content label each platform needs at upload, and that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-firstlook_20s_hookA_1080x1920.mp4` and `_hookB_`, and both at `_1080x1350`.
 7. A poster PNG per cut; the chosen takes logged in `brief.md`; the saved FilmCraft project; `review.md` with the checks below.
@@ -48,7 +48,7 @@ When the takes are in `takes/`:
 2. Write at least 5 hook candidates (promo-video), score them, keep A and B. Write the script per beat (below) in `{{LANGUAGE}}`, for `{{AUDIENCE}}` on `{{PLATFORM}}`, from `facts.md` only, within its seconds; beats 3 and 5 carry `{{KEY_MESSAGE}}`.
 3. Board it with the storyboard skill: `storyboard.md` and rough-frame sheets in FigCraft or VectorCraft, the picture source of every panel marked (generated, the user's footage, a product photo).
 4. Write `prompts.md` (below). With `voice-over`, record the hook lines and the body with the narrator now and time the clips to them.
-5. Write `handoff.md`. If `takes/` is empty, the job ends here.
+5. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 6. Otherwise check every take against the reference and the product photos; reject a changed product, a second face or a wrong hand count. Composite every readable label and logo from the packshot (ai-commercial). Edit in FilmCraft as the skill ugc-video describes (The native edit): a sequence per hook into the same body, then the 4:5 reframes.
 7. Export frames at 0, 1, 2 and 3 s, review against **Checks**, fix, export the finals and the posters, write `review.md`.
 

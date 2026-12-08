@@ -527,6 +527,7 @@ fn finish(
         });
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     crate::official::end_headless(d, id);
+    crate::media::end(d, id);
     // Nothing it asked for happens later, and none of its requests is left waiting.
     crate::approvals::deny_for_ended(d, id, "the task ended");
     push_task(d, id);
@@ -543,7 +544,7 @@ fn finish(
     d.runner.wake();
 }
 
-fn cancelled(d: &Daemon, id: &str) -> bool {
+pub(crate) fn cancelled(d: &Daemon, id: &str) -> bool {
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).get(id).is_some_and(|r| r.cancel.load(Ordering::SeqCst))
 }
 
@@ -1149,6 +1150,8 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     };
     crate::approvals::deny_for_ended(d, id, "the task was cancelled");
     if !running {
+        // A task whose agent does not run here may still have a media server (`craftcrew mcp`).
+        crate::media::end(d, id);
         push_task(d, id);
         crate::crew::advance(d, id);
         crate::phases::advance(d, id);

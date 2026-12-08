@@ -14,6 +14,7 @@
 | 10 | **States and edge cases** | empty, loading, error, long content, offline, no permission all designed | every list, form and async screen |
 | 11 | **Platform rules** | the product type's rules from `ui-screens` are met | its reference file |
 | 12 | **Typography** | a clear hierarchy from a few text styles; body lines 45–75 characters on the web; text contrast AA; layouts survive Dynamic Type / font scaling to about 200 % (nothing cut, overlapping or truncated that matters); no fallback font: the planned family everywhere | text styles (`ui-design-system` › Type scale), `text.missingFonts`, screens zoomed in |
+| 13 | **Own character** | no sign of a generated look ([signs.md](signs.md)); one rich moment a screen and quiet chrome around it; with another product's name on it, the screen would not fit | the signs listed, the level (heavy, light, none) |
 
 Overall: the average, one decimal.
 
@@ -35,6 +36,7 @@ Product: <type, platform> · Users and tasks: <…> · Reviewed: <file / screens
 |---|---|---|
 | Status and feedback | 3 | Settings › Save gives no confirmation. |
 | Typography | 4 | Orders › table: amounts not in tabular figures, columns jump. |
+| Own character | 2 | Home: gradient headline, emoji in every card title, three shades of violet for text. |
 | … | | |
 
 **Overall: 3.6 / 5**
@@ -43,6 +45,10 @@ Product: <type, platform> · Users and tasks: <…> · Reviewed: <file / screens
 | # | Severity | Screen › element | Problem | Why | Fix |
 |---|---|---|---|---|---|
 | 1 | Critical | Checkout › Pay | … | … | … |
+
+## Generated look: <heavy | light | none>
+- <screen › element>: <the sign> → <the fix, with the value>
+- …
 
 ## Quick wins
 - …

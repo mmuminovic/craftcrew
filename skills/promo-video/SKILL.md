@@ -76,6 +76,8 @@ the summary what material would make the next cut better. Never fake the product
    the picture comes from (footage, screen recording, still with a camera move, a generated clip).
    One clear action per shot. A **re-hook every 3–5 s**: a new question, a "but", a number, a
    surprising shot, a change of angle or pace. The shots' lengths add up to the cut: check the sum.
+   Every line said or shown is written and edited with the skill `copywriting`: in the
+   customer's words, one idea, short enough to be read in its shot.
    If a shot can go and the story still works, it goes. A 15 s cut, as beats:
 
    | Time | Beat | What it does |
@@ -173,8 +175,9 @@ Check every command and its parameters with `app_commands` for the installed ver
     `color`, `background` and `backgroundColor` (a band) or `outline` and `outlineColor`,
     `anchor: "bottom"` and `margin` (a fraction of the frame height) that clears the bottom safe
     area. The same style on the caption track of every sequence, the size scaled to the format;
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
-    `burnCaptions: true` (otherwise the captions and their font are not in the video).
+  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `burnCaptions: true`
+    (otherwise the captions and their font are not in the video). CraftCrew follows the export:
+    the answer comes when the file is complete.
 - **Hook variants:** build the body once, then a composition or sequence per hook that starts with
   that hook and continues into the same body.
 - **Each format is framed for itself:** a composition or sequence per format, with the shots

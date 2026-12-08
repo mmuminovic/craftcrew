@@ -24,7 +24,7 @@ Make a size comparison for `{{PRODUCT}}` by `{{BRAND}}` from its real measuremen
   - `product/` — the real product straight on, with as little perspective as possible (a long lens from a distance), and from above when it lies flat (required).
   - `info.txt` — the measurements with their source (required).
   - `scale/` — the user's own photo of the product beside an object of known size, both in the same plane (optional, and best: with it, nothing is generated).
-  - `takes/` — the takes the user generates from `prompts.md` (`V2_a.png`, `V2_b.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`V2_a.png`, `V2_b.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -40,7 +40,7 @@ Make a size comparison for `{{PRODUCT}}` by `{{BRAND}}` from its real measuremen
 1. Read the material. Write `brief.md`: every field filled, ASSUMPTION for every choice you made, MISSING for every gap. Without real measurements or a real straight-on photo, stop here and list what is needed.
 2. V1: put the straight-on photo on a clean background with product-photo; set the dimension lines and numbers in FigCraft (**V1**); export both sizes.
 3. V2 with a `scale/` photo: develop it, set the label, measure the known object, check the product's size against `{{DIMENSIONS}}` (**V2**), export. Nothing is generated; the job ends here.
-4. V2 without one: cut out the product in PhotoCraft (product-scenes › Steps, step 3), write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks), and write `handoff.md`. If `takes/` holds none yet, the job ends here; the next steps run when the user adds them.
+4. V2 without one: cut out the product in PhotoCraft (product-scenes › Steps, step 3), write the prompt (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks), and write `handoff.md`. If `assets/takes/` holds none yet, the job ends here; the next steps run when the user adds them.
 5. Judge the takes: the known object complete, flat-on, in the product's plane, its sides in the true ratio (an A4 or Letter sheet 1.414 or 1.294 : 1, within 1 %); otherwise reject.
 6. Composite in PhotoCraft on a master copy of the take (step 6 of the skill): measure the known object's long side in px, derive px per cm, scale the real cut-out so its height in px is its real height × px per cm; place it over the stand-in in the same plane; the stand-in's remains filled; the light matched with clipped adjustment layers, never the hue; contact and cast shadows like the object's.
 7. Set the V2 label, export both sizes, write `scale-check.md`.

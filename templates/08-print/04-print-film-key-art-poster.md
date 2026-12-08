@@ -33,7 +33,7 @@ Make a cinematic key art poster for `{{PROJECT_NAME}}` by `{{BRAND}}`: one power
 4. `{{SLUG}}_keyart_700x1000.designcraft` and `{{SLUG}}_keyart_700x1000_print.pdf` (bleed and crop marks), with a marked placeholder until the take is placed.
 5. `{{SLUG}}_keyart_1080x1350.png`, `_1080x1920.png`, `_1920x1080.png`, and a trimmed preview PNG.
 6. `review.md` — preflight and the checks below with their results.
-7. `handoff.md` — which direction to generate, how many takes, where to save them (`takes/`), what the next message does with them; the printer's proof.
+7. `handoff.md` — which direction to generate, how many takes, where to save them (`assets/takes/`), what the next message does with them; the printer's proof.
 
 ## Work plan
 
