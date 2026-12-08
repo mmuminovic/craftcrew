@@ -19,6 +19,8 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("captions-and-loudness.toml", include_str!("../../../recipes/captions-and-loudness.toml")),
     ("folder-to-contact-sheet.toml", include_str!("../../../recipes/folder-to-contact-sheet.toml")),
     ("video-to-shorts.toml", include_str!("../../../recipes/video-to-shorts.toml")),
+    ("convert-folder.toml", include_str!("../../../recipes/convert-folder.toml")),
+    ("resize-folder.toml", include_str!("../../../recipes/resize-folder.toml")),
 ];
 
 /// Where a recipe comes from.

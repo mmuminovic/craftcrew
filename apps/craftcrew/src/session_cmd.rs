@@ -29,6 +29,10 @@ pub fn list(client: &Client, json: bool) -> Result<(), String> {
     for s in &sessions {
         let state = s.state.map_or("empty", state_label);
         outln!("{}  {:<40}  {} messages, {state}  {}", s.id, s.title, s.message_count, s.workdir);
+        // A message that works: how far it is, and what holds a part that waits or looks stalled.
+        for line in s.progress.iter().flat_map(craftcrew_proto::progress::MessageProgress::lines) {
+            outln!("        {line}");
+        }
     }
     Ok(())
 }

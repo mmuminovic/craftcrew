@@ -97,4 +97,5 @@ Macro: <the product's sensory moment> already under way, warm side light from <s
 - The final chord identical in all three mixes, landing on each end card.
 - No generated letters or symbols, zoomed in; the end cards legible in a frame rendered 360 px wide.
 - Every offer and date found in `facts.md`; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: bumper, idea, format, file, poster, generated shots, AI-content labels.

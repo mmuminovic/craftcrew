@@ -258,6 +258,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       running past it); the voice stays clearly above it.
 - [ ] End card: logo, CTA verb, for at least 2 s.
 - [ ] Exact length and size per cut; MP4 H.264, 30 fps (or the footage's rate), AAC audio.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 - For a deeper look use the skill `creative-review` on the export.
 
 ## Deliver

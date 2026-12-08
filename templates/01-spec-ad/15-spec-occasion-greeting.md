@@ -89,4 +89,5 @@ Without a product: station 3 is left out and station 4 takes its beats, 12 beats
 - The camera's velocity, measured frame by frame: never 0 before f599.
 - The logo at most 12 % of the frame's width; no price or offer anywhere.
 - Text legible at phone size (a frame rendered 360 px wide); measured loudness and true peak of the mix.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: version, format, length, file, poster, loudness.

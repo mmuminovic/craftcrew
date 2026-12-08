@@ -65,4 +65,5 @@ Lay sharp screen-recording cutaways over the finished webinar excerpt `{{BASE_VI
 - No real client data in any frame; every cut between words.
 - The coverage sum inside 40–50 %, or the reason stated; at least 1 s of speaker between cutaways.
 - Captions match the speech with the product's terms spelled as in `{{TERMS}}`; no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: window, quoted words, recording, crop, and the coverage in % per format.

@@ -2,17 +2,21 @@
 schema_version: 1
 id: 50d43f96-68e9-4ecf-b88f-4f0136deb9af
 slug: one-lookup-and-checked-delivery
-title: "Jedno traženje programa i provjera gotovog videa kroz medijske alate"
+title: Jedno traženje programa i provjera gotovog videa kroz medijske alate
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
+git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 acceptance:
-  - "Nijedan modul videa više nema vlastito traženje ffmpeg-a"
-  - "Svaki video skill s kontrolnom listom imenuje korak provjere koji postoji"
-  - "Izlaz ručne provjere na probnom klipu je u izvještaju, ili je navedeno zašto nije urađena"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - Nijedan modul videa više nema vlastito traženje ffmpeg-a
+  - Svaki video skill s kontrolnom listom imenuje korak provjere koji postoji
+  - >-
+    Izlaz ručne provjere na probnom klipu je u izvještaju, ili je navedeno zašto
+    nije urađena
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: normal
 tags:
   - video
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-03: 82 od 165 video templatea traži izmjerenu glasnoću, a ništa je nije moglo očitati. Od talasa 1 postoji media engine
 (`media_run` s alatima `probe` i `check`) i registar zavisnosti. VID-05: WAV i pregled glasa rade samo na macOS-u.

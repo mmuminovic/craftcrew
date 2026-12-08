@@ -218,6 +218,7 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         intent: None,
         phase: None,
         template: None,
+        end_reason: None,
     }
 }
 
@@ -584,6 +585,7 @@ fn sessions(s: &mut UiState) {
         narrator: None,
         project: None,
         settings: Default::default(),
+        progress: None,
     };
     // A task of the session: (id, its apps, its part in a crew, its step), started `ago` ms ago.
     let task_of = |id: &str, apps: &[CraftApp], role: Option<&str>, step: Option<&str>, prompt: &str, state: TaskState, ago: i64| {
@@ -889,6 +891,7 @@ fn phases_session(
         narrator: None,
         project: project.map(Box::new),
         settings: Default::default(),
+        progress: None,
     };
     (summary, messages)
 }

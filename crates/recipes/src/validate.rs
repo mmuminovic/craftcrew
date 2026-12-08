@@ -10,6 +10,8 @@ use std::ops::Range;
 use craftcrew_proto::CraftApp;
 use toml_edit::{Document, Item, Table};
 
+use craftcrew_proto::images::{BatchOp, ImagesBatch};
+
 use crate::model::{Foreach, Recipe, STEP_TOOLS, Step, StepKind, VarKind};
 use crate::template::{self, Ref};
 
@@ -374,6 +376,33 @@ impl Checker<'_> {
                     if !s.has(key) {
                         m.push((key, what));
                     }
+                }
+                m
+            }
+            StepKind::Images => {
+                let mut m = Vec::new();
+                match s.command.as_deref().map(str::trim) {
+                    None | Some("") => m.push(("command", "the operation: convert, resize, develop or actions")),
+                    Some(op) if !op.contains("{{") && op.parse::<BatchOp>().is_err() => self.error(
+                        Loc::Field(i, "command"),
+                        format!("Step `{id}`: `{op}` is not an operation on images (allowed: {})", BatchOp::NAMES.join(", ")),
+                        Some(id),
+                    ),
+                    Some(_) => {}
+                }
+                let params = s.params.as_ref();
+                if params.is_none_or(|p| !p.contains_key("inputs")) {
+                    m.push(("params.inputs", "the files or the folder to work on, e.g. `params = { inputs = [\"{{vars.folder}}\"] }`"));
+                }
+                for key in params.into_iter().flat_map(|p| p.keys()).filter(|k| !ImagesBatch::FIELDS.contains(&k.as_str()) || *k == "op") {
+                    self.error(
+                        Loc::Field(i, "params"),
+                        format!(
+                            "Step `{id}`: `{key}` is not a parameter of an images step (allowed: {})",
+                            ImagesBatch::FIELDS.join(", ").replace("op, ", "")
+                        ),
+                        Some(id),
+                    );
                 }
                 m
             }

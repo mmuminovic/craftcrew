@@ -157,19 +157,47 @@ fn only_the_workspace_and_the_material_are_read() {
 
 #[test]
 fn without_ffmpeg_the_error_says_what_to_install() {
+    // The programs come from the dependency registry: its reason, then how to install.
     let s = sandbox_with(false, false);
     let c = client(&s);
     let video = media(&s.workspace().join("promo.mp4"), "video", &probe_video_with_sound());
-    let e = error(&c, "media.info", &json!({"path": video}));
-    assert!(e.contains("ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`)"), "{e}");
-    let e = error(&c, "media.poster", &json!({"path": video}));
-    assert!(e.contains("ffprobe was not found"), "{e}");
+    for method in ["media.info", "media.poster"] {
+        let e = error(&c, method, &json!({"path": video}));
+        assert!(e.contains("FFmpeg is not ready: CRAFTCREW_FFMPEG names ") && e.contains("no-ffmpeg, which is not a program."), "{method}: {e}");
+        assert!(e.contains("Install it in Settings › Media tools, or with `craftcrew deps install ffmpeg`"), "{method}: {e}");
+    }
 
-    // Only ffprobe is there: the poster names ffmpeg.
+    // ffprobe alone is of no use: it is the one that goes with a usable FFmpeg.
     let s = sandbox_with(true, false);
     let c = client(&s);
     let video = media(&s.workspace().join("promo.mp4"), "video", &probe_video_with_sound());
+    assert!(error(&c, "media.info", &json!({"path": video})).contains("FFmpeg is not ready: CRAFTCREW_FFMPEG names "));
+
+    // An FFmpeg without its ffprobe: said by name, and nothing is run.
+    let s = sandbox_with(false, true);
+    let c = client(&s);
+    let video = media(&s.workspace().join("promo.mp4"), "video", &probe_video_with_sound());
+    for method in ["media.info", "media.poster"] {
+        let e = error(&c, method, &json!({"path": video}));
+        assert!(e.contains("ffprobe was not found beside FFmpeg. Install it in Settings › Media tools"), "{method}: {e}");
+    }
+    assert!(!s.tmp.path().join("media-tools/ffmpeg.log").exists(), "the registry's questions are not logged and no picture was asked for");
+}
+
+/// The registry is where the programs come from: what `craftcrew deps` shows is what
+/// `media.info` runs.
+#[test]
+fn the_programs_are_the_ones_the_registry_found() {
+    let s = lab();
+    let c = client(&s);
+    let rows: Value = c.call("deps.list", &json!({})).unwrap();
+    let ffmpeg = rows.as_array().unwrap().iter().find(|row| row["id"] == "ffmpeg").unwrap().clone();
+    assert_eq!(ffmpeg["state"], "ok", "{ffmpeg}");
+    assert_eq!(ffmpeg["path"], json!(s.tmp.path().join("media-tools/fake-ffmpeg")));
+    let video = media(&s.workspace().join("promo.mp4"), "video", &probe_video_with_sound());
     let _: MediaInfo = c.call("media.info", &json!({"path": video})).unwrap();
-    let e = error(&c, "media.poster", &json!({"path": video}));
-    assert!(e.contains("ffmpeg was not found: install FFmpeg"), "{e}");
+    let _: MediaPoster = c.call("media.poster", &json!({"path": video})).unwrap();
+    let log = |name: &str| fs::read_to_string(s.tmp.path().join("media-tools").join(name)).unwrap_or_default();
+    assert!(log("ffprobe.log").contains("-show_format -show_streams"), "{}", log("ffprobe.log"));
+    assert!(log("ffmpeg.log").contains("-frames:v 1"), "{}", log("ffmpeg.log"));
 }

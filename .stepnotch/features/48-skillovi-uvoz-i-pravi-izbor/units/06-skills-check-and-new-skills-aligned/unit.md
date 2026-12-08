@@ -4,7 +4,7 @@ id: b85c4f02-e998-4bf9-adda-032208e4f76c
 slug: skills-check-and-new-skills-aligned
 title: '`craftcrew skills check` i usklađivanje novih skillova'
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

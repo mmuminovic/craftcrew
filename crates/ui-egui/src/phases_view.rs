@@ -813,9 +813,11 @@ pub fn phase_card(
         if !r.previews.is_empty() {
             ui.label(kit::text("Previews", font::small_strong(), t.muted));
             ui.horizontal_wrapped(|ui| {
-                for f in &r.previews {
-                    let path = Path::new(workdir).join(f).display().to_string();
-                    crate::sessions_screen::shot(ui, state, thumbs, &path);
+                let previews: Vec<String> = r.previews.iter().map(|f| Path::new(workdir).join(f).display().to_string()).collect();
+                for (i, path) in previews.iter().enumerate() {
+                    if crate::sessions_screen::shot(ui, thumbs, path) {
+                        crate::viewer::open(state, &previews, i);
+                    }
                 }
             });
         }

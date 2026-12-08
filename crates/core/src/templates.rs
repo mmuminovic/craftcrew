@@ -597,6 +597,38 @@ mod tests {
         assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
     }
 
+    /// A brief that exports a video or a sound file and speaks of its loudness names the step
+    /// that reads it, in its checks: the hub's `media_run` with the media tools `probe` and
+    /// `check`. The apps measure nothing of a finished file, so "measured loudness" alone is a
+    /// check nobody can do (templates/README.md › Writing a template).
+    #[test]
+    fn a_builtin_that_asks_for_measured_sound_names_the_check() {
+        let section = |body: &str, name: &str| -> String {
+            let from = format!("\n## {name}\n");
+            body.split_once(&from).map(|(_, rest)| rest.split("\n## ").next().unwrap_or_default().to_owned()).unwrap_or_default()
+        };
+        let mut problems = Vec::new();
+        let mut named = 0;
+        for t in builtin() {
+            // Files this job writes; takes the user brings back are not its exports.
+            let exports = section(&t.body, "Deliverables")
+                .lines()
+                .filter(|l| !l.contains("handoff.md") && !l.contains("takes/"))
+                .any(|l| [".mp4", ".mov", ".webm", ".wav"].iter().any(|ending| l.contains(ending)));
+            let all = format!("{}\n{}", t.description, t.body);
+            if !exports || !(all.contains("LUFS") || all.to_lowercase().contains("loudness")) {
+                continue;
+            }
+            let checks = section(&t.body, "Checks");
+            match ["`media_run`", "`probe`", "`check`"].iter().find(|word| !checks.contains(**word)) {
+                Some(word) => problems.push(format!("{}: its checks do not name {word}", t.id)),
+                None => named += 1,
+            }
+        }
+        assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+        assert!(named >= 100, "{named} briefs name the check");
+    }
+
     #[test]
     fn a_user_template_replaces_a_builtin_or_comes_after_them() {
         let dir = tempfile::tempdir().unwrap();

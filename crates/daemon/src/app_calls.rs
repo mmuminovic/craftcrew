@@ -227,8 +227,20 @@ fn event(d: &Daemon, rec: &Recorded, event: AgentEvent) {
     record_event(d, &rec.task_id, event);
 }
 
-/// Store an event of `task_id` and push it to subscribers (a failure is only logged).
+/// Store an event of `task_id` and push it to subscribers (a failure is only logged). It is a
+/// sign of life of the task's run (`crate::watch`): one that was marked as stalled is not any
+/// more, and its session is told.
 pub(crate) fn record_event(d: &Daemon, task_id: &str, event: AgentEvent) {
+    let woke = d.runner.sign(task_id, &event);
+    store_event(d, task_id, event);
+    if woke {
+        log::info!("task {task_id}: a sign of life again, no longer marked as stalled");
+        crate::runner::push_task(d, task_id);
+    }
+}
+
+/// [`record_event`] for what CraftCrew says about the task itself: it is no sign of life.
+pub(crate) fn store_event(d: &Daemon, task_id: &str, event: AgentEvent) {
     let kind = serde_json::to_value(&event).ok().and_then(|v| v.get("type").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
     if let Err(e) = d.db.with(|c| insert_event(c, task_id, &kind, &event)) {
         log::warn!("event for task {task_id}: {e}");

@@ -115,6 +115,7 @@ fn kind_label(kind: StepKind) -> &'static str {
         StepKind::Transfer => "transfer",
         StepKind::Summary => "summary",
         StepKind::Tool => "tool",
+        StepKind::Images => "images",
     }
 }
 
@@ -186,6 +187,7 @@ pub fn show(query: &str) -> Result<(), String> {
             StepKind::App => s.app.clone().into_iter().collect(),
             StepKind::Transfer => vec![format!("{} → {}", s.from.as_deref().unwrap_or("?"), s.to.as_deref().unwrap_or("?"))],
             StepKind::Summary | StepKind::Tool => Vec::new(),
+            StepKind::Images => s.command.clone().into_iter().collect(),
         };
         if !apps.is_empty() {
             head.push_str(&format!(" · {}", apps.join(", ")));
@@ -397,6 +399,9 @@ fn dry_run(client: &Client, entry: &Entry, recipe: &Recipe, vars: &BTreeMap<Stri
                     outln!("   transfer: {from} → {to}, {}, {how}", i.format.as_deref().unwrap_or("?"));
                 }
                 StepKind::Tool => outln!("   tool: {}", i.call_text()),
+                StepKind::Images => {
+                    outln!("   images: {} {} (without AI)", i.command.as_deref().unwrap_or("?"), serde_json::Value::Object(i.params.clone()));
+                }
                 StepKind::Summary => {}
             }
         }

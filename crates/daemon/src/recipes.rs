@@ -97,6 +97,12 @@ fn info(d: &Daemon, id: &str) -> Result<RecipeRunInfo, String> {
 fn written_apps(s: &Step) -> Vec<String> {
     let mut apps: Vec<String> = s.apps.clone();
     apps.extend([&s.app, &s.from, &s.to].into_iter().flatten().cloned());
+    // An images step works with the app whose command line program does its operation.
+    if s.kind == StepKind::Images
+        && let Some(op) = s.command.as_deref().and_then(|c| c.trim().parse::<craftcrew_proto::images::BatchOp>().ok())
+    {
+        apps.push(op.app().as_str().to_owned());
+    }
     match &s.foreach {
         Some(craftcrew_recipes::Foreach::Apps(list)) => apps.extend(list.iter().map(|a| a.as_str().to_owned())),
         Some(craftcrew_recipes::Foreach::Every(_)) => apps.push("all installed".into()),
@@ -164,6 +170,7 @@ fn plan_of(d: &Daemon, source: &str, vars: &BTreeMap<String, String>, explicit: 
                 }
                 StepKind::Summary => "summary of steps (without AI)".to_owned(),
                 StepKind::Tool => format!("{} (without AI)", tool_name(s)),
+                StepKind::Images => format!("{} images (without AI)", fill(s.command.as_deref().unwrap_or("?"))),
             };
             let mode = (s.kind != StepKind::Summary).then(|| resolve_permission(explicit, s.permission.or(recipe.permission), &known, &config));
             RecipeStepPlan {
@@ -367,6 +374,10 @@ pub fn preview(d: &Daemon, req: RecipeRunRequest) -> Result<RecipePreview, Strin
                         ),
                         StepKind::Summary => format!("summary of steps {} in ‹first task folder›/summary.md (without AI)", s.needs.join(", ")),
                         StepKind::Tool => i.call_text(),
+                        StepKind::Images => match crate::images::from_step(i.command.as_deref().unwrap_or_default(), &i.params) {
+                            Ok(batch) => format!("{} into ‹task folder›/{}/ (without AI)", batch.summary(), batch.folder()),
+                            Err(e) => format!("cannot run: {e}"),
+                        },
                     };
                     let agent = (s.kind == StepKind::Agent).then(|| s.agent.unwrap_or(config.default_agent));
                     step.instances.push(PreviewInstance {
@@ -767,7 +778,7 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
     match w.step.kind {
         StepKind::Summary => return summary(w),
         StepKind::Tool => return tool(w),
-        StepKind::Agent | StepKind::App | StepKind::Transfer => {}
+        StepKind::Agent | StepKind::App | StepKind::Transfer | StepKind::Images => {}
     }
     // Every instance is started first (a `foreach` step's agents work at once, each in its app),
     // then all are waited for; one that fails does not stop the others.
@@ -779,6 +790,7 @@ fn exec(w: &StepWork<'_>) -> StepEnd {
             StepKind::Agent => agent(w, instance),
             StepKind::App => app_command(w, instance),
             StepKind::Transfer => transfer(w, instance),
+            StepKind::Images => images(w, instance),
             StepKind::Summary | StepKind::Tool => Ok(Vec::new()),
         };
         match result {
@@ -1098,6 +1110,15 @@ fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
     }
     crate::runner::push_task(w.d, &task.id);
     Ok(vec![task.id])
+}
+
+/// An images step: one operation on many image files, as a task of its own, done by the app's
+/// command line program. Nothing is made while the parameters are wrong or the program is missing.
+fn images(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
+    let batch = crate::images::from_step(i.command.as_deref().unwrap_or_default(), &i.params)?;
+    let permission = resolve_permission(w.explicit, w.step_permission, &[batch.op.app()], w.config);
+    let (id, _) = crate::images::as_task(w.d, &batch, permission, Some(w.run_id.to_owned()), &mut |id| note_task(w, id))?;
+    Ok(vec![id])
 }
 
 /// A transfer step: a transfer task (or an agent's, when it cannot be done without AI).

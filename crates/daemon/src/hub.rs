@@ -189,6 +189,14 @@ impl HubBackend for DaemonHub<'_> {
         crate::narration::voices(self.d, provider, language, false)
     }
 
+    fn transcribe(
+        &mut self,
+        req: &craftcrew_core::transcript::TranscribeArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+        crate::transcribe::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
@@ -222,6 +230,17 @@ impl HubBackend for DaemonHub<'_> {
 
     fn media_call(&mut self, server: &craftcrew_core::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
         crate::media::call(self.d, &self.task.id, server, tool, arguments)
+    }
+
+    fn images_batch(
+        &mut self,
+        batch: &craftcrew_proto::images::ImagesBatch,
+        base: &std::path::Path,
+        roots: Option<&[PathBuf]>,
+        results: &std::path::Path,
+    ) -> Result<craftcrew_proto::images::ImagesBatchDone, String> {
+        let plan = crate::images::plan(self.d, batch, base, roots)?;
+        crate::images::run(self.d, &plan, &self.task.id, results)
     }
 
     fn audit(&mut self, action: &str, details: &Value) {

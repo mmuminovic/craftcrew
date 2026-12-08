@@ -751,6 +751,7 @@ fn kind_label(kind: &str) -> &'static str {
         "transfer" => "transfer",
         "summary" => "summary",
         "tool" => "tool",
+        "images" => "images",
         _ => "?",
     }
 }

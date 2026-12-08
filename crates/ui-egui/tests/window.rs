@@ -97,6 +97,7 @@ fn connected_with_badges_and_running_tasks() {
         intent: None,
         phase: None,
         template: None,
+        end_reason: None,
     }]));
     let mut h = harness(state);
     h.get_by_role_and_label(Role::Button, "Agents: Claude · claude.ai, Codex · no subscription");

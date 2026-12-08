@@ -400,6 +400,11 @@ impl LineParser for CodexParser {
     fn stop_reason(&self) -> Option<&str> {
         self.stop.as_deref()
     }
+
+    // The only reason this parser stops a run is its turns.
+    fn out_of_turns(&self) -> bool {
+        self.stop.is_some()
+    }
 }
 
 /// The text of an MCP result: its text items (`[image]` for an image).

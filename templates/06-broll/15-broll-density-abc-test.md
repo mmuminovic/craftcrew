@@ -62,4 +62,5 @@ Make three versions of the finished talking-head ad `{{BASE_VIDEO}}`, in which `
 - The hook, claims, offer and call to action on the face in all three (frames at each).
 - Every cut between words; at least 1 s of face between cutaways in every version.
 - No fallback font; every stock clip in `SOURCES.md`.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with the table: version, file, cutaways, coverage %, average length, and the recommendation.

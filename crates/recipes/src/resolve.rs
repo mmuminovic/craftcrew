@@ -235,13 +235,19 @@ pub fn instance(step: &Step, ctx: &Context<'_>) -> Result<Instance, String> {
         return Ok(Instance { item, tool: text(&step.tool)?, run: text(&step.run)?, arguments, folders, ..Instance::default() });
     }
     let (from, to, single) = match step.kind {
-        StepKind::Agent | StepKind::Summary | StepKind::Tool => (None, None, None),
+        StepKind::Agent | StepKind::Summary | StepKind::Tool | StepKind::Images => (None, None, None),
         StepKind::App => (None, None, one(&step.app)?),
         StepKind::Transfer => (one(&step.from)?, one(&step.to)?, None),
     };
     if apps.is_empty() {
         apps = match step.kind {
             StepKind::Agent | StepKind::Summary | StepKind::Tool => ctx.app.into_iter().collect(),
+            // The app whose command line program does the operation.
+            StepKind::Images => {
+                let op = text(&step.command)?.unwrap_or_default();
+                let op: craftcrew_proto::images::BatchOp = op.trim().parse().map_err(|e| format!("Step `{id}`: {e}"))?;
+                vec![op.app()]
+            }
             StepKind::App => single.into_iter().collect(),
             StepKind::Transfer => from.into_iter().chain(to.filter(|t| Some(*t) != from)).collect(),
         };

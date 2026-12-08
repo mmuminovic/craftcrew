@@ -43,6 +43,7 @@ use craftcrew_core::repo::{
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{MessageAnswer, Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSettings, SessionSummary};
+use craftcrew_proto::progress::{MessageProgress, PartProgress};
 use craftcrew_proto::results::{ResultFile, SessionResults};
 use craftcrew_proto::{AgentKind, CraftApp, Narrator, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
@@ -196,7 +197,71 @@ fn summary(d: &Daemon, s: &Session) -> Result<SessionSummary, String> {
     let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
     let mut summary = summary_of(s, &tasks);
     summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
+    summary.progress = open_progress(d, &tasks);
     Ok(summary)
+}
+
+/// The progress of the session's last message while that one is open; `None`: it has answered
+/// (or there is none).
+fn open_progress(d: &Daemon, tasks: &[Task]) -> Option<MessageProgress> {
+    let key = message_key(tasks.last()?);
+    let message: Vec<Task> = tasks.iter().filter(|t| message_key(t) == key).cloned().collect();
+    is_open(&message).then(|| progress(d, &message, true))
+}
+
+/// The message `message` (its tasks) has not answered yet: something of it works or waits, or
+/// its crew has a move to make.
+fn is_open(message: &[Task]) -> bool {
+    message.iter().any(|t| busy(t.state)) || crate::crew::open_message(message).is_some()
+}
+
+/// How far the message `message` (its tasks, oldest first) is: the parts done of those it has (a
+/// crew's steps; else the one task), and — while it is `open` — what each part that has not
+/// ended does or waits for.
+fn progress(d: &Daemon, message: &[Task], open: bool) -> MessageProgress {
+    let part = |t: &Task, name: String| part_progress(d, t, name);
+    let mut progress = if message.iter().any(|t| t.crew_role.is_some()) {
+        crate::crew::progress(message, &part)
+    } else {
+        let mut progress = MessageProgress { done: 0, total: 1, parts: Vec::new() };
+        if let Some(t) = message.last() {
+            progress.done = u32::from(t.state == TaskState::Done);
+            let name = match t.phase.as_deref().and_then(craftcrew_proto::ipc::PhasePart::decode) {
+                Some(p) if p.kind == craftcrew_proto::ipc::PhasePartKind::Plan => "plan".to_owned(),
+                Some(p) if p.kind == craftcrew_proto::ipc::PhasePartKind::Phase => format!("phase {}", p.n),
+                _ => "message".to_owned(),
+            };
+            progress.parts.extend(busy(t.state).then(|| part(t, name)));
+        }
+        progress
+    };
+    // A message that has ended (cancelled, failed) has nothing still to come.
+    if !open {
+        progress.parts.clear();
+    }
+    progress
+}
+
+/// The task `t`, a part of a message that has not ended, as it is now: what its agent does and
+/// how long it has been silent while it runs, why it waits while it is in the queue.
+fn part_progress(d: &Daemon, t: &Task, name: String) -> PartProgress {
+    let activity = craftcrew_core::runner::is_active(t.state).then(|| d.runner.activity(&t.id)).flatten();
+    let waits = if matches!(t.state, TaskState::Queued | TaskState::Limited) { crate::runner::why_waits(d, t) } else { None };
+    PartProgress {
+        task: Some(t.id.clone()),
+        name,
+        app: match t.apps.as_slice() {
+            [app] => Some(*app),
+            _ => None,
+        },
+        agent: t.agent,
+        state: t.state,
+        tool: activity.as_ref().and_then(|a| a.tool.clone()),
+        in_call: activity.as_ref().is_some_and(|a| a.in_call),
+        idle_s: activity.as_ref().map(|a| a.idle.as_secs()),
+        stalled: activity.as_ref().is_some_and(|a| a.stalled),
+        waits,
+    }
 }
 
 fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
@@ -217,6 +282,7 @@ fn summary_of(s: &Session, tasks: &[Task]) -> SessionSummary {
         narrator: s.narrator.clone(),
         project: None,
         settings: s.settings.clone(),
+        progress: None,
     }
 }
 
@@ -340,6 +406,7 @@ pub fn get(d: &Daemon, id: &str) -> Result<SessionInfo, String> {
     }
     let mut summary = summary_of(&s, &tasks);
     summary.project = crate::phases::project_info(d, &s.id).map(Box::new);
+    summary.progress = open_progress(d, &tasks);
     Ok(SessionInfo { summary, messages, handoff: handoff_of(&s, &tasks) })
 }
 
@@ -379,7 +446,7 @@ pub fn answer(d: &Daemon, id: &str, task: Option<&str>) -> Result<MessageAnswer,
     };
     let key = message_key(of);
     let message: Vec<Task> = tasks.iter().filter(|t| message_key(t) == key).cloned().collect();
-    let open = message.iter().any(|t| busy(t.state)) || crate::crew::open_message(&message).is_some();
+    let open = is_open(&message);
     let role = |t: &Task, r: &str| t.crew_role.as_deref() == Some(r);
     // A crew: its answer; without one, its last plan (it answered itself, or the plan failed).
     let holder = message
@@ -397,6 +464,7 @@ pub fn answer(d: &Daemon, id: &str, task: Option<&str>) -> Result<MessageAnswer,
         text: holder.filter(|_| !open && !plan_only).and_then(|t| t.final_text.clone()),
         error: holder.filter(|t| !open && t.state != TaskState::Done).and_then(|t| t.error.clone()),
         tasks: message.iter().map(crate::runner::summary).collect(),
+        progress: Some(progress(d, &message, open)),
     })
 }
 
@@ -974,10 +1042,18 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
 
 /// What goes under the prompt of `task`, a message of a session ([`craftcrew_core::runner::session_note`]):
 /// a conversation keeps the instructions of its first message, so this message's number, apps,
-/// mode and version folders, what the user attached, and the journal's entries written since the
-/// conversation's last message come with it. `apps`: the task's, or for a coordinator its
-/// message's. `None`: not a message of a session.
-pub(crate) fn note(d: &Daemon, task: &Task, apps: &[CraftApp], kind: craftcrew_core::runner::MessageKind, coordinator: bool) -> Option<String> {
+/// mode and version folders, what to know about an app the conversation has not had before, who
+/// speaks its voice-overs (`narrator`: `narration::note_line`), what the user attached, and the
+/// journal's entries written since the conversation's last message come with it. `apps`: the
+/// task's, or for a coordinator its message's. `None`: not a message of a session.
+pub(crate) fn note(
+    d: &Daemon,
+    task: &Task,
+    apps: &[CraftApp],
+    kind: craftcrew_core::runner::MessageKind,
+    coordinator: bool,
+    narrator: Option<&str>,
+) -> Option<String> {
     let id = task.crew_session.as_deref()?;
     let s = session(d, id).ok()?;
     let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
@@ -999,11 +1075,22 @@ pub(crate) fn note(d: &Daemon, task: &Task, apps: &[CraftApp], kind: craftcrew_c
             }
         }
     }
+    // The apps the conversation was told about: a new one has its message's in its instructions;
+    // one that goes on, those of the messages it has had.
+    let new_apps: Vec<CraftApp> = match &task.session_id {
+        None => Vec::new(),
+        Some(own) => {
+            let had = |app: &CraftApp| earlier.iter().any(|t| t.session_id.as_ref() == Some(own) && t.apps.contains(app));
+            apps.iter().filter(|app| !had(app)).copied().collect()
+        }
+    };
     let journal = std::fs::read_to_string(s.workdir.join(craftcrew_core::journal::FILE)).ok();
     Some(craftcrew_core::runner::session_note(&craftcrew_core::runner::Note {
         folder: &s.workdir,
         n,
         apps,
+        new_apps: &new_apps,
+        narrator,
         mode: (!coordinator).then_some(task.permission),
         kind,
         coordinator,

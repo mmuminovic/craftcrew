@@ -81,7 +81,10 @@ below are examples; they change between versions), and run them with `app_execut
 5. **Render with an alpha channel**: `renderQueue.add` with `format: "prores"`,
    `proresProfile: "4444"` and `channels: "rgba"` for an editor; `format: "webm"` with
    `channels: "rgba"` for a stream tool or a web page. Then `renderQueue.render`; the hub follows
-   the render and answers when the files are there.
+   the render and answers when the files are there. If the answer says the queue still
+   renders, wait with `app_wait` and `app: "effectcraft"` alone: the render queue has no job
+   id to pass, and it is followed as a whole, every clip in it. Then see that every name has
+   its file.
 6. **A tool that takes no alpha** (a phone editor): the same clip on a pure green ground
    (`#00FF00`) as H.264 for a chroma key, and say so. H.264 itself carries no alpha.
 
@@ -116,6 +119,10 @@ When the session works in phases, the plan takes its phases from this table: eac
       platform's buttons.
 - [ ] The same design, place and timing for every name; the planned font, no fallback.
 - [ ] The files carry alpha: checked over footage, no black box (or the green version, named).
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

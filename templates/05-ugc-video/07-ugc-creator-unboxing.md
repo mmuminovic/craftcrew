@@ -84,4 +84,5 @@ One or two pages in `{{LANGUAGE}}`, to the creator:
 - The frames before the reveal checked one by one: no item visible.
 - Every item name on screen compared with `facts.md`.
 - Frames at 0, 1, 2 and 3 s: a face and the hook text on frame 0; captions against the transcript; text legible at 360 px wide; loudness normalized to −14 LUFS at export.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, hook, length, size, file, poster, the disclosure the upload needs.

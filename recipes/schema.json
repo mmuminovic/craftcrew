@@ -200,7 +200,7 @@
           ]
         },
         "command": {
-          "description": "[app] A command from that app's `engine.commands`, e.g. `file.new`.",
+          "description": "[app] A command from that app's `engine.commands`, e.g. `file.new`. [images] The\noperation: `convert`, `resize`, `develop` or `actions`.",
           "type": [
             "string",
             "null"
@@ -291,7 +291,7 @@
           ]
         },
         "kind": {
-          "description": "`agent`, `app`, `transfer`, `summary` or `tool`.",
+          "description": "`agent`, `app`, `transfer`, `summary`, `tool` or `images`.",
           "$ref": "#/$defs/StepKind"
         },
         "mode": {
@@ -321,7 +321,7 @@
           "$ref": "#/$defs/OnFail"
         },
         "params": {
-          "description": "[app] The command's parameters.",
+          "description": "[app] The command's parameters. [images] `inputs` (files or folders) and the operation's\nown parameters.",
           "type": [
             "object",
             "null"
@@ -445,6 +445,11 @@
           "description": "One call of a CraftCrew tool that needs no app and no AI: `tool` (`media_run` with `run`,\nthe media tool, or `image_info`) and `arguments`.",
           "type": "string",
           "const": "tool"
+        },
+        {
+          "description": "One operation on many image files, without AI, by an app's command line program:\n`command` (`convert`, `resize`, `develop` or `actions`) and `params` (`inputs` and the\noperation's own: `format`, `quality`, `long_edge`, `width`, `height`, `fit`, `enlarge`,\n`preset`, `settings`, `actions`, `action`, `out`). The results are new files in the\nstep's task folder.",
+          "type": "string",
+          "const": "images"
         }
       ]
     },
