@@ -19,7 +19,7 @@ Make two studio frames of `{{PRODUCT}}` by `{{BRAND}}` on a seamless sweep. The 
 - Material in `{{MATERIAL_FOLDER}}`:
   - `product/` — sharp photos of the real product in its true color, front and three-quarter, ideally 3000 px or more on the long side (required).
   - `brand/` — the logo (SVG, or PNG with transparency) and `brand.json` if there is one.
-  - `takes/` — the takes the user generates from `prompts.md`, named by frame and take (`S1_a.png`, `S1_b.png`, `S2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md`, named by frame and take (`S1_a.png`, `S1_b.png`, `S2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -39,7 +39,7 @@ Make two studio frames of `{{PRODUCT}}` by `{{BRAND}}` on a seamless sweep. The 
 4. Cut out each angle in PhotoCraft and save the cut-outs (step 3 of the skill).
 5. Write the set's look once, then each frame's prompt (**Prompts**), in the skill's order: the fidelity block, the mode's fields, the look, the quality line, the avoid block (product-scenes craft.md › Fixed blocks).
 6. Write `handoff.md`.
-7. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+7. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 8. Judge the takes (step 5 of the skill): keep the best per frame and note it in `prompts.md`; when none works, write what is wrong and change one thing in the prompt for the next round.
 9. Composite the real product in PhotoCraft on a master copy of the take, never on the take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; what shows of the stand-in filled with content-aware fill; the light matched with clipped adjustment layers, never the product's own hue; a contact shadow and a cast shadow built from the real silhouette; no halo; the take's grain on the product.
 10. Place the logo, lay out each size from the master, export the JPEGs through LightCraft.

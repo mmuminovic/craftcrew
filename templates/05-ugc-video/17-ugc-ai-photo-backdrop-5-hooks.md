@@ -21,7 +21,7 @@ Make five 20 s UGC versions for `{{PRODUCT}}` from `{{BRAND}}`, each a different
 - Material in `{{MATERIAL_FOLDER}}`:
   - `photos/` — real photos of the offer (the place, the venue, the room), owned or licensed, each listed with its source and license in `SOURCES.md` (required).
   - `facts.md` — dates, price, what is and is not included, places left, deadline, each with its source (required).
-  - `takes/` — the user's generated reference and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated reference and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -33,7 +33,7 @@ Always:
 4. With `voice-over`: `{{SLUG}}_vo_hookA.wav` to `_hookE.wav` and `{{SLUG}}_vo_body.wav`, recorded with the narrator.
 5. `handoff.md` — what to generate, in which order, with which prompt, where the takes go, the AI-content label every version needs, and that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-offer_20s_hookA_1080x1920.mp4` to `_hookE_`; a poster PNG per version; the FilmCraft project; `review.md` with the checks below and the hook table.
 
@@ -42,7 +42,7 @@ When the takes are in `takes/`:
 1. Read the material in `{{MATERIAL_FOLDER}}`. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. Without the photos and their sources, stop and list what is needed: the backdrop is never generated or stock.
 2. Write at least 7 hooks (promo-video), score them, keep 5 of different types (below). Write the body (below) and its script in `{{LANGUAGE}}` from `facts.md` only, heard as `{{SPEECH}}` sets; hooks for `{{PLATFORM}}`.
 3. Board it (storyboard), write `prompts.md` (below); with `voice-over`, record the five hook lines and the body with the narrator now.
-4. Write `handoff.md`. If `takes/` is empty, the job ends here.
+4. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 5. Otherwise check every take against the reference. Choose the layout (below) and edit in FilmCraft as the skill ugc-video describes (The native edit): one body sequence, five hook sequences of exactly 3.0 s into it.
 6. Export frames at 0, 1, 2 and 3 s of every version, review against **Checks**, fix, export, write `review.md`.
 

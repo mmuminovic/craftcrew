@@ -29,7 +29,7 @@ Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people:
 3. `{{SLUG}}_citylight_1185x1750.designcraft` and `_print.pdf` (bleed per the spec), with a marked placeholder until the take is composited.
 4. `{{SLUG}}_citylight_day.png` and `_night.png` previews.
 5. `review.md` — preflight and the checks below with their results.
-6. `handoff.md` — the prompt to run, how many takes, where to save them (`takes/`), what the next message does with them; the phone scan of the QR code from the proof; the printer's proof on the backlit material.
+6. `handoff.md` — the prompt to run, how many takes, where to save them (`assets/takes/`), what the next message does with them; the phone scan of the QR code from the proof; the printer's proof on the backlit material.
 
 ## Work plan
 
@@ -37,7 +37,7 @@ Make a citylight poster for `{{BRAND}}` that works at a bus stop for two people:
 2. Choose the image: a real photo, or write `prompts.md` for one evening scene that still reads in a lit case.
 3. Lay out the poster in DesignCraft on the hierarchy below; the placeholder has the scene's exact crop.
 4. Render the day and night previews; review against **Checks**, fix, export, write `review.md` and `handoff.md`.
-5. If takes are already in `takes/` (a later message): judge them, composite the real product (product-scenes), place the master and re-export.
+5. If takes are already in `assets/takes/` (a later message): judge them, composite the real product (product-scenes), place the master and re-export.
 
 ## Print spec
 

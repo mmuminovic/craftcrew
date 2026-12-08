@@ -9,7 +9,10 @@
 //! | `dangerous` | allowed | allowed | allowed | allowed |
 //!
 //! A call is a control-channel method (`ui.inspect`, `app.quit`, …) or a command
-//! (`engine.execute` / `ui.menu.invoke` with `command`). Its classification comes from the
+//! (`engine.execute` / `ui.menu.invoke` with `command`). The apps take a command in other
+//! spellings too (`{id}`, the method `command`, `command.run {id}`): [`normalize`] turns each
+//! into the one form before anything is decided or sent, and refuses a command call that names
+//! no command. Its classification comes from the
 //! app's command list (`capabilities`); without one it is classified by its name
 //! (`craftcrew_craft::capabilities::classify`). That classification ignores parameters, so here:
 //!
@@ -18,11 +21,20 @@
 //!    without it, and a harmless-looking call is risky with one (`ui.dialog.set {field:
 //!    "discard", value: true}`).
 //! 2. **Paths**: a call that writes a file is risky (overwrite) when it writes over an existing
-//!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file anywhere, is a change.
+//!    file outside `~/CraftCrew`. Writing inside `~/CraftCrew`, or a new file elsewhere, is a
+//!    change, except in a place where a new file changes how the computer or its programs
+//!    behave ([`Policy::sensitive`]: the home folder's dot-files, `~/Library/LaunchAgents`,
+//!    CraftCrew's own folder, `/Applications`, the system's folders): there it is risky too.
 //!    A write whose target cannot be checked (no path, a relative one, `$1.path`) stays as
 //!    classified.
-//! 3. **Batches** (`command.batch {commands: [{command, params}]}` and `steps: [{id, params}]`):
-//!    every step is decided, and the strictest decision wins.
+//! 3. **Real input**: a key press that is a quit or close shortcut (Cmd+Q, Alt+F4, Cmd+W) and a
+//!    click on the button that drops unsaved work are risky as the commands they stand for
+//!    (`craftcrew_craft::capabilities::{key_risk, click_risk}`); a click by coordinates or a key
+//!    press while the prompt about unsaved work is open is decided by
+//!    [`Policy::input_over_dialog`] (the hub looks at `ui.inspect` first).
+//! 4. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
+//!    `calls: […]`): every step is decided, a batch inside a batch too, and the strictest
+//!    decision wins. A batch with a step that names no command is refused.
 //!
 //! The command list a classification comes from carries the user's reviews: a command new in a
 //! version, suspicious by its name and not reviewed yet is `Risky` with `Risk::Unreviewed` there
@@ -33,7 +45,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use craftcrew_craft::capabilities::classify;
+use craftcrew_craft::capabilities::{classify, click_risk, is_click_call, is_key_call, key_risk};
 use craftcrew_proto::ipc::CommandInfo;
 use craftcrew_proto::{CommandKind, CraftApp, PermissionMode, Risk};
 use serde_json::Value;
@@ -125,11 +137,145 @@ pub fn effective_mode(task: Option<PermissionMode>, app: CraftApp, config: &Conf
 #[derive(Debug, Clone)]
 pub struct Policy {
     workspace: PathBuf,
+    /// The user's home folder (`None`: not known, so nothing under it is told apart).
+    home: Option<PathBuf>,
+    /// More folders where a new file is risky: CraftCrew's own (`~/.craftcrew` or wherever
+    /// `CRAFTCREW_HOME` points).
+    guarded: Vec<PathBuf>,
+}
+
+/// Folders under the home folder, besides its dot-files, where a new file is run or loaded by
+/// the system without anyone opening it.
+const HOME_SENSITIVE: &[(&str, &str)] = &[
+    ("Library/LaunchAgents", "where programs that start at login are kept"),
+    ("Library/LaunchDaemons", "where programs that start with the system are kept"),
+    ("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "where programs that start at login are kept"),
+];
+
+/// Folders of the system and of its programs.
+#[cfg(unix)]
+const SYSTEM_FOLDERS: &[&str] = &[
+    "/Applications",
+    "/System",
+    "/Library",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/opt",
+    "/boot",
+    "/lib",
+    "/lib64",
+    "/dev",
+    "/proc",
+    "/sys",
+    "/private/etc",
+    "/var/root",
+    "/var/db",
+    "/private/var/root",
+    "/private/var/db",
+];
+
+/// The system's folders: the unix ones as they are, the Windows ones from the environment.
+fn system_folders() -> Vec<PathBuf> {
+    #[cfg(unix)]
+    {
+        SYSTEM_FOLDERS.iter().map(PathBuf::from).collect()
+    }
+    #[cfg(windows)]
+    {
+        ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"]
+            .iter()
+            .filter_map(|name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from))
+            .collect()
+    }
 }
 
 impl Policy {
+    /// The policy for the workspace `workspace`, with the home folder of whoever runs this.
     pub fn new(workspace: impl Into<PathBuf>) -> Self {
-        Self { workspace: workspace.into() }
+        Self { workspace: workspace.into(), home: crate::paths::user_home().ok(), guarded: Vec::new() }
+    }
+
+    /// With `home` as the user's home folder.
+    pub fn with_home(mut self, home: impl Into<PathBuf>) -> Self {
+        self.home = Some(home.into());
+        self
+    }
+
+    /// With `folder` as one more place where a new file is risky (CraftCrew's own folder).
+    pub fn with_guarded(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.guarded.push(folder.into());
+        self
+    }
+
+    /// Why a new file at `path` (absolute, outside the workspace) is more than a change: the
+    /// place holds settings, keys, programs or what starts by itself. `None`: a place for files
+    /// (`~/Pictures`, a material folder, a temporary folder).
+    pub fn sensitive(&self, path: &Path) -> Option<String> {
+        // As written and as it resolves: a link may lead into such a place.
+        let spellings = [lexical(path), resolve(&lexical(path))];
+        let within = |folder: &Path| {
+            let folders = [lexical(folder), resolve(&lexical(folder))];
+            spellings.iter().any(|p| folders.iter().any(|f| p.starts_with(f)))
+        };
+        if let Some(folder) = self.guarded.iter().find(|f| within(f)) {
+            return Some(format!("in CraftCrew's own folder {}, where its settings, skills and tokens are", folder.display()));
+        }
+        if let Some(home) = &self.home {
+            let homes = [lexical(home), resolve(&lexical(home))];
+            // What the path is called right under the home folder, in either spelling.
+            let firsts = spellings.iter().flat_map(|p| homes.iter().filter_map(|h| p.strip_prefix(h).ok()));
+            let mut firsts = firsts.filter_map(|rest| rest.components().next()).filter_map(|c| c.as_os_str().to_str());
+            if let Some(first) = firsts.find(|first| first.starts_with('.')) {
+                return Some(format!("among the home folder's dot-files (`~/{first}`), where settings, keys and start-up files are"));
+            }
+            if let Some((folder, what)) = HOME_SENSITIVE.iter().find(|(folder, _)| within(&home.join(folder))) {
+                return Some(format!("in `~/{folder}`, {what}"));
+            }
+        }
+        system_folders().iter().find(|f| within(f)).map(|folder| format!("in {}, a folder of the system or of its programs", folder.display()))
+    }
+
+    /// A click by coordinates or a key press sent to `app` while its prompt about unsaved work
+    /// (`dialog`, as `ui.inspect` names it) is open: it may be the answer that drops the work,
+    /// so it is risky as closing without saving is.
+    pub fn input_over_dialog(&self, mode: PermissionMode, app: CraftApp, dialog: &str) -> Decision {
+        let reason = format!("{}: real input while the prompt about unsaved changes (`{dialog}`) is open may drop the changes", app.display_name());
+        match mode {
+            PermissionMode::Dangerous => Decision::Allow,
+            PermissionMode::Standard => Decision::NeedsApproval { reason, risk: Some(Risk::Discard) },
+            PermissionMode::Auto => Decision::Deny { reason: format!("{reason} — in Auto mode risky actions are denied without asking") },
+            PermissionMode::Read => Decision::Deny { reason: format!("{reason} — the Read only mode allows only reading") },
+        }
+    }
+
+    /// The folders inside the workspace that `call` needs before it can write: the folder of
+    /// each file it writes, and each folder it writes into. Only for targets the path check
+    /// reads (absolute paths under known keys); a batch's steps too.
+    pub fn folders_needed(&self, app: CraftApp, call: &AppCall<'_>, class: Option<&Classification>) -> Vec<PathBuf> {
+        let Ok((method, params)) = normalize(app, call.method, call.params) else { return Vec::new() };
+        let call = AppCall::new(&method, &params);
+        let (id, params) = call.target();
+        let workspace = resolve(&self.workspace);
+        let mut folders = Vec::new();
+        let mut collect = |id: &str, params: &Value, class: Classification| {
+            for target in write_targets(id, params, class.risk == Some(Risk::Overwrite)) {
+                let Some(path) = target.value.as_str().map(Path::new).filter(|p| p.is_absolute()).map(lexical) else { continue };
+                if !resolve(&path).starts_with(&workspace) {
+                    continue;
+                }
+                let folder = if target.folder { Some(path) } else { path.parent().map(Path::to_path_buf) };
+                if let Some(folder) = folder.filter(|f| !folders.contains(f)) {
+                    folders.push(folder);
+                }
+            }
+        };
+        collect(id, params, class.cloned().unwrap_or_else(|| classify(app, id).into()));
+        for (step, step_params) in batch_steps(params) {
+            collect(step, step_params, classify(app, step).into());
+        }
+        folders
     }
 
     /// Decide `call` to `app` in `mode`. `class` is the call's classification from the app's
@@ -153,8 +299,21 @@ impl Policy {
         if mode == PermissionMode::Dangerous {
             return Decision::Allow;
         }
+        // Decided as the one form, whichever spelling the caller used.
+        let (method, params) = match normalize(app, call.method, call.params) {
+            Ok(normalized) => normalized,
+            Err(reason) => return Decision::Deny { reason },
+        };
+        let call = &AppCall::new(&method, &params);
         let (id, params) = call.target();
         let name = app.display_name();
+        if is_batch(id)
+            && let Some(n) = nameless_step(params)
+        {
+            return Decision::Deny {
+                reason: format!("{name}: step {n} of `{id}` names no command (`command` or `id`), so it cannot be checked; nothing was sent"),
+            };
+        }
         let class = match class {
             Some(c) => c.clone(),
             None if mode == PermissionMode::Read && call.command().is_some() => {
@@ -214,6 +373,17 @@ impl Policy {
         let mut harmless = CommandKind::Modify;
         // The call replaces an existing file on purpose: the path does not make it harmless.
         let mut on_purpose = false;
+        // Real input that stands for a risky command.
+        let input = if is_key_call(id) {
+            key_risk(params)
+        } else if is_click_call(id) {
+            click_risk(params)
+        } else {
+            None
+        };
+        if let Some((risk, note)) = input {
+            class = risky(risk, note);
+        }
         if let Some(rule) = PARAM_RULES.iter().find(|r| r.app.is_none_or(|a| a == app) && r.command == id) {
             if let Effect::OnlyRiskyWhen(otherwise) | Effect::OnPurpose(otherwise) = rule.effect {
                 harmless = otherwise;
@@ -240,6 +410,9 @@ impl Policy {
                     let why = format!("{} already exists outside {}", path.display(), self.workspace.display());
                     return (risky(Risk::Overwrite, ""), Some(why));
                 }
+                Write::Sensitive(path, place) => {
+                    return (risky(Risk::Profile, ""), Some(format!("{} is {place}", path.display())));
+                }
             }
         }
         // Every target checked and none overwrites a file outside the workspace: a change.
@@ -255,9 +428,13 @@ impl Policy {
         if !path.is_absolute() {
             return Write::Unverifiable;
         }
-        let path = normalize(path);
+        let path = lexical(path);
         if resolve(&path).starts_with(resolve(&self.workspace)) {
             return Write::Safe;
+        }
+        // A new file is a change, except where it changes how the computer behaves.
+        if let Some(place) = self.sensitive(&path) {
+            return Write::Sensitive(path, place);
         }
         let Ok(meta) = std::fs::symlink_metadata(&path) else { return Write::Safe };
         // A folder outside the workspace only matters when files in it may be replaced.
@@ -269,6 +446,8 @@ enum Write {
     Safe,
     Unverifiable,
     OverExisting(PathBuf),
+    /// In a place where a new file is risky too, and what the place is.
+    Sensitive(PathBuf, String),
 }
 
 fn risky(risk: Risk, note: &'static str) -> Classification {
@@ -430,6 +609,23 @@ const PARAM_RULES: &[ParamRule] = {
             note: "",
         },
         ParamRule { app: Some(FilmCraft), command: "file.exportFrame", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        // These write where they are told only with the path (the thumbnails return the picture without it).
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "graphics.template.thumbnail",
+            risky_when: |p| has(p, "path"),
+            effect: OnlyRiskyWhen(Read),
+            note: "",
+        },
+        ParamRule {
+            app: Some(FilmCraft),
+            command: "lumetri.presetThumbnails",
+            risky_when: |p| has(p, "path"),
+            effect: OnlyRiskyWhen(Read),
+            note: "",
+        },
+        ParamRule { app: Some(FilmCraft), command: "tts.preview", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
+        ParamRule { app: Some(FilmCraft), command: "clip.extractAudio", risky_when: |p| has(p, "dir"), effect: OnlyRiskyWhen(Modify), note: "" },
         ParamRule { app: Some(FigCraft), command: "file.close", risky_when: |p| flag(p, "force"), effect: OnlyRiskyWhen(Modify), note: "" },
         // Without `path` these return the file as base64 and write nothing.
         ParamRule { app: Some(FigCraft), command: "file.save", risky_when: |p| has(p, "path"), effect: OnlyRiskyWhen(Modify), note: "" },
@@ -527,24 +723,185 @@ fn write_targets<'a>(id: &str, params: &'a Value, overwrite: bool) -> Vec<Target
     out
 }
 
-/// The steps of a batch: `commands: [{command, params}]` (VectorCraft `command.batch`) or
-/// `steps: [{id, params}]`.
+// ---- one form for every spelling ----------------------------------------------------------------
+
+/// Channel methods that run a command by its id (`docs/APPS.md` › Common protocol: `command` is
+/// an alias of `engine.execute` in most apps, `command.run` is TextureCraft's and MaterialCraft's).
+const EXECUTE_METHODS: &[&str] = &["engine.execute", "command", "command.run"];
+/// A command as a menu choice: it may open a dialog, so it stays its own method.
+const MENU_INVOKE: &str = "ui.menu.invoke";
+/// The keys the apps take a command's id in; `command` is the one CraftCrew uses.
+const ID_KEYS: &[&str] = &["command", "id", "command_id"];
+
+/// `method params` in the one form the policy decides and the hub sends: a command is
+/// `engine.execute {command, params}` (or `ui.menu.invoke {command, …}`), whichever alias it came
+/// in (`{id}`, the method `command`, `command.run {id}`). Any other method is returned as it is.
+/// A command call that names no command, or two different ones, is an error: what would run
+/// could not be checked.
+pub fn normalize(app: CraftApp, method: &str, params: &Value) -> Result<(String, Value), String> {
+    let menu = method == MENU_INVOKE;
+    if !menu && !EXECUTE_METHODS.contains(&method) {
+        return Ok((method.to_owned(), params.clone()));
+    }
+    let name = app.display_name();
+    let needs =
+        || format!("{name}: `{method}` needs the command's id in `command` (e.g. {{\"command\": \"file.new\", \"params\": {{}}}}); nothing was sent");
+    let map = match params {
+        Value::Object(map) => map,
+        Value::Null => return Err(needs()),
+        _ => return Err(format!("{name}: the parameters of `{method}` must be an object; nothing was sent")),
+    };
+    let mut id: Option<&str> = None;
+    for key in ID_KEYS {
+        match map.get(*key) {
+            None | Some(Value::Null) => {}
+            Some(Value::String(given)) => match id {
+                None => id = Some(given),
+                Some(first) if first == given => {}
+                Some(first) => {
+                    return Err(format!("{name}: `{method}` names two commands (`{first}` and `{given}`); give one, in `command`; nothing was sent"));
+                }
+            },
+            // Only `command` must be the id; another key may be a parameter of the app's own.
+            Some(_) if *key == "command" => return Err(needs()),
+            Some(_) => {}
+        }
+    }
+    let id = id.filter(|id| !id.trim().is_empty()).ok_or_else(needs)?;
+    let mut out = serde_json::Map::new();
+    out.insert("command".to_owned(), Value::String(id.to_owned()));
+    for (key, value) in map {
+        let alias = ID_KEYS.contains(&key.as_str()) && (value.is_string() || value.is_null());
+        if !alias {
+            out.insert(key.clone(), value.clone());
+        }
+    }
+    Ok((if menu { MENU_INVOKE } else { "engine.execute" }.to_owned(), Value::Object(out)))
+}
+
+// ---- batches ------------------------------------------------------------------------------------
+
+/// Where the apps take the steps of a batch: `commands` (VectorCraft `command.batch`, the
+/// official `batch` tools), `steps` (`command_batch`), `calls` (SoundCraft's `batch`).
+const STEP_KEYS: &[&str] = &["commands", "steps", "calls"];
+/// A batch inside a batch is followed this deep; deeper steps count as naming no command.
+const BATCH_DEPTH: usize = 8;
+
+/// A command (or official tool) that runs several commands: `command.batch`, `engine.batch`.
+fn is_batch(id: &str) -> bool {
+    id.rsplit('.').next() == Some("batch")
+}
+
+fn step_lists(params: &Value) -> impl Iterator<Item = &Value> {
+    STEP_KEYS.iter().filter_map(|key| params.get(key).and_then(Value::as_array)).flatten()
+}
+
+/// One step: its command id and parameters. A step is `{command | id, params}`, a request
+/// (`{method: "engine.execute", params: {command, params}}`, or any other method), or just an id.
+fn step_of(step: &Value) -> Option<(&str, &Value)> {
+    const NONE: &Value = &Value::Null;
+    if let Some(id) = step.as_str() {
+        return Some((id, NONE));
+    }
+    let params = step.get("params").unwrap_or(NONE);
+    if let Some(id) = ID_KEYS.iter().find_map(|key| step.get(*key).and_then(Value::as_str)) {
+        return Some((id, params));
+    }
+    let method = step.get("method").and_then(Value::as_str)?;
+    if method == MENU_INVOKE || EXECUTE_METHODS.contains(&method) {
+        let id = ID_KEYS.iter().find_map(|key| params.get(*key).and_then(Value::as_str))?;
+        return Some((id, params.get("params").unwrap_or(NONE)));
+    }
+    Some((method, params))
+}
+
+/// The steps of a batch, in order: `commands: [{command, params}]` (VectorCraft
+/// `command.batch`), `steps: [{id, params}]` or `calls: […]`, and the steps of every batch
+/// among them.
 pub fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
-    ["commands", "steps"]
-        .iter()
-        .filter_map(|key| params.get(key).and_then(Value::as_array))
-        .flatten()
-        .filter_map(|step| {
-            let id = step.get("command").or_else(|| step.get("id")).and_then(Value::as_str)?;
-            Some((id, step.get("params").unwrap_or(&Value::Null)))
-        })
-        .collect()
+    let mut out = Vec::new();
+    collect_steps(params, BATCH_DEPTH, &mut out);
+    out
+}
+
+fn collect_steps<'a>(params: &'a Value, depth: usize, out: &mut Vec<(&'a str, &'a Value)>) {
+    if depth == 0 {
+        return;
+    }
+    for step in step_lists(params) {
+        if let Some((id, step_params)) = step_of(step) {
+            out.push((id, step_params));
+            collect_steps(step_params, depth - 1, out);
+        }
+    }
+}
+
+/// The number (from 1) of the first step that names no command, itself or in a batch under it;
+/// a batch nested deeper than [`BATCH_DEPTH`] counts.
+fn nameless_step(params: &Value) -> Option<usize> {
+    step_lists(params).position(|step| !named(step, BATCH_DEPTH - 1)).map(|n| n + 1)
+}
+
+/// `step` names a command, and so does every step of a batch under it (`depth` more levels).
+fn named(step: &Value, depth: usize) -> bool {
+    let Some((_, inner)) = step_of(step) else { return false };
+    let mut steps = step_lists(inner).peekable();
+    steps.peek().is_none() || (depth > 0 && steps.all(|s| named(s, depth - 1)))
+}
+
+// ---- media tools ------------------------------------------------------------------------------
+
+/// What a call of a media tool would do, as the hub worked it out from the tool and its arguments
+/// ([`crate::media::check`]). A media tool works on files, without an app.
+///
+/// | Mode | Reading | A look | A new file in the task's folders | Risky | Outside what the task may read |
+/// |---|---|---|---|---|---|
+/// | `read` | allowed | allowed | refused | refused | refused |
+/// | `standard` | allowed | allowed | allowed | the user approves | refused |
+/// | `auto` | allowed | allowed | allowed | refused | refused |
+/// | `dangerous` | allowed | allowed | allowed | allowed | allowed |
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaEffect {
+    /// Reads media and reports on it; writes nothing.
+    Read,
+    /// Writes pictures of the media into the task's screenshots folder, for the agent to see.
+    Look,
+    /// Writes new files inside the task's own folders.
+    Write,
+    /// Something the user should agree to first: writing over a file, or outside the task's
+    /// folders. `why` is for people.
+    Risky { why: String, risk: Risk },
+    /// It would read outside the folders the task may read.
+    Fenced { why: String },
+}
+
+impl Policy {
+    /// Decide the call of the media tool `tool` in `mode`.
+    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &MediaEffect) -> Decision {
+        match (mode, effect) {
+            (PermissionMode::Dangerous, _) | (_, MediaEffect::Read | MediaEffect::Look) => Decision::Allow,
+            (_, MediaEffect::Fenced { why }) => Decision::Deny { reason: format!("media tool `{tool}`: {why}") },
+            (PermissionMode::Read, MediaEffect::Write) => {
+                Decision::Deny { reason: format!("media tool `{tool}` writes a file, and the Read only mode allows only reading") }
+            }
+            (PermissionMode::Read, MediaEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("media tool `{tool}`: {why}, and the Read only mode allows only reading") }
+            }
+            (PermissionMode::Standard | PermissionMode::Auto, MediaEffect::Write) => Decision::Allow,
+            (PermissionMode::Standard, MediaEffect::Risky { why, risk }) => {
+                Decision::NeedsApproval { reason: format!("media tool `{tool}`: {why}"), risk: Some(*risk) }
+            }
+            (PermissionMode::Auto, MediaEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("media tool `{tool}`: {why} — in Auto mode risky actions are denied without asking") }
+            }
+        }
+    }
 }
 
 // ---- paths ------------------------------------------------------------------------------------
 
 /// `path` without `.` and `..` (lexically; `..` at the root stays at the root).
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -560,7 +917,7 @@ fn normalize(path: &Path) -> PathBuf {
 
 /// `path` with symlinks resolved as far as it exists (`/var` → `/private/var`, a link inside
 /// the workspace that leads out of it), the rest appended.
-fn resolve(path: &Path) -> PathBuf {
+pub(crate) fn resolve(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest = Vec::new();
     loop {
@@ -584,8 +941,8 @@ mod tests {
 
     #[test]
     fn paths_are_normalized_and_resolved() {
-        assert_eq!(normalize(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
-        assert_eq!(normalize(Path::new("/../a")), PathBuf::from("/a"));
+        assert_eq!(lexical(Path::new("/a/b/../c/./d")), PathBuf::from("/a/c/d"));
+        assert_eq!(lexical(Path::new("/../a")), PathBuf::from("/a"));
         let tmp = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(tmp.path()).unwrap();
         assert_eq!(resolve(&tmp.path().join("missing/x.png")), real.join("missing/x.png"));
@@ -615,9 +972,91 @@ mod tests {
     }
 
     #[test]
+    fn media_tools_by_mode() {
+        use PermissionMode::{Auto, Dangerous, Read, Standard};
+        let policy = Policy::new("/w");
+        let risky = MediaEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
+        let fenced = MediaEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
+        let decide = |mode, effect: &MediaEffect| match policy.media(mode, "cut", effect) {
+            Decision::Allow => "allow",
+            Decision::NeedsApproval { .. } => "ask",
+            Decision::Deny { .. } => "deny",
+        };
+        let row = |effect: &MediaEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
+        assert_eq!(row(&MediaEffect::Read), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&MediaEffect::Look), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&MediaEffect::Write), ["deny", "allow", "allow", "allow"]);
+        assert_eq!(row(&risky), ["deny", "ask", "deny", "allow"]);
+        assert_eq!(row(&fenced), ["deny", "deny", "deny", "allow"]);
+        let Decision::NeedsApproval { reason, risk } = policy.media(Standard, "cut", &risky) else { panic!("asked") };
+        assert_eq!((reason.as_str(), risk), ("media tool `cut`: it would write over /w/a.mp4", Some(Risk::Overwrite)));
+    }
+
+    #[test]
     fn batch_steps_both_shapes() {
         let p = json!({"commands": [{"command": "file.close"}, {"command": "shape.rect", "params": {"w": 1}}], "steps": [{"id": "app.quit"}]});
         let ids: Vec<&str> = batch_steps(&p).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, ["file.close", "shape.rect", "app.quit"]);
+    }
+
+    #[test]
+    fn batch_steps_inside_a_batch_and_other_shapes() {
+        let ids = |p: &Value| batch_steps(p).into_iter().map(|(id, _)| id.to_owned()).collect::<Vec<_>>();
+        // A batch as a step of a batch, two deep; SoundCraft's `calls`; a request; a bare id.
+        let nested = json!({"steps": [
+            {"id": "shape.rect"},
+            {"id": "command.batch", "params": {"commands": [{"command": "layer.new"}, {"command": "command.batch", "params": {"steps": [{"id": "app.quit"}]}}]}},
+        ]});
+        assert_eq!(ids(&nested), ["shape.rect", "command.batch", "layer.new", "command.batch", "app.quit"]);
+        assert_eq!(ids(&json!({"calls": [{"command": "transport.record"}, "mix.solo"]})), ["transport.record", "mix.solo"]);
+        let requests =
+            json!({"commands": [{"method": "engine.execute", "params": {"id": "file.close", "params": {"force": true}}}, {"method": "app.quit"}]});
+        assert_eq!(batch_steps(&requests), [("file.close", &json!({"force": true})), ("app.quit", &Value::Null)]);
+        assert_eq!(nameless_step(&nested), None);
+        assert_eq!(nameless_step(&json!({"steps": [{"id": "a"}, {"params": {}}]})), Some(2));
+        assert_eq!(nameless_step(&json!({"steps": [{"id": "a", "params": {"commands": [{"x": 1}]}}]})), Some(1));
+        assert_eq!(nameless_step(&json!({"path": "/x"})), None);
+    }
+
+    #[test]
+    fn every_spelling_of_a_command_is_one_form() {
+        let app = CraftApp::VectorCraft;
+        let one = ("engine.execute".to_owned(), json!({"command": "file.close", "params": {"force": true}}));
+        for (method, params) in [
+            ("engine.execute", json!({"command": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"id": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"command_id": "file.close", "params": {"force": true}})),
+            ("engine.execute", json!({"command": "file.close", "id": "file.close", "params": {"force": true}})),
+            ("command", json!({"id": "file.close", "params": {"force": true}})),
+            ("command.run", json!({"id": "file.close", "params": {"force": true}})),
+        ] {
+            assert_eq!(normalize(app, method, &params).unwrap(), one, "{method} {params}");
+        }
+        // A menu choice stays one; what else the call carries stays.
+        assert_eq!(
+            normalize(app, "ui.menu.invoke", &json!({"id": "file.close", "wait": false})).unwrap(),
+            ("ui.menu.invoke".to_owned(), json!({"command": "file.close", "wait": false}))
+        );
+        assert_eq!(
+            normalize(app, "engine.execute", &json!({"command": "layer.select", "id": 5})).unwrap().1,
+            json!({"command": "layer.select", "id": 5})
+        );
+        // Any other method is not touched.
+        assert_eq!(normalize(app, "ui.click", &json!({"id": "button:ok"})).unwrap(), ("ui.click".to_owned(), json!({"id": "button:ok"})));
+        // No command, or two: refused.
+        for (method, params) in [
+            ("engine.execute", json!({})),
+            ("engine.execute", Value::Null),
+            ("engine.execute", json!({"params": {"path": "/x"}})),
+            ("engine.execute", json!({"command": 7})),
+            ("engine.execute", json!({"command": " "})),
+            ("command", json!({"name": "file.close"})),
+            ("command.run", json!([1])),
+            ("ui.menu.invoke", json!({})),
+        ] {
+            assert!(normalize(app, method, &params).unwrap_err().contains("nothing was sent"), "{method} {params}");
+        }
+        let two = normalize(app, "engine.execute", &json!({"command": "layers.list", "id": "app.quit"})).unwrap_err();
+        assert!(two.contains("names two commands (`layers.list` and `app.quit`)"), "{two}");
     }
 }

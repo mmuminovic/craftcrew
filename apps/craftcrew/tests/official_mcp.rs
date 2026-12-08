@@ -160,6 +160,80 @@ fn vectorcraft_cli_tools_through_the_hub() {
     assert_eq!(approvals[0].params, json!({"command": "file.close", "params": {}}));
 }
 
+/// A server as large as LightCraft's (400 tools, a quarter of a megabyte): the tool list stays
+/// small, and every tool is still reached, through the permission check.
+#[test]
+fn a_large_official_server_costs_a_short_tool_list() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::LightCraft, "0.12.0").unwrap();
+    install_cli(&s, CraftApp::LightCraft, "0.12.0");
+    s.ok(&["daemon", "--stop"]);
+    // The daemon, and so the `lightcraft-cli mcp` it starts, with 400 tools.
+    let started = s.command(&["daemon"]).env("FAKE_MCP_TOOLS", "400").output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let task = new_task(&s, &[CraftApp::LightCraft]);
+    s.ok(&["apps", "start", "lightcraft"]);
+    let mut c = mcp(&s, &task);
+
+    let tools = c.list_tools().unwrap();
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    let stored = db.with(|c| get_capabilities(c, CraftApp::LightCraft, "0.12.0")).unwrap().unwrap().tools.unwrap();
+    assert_eq!(stored.as_array().unwrap().len(), 400, "every tool is known");
+    assert!(stored.to_string().len() > 200_000, "{}", stored.to_string().len());
+    let size = serde_json::to_string(&tools).unwrap().len();
+    assert!(size < 40_000, "the tool list an agent gets: {size} bytes");
+    let all = names(&tools);
+    let official: Vec<&String> = all.iter().filter(|n| n.starts_with("lightcraft__")).collect();
+    assert!((8..=12).contains(&official.len()), "{official:?}");
+    assert!(official.iter().any(|n| *n == "lightcraft__doc_inspect") && !official.iter().any(|n| n.contains("__cmd_")), "{official:?}");
+    assert!(all.iter().any(|n| n == "app_tools") && all.iter().any(|n| n == "app_tool"));
+    // The same through IPC, with the instructions.
+    let listed = json(&text(&c.call_tool("apps_list", json!({})).unwrap()));
+    assert!(listed["apps"][0]["official_mcp"].as_str().unwrap().starts_with("400 tools as lightcraft__<tool>"), "{listed}");
+
+    // All of them by name, and the ones asked for with their arguments.
+    let every = json(&text(&c.call_tool("app_tools", json!({"app": "lightcraft"})).unwrap()));
+    assert_eq!(every["total"], 400);
+    assert_eq!(every["listed"].as_array().unwrap().len(), official.len());
+    assert!(every["command_tools"].as_str().unwrap().contains("more are single commands under a tool's name"), "{every}");
+    let found = json(&text(&c.call_tool("app_tools", json!({"app": "lightcraft", "filter": "crop"})).unwrap()));
+    assert_eq!((found["tools"][0]["name"].as_str(), found["tools"][0]["kind"].as_str()), (Some("crop"), Some("modify")));
+    assert_eq!(found["tools"][0]["arguments"]["type"], "object");
+
+    // A tool that is not in the list is called by name.
+    let r = c.call_tool("app_tool", json!({"app": "lightcraft", "tool": "cmd_fake_7", "arguments": {"n": 1}})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(json(&text(&r)), json!({"tool": "cmd_fake_7", "arguments": {"n": 1}}));
+    // A command under a tool's name is decided as the command: importing by moving deletes the
+    // sources, so it asks (and nobody answers); rating a photo is a plain change.
+    let r =
+        c.call_tool("app_tool", json!({"app": "lightcraft", "tool": "cmd_library_import", "arguments": {"paths": ["/p"], "mode": "move"}})).unwrap();
+    assert!(r.is_error && text(&r).contains("needs the user's approval"), "{}", text(&r));
+    let r = c.call_tool("app_tool", json!({"app": "lightcraft", "tool": "cmd_photo_rate", "arguments": {"rating": 5}})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    // The save-like tool asks too, by what it is, when it would write over a file outside the workspace.
+    let existing = s.home().join("out.jpg");
+    std::fs::write(&existing, b"x").unwrap();
+    let r = c.call_tool("app_tool", json!({"app": "lightcraft", "tool": "export", "arguments": {"path": existing}})).unwrap();
+    assert!(r.is_error && text(&r).contains("needs the user's approval"), "{}", text(&r));
+    let r = c.call_tool("lightcraft__export", json!({"path": s.workspace().join("new.jpg")})).unwrap();
+    assert!(!r.is_error, "a new file in the workspace is a plain change: {}", text(&r));
+    c.close();
+
+    let executed: Vec<Value> =
+        s.app_requests().iter().filter(|r| r["request"]["method"] == "engine.execute").map(|r| r["request"]["params"].clone()).collect();
+    assert_eq!(executed, [json!({"command": "photo.rate", "params": {"rating": 5}})], "the import was not run");
+    let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
+    assert_eq!(approvals.iter().map(|a| a.action.as_str()).collect::<Vec<_>>(), ["library.import", "export"]);
+    let events = db.with(|c| list_events(c, &task, 0, None)).unwrap();
+    assert!(events.iter().any(|e| e.payload["type"] == "tool_call" && e.payload["name"] == "app_tool"));
+}
+
+fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
 #[test]
 fn photocraft_cli_through_the_bridge_with_the_token() {
     let (s, apps, _) = sandbox_with_apps();

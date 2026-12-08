@@ -31,7 +31,7 @@ Make a launch poster for `{{PRODUCT}}` by `{{BRAND}}`: an A2 poster and an A3 ve
 3. `{{SLUG}}_launch_A2.designcraft`, `{{SLUG}}_launch_A2_print.pdf` and `{{SLUG}}_launch_A3_print.pdf` (bleed and crop marks), laid out with a marked placeholder until the take is composited.
 4. `{{SLUG}}_launch_story_1080x1920.png` and a trimmed A2 preview PNG.
 5. `review.md` — preflight and the checks below with their results.
-6. `handoff.md` — the prompt to run, how many takes, where to save them (`takes/`), and that the next message composites the chosen take and re-exports the PDFs; the printer's proof.
+6. `handoff.md` — the prompt to run, how many takes, where to save them (`assets/takes/`), and that the next message composites the chosen take and re-exports the PDFs; the printer's proof.
 
 ## Work plan
 
@@ -40,7 +40,7 @@ Make a launch poster for `{{PRODUCT}}` by `{{BRAND}}`: an A2 poster and an A3 ve
 3. Cut out the real product in PhotoCraft (product-photo when it needs cleaning); this cut-out is what the poster shows.
 4. Lay out A2 in DesignCraft on the layout below, with the placeholder at the scene's exact crop; recompose A3 and the 1080×1920 version.
 5. Review against **Checks**, fix, export proofs labelled as such, write `review.md` and `handoff.md`.
-6. If takes are already in `takes/` (a later message): judge them, composite the real product over the stand-in (product-scenes), place the master and export the finals.
+6. If takes are already in `assets/takes/` (a later message): judge them, composite the real product over the stand-in (product-scenes), place the master and export the finals.
 
 ## Print spec
 

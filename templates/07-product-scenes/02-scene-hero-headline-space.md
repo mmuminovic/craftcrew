@@ -26,7 +26,7 @@ Make one campaign hero for `{{PRODUCT}}` by `{{BRAND}}` that works as a feed pos
   - `product/` — sharp photos of the real product in its true color, three-quarter and front, and the label up close if there is one (required).
   - `brand/` — the logo, `brand.json`, the fonts (.ttf/.otf).
   - `proof.txt` — the facts the text may state, each with its source.
-  - `takes/` — the takes the user generates from `prompts.md` (`H1_a.png`, `H2_a.png` …); empty on the first message.
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the takes the user generates from `prompts.md` (`H1_a.png`, `H2_a.png` …); empty on the first message.
 
 ## Deliverables
 
@@ -44,7 +44,7 @@ Make one campaign hero for `{{PRODUCT}}` by `{{BRAND}}` that works as a feed pos
 2. Write the headline candidates with ad-creative if `{{HEADLINE}}` is not given; facts only from `proof.txt`.
 3. Read the product from the photos (product-scenes › Steps, step 2) and cut out each angle in PhotoCraft (step 3). Each frame uses an angle there is a real photo of.
 4. Write the look once, then both prompts (**Prompts**) in the skill's order (product-scenes craft.md › Fixed blocks). Write `handoff.md`.
-5. The rest needs the takes. If `takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
+5. The rest needs the takes. If `assets/takes/` holds none yet, the job ends here with `handoff.md`; the same steps run when the user adds them.
 6. Judge the takes (step 5 of the skill) and note the chosen ones in `prompts.md`.
 7. Composite the real product in PhotoCraft on a master copy of each chosen take (step 6 of the skill): the cut-out over the stand-in, lined up at half opacity or in Difference; the stand-in's remains filled; the light matched with clipped adjustment layers so the product stays the brightest value, never shifting its hue; contact and cast shadows from the real silhouette; no halo; the take's grain on the product.
 8. Lay out the three sizes: 16:9 from H1, 9:16 and 4:5 from H2. Set the text in FigCraft (**Text**) and export clean and text versions; JPEG through LightCraft.

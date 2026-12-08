@@ -196,6 +196,54 @@ pub struct CatalogEntry {
     pub closes_idle: bool,
 }
 
+/// How a command that may run for minutes (an export, a render, a bounce) is followed to its end
+/// instead of being waited for on one reply: every channel answers `timeout` after 60 to 120 s
+/// while the work goes on (`docs/APPS.md` › Connection limits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Follow {
+    /// The command takes `"wait"` among its own parameters; with `false` it answers `{job, …}` at
+    /// once, and the command `jobs.list` shows the job until it ends (FilmCraft).
+    Jobs,
+    /// `"wait": false` starts the render queue and answers at once; the command
+    /// `renderQueue.list` shows its items until none renders (EffectCraft).
+    RenderQueue,
+    /// The command answers only when it is done and the app has no job to ask about: the reply
+    /// is waited for up to the app's own deadline, and when that answers `timeout` first, the
+    /// file the command writes is followed (SoundCraft's bounces).
+    Reply,
+}
+
+/// The long commands of each app, by id.
+const LONG_COMMANDS: &[(CraftApp, &str, Follow)] = &[
+    (CraftApp::FilmCraft, "file.exportMedia", Follow::Jobs),
+    (CraftApp::FilmCraft, "export.queue.add", Follow::Jobs),
+    (CraftApp::FilmCraft, "export.quick", Follow::Jobs),
+    (CraftApp::FilmCraft, "media.createProxies", Follow::Jobs),
+    (CraftApp::FilmCraft, "clip.sceneEditDetection", Follow::Jobs),
+    (CraftApp::FilmCraft, "tts.render", Follow::Jobs),
+    (CraftApp::EffectCraft, "renderQueue.render", Follow::RenderQueue),
+    (CraftApp::SoundCraft, "file.bounce_mix", Follow::Reply),
+    (CraftApp::SoundCraft, "file.bounce_stems", Follow::Reply),
+    (CraftApp::SoundCraft, "track.bounce", Follow::Reply),
+];
+
+/// How `command` of `app` is followed, when it is one of its long commands.
+pub fn follow(app: CraftApp, command: &str) -> Option<Follow> {
+    LONG_COMMANDS.iter().find(|(a, id, _)| *a == app && *id == command).map(|(_, _, follow)| *follow)
+}
+
+/// How `app`'s long work is asked about once it runs (`app_wait`): its jobs, its render queue, or
+/// nothing but the file it writes. PhotoCraft has the method `jobs.list` ([`CatalogEntry::jobs`]).
+pub fn follows(app: CraftApp) -> Option<Follow> {
+    LONG_COMMANDS.iter().find(|(a, ..)| *a == app).map(|(_, _, follow)| *follow)
+}
+
+/// The apps whose long commands are followed for as long as the settings say (`hub.job_minutes`,
+/// an hour by default): the ones that export video and audio.
+pub fn long_jobs(app: CraftApp) -> bool {
+    follows(app).is_some()
+}
+
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
@@ -773,6 +821,19 @@ mod tests {
             (MaterialCraft, Quit::Menu("ui.quit")),
         ];
         assert_eq!(quits, expected);
+    }
+
+    #[test]
+    fn long_commands_per_app() {
+        assert_eq!(follow(CraftApp::FilmCraft, "file.exportMedia"), Some(Follow::Jobs));
+        assert_eq!(follow(CraftApp::FilmCraft, "tts.render"), Some(Follow::Jobs));
+        assert_eq!(follow(CraftApp::FilmCraft, "file.save"), None);
+        assert_eq!(follow(CraftApp::EffectCraft, "renderQueue.render"), Some(Follow::RenderQueue));
+        assert_eq!(follow(CraftApp::EffectCraft, "file.exportMedia"), None, "another app's command");
+        assert_eq!(follow(CraftApp::SoundCraft, "file.bounce_mix"), Some(Follow::Reply));
+        let apps: Vec<CraftApp> = CraftApp::ALL.iter().copied().filter(|a| long_jobs(*a)).collect();
+        assert_eq!(apps, [CraftApp::EffectCraft, CraftApp::FilmCraft, CraftApp::SoundCraft]);
+        assert_eq!(follows(CraftApp::PhotoCraft), None, "its jobs are a method of the channel");
     }
 
     #[test]
