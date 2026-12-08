@@ -4,7 +4,7 @@ id: b4c2aa24-3371-4fcb-8a82-5b5027be81d7
 slug: codex-cannot-read-secrets
 title: Codex ne čita CraftCrewove tokene
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
