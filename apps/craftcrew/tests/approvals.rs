@@ -137,6 +137,8 @@ fn allowed_the_call_goes_on() {
 
     let answer = s.ok(&["approve", &a.id.to_string()]);
     assert!(answer.starts_with(&format!("#{}: allowed — VectorCraft: close the document without saving", a.id)), "{answer}");
+    // Decided: the task works again by the time the answer is back, not a moment later.
+    assert_eq!(db(&s).with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::Running);
     let (r, agent) = call.join().unwrap();
     assert!(!r.is_error, "{}", text(&r));
     assert!(executed(&s).contains(&"file.close".to_owned()));

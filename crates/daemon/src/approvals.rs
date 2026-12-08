@@ -181,6 +181,13 @@ pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: b
         let marked = crate::reviews::allow_always(d, approval.app, &approval.action, &approval.params);
         log::info!("approval #{id}: reviewed as edits: {}", marked.join(", "));
     }
+    // Working again before the answer returns, unless the task waits for another approval too:
+    // whoever decided and then asks how the task is doing is not told it still waits. (The call
+    // that waited does the same when it wakes; only from waiting, so an ended task stays ended.)
+    let still_waiting = d.db.with(pending_approvals).map(|p| p.iter().any(|a| a.task_id == approval.task_id)).unwrap_or(true);
+    if !still_waiting {
+        move_state(d, &approval.task_id, TaskState::WaitingApproval, TaskState::Running);
+    }
     let (lock, cv) = &d.approvals;
     drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
     cv.notify_all();
