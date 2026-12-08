@@ -553,3 +553,57 @@ fn cancelling_the_coordinator_cancels_the_message() {
         c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Just the logo", "apps": ["vectorcraft"], "agent": "claude"}));
     assert!(next.is_ok(), "{next:?}");
 }
+
+/// The steps are running at once.
+fn both_steps_running(c: &Client, session: &str) {
+    let started = Instant::now();
+    loop {
+        let info: SessionInfo = c.call("sessions.get", &json!({"id": session})).unwrap();
+        let running = info
+            .messages
+            .iter()
+            .filter(|m| m.task.summary.crew_role.as_deref() == Some("step") && m.task.summary.state == TaskState::Running)
+            .count();
+        if running == 2 {
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "the steps did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// "Stop all" with a crew at work: the message is cancelled as a whole, through its coordinator.
+/// Its steps cancelled one by one would end it, and the crew would write its answer over them.
+#[test]
+fn cancel_all_leaves_no_answer_of_a_crew_in_the_queue() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a logo.", "needs": []},
+        {"id": "photo", "app": "photocraft", "prompt": "Retouch the photo.", "needs": []}
+    ]);
+    let (s, c) = crew_daemon(
+        &[claude("coord-1", &plan(steps), true), claude("a-1", "Done.", true), claude("b-1", "Done.", true), claude("x-1", "OK", true)],
+        700,
+    );
+    let sent = send_both(&c, "A logo and a photo");
+    both_steps_running(&c, &sent.session.id);
+    let all: Vec<Value> = c.call("tasks.cancel_all", &json!({})).unwrap();
+    assert_eq!(all.len(), 2, "the two steps that were open: {all:#?}");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("step", Some("photo"))], "no answer after Stop all");
+    assert!(tasks.iter().all(|t| t.summary.state == TaskState::Cancelled), "{:?}", tasks.iter().map(|t| t.summary.state).collect::<Vec<_>>());
+    // Nothing waits, and nothing starts later: the three runs that started are all there were.
+    std::thread::sleep(Duration::from_millis(1500));
+    let open: Vec<Value> = c.call("tasks.list", &json!({})).unwrap();
+    let open: Vec<&Value> = open.iter().filter(|t| !matches!(t["state"].as_str(), Some("cancelled" | "done" | "failed"))).collect();
+    assert!(open.is_empty(), "{open:#?}");
+    let started = runs(&s);
+    assert!(started.len() <= 3, "the plan and the two steps at most: {started:#?}");
+    assert!(
+        !started.iter().any(|r| r["stdin"].as_str().is_some_and(|x| x.contains("The steps of your plan have ended."))),
+        "no answer was asked for"
+    );
+    // The session is free again.
+    let next: Result<SessionSent, _> =
+        c.call("sessions.send", &json!({"id": sent.session.id, "prompt": "Just the logo", "apps": ["vectorcraft"], "agent": "claude"}));
+    assert!(next.is_ok(), "{next:?}");
+}

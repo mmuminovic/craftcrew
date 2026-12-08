@@ -500,6 +500,76 @@ fn an_agent_per_app_has_its_own_conversation() {
 }
 
 /// The run whose prompt is `stdin`.
+/// The server answers each client on a thread of its own: of the messages sent to one session
+/// at the same moment, one is taken and the others are told the session is working.
+#[test]
+fn of_two_messages_sent_at_once_only_one_is_taken() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    // Slow runs: the message that is taken still works when the others are checked. Many senders
+    // and rounds: without the lock, two are taken in one of the first rounds.
+    let c = daemon(&s, &[("FAKE_DELAY_MS", "120".into())]);
+    let first = send(&c, json!({"prompt": "A logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    done(&c, &first.task.id);
+    let sid = first.session.id.clone();
+    for round in 0..12 {
+        const SENDERS: usize = 24;
+        let gate = std::sync::Arc::new(std::sync::Barrier::new(SENDERS));
+        let senders: Vec<_> = (0..SENDERS)
+            .map(|i| {
+                let (gate, socket, sid) = (std::sync::Arc::clone(&gate), s.socket(), sid.clone());
+                std::thread::spawn(move || {
+                    let c = Client::connect(&socket).unwrap().with_timeout(Duration::from_secs(60));
+                    gate.wait();
+                    c.call::<_, SessionSent>("sessions.send", &json!({"id": sid, "prompt": format!("Change {round}.{i}")})).map_err(|e| e.to_string())
+                })
+            })
+            .collect();
+        let answers: Vec<Result<SessionSent, String>> = senders.into_iter().map(|t| t.join().unwrap()).collect();
+        let taken: Vec<&SessionSent> = answers.iter().filter_map(|a| a.as_ref().ok()).collect();
+        assert_eq!(taken.len(), 1, "round {round}: {answers:#?}");
+        for refused in answers.iter().filter_map(|a| a.as_ref().err()) {
+            assert!(refused.contains("the session is still working on the previous message"), "{refused}");
+        }
+        let info: SessionInfo = c.call("sessions.get", &json!({"id": sid})).unwrap();
+        assert_eq!(info.messages.len(), round + 2, "one message more, not {SENDERS}");
+        done(&c, &taken[0].task.id);
+    }
+}
+
+/// A message of a session goes back in the queue (`tasks.resume`) only while the session works
+/// on nothing else; one cancelled while it waited never starts.
+#[test]
+fn a_message_is_resumed_only_while_its_session_is_free() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let c = daemon(&s, &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string()), ("FAKE_DELAY_MS", "500".into())]);
+    let first = send(&c, json!({"prompt": "A logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    // Stopped once its agent has a conversation to go on with.
+    let started = Instant::now();
+    while c.call::<_, TaskInfo>("tasks.get", &json!({"id": first.task.id})).unwrap().session_id.is_none() {
+        assert!(started.elapsed() < Duration::from_secs(30), "the agent never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _: Value = c.call("tasks.cancel", &json!({"id": first.task.id})).unwrap();
+    wait(&c, &first.task.id, |state| state == TaskState::Cancelled);
+    // The next message works: the first cannot go on beside it.
+    let second = send(&c, json!({"id": first.session.id, "prompt": "Another one", "fresh": true}));
+    wait(&c, &second.task.id, |state| state == TaskState::Running);
+    let refused = c.call::<_, Value>("tasks.resume", &json!({"id": first.task.id})).unwrap_err().to_string();
+    assert!(refused.contains("the session is still working on a message") && refused.contains(&second.task.id), "{refused}");
+    assert_eq!(wait(&c, &first.task.id, |_| true).summary.state, TaskState::Cancelled);
+    // Neither can a task that works be put in the queue again.
+    let working = c.call::<_, Value>("tasks.resume", &json!({"id": second.task.id})).unwrap_err().to_string();
+    assert!(working.contains("only an interrupted, cancelled or limited task can be resumed"), "{working}");
+    done(&c, &second.task.id);
+    // Free again: it goes on in its own conversation.
+    let before = runs(&s).len();
+    let _: Value = c.call("tasks.resume", &json!({"id": first.task.id})).unwrap();
+    done(&c, &first.task.id);
+    assert_eq!(runs(&s).len(), before + 1);
+}
+
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {
     runs(s).into_iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, stdin))).unwrap_or_else(|| panic!("{stdin}"))
 }

@@ -447,10 +447,22 @@ pub(crate) fn busy(state: TaskState) -> bool {
 /// an agent per app, a message for one app goes to that app's lane; one for several apps (or none
 /// named: every installed one) is done by a crew ([`crate::crew`]): this makes its coordinator.
 /// Everything is checked before a new session is made, so a message that is refused leaves none.
+/// One sender at a time per session ([`Daemon::session_lock`]): of two messages sent to it at
+/// once, the second finds the first one's task and is refused.
 pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     if p.prompt.trim().is_empty() {
         return Err("the prompt is empty".into());
     }
+    let lock = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+        Some(id) => Some(d.session_lock(&session(d, id)?.id)),
+        None => None,
+    };
+    let _guard = lock.as_ref().map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    send_locked(d, p)
+}
+
+/// [`send`], with the session's lock held (a new session has none yet: nobody else knows it).
+fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;

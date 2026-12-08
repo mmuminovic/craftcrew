@@ -186,6 +186,60 @@ fn always_for_this_task_covers_the_same_action_in_the_same_app() {
     call.join().unwrap().1.client.close();
 }
 
+/// No request is left waiting for a task that ended: cancelled while it waits, it is refused;
+/// an ended task asks nobody; and what waited when the daemon stopped is refused at its start.
+#[test]
+fn no_approval_is_left_waiting_for_a_task_that_ended() {
+    let (s, task) = lab();
+    let c = Client::connect(&s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+    let state = |id: &str| db(&s).with(|c| get_task(c, id)).unwrap().unwrap().state;
+    let call = Agent::new(&s, &task).call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));
+    let a = wait_pending(&s);
+    assert_eq!(state(&task), TaskState::WaitingApproval);
+    let _: Value = c.call("tasks.cancel", &json!({"id": task})).unwrap();
+    let (r, mut agent) = call.join().unwrap();
+    assert!(r.is_error && text(&r).contains("The user did not allow this"), "{}", text(&r));
+    assert!(pending(&s).is_empty());
+    assert_eq!(db(&s).with(|c| list_approvals(c, &task)).unwrap()[0].decision, Some(ApprovalDecision::Denied));
+    assert_eq!(audit_decisions(&s), [("denied".to_owned(), "the task was cancelled".to_owned())]);
+    // Coming back from the approval does not make it work again.
+    assert_eq!(state(&task), TaskState::Cancelled);
+
+    // Its agent, still stopping, asks again: nobody is asked, and it stays cancelled.
+    let again = agent.client.call_tool("app_execute", json!({"app": "vectorcraft", "command": "file.close"})).unwrap();
+    assert!(again.is_error && text(&again).contains("has ended (cancelled)"), "{}", text(&again));
+    assert!(pending(&s).is_empty());
+    assert_eq!((db(&s).with(|c| list_approvals(c, &task)).unwrap().len(), a.id > 0), (1, true));
+    assert_eq!(state(&task), TaskState::Cancelled);
+    assert!(!executed(&s).contains(&"file.close".to_owned()));
+    agent.client.close();
+
+    // The daemon stops under a task that waits for an answer: nobody is there to get it.
+    s.ok(&["daemon", "--stop"]);
+    let other = new_task(&s);
+    let waiting = db(&s)
+        .with(|c| {
+            craftcrew_core::repo::set_task_state(c, &other, TaskState::WaitingApproval)?;
+            craftcrew_core::repo::insert_approval(
+                c,
+                &craftcrew_core::repo::NewApproval {
+                    task_id: other.clone(),
+                    app: CraftApp::VectorCraft,
+                    action: "file.close".into(),
+                    params: json!({}),
+                    reason: Some("close the document without saving".into()),
+                },
+            )
+        })
+        .unwrap();
+    s.ok(&["daemon"]);
+    assert!(pending(&s).is_empty());
+    let after = db(&s).with(|c| list_approvals(c, &other)).unwrap();
+    assert_eq!(after.iter().map(|a| (a.id, a.decision)).collect::<Vec<_>>(), [(waiting.id, Some(ApprovalDecision::Denied))]);
+    assert_eq!(state(&other), TaskState::Failed);
+    assert_eq!(audit_decisions(&s).last(), Some(&("denied".to_owned(), "the daemon stopped while it waited".to_owned())));
+}
+
 #[test]
 fn no_answer_in_time_is_a_refusal() {
     let (s, task) = lab();

@@ -29,8 +29,8 @@ use std::sync::PoisonError;
 use craftcrew_core::config::load_config;
 use craftcrew_core::permissions::resolve_permission;
 use craftcrew_core::repo::{
-    NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, get_session, get_task, insert_task, list_tasks, session_tasks, set_task_crew,
-    set_task_crew_session,
+    NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, finish_task_from, get_session, get_task, insert_task, list_tasks, session_tasks,
+    set_task_crew, set_task_crew_session,
 };
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, PermissionSource, RunMode, TaskKind, TaskState};
 use serde::{Deserialize, Serialize};
@@ -280,7 +280,8 @@ pub(crate) fn advance(d: &Daemon, task_id: &str) {
                 error: Some(format!("The crew could not go on: {e}")),
                 usage: plan.usage.clone(),
             };
-            if d.db.with(|c| finish_task(c, &plan.id, &outcome)).is_ok() {
+            // Its plan had ended well: failed now, with the message.
+            if d.db.with(|c| finish_task_from(c, &plan.id, &[TaskState::Done], &outcome)).unwrap_or(false) {
                 crate::runner::push_task(d, &plan.id);
             }
         }
@@ -288,6 +289,12 @@ pub(crate) fn advance(d: &Daemon, task_id: &str) {
 }
 
 fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
+    // A cancelled message takes no more moves: a plan that ended well just as it was cancelled is
+    // cancelled with it, so no step and no answer starts.
+    if d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).contains(batch_id) {
+        cancel_plans(d, &batch(d, batch_id))?;
+        return Ok(());
+    }
     let tasks = batch(d, batch_id);
     let coordinators: Vec<&Task> = tasks.iter().filter(|t| role(t) == Some(COORDINATOR)).collect();
     let Some(plan_task) = coordinators.last() else { return Ok(()) };
@@ -624,6 +631,8 @@ pub(crate) fn instructions(d: &Daemon, task: &Task) -> String {
 
 /// `tasks.cancel` of a coordinator: the whole message — its coordinators (a finished plan too, so
 /// nothing more starts) and every one of its tasks that has not ended. `false`: nothing was open.
+/// The message is marked cancelled first, under the lock its moves are taken with: whatever of it
+/// ends while its tasks are stopped (its plan, a step) starts nothing more.
 pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, String> {
     let batch_id = coordinator.batch_id.clone().unwrap_or_else(|| coordinator.id.clone());
     let open: Vec<Task> = {
@@ -632,16 +641,8 @@ pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, Str
         if !is_open(&tasks.iter().collect::<Vec<_>>()) {
             return Ok(false);
         }
-        for t in tasks.iter().filter(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
-            let outcome = TaskOutcome {
-                state: TaskState::Cancelled,
-                final_text: t.final_text.clone(),
-                error: Some("cancelled".into()),
-                usage: t.usage.clone(),
-            };
-            d.db.with(|c| finish_task(c, &t.id, &outcome)).map_err(|e| e.to_string())?;
-            crate::runner::push_task(d, &t.id);
-        }
+        d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).insert(batch_id.clone());
+        cancel_plans(d, &tasks)?;
         tasks.into_iter().filter(|t| busy(t.state)).collect()
     };
     log::info!("message {batch_id}: cancelled ({} of its tasks still open)", open.len());
@@ -651,6 +652,25 @@ pub(crate) fn cancel_message(d: &Daemon, coordinator: &Task) -> Result<bool, Str
         }
     }
     Ok(true)
+}
+
+/// A task of a cancelled message is resumed by the user: the message may go on again.
+pub(crate) fn resumed(d: &Daemon, task: &Task) {
+    if let (Some(_), Some(batch_id)) = (role(task), task.batch_id.as_deref()) {
+        d.crew_cancelled.lock().unwrap_or_else(PoisonError::into_inner).remove(batch_id);
+    }
+}
+
+/// The finished plans among a cancelled message's `tasks` are cancelled with it.
+fn cancel_plans(d: &Daemon, tasks: &[Task]) -> Result<(), String> {
+    for t in tasks.iter().filter(|t| role(t) == Some(COORDINATOR) && t.state == TaskState::Done) {
+        let outcome =
+            TaskOutcome { state: TaskState::Cancelled, final_text: t.final_text.clone(), error: Some("cancelled".into()), usage: t.usage.clone() };
+        if d.db.with(|c| finish_task_from(c, &t.id, &[TaskState::Done], &outcome)).map_err(|e| e.to_string())? {
+            crate::runner::push_task(d, &t.id);
+        }
+    }
+    Ok(())
 }
 
 /// At most `max` characters of `text`, trimmed, marked when cut.

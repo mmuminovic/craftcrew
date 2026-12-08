@@ -9,6 +9,11 @@
 //! - [`decide`]: `approvals.decide`; wakes the waiting call. "Allow always for this command"
 //!   (`always_command`) also reviews the request's waiting commands as edits (`crate::reviews`).
 //! - Every decision (the user's, a timeout, a reused "always") is written to the audit log.
+//! - Only a task that works waits: an ended task is refused at once, a task that ends has its
+//!   waiting requests refused ([`deny_for_ended`]), and so have, when the daemon starts, the
+//!   requests of whatever it stopped under ([`deny_unowned`]). The task's state goes to
+//!   `WaitingApproval` only from `Running`, and back only from `WaitingApproval`: one cancelled
+//!   meanwhile stays cancelled.
 
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -16,7 +21,7 @@ use std::time::{Duration, Instant};
 use craftcrew_core::config::load_config;
 use craftcrew_core::hub::ApprovalAsk;
 use craftcrew_core::repo::{
-    Approval, NewApproval, decide_approval, get_approval, get_task, insert_approval, insert_audit, list_approvals, pending_approvals, set_task_state,
+    Approval, NewApproval, decide_approval, get_approval, get_task, insert_approval, insert_audit, list_approvals, move_task_state, pending_approvals,
 };
 use craftcrew_proto::ipc::{ApprovalInfo, ApprovalRequest, Push};
 use craftcrew_proto::{AgentEvent, ApprovalDecision, TaskState};
@@ -50,6 +55,10 @@ fn audit(d: &Daemon, a: &Approval, decision: ApprovalDecision, by: &str) {
 
 /// Ask and wait. `Err` only when the request could not be made at all.
 pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+    // Nothing more is done for a task that ended (its agent may still be stopping).
+    if let Some(state) = ended(d, task_id) {
+        return Err(format!("task {task_id} has ended ({state}): nothing more is done for it, and nobody is asked."));
+    }
     let mine = d.db.with(|c| list_approvals(c, task_id)).map_err(|e| e.to_string())?;
     if let Some(always) = mine.iter().find(|a| a.decision == Some(ApprovalDecision::Always) && a.app == ask.app && a.action == ask.action) {
         log::info!("approval #{}: \"always for this task\" also covers {} {}", always.id, ask.app, ask.action);
@@ -86,8 +95,11 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
         }
     };
 
-    let before = d.db.with(|c| get_task(c, task_id)).ok().flatten().map(|t| t.state);
-    set_state(d, task_id, TaskState::WaitingApproval);
+    move_state(d, task_id, TaskState::Running, TaskState::WaitingApproval);
+    // It ended while the request was made: refused, not left waiting.
+    if ended(d, task_id).is_some() {
+        deny_for_ended(d, task_id, "the task ended");
+    }
     let timeout = Duration::from_secs(load_config(&d.paths).map_or(300, |c| c.approval_timeout_s));
     let decision = wait(d, approval.id, timeout);
     let decision = match decision {
@@ -102,20 +114,28 @@ pub fn ask(d: &Daemon, task_id: &str, ask: &ApprovalAsk) -> Result<(i64, Approva
             current(d, approval.id).unwrap_or(ApprovalDecision::TimedOut)
         }
     };
-    // Back to where it was, unless the task waits for another approval too.
+    // Working again, unless the task waits for another approval too. (Only from waiting: a task
+    // cancelled or ended meanwhile stays as it ended.)
     let still_waiting = d.db.with(pending_approvals).map(|p| p.iter().any(|a| a.task_id == task_id)).unwrap_or(false);
-    // (A task cancelled meanwhile stays cancelled.)
-    let now_waiting = d.db.with(|c| get_task(c, task_id)).ok().flatten().is_some_and(|t| t.state == TaskState::WaitingApproval);
-    if !still_waiting && now_waiting {
-        set_state(d, task_id, before.filter(|s| *s != TaskState::WaitingApproval).unwrap_or(TaskState::Running));
+    if !still_waiting {
+        move_state(d, task_id, TaskState::WaitingApproval, TaskState::Running);
     }
     Ok((approval.id, decision))
 }
 
-fn set_state(d: &Daemon, task_id: &str, state: TaskState) {
-    if let Err(e) = d.db.with(|c| set_task_state(c, task_id, state)) {
-        log::warn!("task {task_id}: state {state}: {e}");
+/// `from` → `to` while the task is still `from`.
+fn move_state(d: &Daemon, task_id: &str, from: TaskState, to: TaskState) {
+    match d.db.with(|c| move_task_state(c, task_id, from, to)) {
+        Ok(true) => crate::runner::push_task(d, task_id),
+        Ok(false) => {}
+        Err(e) => log::warn!("task {task_id}: state {to}: {e}"),
     }
+}
+
+/// The state task `task_id` ended in, if it has: done, failed, cancelled, or stopped by a limit
+/// (no agent works for it then).
+fn ended(d: &Daemon, task_id: &str) -> Option<TaskState> {
+    d.db.with(|c| get_task(c, task_id)).ok().flatten().map(|t| t.state).filter(|s| s.is_terminal())
 }
 
 fn current(d: &Daemon, id: i64) -> Option<ApprovalDecision> {
@@ -168,14 +188,37 @@ pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: b
     Ok(info(after))
 }
 
-/// A cancelled task's waiting approvals are refused, so nothing it asked for happens later.
-pub fn deny_for_cancelled(d: &Daemon, task_id: &str) {
+/// The waiting approvals of a task that ended (`why`: it was cancelled, it ended) are refused, so
+/// nothing it asked for happens later and no request is left waiting for it.
+pub fn deny_for_ended(d: &Daemon, task_id: &str, why: &str) {
     let waiting = d.db.with(|c| list_approvals(c, task_id)).unwrap_or_default();
+    let mut denied = false;
     for a in waiting.into_iter().filter(|a| a.decision.is_none()) {
         if d.db.with(|c| decide_approval(c, a.id, ApprovalDecision::Denied)).unwrap_or(false) {
-            audit(d, &a, ApprovalDecision::Denied, "the task was cancelled");
+            log::info!("approval #{}: denied, {why} (task {task_id})", a.id);
+            audit(d, &a, ApprovalDecision::Denied, why);
+            denied = true;
         }
     }
+    if denied {
+        notify(d);
+    }
+}
+
+/// When the daemon starts: the waiting approvals of every task that does not work (the daemon
+/// stopped under whoever asked, so nobody waits for the answer) are refused.
+pub fn deny_unowned(d: &Daemon) {
+    for a in d.db.with(pending_approvals).unwrap_or_default() {
+        let works = d.db.with(|c| get_task(c, &a.task_id)).ok().flatten().is_some_and(|t| !t.state.is_terminal());
+        if !works && d.db.with(|c| decide_approval(c, a.id, ApprovalDecision::Denied)).unwrap_or(false) {
+            log::info!("approval #{}: denied, its task {} does not work any more", a.id, a.task_id);
+            audit(d, &a, ApprovalDecision::Denied, "the daemon stopped while it waited");
+        }
+    }
+}
+
+/// Wake the calls that wait for a decision.
+fn notify(d: &Daemon) {
     let (lock, cv) = &d.approvals;
     drop(lock.lock().unwrap_or_else(PoisonError::into_inner));
     cv.notify_all();

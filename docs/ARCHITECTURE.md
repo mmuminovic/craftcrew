@@ -451,6 +451,23 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   made, named after the prompt's first line. Every message is "one agent for all" (no per-app, no
   "Both"); `apps` empty means every installed app (they start only when used, above). While the
   last message is not finished (or is `Limited`), the next is refused.
+- **One sender per session, and a task's end written once.** The server answers each connection
+  on a thread of its own, so whatever adds a task to a session holds the session's lock
+  (`Daemon::session_lock`) from the check that it is free to the new task: `sessions.send` (with
+  the start of work in phases and a message about it), `phases.decide`, `phases.start_next` and
+  `tasks.resume` (refused while another message of the session works). Task states change through
+  guarded statements (`repo::tasks`): the scheduler starts only a task it took with `claim_task`
+  (`queued` | `limited` → `running`), `finish_task` writes how a task ended only while it has not
+  ended (a cancelled task is not done afterwards; `finish_task_from` names the state for the one
+  exception, a crew's finished plan cancelled with its message), an approval moves the task to
+  `waiting_approval` only from `running` and back only from `waiting_approval`, and `requeue_task`
+  takes only a failed, cancelled or limited task. `runner::cancel_one` and the scheduler's claim
+  share one lock, so a task cancelled in the queue never starts. `tasks.cancel_all` cancels a
+  crew's message through its coordinator (`crew::cancel_message`, which marks the message
+  cancelled first so nothing of it starts afterwards) and goes on past a task it cannot cancel.
+  No approval waits for a task that ended: an ended task asks nobody, a task that ends has its
+  waiting requests refused (`approvals::deny_for_ended`), and so have, at the daemon's start,
+  those of the tasks it stopped under (`approvals::deny_unowned`).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
