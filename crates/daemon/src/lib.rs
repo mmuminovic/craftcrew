@@ -14,11 +14,13 @@ mod app_calls;
 mod approvals;
 mod commands;
 mod crew;
+pub mod deps;
 mod doctor;
 mod fetch;
 mod history;
 mod hub;
 mod install;
+mod media;
 mod media_info;
 mod methods;
 mod narration;
@@ -32,6 +34,7 @@ mod runner;
 mod self_update;
 mod sessions;
 mod settings;
+mod shrink;
 mod started;
 mod templates;
 mod transfer;
@@ -173,6 +176,10 @@ pub struct Daemon {
     headless: Mutex<official::Headless>,
     /// The narrator's credits, last Edge call and preview playing (`narration`).
     narration: narration::State,
+    /// What the dependency registry last found on this machine (`deps`).
+    deps: deps::State,
+    /// The media engine's server per task (`media`).
+    media: media::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
     /// When the daily cleanup of old history is looked at next (`history`).
@@ -291,6 +298,8 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         headless: Mutex::new(HashMap::new()),
         runner: runner::Runner::default(),
         narration: narration::State::default(),
+        deps: deps::State::default(),
+        media: media::State::default(),
         settings: settings::State::default(),
         history: history::State::default(),
         methods: registry.names(),

@@ -2,17 +2,23 @@
 schema_version: 1
 id: 85e09ba8-5084-4f4d-9f6a-cfc4eca44e00
 slug: overlays-data-and-slideshow
-title: "Skillovi `lower-thirds`, `logo-sting`, `data-video` i `photo-slideshow`"
+title: 'Skillovi `lower-thirds`, `logo-sting`, `data-video` i `photo-slideshow`'
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "`lower-thirds`: test s najdužim imenom i prazni rubni frameovi su u kontrolnoj listi"
-  - "`data-video`: pravilo da je svaki broj u izvornim podacima"
-  - "Svaki imenovani id komande postoji u instaliranim listama; test skillova prolazi"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-media`"
+  - >-
+    `lower-thirds`: test s najdužim imenom i prazni rubni frameovi su u
+    kontrolnoj listi
+  - '`data-video`: pravilo da je svaki broj u izvornim podacima'
+  - >-
+    Svaki imenovani id komande postoji u instaliranim listama; test skillova
+    prolazi
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-media`
 priority: normal
 tags:
   - ext-skills-media
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 XSM-02: mali, ponovo upotrebljivi dijelovi koji se traže uz svaku montažu, i dva česta formata, nemaju skill.
 

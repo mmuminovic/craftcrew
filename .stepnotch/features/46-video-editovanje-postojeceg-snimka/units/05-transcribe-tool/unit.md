@@ -2,17 +2,21 @@
 schema_version: 1
 id: 9480aec7-0bff-4701-8ab3-70eae5762a6d
 slug: transcribe-tool
-title: "Hub alat `transcribe`: govor u tekst s whisper.cpp"
+title: 'Hub alat `transcribe`: govor u tekst s whisper.cpp'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: a6a5a54e086df704364e060304a44a76de803e7d
+git_base: a6a5a54e086df704364e060304a44a76de803e7d
 acceptance:
-  - "Testovi sa zamjenskim `whisper-cli`: uspjeh, model koji nedostaje, program koji nedostaje"
-  - "Tri fajla se pišu i nikad preko starijih; audit ima zapis `transcribe`"
-  - "Test pretvaranja riječi u `transcript.set`"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/video`"
+  - >-
+    Testovi sa zamjenskim `whisper-cli`: uspjeh, model koji nedostaje, program
+    koji nedostaje
+  - Tri fajla se pišu i nikad preko starijih; audit ima zapis `transcribe`
+  - Test pretvaranja riječi u `transcript.set`
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/video`
 priority: high
 tags:
   - video
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 VID-12: transkripcija postoji samo unutar FilmCrafta, čiji model ovdje nije preuzet. `whisper-cli` je instaliran, a model se od
 talasa 1 instalira kroz registar zavisnosti (`whisper`, `whisper-model`). Titlovi, uklanjanje tišine i shorts stoje na transkriptu.

@@ -2,17 +2,19 @@
 schema_version: 1
 id: 3f0c0683-9afd-445d-8b91-0b6508904bd4
 slug: images-with-the-prompt
-title: "Slike uz prompt"
+title: Slike uz prompt
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Testovi argumenata i stdin-a po agentu"
-  - "Lažni agent bilježi slike koje je dobio"
-  - "Fajl koji nije slika ili je prevelik se ne šalje, uz poruku"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Testovi argumenata i stdin-a po agentu
+  - Lažni agent bilježi slike koje je dobio
+  - 'Fajl koji nije slika ili je prevelik se ne šalje, uz poruku'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-09: prompt ne može nositi sliku, pa "uredi ovu fotografiju" znači da agent mora sam otvoriti fajl alatom. Za medijski studio
 agent treba vidjeti ono o čemu se govori.

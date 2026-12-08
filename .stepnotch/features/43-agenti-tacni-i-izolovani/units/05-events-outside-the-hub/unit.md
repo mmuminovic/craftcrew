@@ -2,17 +2,19 @@
 schema_version: 1
 id: 12f53793-f4ae-40c8-934d-e448cf2432bb
 slug: events-outside-the-hub
-title: "Vidi se šta agent radi van huba"
+title: Vidi se šta agent radi van huba
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Novi fixture po vrsti stavke"
-  - "Fajl koji agent napiše pojavi se u fajlovima sesije (test)"
-  - "Run s odbijanjima ih prikazuje (test)"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/agents`"
+  - Novi fixture po vrsti stavke
+  - Fajl koji agent napiše pojavi se u fajlovima sesije (test)
+  - Run s odbijanjima ih prikazuje (test)
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/agents`
 priority: normal
 tags:
   - agents
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 AGT-07, AGT-08: Codexove shell komande, izmjene fajlova i web pretraga ne daju događaje; alati koji pišu fajlove ne daju
 `FileWritten`; odbijeni alati su nijemi. Manifest rezultata (sessions, talas 1) i prozor zavise od `FileWritten`.

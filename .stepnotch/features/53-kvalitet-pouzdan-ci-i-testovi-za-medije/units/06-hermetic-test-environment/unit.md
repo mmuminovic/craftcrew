@@ -2,17 +2,23 @@
 schema_version: 1
 id: d41180cd-cf09-4527-b30c-cf4dd9586300
 slug: hermetic-test-environment
-title: "Hermetično testno okruženje i jedan skup zamjenskih alata"
+title: Hermetično testno okruženje i jedan skup zamjenskih alata
 order: 6
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: in_progress
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "Cijeli skup testova prolazi s `http_proxy` usmjerenim na proxy koji bilježi, a proxy ne zabilježi ništa"
-  - "Bez `CRAFTCREW_TEST_REAL_CLI` nijedan test ne pokreće instalirani `claude`, `codex` ni `agy`"
-  - "Jedan `until` helper u UI testovima"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/quality`"
+  - >-
+    Cijeli skup testova prolazi s `http_proxy` usmjerenim na proxy koji bilježi,
+    a proxy ne zabilježi ništa
+  - >-
+    Bez `CRAFTCREW_TEST_REAL_CLI` nijedan test ne pokreće instalirani `claude`,
+    `codex` ni `agy`
+  - Jedan `until` helper u UI testovima
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/quality`
 priority: high
 tags:
   - quality
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 QA-06 do QA-09, QA-21: `cargo test` pokreće instalirani `claude` s korisnikovom prijavom (izmjereno: 6 pokušaja veze na
 `api.anthropic.com`, bez prompta); testovi nasljeđuju cijelo okruženje; `fake_curl` pušta svaki host na mrežu; portovi se mogu

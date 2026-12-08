@@ -86,7 +86,7 @@ fn quote(path: &Path) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn open_terminal(_program: &Path, _args: &[&str], command: &str) -> Result<(), String> {
+pub(crate) fn open_terminal(_program: &Path, _args: &[&str], command: &str) -> Result<(), String> {
     // Terminal.app runs it in a new window, in the user's own shell.
     let script = command.replace('\\', "\\\\").replace('"', "\\\"");
     let out = craftcrew_proto::process::command("/usr/bin/osascript")
@@ -106,7 +106,7 @@ fn open_terminal(program: &Path, args: &[&str], _command: &str) -> Result<(), St
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn open_terminal(_program: &Path, _args: &[&str], command: &str) -> Result<(), String> {
+pub(crate) fn open_terminal(_program: &Path, _args: &[&str], command: &str) -> Result<(), String> {
     for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
         let mut cmd = craftcrew_proto::process::command(terminal);
         if terminal == "gnome-terminal" {

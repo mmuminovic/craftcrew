@@ -11,7 +11,7 @@
 mod client;
 mod server;
 
-pub use client::{McpError, McpProcess, ServerSpec, StdioClient};
+pub use client::{CallOptions, McpError, McpProcess, Progress, ServerSpec, StdioClient};
 pub use server::{
     Call, CallError, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, MAX_LINE, METHOD_NOT_FOUND, MODERN_VERSION, PARSE_ERROR, PROGRESS_EVERY,
     PROTOCOL_VERSION, SUPPORTED_VERSIONS, Server, ToolResult, Tools,

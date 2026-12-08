@@ -8,6 +8,7 @@
 pub mod captions;
 pub mod config;
 pub mod db;
+pub mod deps;
 pub mod fetch;
 pub mod handoff;
 pub mod hub;
@@ -15,6 +16,7 @@ pub mod image_info;
 pub mod journal;
 pub mod layout;
 pub mod legacy;
+pub mod media;
 pub mod paths;
 pub mod permissions;
 pub mod policy;

@@ -2,17 +2,19 @@
 schema_version: 1
 id: 5b6baacc-9549-4ea4-b378-518bd0474dc8
 slug: polish-pass-and-brand-voice
-title: "Prolaz protiv generisanog izgleda, glas brenda i provjera prije objave"
+title: 'Prolaz protiv generisanog izgleda, glas brenda i provjera prije objave'
 order: 5
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
+git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 acceptance:
-  - "`skills/NOTICE.md` ima `unslop` s licencom i izmjenama, i ostale izvore"
-  - "Test skillova prolazi"
-  - "`publishing.md` imenuje korake provjere koji postoje"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/ext-skills-marketing`"
+  - '`skills/NOTICE.md` ima `unslop` s licencom i izmjenama, i ostale izvore'
+  - Test skillova prolazi
+  - '`publishing.md` imenuje korake provjere koji postoje'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/ext-skills-marketing`
 priority: normal
 tags:
   - ext-skills-marketing
@@ -21,6 +23,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 Stavke 4, 9, 10 tvoje liste: UI i grafika koje agent napravi često izgledaju generisano; `tone` u `brand.json` se izmišlja umjesto
 da se izvede; ništa ne provjerava fajl naspram granica platforme prije nego ga korisnik objavi.

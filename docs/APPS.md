@@ -417,10 +417,18 @@ This is what `craftcrew app <app> call|inspect|screenshot` does through the daem
     - The daemon repeats such a request once on a new connection, with the port from the app's current state (it may have been relaunched on another port).
   - **"the operation may have been done — check the document"**: the connection broke after sending, or the response did not arrive within 55 s. An edit is then never sent again. A read method (`ui.inspect`, screenshot, `call --read`) gets one more attempt.
   - A response that arrives later is recognized by its `id` and skipped.
-- **Long jobs:**
-  - PhotoCraft gets `"wait": false` for `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm` and `app.save`, unless the caller sets `wait` itself;
-  - the job is tracked through `jobs.list` for at most 10 min;
-  - the other apps have no jobs API.
+- **Long jobs** (`craftcrew_craft::catalog::Follow`, `ControlClient::call_following`): work that takes minutes is started and then followed, never waited for on one reply: every channel answers `timeout` after 60 to 120 s while the work goes on, which CraftCrew could only report as "may have been done". Following only reads, so nothing is sent twice.
+  - **PhotoCraft** gets `"wait": false` for `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm` and `app.save`, unless the caller sets `wait` itself; the job is tracked through the method `jobs.list` for at most 10 min.
+  - **FilmCraft**: `file.exportMedia`, `export.queue.add`, `export.quick`, `media.createProxies`, `clip.sceneEditDetection` and `tts.render` are sent with `"wait": false` among the command's own params, also when the caller wrote `true`; the job the reply names is tracked through the command `jobs.list`, and the answer is the job's result (with the `path` the command named). A caller's own `"wait": false` is left alone: it gets `{job, …}` at once and follows the job itself (`app_wait`). A reply without a job (an export only added to the queue) is the answer as it is.
+  - **EffectCraft**: `renderQueue.render` is sent with `"wait": false` (its default `true` blocks the app's UI thread and the channel), and the queue is tracked through `renderQueue.list` until nothing renders. The answer is the queue as it ended, each item with its output and status; a failed item or a stopped render is an error.
+  - **SoundCraft**: `file.bounce_mix`, `file.bounce_stems` and `track.bounce` answer only when done and there is no job to ask about. The reply is waited for 95 s, past the app's own 90 s; when the app answers `timeout` first, the file at `path` is followed until it has not grown for 3 s (`{path, bytes, followed}`).
+  - A job that failed or was cancelled is an error, with the app's message.
+  - **How long:** the video and audio apps' jobs are followed for `[hub] job_minutes` (60). Past that the error says the job still runs in the app, where its state is (`jobs.list`, `renderQueue.list`) and what stops it (`jobs.cancel`, `renderQueue.stop`); the hub's `app_wait {app, job?, path?, timeout_s?}` follows it further. `craftcrew mcp` and `craftcrew app <app> call` wait for the daemon that long and two minutes more.
+  - **How often:** every 250 ms for the first 5 s, every second up to a minute, every 2 s up to two, then every 5 s.
+  - **Whose connection:** the daemon follows a long command of these three apps on a connection of its own, so the app's shared connection stays free meanwhile for another call, a screenshot, or `jobs.cancel` / `renderQueue.stop`.
+  - **Progress:** at each look the job's task gets a `progress` event (`AgentEvent::Progress {text, done?, total?}`, e.g. "FilmCraft: file.exportMedia 42% (job 3, 35 s)" with `done` 42 of `total` 100), at most one a second; `craftcrew run` prints it. A task that was cancelled or has ended stops the following; the job in the app is left alone.
+  - **What is read from the lists:** jobs under `jobs` (or a bare list) with `id` or `job`; `state` or `status` as a word (`done`, `finished`, `completed`; `failed`, `error`; `cancelled`, `stopped`; anything else still runs), else the flags `done` / `cancelled` and a text `error`; `progress` from 0 to 1 (or a percentage); the result under `result`. Queue items under `items` with `status` (`queued`, `rendering`, `done`, `failed`, `userStopped`) and the queue's `rendering`. A job that is no longer listed counts as done only when its file is there. **Not checked against the installed apps:** the commands and their `wait` parameters are in the stored command lists (FilmCraft 0.20.1, EffectCraft 0.25.1, SoundCraft 0.20.1), the reply shapes of `jobs.list` and `renderQueue.list` are not; `fake-craft` answers in the shapes above (`FAKE_JOB_MS`).
+  - The other apps have no jobs API.
 - **Screenshot (`craftcrew app <app> screenshot [--out FILE] [--focus]`):**
   - the app writes a PNG to `~/CraftCrew/screenshots/<app>-<YYYYMMDD-hhmmss>.png` (UTC), which is under the write root; with `--out` the file is then moved;
   - VectorCraft, PhotoCraft and DesignCraft get `"focus": false`, so the window does not come in front of the user's work;
@@ -491,7 +499,7 @@ This is done by `crates/core/src/policy.rs`; the mode table is in `docs/ARCHITEC
   - VectorCraft: `file.revert {confirmed:true}`;
   - PhotoCraft: `edit.keyboardShortcuts {reset:true}`, `layer.layerStyle.contours.load {mode:"replace"}` (without `mode`, or with `"append"`, it adds contours and keeps the saved ones);
   - LightCraft: `library.import {mode:"move"}`, `library.xmpPreferences {autoWrite}`;
-  - FilmCraft: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate {force:true}`, `file.import {replace:true}`, `media.makeOffline {deleteFiles:true}`, `file.projectManager {overwrite:true}`, `file.exportFrame {path}`;
+  - FilmCraft: `file.closeProject`/`file.closeAllProjects`/`file.newProjectFromTemplate {force:true}`, `file.import {replace:true}`, `media.makeOffline {deleteFiles:true}`, `file.projectManager {overwrite:true}`, `file.exportFrame {path}`, `graphics.template.thumbnail {path}`, `lumetri.presetThumbnails {path}`, `tts.preview {path}`, `clip.extractAudio {dir}`;
   - FigCraft: `file.save`, `file.export`, `file.exportSvg`, `file.exportFramesPdf`, `variable.export`, `codeConnect.export`, `component.playground` with `path`, `file.exportLayers {dir}` (without them they return the data), `file.close {force:true}`.
 
   PhotoCraft and LightCraft `ui.screenshot` (and LightCraft `ui.render`) without `path` stay read.
@@ -502,10 +510,16 @@ This is done by `crates/core/src/policy.rs`; the mode table is in `docs/ARCHITEC
   - for writing (risk "writing over a file", or save/export/screenshot/render/write/package/copyTo by name) all of them are checked, and for other commands only the output ones (`out…`, `dest…`, `saveTo`), so `file.open {path}` stays an edit;
   - an existing file outside `~/CraftCrew` is a risky write over a file. The path is checked after resolving `..` and symbolic links;
   - a folder outside `~/CraftCrew` is risky only with `conflict:"overwrite"` or `overwrite:true`;
-  - in `~/CraftCrew`, or a new file anywhere: edit;
+  - in `~/CraftCrew`, or a new file where people keep files (`~/Pictures`, a folder with the user's material): edit;
+  - a new file where it changes how the computer or its programs behave is risky too ("persistent settings"; `Policy::sensitive`): among the home folder's dot-files (`~/.zshrc`, `~/.config/…`, `~/.ssh`, `~/.claude`, `~/.codex`, `~/.craftcrew`), in `~/Library/LaunchAgents` and `LaunchDaemons` (on Windows the Startup folder), in CraftCrew's own folder (`CRAFTCREW_HOME`), in `/Applications`, `/System`, `/Library`, `/usr`, `/bin`, `/sbin`, `/etc`, `/opt`, `/boot`, `/lib`, `/dev`, `/proc`, `/sys`, `/var/root`, `/var/db` (on Windows `%SystemRoot%`, `%ProgramFiles%`, `%ProgramData%`). Temporary folders are not among them. A link that leads there counts. 13 of the apps do not confine writes themselves (point 4), and several export text (WordCraft, DesignCraft `exportText`, SVG, JSON), so this is the only check between an agent and a start-up file;
+  - before an allowed call is sent, the hub makes the folder of each file it writes inside `~/CraftCrew`, and each folder it writes into (`Policy::folders_needed`); outside `~/CraftCrew` it makes nothing, and the app answers as it does for a missing folder;
   - without a path, with a relative path or with a reference like `$1.path` it can't be checked, so the command stays risky as classified (e.g. `file.save` in place).
-- **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`): each step is decided separately, and the strictest decision wins. VectorCraft batch steps go straight to the engine and close without asking.
-- **Click by coordinates** (`ui.click {x, y}`) can't be checked by the policy: it is an edit.
+- **One form for a command** (`craftcrew_core::policy::normalize`): the apps take a command as `engine.execute {command}`, with `id` (or `command_id`) for `command`, as the method `command`, and TextureCraft and MaterialCraft as `command.run {id}`. Before anything is decided or sent the hub turns each into `engine.execute {command, params}` (`ui.menu.invoke {command, …}` stays a menu choice; on the wire it also carries `id`, which PhotoCraft, TextureCraft and MaterialCraft document). A command call that names no command, or two different ones, is refused in every mode but Dangerous, where the call goes as the agent wrote it. A method no rule knows that is a command of the app's list (GridCraft takes any command id as a method) is classified as that command.
+- **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`, `calls:[…]`; a step may also be a request `{method, params}` or a bare id): each step is decided separately, a batch inside a batch too (eight deep), and the strictest decision wins. A batch (`command.batch`, `engine.batch`, the official `batch` tools) with a step that names no command is refused. VectorCraft batch steps go straight to the engine and close without asking.
+- **Real input** (`ui.key`, `ui.click`, and the official servers' `key`, `ui_key`, `press_key`, `click`, `ui_click`; `craftcrew_craft::capabilities::{key_risk, click_risk, unsaved_dialog}`):
+  - a key press that is a quit or close shortcut is risky as the command it stands for: Cmd+Q, Ctrl+Q, Alt+F4 (quitting); Cmd+W, Ctrl+W, Ctrl+F4, with Shift or Alt too (closing). The keys are read in every form the apps take: `{key, modifiers: […]}`, `{key, cmd, ctrl, alt, shift}`, `{key, mods: {…}}` and one chord (`"Cmd+Q"`);
+  - a click that names what it clicks (`id`, `widget`, `button`, `choice`, `field`) is risky when that is the button that drops unsaved work (`dontSave`, `discard`, `quitAnyway`, "without saving") in any app, besides the per-app rules above;
+  - a click by coordinates (`ui.click {x, y}`) and any other key press can't be told from the call, so in Standard and Auto the hub reads `ui.inspect` first: while a prompt about unsaved work is open (a `dialog`, `dialogs`, `modal`, `sheet`, `prompt` or `pending` entry named `saveChanges`, `unsavedChanges`, `discard`, `quitPrompt`, …), the input is asked about (Standard) or refused (Auto) as closing without saving is. Escape goes through. With nothing open it is an edit. That is one more `ui.inspect` before each such input.
 
 ## How CraftCrew forwards the official MCP
 
@@ -514,11 +528,13 @@ This is done by the CraftCrew MCP hub (`crates/daemon/src/official.rs`, `crates/
 - `<app>-cli` is used only if it is from the same release as the installed app. Otherwise the hub tells the agent and the log "not from the app's release" and suggests `craftcrew install-cli <app>`.
 - Launch: `<app>-cli mcp --connect 127.0.0.1:<port>` (VectorCraft, LightCraft, DesignCraft) or `--bridge 127.0.0.1:<port>` (EffectCraft, FilmCraft with `FILMCRAFT_CONTROL_TOKEN` in its environment, and PhotoCraft also with `--control-token-file`), to the app running with CraftCrew's channel.
 - One process per app, shared by all its tasks; after a crash it is relaunched before the next call. A call during which the process crashed is not repeated.
+- **A short list, every tool reachable.** A server may offer hundreds of tools (LightCraft 0.21: 409, 236 KB of definitions; PdfCraft 0.21: 208, 260 KB; all apps together about 770 KB), more than an agent's context holds. The agent's tool list carries at most `hub.official_tools` (12) of one app, in at most `hub.official_tools_kb` (16) kilobytes (`craftcrew_core::hub::official_short_list`): the app's own high-level tools first, the kinds in turn (one that inspects, one that opens, one that saves, one that reads, one that changes), a tool named for the document before one named for a part; then the tools that give real input in the window; then the ones CraftCrew's own tools repeat (`command_run`, `command_list`, …). A description longer than 1500 characters is cut there. The tools that are one command under another name (LightCraft's `cmd_<id with . as _>`, 392 of its 409) are never listed: `app_execute` runs them. Every tool stays reachable: `app_tools {app, filter?}` gives all names by kind, and with a filter the descriptions and arguments of up to 20 tools; `app_tool {app, tool, arguments}` calls any of them, through the same permission check as a listed one.
 - Tools are offered as `<app>__<tool>` and stored per version in `capabilities.tools_json`, with a classification. They are known without starting anything: read from the headless `<app>-cli mcp` right after the version is installed (§ How CraftCrew knows what each version can do), else from the server once the app runs with its channel. A stored list of tools is kept when the app's own command list replaces the headless one:
   - a risky word in the name (quit, close, delete, save, export, plugin, script, install, print…) makes it risky; for save/export the policy also checks the path;
   - `readOnlyHint` or a tool from the read list (`command_list`, `doc_inspect`, `render_preview`, `ui_inspect`, `ui_screenshot`, …) makes it read;
   - everything else is an edit. The CLIs mark almost everything as `destructive` (including `ui_click`), so `destructiveHint` alone does not mean risky;
-  - `command_run`/`run_command`/`invoke_menu` are decided as the command they run, `command_batch` step by step, `ui_control` as a channel method.
+  - `command_run`/`run_command`/`invoke_menu`/`ui_menu_invoke`/`execute`/`execute_command` are decided as the command they run (refused without its id), `command_batch`/`batch` step by step, `ui_control`/`control_call` as a channel method;
+  - a tool named `cmd_<id with . as _>` whose command is in the app's list is decided as that command with the tool's arguments as its parameters (so `cmd_library_import {mode: "move"}` asks as `library.import` does), not by the words of its name.
 - **An app used only headless** (`CraftApp::works_headless()`): its official tools come from the task's own headless session (`<app>-cli mcp` with automation roots on the task folder, one process per task, ended with the task), never from a server shared through its window, and `app_execute` / `app_inspect` go to the session's tools too (`crates/daemon/src/hub.rs::headless_call`). See `docs/ARCHITECTURE.md` › Apps used only headless.
 - **Verified 2026-10-12:** the real `vectorcraft-cli` 0.9.0 provides 32 tools (same as the table above), all are in the hub's `tools/list`, and `doc_inspect` reaches the app.
 
@@ -2140,6 +2156,7 @@ Installed now: 0.25.1 (`CFBundleShortVersionString` of `/Applications/EffectCraf
 **Writing over an existing file**
 - `file.save`, `file.saveAs` and `file.saveCopy` write without a check and have no `overwrite` (`effectcraft/crates/engine/src/commands/file.rs:104-122`; `effectcraft/crates/engine/src/commands/file_more.rs:79-82`). The write is atomic: a temporary file, then a rename (`effectcraft/docs/preferences.md:211-212`).
 - Render outputs aren't checked either; `skipExisting` only skips existing frames of a sequence (`effectcraft/crates/engine/src/commands/render_queue.rs:1002`; `effectcraft/crates/export/src/lib.rs:267`).
+- `renderQueue.setOutput {item?|index?, module?, path}` names the file a later `renderQueue.render` writes (0.25.1 `engine.commands`); the policy checks its `path` like a save. `renderQueue.add`, `render.addOutputModule` and `render.preRender` name it in `output`, which is always checked.
 - `file.incrementAndSave` finds a free name by itself (`effectcraft/crates/engine/src/commands/file.rs:124-128`).
 - `templates.saveAs` has `overwrite`, default `true` (`effectcraft/crates/engine/src/templates.rs:820-822`, `:930`).
 
@@ -2162,6 +2179,7 @@ Installed now: 0.25.1 (`CFBundleShortVersionString` of `/Applications/EffectCraf
 - `prefs.set` and `prefs.reset` permanently change `prefs.json` (`effectcraft/docs/preferences.md:22-28`).
 - `renderQueue.render` with the default `wait: true` **blocks the UI thread** until the render finishes (`effectcraft/crates/engine/src/render_queue.rs:510-512`):
   - after 60 s the channel returns `timeout`, and the render continues;
+  - CraftCrew therefore always sends it with `"wait": false` and follows `renderQueue.list` (§ Long jobs);
   - it may trigger an auto-save (`effectcraft/crates/engine/src/commands/render_queue.rs:671-680`).
 
 ### `effectcraft-cli mcp`
@@ -2238,7 +2256,7 @@ Installed now: 0.25.1 (`CFBundleShortVersionString` of `/Applications/EffectCraf
 - `ui.menu.invoke` may open a native file dialog (sheet), which waits for the user (`effectcraft/apps/effectcraft/src/main.rs:251-255`; `effectcraft/docs/control-protocol.md:36`).
 
 **Long renders**
-- Use `renderQueue.render {"wait": false}` and track them with `renderQueue.list` and `renderQueue.stop` (`effectcraft/docs/mcp.md:82-85`).
+- Use `renderQueue.render {"wait": false}` and track them with `renderQueue.list` and `renderQueue.stop` (`effectcraft/docs/mcp.md:82-85`). On the control channel CraftCrew does that itself for `app_execute` and for a transfer (§ Long jobs); through the official tools (`effectcraft__…`, `app_tool`) the agent does it, and `app_wait {app: "effectcraft"}` follows the queue.
 
 ## FilmCraft
 
@@ -2421,6 +2439,8 @@ Installed now: 0.20.1 (`CFBundleShortVersionString` of `/Applications/FilmCraft.
   - an extension that doesn't match the format gets a new one (`out.mp4` in APV becomes `out.mp4.mov`, `filmcraft/crates/engine/src/export_tools.rs:360-374`);
   - a path to a folder gives `<folder>/<sequence name>.<ext>` (`filmcraft/crates/engine/src/export_tools.rs:396`).
 - `file.exportFrame` without `path` picks a free name `<name>.StillNNN.<ext>`, and with `path` it overwrites (`filmcraft/crates/engine/src/keyboard.rs:620-631`).
+- `export.queue.add {…, path}` and `export.quick {preset?, path?}` write media as `file.exportMedia` does, with no check whether the file exists (0.20.1 `engine.commands`: `export.queue.add {…settings params, "path": str|dir?, "start"?, "wait"?}`, `export.quick {"preset"?, "path"?, "wait"?}`; `filmcraft/crates/engine/src/export_tools.rs:1080-1097`). The policy treats both as writing over a file and checks `path`; without one (where `export.quick` then writes is not documented) the call stays risky.
+- Writing only with a path (0.20.1 `engine.commands`): `graphics.template.thumbnail {path?}` and `lumetri.presetThumbnails {path?}` write a PNG there (else they return it), `tts.preview {path?}` writes the audio there, `clip.extractAudio {dir?}` writes the extracted audio files into `dir`.
 - The only `overwrite` parameters:
   - `file.projectManager`, default `false`; otherwise the error "already exists" (`filmcraft/crates/engine/src/project_manager.rs:197-198`);
   - `export.presets.save`, default `true` (`filmcraft/crates/engine/src/export_tools.rs:1070`).

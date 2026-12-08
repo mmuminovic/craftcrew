@@ -100,7 +100,8 @@ can do every job in the spot, so the film reads as the brand before the logo sho
     from `effect.list`), `threeD` off, `motionBlur` off.
 15. Preview: `comp.setSwitch {switch: "draft3d", value: true}` and `{switch: "motionBlur", value:
     false}`, then `renderQueue.add {comp, format: "h264", output, resolution: "half", quality:
-    "draft", audio: "on"}` and `renderQueue.render {wait: true}`.
+    "draft", audio: "on"}` and `renderQueue.render {}` (CraftCrew follows the render: the answer
+    comes when the queue is done).
 16. Finals: draft 3D off, motion blur on, `renderQueue.add` with `resolution: "full"`, `quality:
     "best"`. Check a frame at the fastest whip: a stepped trail of copies means too few samples;
     raise `motionBlurSamples` with `comp.settings` and render that frame again.
