@@ -880,6 +880,16 @@ never watermarked files, other brands' assets or stock passed off as the user's 
   --locked`; `docs/APPS.md` › Building from source), `logs/build/` (`<app>-<version>.log` of each
   build), `tokens/` (0700: control channel tokens and the ElevenLabs key, files 0600), `old-versions/` (previous `.app`s for rollback), `logs/`,
   `prompts/`, `recipes/` and `skills/` (the user's own). For tests the root is changed by `CRAFTCREW_HOME` (and `CRAFTCREW_WORKSPACE` for `~/CraftCrew`). `CRAFTCREW_PLATFORM=<os>-<arch>` (`linux-x86_64`, …) makes releases be read for another platform (`craftcrew_craft::releases::host_platform`; the CLI tests set `macos-aarch64`, so they read the same on Linux).
+- `config.toml` says when it is wrong (`craftcrew_proto::settings::SettingsHealth`, the daemon's
+  `settings` module). A setting it does not know is accepted (a newer version may have written
+  it) but named, with the nearest known one (`config::unknown_settings`, `config::nearest_key`):
+  in `doctor` (`DoctorReport::settings`), in the daemon's log once per change, and in the answer
+  of `config.set` (`unknown`). A file that cannot be used (it does not parse, or a known setting
+  has an invalid value) starts no task: the scheduler says so once (log, `Push::Settings`),
+  `doctor` carries the reason and the number of tasks that wait, and the tasks start when the
+  file is fixed (the scheduler looks every 500 ms). A task's bridge (`craftcrew mcp --task`)
+  waits for one tool call `approval_timeout_s` plus the 11 minutes an app call may take, read
+  when the bridge starts.
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It

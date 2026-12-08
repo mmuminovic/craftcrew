@@ -28,6 +28,7 @@ mod reviews;
 mod runner;
 mod self_update;
 mod sessions;
+mod settings;
 mod started;
 mod templates;
 mod transfer;
@@ -161,6 +162,8 @@ pub struct Daemon {
     headless: Mutex<official::Headless>,
     /// The narrator's credits, last Edge call and preview playing (`narration`).
     narration: narration::State,
+    /// What was last said about `config.toml` (`settings`).
+    settings: settings::State,
     methods: Vec<String>,
 }
 
@@ -264,6 +267,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         headless: Mutex::new(HashMap::new()),
         runner: runner::Runner::default(),
         narration: narration::State::default(),
+        settings: settings::State::default(),
         methods: registry.names(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.

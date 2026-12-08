@@ -9,6 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 
+use craftcrew_proto::settings::UnknownSetting;
 use craftcrew_proto::{AgentKind, AppSource, CraftApp, PermissionMode, RunMode, SessionMode, TtsProvider};
 use serde::{Deserialize, Serialize};
 use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
@@ -597,7 +598,7 @@ pub enum ConfigError {
     Syntax { path: PathBuf, message: String },
     #[error("{path}: {source}")]
     InFile { path: PathBuf, source: Box<ConfigError> },
-    #[error("unknown setting \"{key}\"; there are: {}", known_keys())]
+    #[error("unknown setting \"{key}\"{}; there are: {}", did_you_mean(key), known_keys())]
     UnknownKey { key: String },
     #[error("unknown app \"{app}\" in \"{key}\"; allowed values: {}", CraftApp::NAMES.join(", "))]
     UnknownApp { key: String, app: String },
@@ -696,6 +697,94 @@ const KEYS: &[(&str, Kind)] = &[
 
 fn known_keys() -> String {
     KEYS.iter().map(|(k, _)| k.replace('*', "<app>")).collect::<Vec<_>>().join(", ")
+}
+
+fn did_you_mean(key: &str) -> String {
+    nearest_key(key).map(|nearest| format!(" (did you mean \"{nearest}\"?)")).unwrap_or_default()
+}
+
+/// The known setting closest to `key`, when it is close enough to be what was meant: a letter
+/// or two apart (`default_permision`), or the right name in the wrong table (`ask_first` for
+/// `sessions.ask_first`). For a setting of an app (`apps.photocraft.contol_port`) the answer names
+/// that app.
+pub fn nearest_key(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('.').collect();
+    let app = match parts.as_slice() {
+        ["apps", app, ..] if app.parse::<CraftApp>().is_ok() => *app,
+        _ => "<app>",
+    };
+    let last = parts.last().copied().unwrap_or(key);
+    let mut best: Option<(usize, String)> = None;
+    for (known, _) in KEYS {
+        let known = known.replace('*', app);
+        if known == key {
+            return None;
+        }
+        // The whole name, or only its last part when the table is missing or wrong.
+        let whole = distance(key, &known);
+        let tail = known.rsplit('.').next().map_or(usize::MAX, |known_last| distance(last, known_last).saturating_add(1));
+        let d = whole.min(tail);
+        if best.as_ref().is_none_or(|(least, _)| d < *least) {
+            best = Some((d, known));
+        }
+    }
+    // Close enough: at most a third of the name is different.
+    best.filter(|(d, known)| *d <= (key.chars().count().min(known.chars().count()) / 3).max(1)).map(|(_, known)| known)
+}
+
+/// The number of letters to add, remove or replace to make `a` into `b` (Levenshtein).
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut previous = row.first().copied().unwrap_or(0);
+        if let Some(first) = row.first_mut() {
+            *first = i + 1;
+        }
+        for (j, cb) in b.iter().enumerate() {
+            let above = row.get(j + 1).copied().unwrap_or(usize::MAX);
+            let left = row.get(j).copied().unwrap_or(usize::MAX);
+            let cost = previous + usize::from(ca != *cb);
+            previous = above;
+            if let Some(cell) = row.get_mut(j + 1) {
+                *cell = cost.min(above.saturating_add(1)).min(left.saturating_add(1));
+            }
+        }
+    }
+    row.last().copied().unwrap_or(0)
+}
+
+/// The settings in `config.toml` that CraftCrew does not know, in the file's order: a name typed
+/// wrong is otherwise accepted without a word, and the setting that was meant keeps its default.
+/// A file that does not exist yet has none; one that does not parse is an error.
+pub fn unknown_settings(paths: &Paths) -> Result<Vec<UnknownSetting>, ConfigError> {
+    let path = paths.config_file();
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(source) => return Err(ConfigError::Read { path, source }),
+    };
+    let doc = parse_document(&text, &path)?;
+    let mut found = Vec::new();
+    unknown_in(doc.as_table(), "", &mut found);
+    Ok(found)
+}
+
+fn unknown_in(table: &dyn TableLike, prefix: &str, found: &mut Vec<UnknownSetting>) {
+    for (k, item) in table.iter() {
+        let key = join(prefix, k);
+        // A table of settings is looked into; anything else must be a setting itself.
+        let known = match item.as_table_like() {
+            Some(sub) if check_known(&key).is_ok() && kind_of(&key).is_err() => {
+                unknown_in(sub, &key, found);
+                true
+            }
+            _ => kind_of(&key).is_ok(),
+        };
+        if !known {
+            found.push(UnknownSetting { nearest: nearest_key(&key), key });
+        }
+    }
 }
 
 impl Kind {
@@ -1053,6 +1142,84 @@ mod tests {
         fs::read_to_string(paths.config_file()).unwrap()
     }
 
+    fn unknown(paths: &Paths) -> Vec<(String, Option<String>)> {
+        unknown_settings(paths).unwrap().into_iter().map(|u| (u.key, u.nearest)).collect()
+    }
+
+    #[test]
+    fn a_setting_typed_wrong_is_named_with_the_one_that_was_meant() {
+        let (_tmp, paths) = temp();
+        assert!(unknown(&paths).is_empty(), "no file yet");
+        init(&paths).unwrap();
+        assert!(unknown(&paths).is_empty(), "the file CraftCrew writes has only known settings");
+
+        let defaults = default_toml();
+        assert!(defaults.contains("\n[sessions]\n"), "{defaults}");
+        let text = format!(
+            "default_permision = \"read\"\nask_first = false\n{}\n[apps.photocraft]\ncontol_port = 7001\nalways_on = true\n\n[colours]\nred = 1\n",
+            defaults.replace("\n[sessions]\n", "\n[sessions]\nask_frist = true\n")
+        );
+        fs::write(paths.config_file(), text).unwrap();
+        // The file loads, and the settings that were meant keep their defaults.
+        let config = load_config(&paths).unwrap();
+        assert_eq!(config.default_permission, PermissionMode::Standard);
+        let mut found = unknown(&paths);
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                ("apps.photocraft.contol_port".to_owned(), Some("apps.photocraft.control_port".to_owned())),
+                ("ask_first".to_owned(), Some("sessions.ask_first".to_owned())),
+                ("colours".to_owned(), None),
+                ("default_permision".to_owned(), Some("default_permission".to_owned())),
+                ("sessions.ask_frist".to_owned(), Some("sessions.ask_first".to_owned())),
+            ]
+        );
+        let said = unknown_settings(&paths).unwrap().first().map(ToString::to_string).unwrap();
+        assert_eq!(said, "unknown setting \"default_permision\" (did you mean \"default_permission\"?)");
+
+        // `config set` with the same mistake says it too.
+        let e = set(&paths, "default_permision", "read").unwrap_err().to_string();
+        assert!(e.starts_with("unknown setting \"default_permision\" (did you mean \"default_permission\"?); there are: app_dirs, "), "{e}");
+        let e = set(&paths, "qqqqqq", "1").unwrap_err().to_string();
+        assert!(e.starts_with("unknown setting \"qqqqqq\"; there are: "), "{e}");
+
+        // A file that does not parse is an error here as everywhere.
+        fs::write(paths.config_file(), "default_permission = = \"read\"\n").unwrap();
+        assert!(matches!(unknown_settings(&paths), Err(ConfigError::Syntax { .. })));
+    }
+
+    #[test]
+    fn every_setting_of_the_configuration_is_a_known_key() {
+        // What `Config` writes must never be reported as unknown: a field added to it without a
+        // line in `KEYS` fails here.
+        let mut config = Config::default();
+        for app in CraftApp::ALL {
+            config.apps.insert(
+                *app,
+                AppConfig {
+                    path: Some("/a".into()),
+                    control_port: Some(7000),
+                    token_file: Some("/t".into()),
+                    automation_read_roots: vec!["/r".into()],
+                    automation_write_roots: vec!["/w".into()],
+                    default_permission: Some(PermissionMode::Read),
+                    cli_path: Some("/c".into()),
+                    repo: Some("o/r".into()),
+                    git_ref: Some("main".into()),
+                    ..AppConfig::default()
+                },
+            );
+        }
+        let text = toml::to_string(&config).unwrap();
+        let doc = parse_document(&text, Path::new("config.toml")).unwrap();
+        let mut found = Vec::new();
+        unknown_in(doc.as_table(), "", &mut found);
+        assert_eq!(found, [], "{text}");
+        assert_eq!((distance("kitten", "sitting"), distance("", "abc"), distance("same", "same")), (3, 3, 0));
+        assert_eq!(nearest_key("max_turns"), None, "a known key has no nearest");
+    }
+
     #[test]
     fn default_file_is_the_default_config() {
         assert_eq!(toml::from_str::<Config>(&default_toml()).unwrap(), Config::default());
@@ -1208,7 +1375,7 @@ mod tests {
         let (_tmp, paths) = temp();
         let e = set(&paths, "default_permision", "dangerous").unwrap_err();
         assert!(matches!(e, ConfigError::UnknownKey { .. }));
-        assert!(e.to_string().contains("unknown setting \"default_permision\"; there are: app_dirs"), "{e}");
+        assert!(e.to_string().contains("unknown setting \"default_permision\" (did you mean \"default_permission\"?); there are: app_dirs"), "{e}");
         assert!(e.to_string().contains("apps.<app>.control_port"), "{e}");
         let e = set(&paths, "apps.illustrator.control_port", "1").unwrap_err();
         assert!(e.to_string().contains("unknown app \"illustrator\""), "{e}");

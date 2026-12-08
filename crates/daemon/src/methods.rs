@@ -504,7 +504,8 @@ pub fn builtin() -> Registry {
         config::set(&d.paths, &key, &value).map_err(|e| e.to_string())?;
         let shown = config::get(&d.paths, &key).map_err(|e| e.to_string())?;
         log::info!("config.set {key} = {}", shown.as_deref().unwrap_or(""));
-        Ok(json!({"value": shown}))
+        // What else is in the file: a setting typed wrong by hand is said here too.
+        Ok(json!({"value": shown, "unknown": config::unknown_settings(&d.paths).unwrap_or_default()}))
     });
     r.add("apps.list", |d, _, _| apps_list(d));
     r.add("audit.list", |d, _, p| {

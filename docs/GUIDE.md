@@ -891,7 +891,16 @@ anything."* Your Claude calls `session_send` with `plan_first`, shows you the pl
 ## 10. Settings
 
 Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or in
-`~/.craftcrew/config.toml` (comments are kept). The most useful ones:
+`~/.craftcrew/config.toml` (comments are kept).
+
+A mistake in the file is said, not swallowed. A setting CraftCrew does not know (a name typed
+wrong, like `default_permision`) changes nothing, so the setting you meant keeps its default:
+`craftcrew doctor`, the daemon's log (once) and the next `craftcrew config set` name it, with the
+known setting that is closest. A file that cannot be read at all (it does not parse, or a setting
+has a value that is not allowed) starts no task: `craftcrew doctor` says why and how many tasks
+wait, and they start by themselves when the file is fixed.
+
+The most useful ones:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -901,7 +910,7 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
 | `max_turns` | `40` | turns per task |
-| `approval_timeout_s` | `300` | seconds to wait for your approval |
+| `approval_timeout_s` | `300` | seconds to wait for your approval (a task's connection to the apps waits this long on top of the app's own time, however high you set it; a task that is running takes a change with its next start) |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
 | `isolate_skills` | `true` | Claude Code agents get only CraftCrew's skills (and Claude Code's built-in ones), none of your own from `~/.claude`; your `~/.claude` settings, `CLAUDE.md` and plugins stay out too (`--setting-sources project,local`). Codex and Gemini read no `~/.claude` skills |
 | `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
@@ -976,4 +985,6 @@ craftcrew config set max_turns 100
 | "Claude Code is not signed in through a subscription" | `claude auth login` and choose your Claude.ai account; for Codex `codex logout`, then `codex login` with ChatGPT. |
 | "Gemini (Antigravity CLI) is not signed in with a Google account" | Run `agy` once in a terminal and sign in with your Google AI Pro/Ultra account; `craftcrew doctor` shows the result. |
 | "the old Orkestar daemon is still running" | `ork daemon --stop`, then start CraftCrew again. |
+| Tasks stay queued and nothing starts | `craftcrew doctor`: if it starts with "Settings (config.toml) … the settings cannot be used", fix the line it names in `~/.craftcrew/config.toml`; the tasks start by themselves. |
+| A setting you changed in `config.toml` has no effect | Its name may be typed wrong: `craftcrew doctor` lists settings it does not know, with the one you probably meant. |
 | Something else | `craftcrew doctor`; logs in `~/.craftcrew/logs/`. For a more detailed daemon log, start it with `CRAFTCREW_LOG=debug craftcrew daemon` (after `craftcrew daemon --stop`). |

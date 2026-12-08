@@ -344,6 +344,11 @@ pub fn spawn_scheduler(d: Arc<Daemon>) -> Option<std::thread::JoinHandle<()>> {
 }
 
 /// Agent tasks in `state`, in the order they were added.
+/// How many agent tasks wait to start.
+pub(crate) fn waiting(d: &Daemon) -> u32 {
+    u32::try_from(agent_tasks(d, TaskState::Queued).len() + agent_tasks(d, TaskState::Limited).len()).unwrap_or(u32::MAX)
+}
+
 fn agent_tasks(d: &Daemon, state: TaskState) -> Vec<Task> {
     let mut tasks: Vec<Task> =
         d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(state), ..TaskFilter::default() }))
@@ -384,7 +389,9 @@ fn schedule(d: &Arc<Daemon>) {
             }
         }
     }
-    let Ok(config) = load_config(&d.paths) else { return };
+    // A file that cannot be used starts nothing; `settings::load` says so (log, push, `doctor`)
+    // instead of the tasks waiting without a word, and they start when the file is fixed.
+    let Some(config) = crate::settings::load(d) else { return };
     let mut waiting = agent_tasks(d, TaskState::Queued);
     waiting.extend(agent_tasks(d, TaskState::Limited));
     let mut active = agent_tasks(d, TaskState::Running);

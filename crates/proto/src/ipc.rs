@@ -109,6 +109,8 @@ pub enum Push {
     Session(SessionSummary),
     /// A session was deleted (its tasks and files stay).
     SessionDeleted { id: String },
+    /// `config.toml` became unusable, got settings CraftCrew does not know, or is fine again.
+    Settings(crate::settings::SettingsHealth),
 }
 
 /// What an install, update or rollback is doing now.
@@ -1383,6 +1385,10 @@ pub struct DoctorReport {
     /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
     #[serde(default)]
     pub gemini_user_mcp_servers: Vec<String>,
+    /// How `config.toml` stands: unusable (then no task starts), or with settings CraftCrew does
+    /// not know.
+    #[serde(default)]
+    pub settings: crate::settings::SettingsHealth,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.

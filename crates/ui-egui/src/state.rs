@@ -1225,6 +1225,9 @@ impl UiState {
             }
             LinkEvent::Push(Push::Session(s)) => self.sessions.summary_changed(s),
             LinkEvent::Push(Push::SessionDeleted { id }) => self.sessions.deleted(&id),
+            // `config.toml` became unusable or got unknown settings: `doctor` carries the same
+            // (`DoctorReport::settings`); nothing shows the push yet.
+            LinkEvent::Push(Push::Settings(_)) => {}
             LinkEvent::Sessions(list) => self.sessions.list = Some(list),
             LinkEvent::SessionLoaded(result) => {
                 // A session just opened: the composer takes what its messages were sent with.
@@ -1879,6 +1882,7 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report));
         let b = s.badges();
@@ -1896,6 +1900,7 @@ mod tests {
             daemon_api_vars: vec![],
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
+            settings: Default::default(),
         };
         s.apply(LinkEvent::Doctor(report.clone()));
         assert_eq!(s.badges().len(), 2, "`agy` is not installed: no badge");

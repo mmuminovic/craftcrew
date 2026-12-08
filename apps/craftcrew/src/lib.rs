@@ -1789,7 +1789,10 @@ where
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
+        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| {
+            let timeout = bridge_timeout(approval_timeout_s(&c));
+            mcp_bridge::serve(c.with_timeout(timeout), &task)
+        }),
         Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
@@ -1943,6 +1946,21 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
 /// How long `craftcrew app` waits for the daemon: an app has 55 s to answer, and a long PhotoCraft
 /// job up to 10 minutes.
 const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
+
+/// How long a task's bridge waits for one tool call: the daemon may first wait for the user's
+/// approval (`approval_timeout_s`) and then for the app, so the bridge waits for both. With a
+/// fixed wait, an approval timeout set above it would end the call here while the daemon still
+/// waits for the user.
+fn bridge_timeout(approval_timeout_s: u64) -> Duration {
+    APP_REQUEST_TIMEOUT.saturating_add(Duration::from_secs(approval_timeout_s))
+}
+
+/// `approval_timeout_s` as the daemon reads it now (its default when it cannot be asked).
+fn approval_timeout_s(client: &Client) -> u64 {
+    let default = craftcrew_core::config::Config::default().approval_timeout_s;
+    let reply = client.request("config.get", json!({"key": "approval_timeout_s"})).ok();
+    reply.as_ref().and_then(|r| r["value"].as_str()).and_then(|v| v.parse().ok()).unwrap_or(default)
+}
 
 fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
     let app = parse_app(app)?;
@@ -2494,9 +2512,26 @@ fn cmd_doctor(json: bool) -> Result<(), String> {
     }
     let report: DoctorReport = serde_json::from_value(value).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     out!("{}", describe_doctor(&report));
+    // Settings that cannot be used stop every task: that is a failure, like an agent that cannot run.
+    if report.settings.error.is_some() {
+        return Err("the settings cannot be used: fix config.toml (`craftcrew config path` says where it is)".into());
+    }
     // An extra agent (Gemini) that cannot run is a warning, not a reason to fail.
     let blocked: Vec<&str> = report.agents.iter().filter(|a| !a.ok() && !a.agent.is_extra()).map(|a| agent_name(a.agent)).collect();
     if blocked.is_empty() { Ok(()) } else { Err(format!("cannot work on the subscription: {}", blocked.join(", "))) }
+}
+
+/// What is wrong with `config.toml`, for `doctor`: nothing when it is used as it is written.
+fn describe_settings(health: &craftcrew_proto::settings::SettingsHealth) -> String {
+    if health.is_ok() {
+        return String::new();
+    }
+    let mut text = String::from("Settings (config.toml)\n");
+    for line in health.lines() {
+        text.push_str(&format!("  ⚠ {line}\n"));
+    }
+    text.push('\n');
+    text
 }
 
 fn agent_name(agent: craftcrew_proto::AgentKind) -> &'static str {
@@ -2550,7 +2585,8 @@ fn describe_narration(n: &craftcrew_proto::ipc::NarrationHealth) -> String {
 
 /// Agents, apps, the narrator, updates and the shell, in that order.
 fn describe_doctor(r: &DoctorReport) -> String {
-    let mut text = String::from("Agents (subscription only, no API keys)\n");
+    let mut text = describe_settings(&r.settings);
+    text.push_str("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
         text.push_str(&describe_agent(a));
     }
@@ -3015,6 +3051,11 @@ fn cmd_config(action: ConfigCommand) -> Result<(), String> {
         ConfigCommand::Set { key, value, .. } => {
             let reply = request(&client, "config.set", json!({"key": key, "value": value}))?;
             outln!("{key} = {}", reply["value"].as_str().unwrap_or_default());
+            // Settings in the file that CraftCrew does not know (a name typed wrong by hand).
+            let unknown: Vec<craftcrew_proto::settings::UnknownSetting> = serde_json::from_value(reply["unknown"].clone()).unwrap_or_default();
+            for u in &unknown {
+                eprintln!("⚠ config.toml: {u}: it changes nothing");
+            }
         }
     }
     Ok(())
@@ -3138,4 +3179,18 @@ fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), St
     }
     outln!("daemon stopped{which}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bridge_waits_for_the_approval_and_the_app() {
+        // The default: 5 minutes for the user and 11 for the app.
+        assert_eq!(bridge_timeout(300), Duration::from_secs(16 * 60));
+        // An approval timeout above the old fixed wait (660 s) no longer ends the call first.
+        assert!(bridge_timeout(3600) > Duration::from_secs(3600) + Duration::from_secs(600));
+        assert!(bridge_timeout(u64::MAX) >= Duration::from_secs(u64::MAX));
+    }
 }
