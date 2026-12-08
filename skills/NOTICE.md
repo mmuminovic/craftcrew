@@ -291,3 +291,47 @@ Copyright (c) 2026 Every Media, Inc.
 Copyright (c) 2026 NOVO SpA
 Copyright (c) 2026 Caleb Kruse / Kruse Media LLC
 ```
+
+## Media skills from the user's library (Apache 2.0 and MIT)
+
+The skill `motion-direction` adapts material from four projects:
+
+- **motionmaxxing** by Tejas Makwana (https://github.com/Tejashmakwana/motionmaxxing), Apache
+  License 2.0: what a good motion film is, the list of things never shipped, the craft laws
+  (land decelerates and leave accelerates, almost nothing fades, cut on motion, words at the
+  rhythm of speech) and the numbers checked on the render (the end hold, the last shot's share,
+  empty frames, one hero per frame, page furniture). Its NOTICE, for the original work used here:
+
+  ```text
+  motionmaxxing: looksmaxxing for motion graphics
+  Made by Tejas Makwana (x.com/makwanatejas170) · github.com/Tejashmakwana/motionmaxxing
+  Lives inside FinalMotion · finalmotion.video
+
+  This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+  ```
+
+  None of the third-party components that repository bundles is used.
+- **HyperFrames** by HeyGen, Inc. (https://github.com/heygen-com/hyperframes), Apache License
+  2.0, Copyright 2026 HeyGen, Inc.: the motion reference (durations of moves, ease by role,
+  shorter exits, overlap and stagger, the beat grid computed per beat, title entrances, holds,
+  the defaults that look generated, transitions with a cause, what to change when the user says
+  "too fast").
+- **cinetic** by Leonxlnx, MIT License: joins that carry the subject, a first frame that is never
+  empty, the reading time of a line, the length of the closing lockup, the camera that goes to
+  the event.
+- **bang-motion** by Bang Tutorial (https://github.com/bangtutorial/bang-motion), MIT License:
+  the test of whether a piece is a video or a slide deck.
+
+Changes: summarized and rewritten for EffectCraft and FilmCraft; their programs, renderers, command
+lines, account and usage-reporting parts are left out, and nothing here needs them. The Apache
+License text is above (under Anthropic skills and Impeccable) and the MIT License text under
+marketingskills; the MIT copyright lines:
+
+```text
+Copyright (c) 2026 Leonxlnx
+Copyright (c) 2026 Bang Tutorial
+```
+
+Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
+by the size of a move, the stagger cap, motion characters, parallax speeds by depth) were written
+from scratch; no text was copied from any source without a license.

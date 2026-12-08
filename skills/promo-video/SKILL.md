@@ -11,6 +11,10 @@ common failure is a slideshow: a logo, a title card that fades in, a still, anot
 segment the same length, nothing moving. That is a presentation, not a video, and it is scrolled
 past. Every rule below exists to avoid it.
 
+How things move (the motion character, easing by role, durations, stagger, reading time,
+transitions and the "looks generated" list) is in the skill `motion-direction`, which comes with
+this one: its numbers are not repeated here.
+
 ## The mindset
 
 - **The first 3 seconds are half the work.** Spend as much time on them as on the other 12–57.
@@ -107,16 +111,16 @@ the summary what material would make the next cut better. Never fake the product
    (`fonts.<role>.apps.<app>`). Missing in one of them: the role's `fallback` in both, so a role
    looks the same in every shot.
 7. **Text on screen moves with the voice and the beat.** Short phrases (1–4 words at a time),
-   appearing word by word or phrase by phrase on the spoken word or the beat, with a fast, snappy
-   motion (a 4–8 frame scale or slide with an ease-out, never a slow fade); the key word bigger or
-   in the accent color. Never a centered paragraph, never a whole sentence fading in at once. Words
+   appearing word by word or phrase by phrase on the spoken word or the beat, with the entrance
+   of its role from the skill `motion-direction` (it arrives fast and settles, never a slow
+   fade); the key word bigger or in the accent color. Never a centered paragraph, never a whole sentence fading in at once. Words
    per screen, time on screen and sizes for the format from the `typography` reference
    (› Hierarchy for video), inside the safe band (skill `social-formats`). Over footage Regular or
    heavier, never Light, Thin or hairline serifs, and always a panel, an outline or a soft shadow
    behind it (`typography` › Text over footage): in EffectCraft a shape layer under the text,
-   `stroke` and `strokeWidth` on `layer.setText`, or a shadow effect. One motion language for the
-   whole video (the same entrance and exit for the same role); still while it is read; it never
-   flickers or shows for a frame or two. The end card follows the skill `graphic-design`.
+   `stroke` and `strokeWidth` on `layer.setText`, or a shadow effect. One motion character for
+   the whole video (`motion-direction`, step 1); on screen for its reading time and still while
+   it is read; it never flickers or shows for a frame or two. The end card follows the skill `graphic-design`.
 8. **Captions** for speech in the `captions` font, one style for the whole video (`typography` ›
    Captions): one or two lines, white with a dark outline or the brand's text color on a band,
    above the bottom safe area, no animation in or out, each as long as its sentence. Captions are
@@ -128,15 +132,15 @@ the summary what material would make the next cut better. Never fake the product
 |---|---|
 | a still on screen with a fade in and out | a camera move on it: a slow push-in (100 → 110 % over the shot), a pan across, or a fast punch-in on the beat; parallax when it has a cut-out (subject and background on two layers moving at different speeds) |
 | a title card between parts | the words over the picture, kinetic, on the beat; the next shot already started |
-| every shot the same length | rhythm: fast cuts (0.4–1 s) in the hook and the escalation, one longer shot (2–3 s) where the payoff lands |
-| a straight cut between unrelated shots | a match cut (same shape or motion across the cut), a whip pan with motion blur, a zoom-through, or a cut on the action |
+| every shot the same length | rhythm: fast cuts in the hook and the escalation, one longer shot where the payoff lands (lengths: `motion-direction` › Rhythm) |
+| a straight cut between unrelated shots | a transition with a cause (`motion-direction` › Transitions with a cause): a match cut, a whip, a zoom through an object, or a cut on the action |
 | the product shown once, wide | a wide, then a punch-in on the detail that matters (130–150 % scale, 3–6 frames), then the result |
 | one speed | a speed ramp into the key moment (fast, then slowed at the reveal), a freeze frame with a word on it |
 | silence on the cuts | a whoosh on whips and fast moves, an impact on the reveal and the first frame, a riser into the CTA; the music's beat drives the cut points |
 | the logo first | the logo at the end card, the brand shown in use earlier (the product, the app's colors) |
 
-Keep it in the brand's tone: a calm brand gets slower moves and softer hits, but still motion on
-every shot and a hook in the first second. Overdoing it (a transition on every cut, shaking text)
+Keep it in the brand's tone: the motion character from `motion-direction` (a calm brand gets
+slower moves and softer hits), but still motion on every shot and a hook in the first second. Overdoing it (a transition on every cut, shaking text)
 is as amateur as doing nothing: one strong move per shot.
 
 ## Build
@@ -221,6 +225,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] A frame every second up to 6 s and the end: the product early, the brand in the first 3 s
       (before ~5 s in a skippable YouTube ad), a change every 1–2 s, no title card.
 - [ ] Every shot moves (footage, a camera move, kinetic text); no still that only fades.
+- [ ] The checklist of the skill `motion-direction` passes: one motion character, eases by role,
+      reading time, transitions with a cause, nothing from its "looks generated" list.
 - [ ] A re-hook at least every 5 s; the hook's promise is paid off before the end card.
 - [ ] Muted, the story is understood from the picture and the text alone; afterwards someone can
       say the message in one sentence.

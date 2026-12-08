@@ -274,17 +274,26 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         "broll-cutaways",
         &[("SKILL.md", include_str!("../../../skills/broll-cutaways/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
+    (
+        "motion-direction",
+        &[
+            ("SKILL.md", include_str!("../../../skills/motion-direction/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/motion-direction/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
 ];
 
-/// Skills that go with another one: a visual skill points to `typography` for its fonts, so an agent
-/// given the one gets the other too ([`with_companions`]).
+/// Skills that go with another one: a visual skill points to `typography` for its fonts and a video
+/// skill to `motion-direction` for how things move, so an agent given the one gets the other too
+/// ([`with_companions`]).
 pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("social-formats", &["typography"]),
     ("ad-variants", &["typography"]),
     ("ad-creative", &["typography"]),
     ("app-store-assets", &["typography"]),
     ("product-photo", &["typography"]),
-    ("promo-video", &["typography"]),
+    ("promo-video", &["typography", "motion-direction"]),
     ("campaign-pack", &["typography"]),
     ("brand-kit", &["typography"]),
     ("graphic-design", &["typography"]),
@@ -298,12 +307,12 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("data-report", &["typography"]),
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
-    ("spec-ad", &["typography"]),
+    ("spec-ad", &["typography", "motion-direction"]),
     ("storyboard", &["typography"]),
-    ("ai-commercial", &["typography", "storyboard", "video-prompts"]),
-    ("ugc-video", &["typography"]),
+    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction"]),
+    ("ugc-video", &["typography", "motion-direction"]),
     ("product-scenes", &["typography"]),
-    ("broll-cutaways", &["typography"]),
+    ("broll-cutaways", &["typography", "motion-direction"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).
@@ -683,34 +692,62 @@ mod tests {
         let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
         let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
 
-        let (given, added) = with_companions(pick(&["promo-video"]), &all, &[]);
-        assert_eq!(names(&given), ["promo-video", "typography"]);
-        assert_eq!(added, [("typography".to_owned(), "promo-video".to_owned())]);
+        let (given, added) = with_companions(pick(&["graphic-design"]), &all, &[]);
+        assert_eq!(names(&given), ["graphic-design", "typography"]);
+        assert_eq!(added, [("typography".to_owned(), "graphic-design".to_owned())]);
         // Every visual skill.
         for (visual, _) in COMPANIONS {
             assert!(names(&with_companions(pick(&[visual]), &all, &[]).0).contains(&"typography".to_owned()), "{visual}");
         }
         // Turned off: not added.
-        let (given, added) = with_companions(pick(&["promo-video"]), &all, &["typography".to_owned()]);
-        assert_eq!((names(&given), added.len()), (vec!["promo-video".to_owned()], 0));
+        let (given, added) = with_companions(pick(&["graphic-design"]), &all, &["typography".to_owned()]);
+        assert_eq!((names(&given), added.len()), (vec!["graphic-design".to_owned()], 0));
         // Chosen already, or by two skills: once.
-        let (given, added) = with_companions(pick(&["typography", "promo-video", "social-formats"]), &all, &[]);
+        let (given, added) = with_companions(pick(&["typography", "graphic-design", "social-formats"]), &all, &[]);
         assert_eq!(names(&given).iter().filter(|n| *n == "typography").count(), 1);
         assert!(added.is_empty());
-        let (given, _) = with_companions(pick(&["promo-video", "social-formats"]), &all, &[]);
-        assert_eq!(names(&given), ["promo-video", "social-formats", "typography"]);
+        let (given, _) = with_companions(pick(&["graphic-design", "social-formats"]), &all, &[]);
+        assert_eq!(names(&given), ["graphic-design", "social-formats", "typography"]);
         // Not a visual skill: nothing added.
         assert_eq!(names(&with_companions(pick(&["voice-over"]), &all, &[]).0), ["voice-over"]);
         // The user's own `typography` is the one given; without any, nothing and no error.
         let mine = Skill { name: "typography".into(), description: "mine".into(), builtin: false, files: vec![("SKILL.md".into(), "x".into())] };
         let others: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().chain([mine]).collect();
-        let (given, _) = with_companions(pick(&["promo-video"]), &others, &[]);
+        let (given, _) = with_companions(pick(&["graphic-design"]), &others, &[]);
         assert_eq!(given.last().map(|s| s.description.as_str()), Some("mine"));
         let none: Vec<Skill> = all.iter().filter(|s| s.name != "typography").cloned().collect();
-        assert_eq!(names(&with_companions(pick(&["promo-video"]), &none, &[]).0), ["promo-video"]);
+        assert_eq!(names(&with_companions(pick(&["graphic-design"]), &none, &[]).0), ["graphic-design"]);
         // Codex is told about it too.
-        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
+        let (given, _) = with_companions(pick(&["graphic-design"]), &all, &[]);
         assert!(index_text(Path::new("/w"), &given).contains("typography"));
+    }
+
+    /// A video skill brings `motion-direction` along (and `typography`), unless it is turned off;
+    /// a skill for stills does not.
+    #[test]
+    fn a_video_skill_brings_motion_direction() {
+        let all = builtin();
+        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
+        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+
+        for video in ["promo-video", "spec-ad", "ai-commercial", "ugc-video", "broll-cutaways"] {
+            let (given, added) = with_companions(pick(&[video]), &all, &[]);
+            assert!(names(&given).contains(&"motion-direction".to_owned()), "{video}: {:?}", names(&given));
+            assert!(names(&given).contains(&"typography".to_owned()), "{video}");
+            assert!(added.contains(&("motion-direction".to_owned(), video.to_owned())), "{video}: {added:?}");
+        }
+        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
+        assert_eq!(names(&given), ["promo-video", "typography", "motion-direction"]);
+        // Two video skills: once. Turned off: not added. A skill for stills: not added.
+        let (given, _) = with_companions(pick(&["promo-video", "spec-ad"]), &all, &[]);
+        assert_eq!(names(&given).iter().filter(|n| *n == "motion-direction").count(), 1);
+        let (given, _) = with_companions(pick(&["promo-video"]), &all, &["motion-direction".to_owned()]);
+        assert_eq!(names(&given), ["promo-video", "typography"]);
+        assert!(!names(&with_companions(pick(&["graphic-design"]), &all, &[]).0).contains(&"motion-direction".to_owned()));
+        // It points to its reference and carries the licenses of what it adapts.
+        let skill = pick(&["motion-direction"]);
+        let files: Vec<&str> = skill.first().map(|s| s.files.iter().map(|(p, _)| p.as_str()).collect()).unwrap_or_default();
+        assert_eq!(files, ["SKILL.md", "reference.md", "NOTICE.md"]);
     }
 
     /// The skills for a bigger result: each has a `## Phases` table.

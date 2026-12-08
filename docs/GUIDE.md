@@ -620,6 +620,9 @@ through CraftCrew's tools in the apps.
     its packshot and label composited in PhotoCraft;
   - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
     transcript's words, the sound running on and the length unchanged.
+  - `motion-direction` — how things move, for every video skill (it comes along with them): one
+    motion character, easing by role, durations, stagger, reading time, transitions with a cause,
+    depth and camera, and the moves that make a film look generated.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
@@ -628,7 +631,9 @@ through CraftCrew's tools in the apps.
   Simplilearn's course. `storyboard`, `video-prompts`, `ai-commercial`, `ugc-video`,
   `product-scenes` and `voice-over`'s `directing.md` adapt superCMO-skills (Apache 2.0);
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
-  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT). The licenses and sources are in
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
+  Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
+  Bang Tutorial (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

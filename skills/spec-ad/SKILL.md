@@ -15,9 +15,11 @@ with slide animations), it **stops dead** at each place, the world is **flat** (
 frame, no depth), or the sound is **near** the picture instead of on it. Every rule below fights
 one of these.
 
-Hooks, captions, edit grammar and generated clips are in the skill `promo-video`; sizes and safe
-zones in `social-formats`; fonts in `typography`; the end card in `graphic-design`; music in
-`music-for-video`; a narrator in `voice-over`. This skill adds the one-take method on top.
+Hooks, captions, edit grammar and generated clips are in the skill `promo-video`; easing,
+durations, reading time, text entrances and the tempo table of the beat grid in
+`motion-direction`; sizes and safe zones in `social-formats`; fonts in `typography`; the end card
+in `graphic-design`; music in `music-for-video`; a narrator in `voice-over`. This skill adds the
+one-take method on top.
 
 ## The mindset
 
@@ -61,9 +63,10 @@ Everything in this section goes into `spot.md` in the session's folder before an
 2. **Stations.** Write the spot as 4–7 stations: hook, tension, turn or reveal, proof, end card.
    One idea and 3–7 words of copy each (a 15 s spot carries about 20 words). Each station names
    its near, mid and far content. A station without depth is a slide; go back and add it.
-3. **The beat grid.** Pick a tempo that gives whole frames per beat at 30 fps: 120 BPM = 15
-   frames, 112.5 = 16, 100 = 18, 90 = 20. Give each station a length in beats; frames are
-   **computed** (start frame = beats before it × frames per beat), never typed by eye. Check that
+3. **The beat grid.** Pick a tempo that gives whole frames per beat (the table is in the skill
+   `motion-direction` › Beat grid; 120 BPM is 15 frames at 30 fps). Give each station a length in
+   beats; frames are **computed** (start frame = beats before it × frames per beat), never typed
+   by eye. Check that
    the beats add up to the length exactly.
 4. **The world.** Give each station a position, so the transits mean something: a sideways move
    for "meanwhile", a push into depth for "inside, deeper", a pull back for "the bigger picture".
@@ -135,8 +138,8 @@ brief and its own list — not at your notes about what you meant:
 | Pass | Looks at | Fails on |
 |---|---|---|
 | Design | hierarchy, alignment, near, mid and far depth in every frame, the brand's exact colors, at most two font families | clutter, an off-palette color, a flat frame |
-| Readability | every line readable at phone size for its time on screen (about 0.3 s per word plus 0.5 s), contrast, safe zones per format | text under the platform's buttons, text too small in 9:16 |
-| Pacing and motion | the hook in under 1.5 s, the product by 3 s, no dead stop, whips that streak without stepped copies, hits on beats, the end card at least 2 s | a slideshow feel, a static hold, stepped motion blur |
+| Readability | every line readable at phone size for its reading time (`motion-direction`: words ÷ 3 + 0.5 s), contrast, safe zones per format | text under the platform's buttons, text too small in 9:16 |
+| Pacing and motion | the hook in under 1.5 s, the product by 3 s, no dead stop, whips that streak without stepped copies, hits on beats, the end card at least 2 s, nothing from the "looks generated" list of `motion-direction` | a slideshow feel, a static hold, stepped motion blur |
 | Brand and claims | the supplied logo file, the name spelled right, CTA and URL exact, every claim in the proof list | an invented claim, a redrawn logo, a wrong URL |
 
 Write the findings to `review.md` as frame → issue → fix, fix them, render what changed, and only
