@@ -5,6 +5,7 @@
 //! | --- | --- |
 //! | `<app>/v<K>/` | the results made in that app, one version per message that made something in it: `photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest work |
 //! | `assets/` | the pieces made in the apps to build results from, shared by every message |
+//! | `assets/generated/` | pictures made from a prompt by an agent CLI's image tool (`generate_image`), with `GENERATED.md`, the log of who made each from which prompt ([`crate::generate`]) |
 //! | `assets/takes/` | the inbox of a hand-off: clips, stills and sounds the user made in a tool of their own from the session's prompts ([`crate::handoff`]) |
 //! | `exchange/` | files moved between apps (`transfer`) |
 //! | `work/` | everything else: scripts, drafts, tests, previews |
@@ -32,6 +33,8 @@ pub const ASSETS: &str = "assets";
 /// In [`ASSETS`]: what the user made in a tool of their own from the session's prompts and
 /// brought back (the inbox of a hand-off, [`crate::handoff`]).
 pub const TAKES: &str = "takes";
+/// In [`ASSETS`]: the pictures `generate_image` made, and their log ([`crate::generate`]).
+pub const GENERATED: &str = "generated";
 /// Files moved between apps.
 pub const EXCHANGE: &str = "exchange";
 /// Scripts, drafts, tests, previews.
@@ -85,6 +88,11 @@ pub fn version_name(k: usize) -> String {
 /// `<folder>/assets/takes/`: where the user puts the clips a hand-off asks for.
 pub fn takes_dir(folder: &Path) -> PathBuf {
     folder.join(ASSETS).join(TAKES)
+}
+
+/// `<assets>/generated/`: where `generate_image` saves, in a session's or a task's assets folder.
+pub fn generated_dir(assets: &Path) -> PathBuf {
+    assets.join(GENERATED)
 }
 
 /// `<folder>/<app>/`: every version of `app`'s results.
@@ -240,6 +248,8 @@ pub fn instructions(folder: &Path) -> String {
          version in this message's folder and leave the old one in its own.\n\
          - `{f}/{ASSETS}` — the pieces you make in the apps to build results from (elements, icons, cut-outs, backgrounds, \
          textures, voice-overs), shared by every message: reuse what is there, give new ones names that say what they are.\n\
+         - `{f}/{ASSETS}/{GENERATED}` — the pictures `generate_image` makes, with `GENERATED.md`, the log of the prompt each \
+         came from. Place them into the apps from there; a picture you change is saved as a new file.\n\
          - `{f}/{ASSETS}/{TAKES}` — the inbox for what the user makes in a tool of their own from your prompts (clips, stills, \
          sounds): `handoff.md` tells them to put the files there, named as its sections. Read what is there; never write, \
          rename or delete in it.\n\

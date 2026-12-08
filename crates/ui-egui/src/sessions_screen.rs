@@ -935,6 +935,7 @@ fn conversation(
             .show(ui, |ui| approvals(ui, &pending, actions));
     }
     let retry = !view.working() && !state.sessions.retrying && state.connection.shows_content();
+    let (handoff, working) = (view.info.handoff.clone(), view.working());
     egui::ScrollArea::vertical().id_salt(("session", summary.id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
         // Room for the scroll bar on the right.
         ui.set_max_width(ui.available_width() - 12.0);
@@ -975,6 +976,11 @@ fn conversation(
                     crew_message(ui, state, crew, thumbs, markdown, answerable, &ctx, actions);
                 }
             }
+            ui.add_space(8.0);
+        }
+        // The clips the session asked the user for, and which are there.
+        if let Some(handoff) = &handoff {
+            crate::generation_view::handoff(ui, state, &summary, handoff, working, actions);
             ui.add_space(8.0);
         }
     });
@@ -1302,6 +1308,7 @@ fn message(
             });
         }
         activity(ui, m, busy(task.state));
+        crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
         shots(ui, state, thumbs, m);
         if failed(task.state) && task.phase.is_none() && phased.part().is_none() {
             let session = task.session.clone().unwrap_or_default();
@@ -1856,6 +1863,10 @@ fn crew_message(
                     }
                 });
             }
+        }
+        // The pictures the crew's agents generated.
+        for m in crew.steps.iter().chain(crew.merge.iter()) {
+            crate::generation_view::pictures(ui, state, thumbs, &m.events, actions);
         }
         // A phase done by a crew: its report, from the answer.
         if phased.part().is_some() && !crew.open() {

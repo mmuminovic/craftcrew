@@ -17,6 +17,7 @@ mod crew;
 pub mod deps;
 mod doctor;
 mod fetch;
+mod generate;
 mod hub;
 mod images;
 mod install;

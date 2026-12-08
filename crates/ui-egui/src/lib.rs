@@ -13,6 +13,7 @@ pub mod clock;
 pub mod control;
 pub mod danger_badge;
 pub mod demo;
+pub mod generation_view;
 pub mod history_view;
 pub mod icons;
 pub mod kit;

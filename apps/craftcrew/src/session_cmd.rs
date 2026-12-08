@@ -190,8 +190,9 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
         let tool = if t.generator { "  *" } else { "" };
         outln!("  {:<44} {}{from}{tool}", t.id, t.name);
     }
-    if shown.iter().any(|t| t.generator) {
-        outln!("\n* Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+    if let Some(first) = shown.iter().find(|t| t.generator) {
+        // The daemon says how things stand on this computer: pictures made here, or all of it the user's.
+        outln!("\n* {}", first.generator_note.as_deref().unwrap_or(GENERATOR_NOTE));
     }
     outln!(
         "\nUse one: `craftcrew session send --template <ID> \"what you want\"`; see it: `craftcrew templates show <ID>`; yours go in ~/.craftcrew/templates/<ID>.md."
@@ -203,6 +204,10 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
     }
     Ok(())
 }
+
+/// Said of a template with prompts for an AI tool when the daemon does not say it itself
+/// (`TemplateInfo.generator_note`).
+const GENERATOR_NOTE: &str = "Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.";
 
 /// `craftcrew templates show <ID>`.
 pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
@@ -222,7 +227,7 @@ pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
         outln!("Made for work in phases: a message sent with it plans first (--no-plan: as one message).");
     }
     if t.generator {
-        outln!("Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+        outln!("{}", t.generator_note.as_deref().unwrap_or(GENERATOR_NOTE));
     }
     if !t.fields.is_empty() {
         outln!("Fields the agent fills from your request: {}", t.fields.join(", "));

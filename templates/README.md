@@ -117,10 +117,18 @@ What the agent verifies itself before it hands over, with how.
 
 ### AI generators and the apps
 
-- CraftCrew makes no picture, video or music from a prompt. `generator: true` when the brief
-  hands prompts to the user's own AI image, video or music tool: the prompts go to a
-  `prompts.md` deliverable, everything else is built in the apps, and `handoff.md` says what to
-  generate, with which prompt, and where to put the takes. The description says so in plain words.
+- CraftCrew makes no video or music from a prompt, and a picture only where a generator is
+  installed: the agent's `generate_image` tool has one made by an agent CLI's own image tool, on
+  the user's subscription (Codex on a ChatGPT plan), a set number per message. `generator: true`
+  when the brief has prompts for an AI image, video or music tool: the prompts go to a
+  `prompts.md` deliverable, everything else is built in the apps, and `handoff.md` says what the
+  user still has to generate, with which prompt, and where to put the takes (`assets/takes/`).
+  The description says so in plain words.
+- Write a brief so that it holds both ways. Say "generate the still" or "the key frame is
+  generated", not "the user generates it in their own tool": with a generator the agent makes the
+  stills itself and hands over only the clips and the music; without one it hands over the
+  stills too. The note every `generator` template gets tells the agent which of the two it is.
+- A brief never asks for an API key and never names a service to call.
 - Voice-overs are CraftCrew's own (the narrator), not a generator.
 
 ### Responsible work

@@ -24,6 +24,7 @@ pub mod fake_browser;
 pub mod fake_craft;
 pub mod fake_deps;
 pub mod fake_ffmpeg_skill;
+pub mod fake_image;
 pub mod fake_media;
 pub mod fake_tts;
 pub mod media;

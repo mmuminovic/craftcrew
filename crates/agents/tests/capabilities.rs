@@ -2,7 +2,7 @@
 //! with no CLI and with an answer that cannot be read. Only `--version`, the sign-in and
 //! `features list` are asked.
 
-use craftcrew_agents::capabilities::{CODEX_IMAGES_OFF, CODEX_NO_IMAGE_FEATURE, CODEX_NOT_INSTALLED, read_at};
+use craftcrew_agents::capabilities::{CODEX_IMAGES_OFF_IN_SETTINGS, CODEX_NO_IMAGE_FEATURE, CODEX_NOT_INSTALLED, read_at};
 use craftcrew_proto::AgentKind;
 use craftcrew_proto::capabilities::{Capability, CapabilitySource};
 use serde_json::Value;
@@ -34,7 +34,9 @@ fn codex_with_the_image_tool_off_or_not_listed() {
     let dir = craftcrew_testkit::fake_bin_dir().unwrap();
     let codex = dir.path().join("codex");
     let c = read_at(AgentKind::Codex, Some(&codex), &env(&[("FAKE_AUTH", "subscription"), ("FAKE_FEATURES", "off")]));
-    assert_eq!((c.image, c.reason.as_deref(), c.checked), (Capability::No, Some(CODEX_IMAGES_OFF), CapabilitySource::Cli));
+    // Off in the settings: the tool is there, and the picture's run turns it on.
+    assert_eq!((c.image, c.reason.as_deref(), c.checked), (Capability::Yes, None, CapabilitySource::Cli));
+    assert!(c.how.as_deref().unwrap().contains(CODEX_IMAGES_OFF_IN_SETTINGS), "{c:?}");
 
     let list = dir.path().join("features.txt");
     std::fs::write(&list, "hooks  stable  true\n").unwrap();

@@ -19,24 +19,35 @@ apps (`AGENTS.md`). This file records manual checks with the apps installed in
 ## How to check an agent's image tool (`cargo xtask smoke --generate`)
 
 CraftCrew makes a picture from a prompt only with an agent CLI's own image tool, on the user's
-subscription (docs/ARCHITECTURE.md › AI generation). What is known about those tools comes from
-the CLIs' files and documentation; four facts the hub tool `generate_image` rests on need one real
-run each to confirm. The run spends a little of the plan's image allowance, so **the user starts
-it, by hand**; no agent and no `ci` step does.
+subscription (docs/ARCHITECTURE.md › AI generation). Four facts the hub tool `generate_image`
+rests on need one real run each to confirm. **For Codex they are answered** (the section of
+2026-12-08 at the end of this file: codex-cli 0.171.0, one picture in 23 s, nothing asked), and
+`image_command` and `image_output` are built on those answers; for `agy` they are not, and it is
+not used as a generator. The run spends a little of the plan's image allowance, so **the user
+starts it, by hand**; no agent and no `ci` step does.
 
 ```sh
 cargo xtask smoke --generate codex     # ChatGPT plan, Codex's built-in image tool
 cargo xtask smoke --generate gemini    # Google AI plan, agy's generate_image
 ```
 
-Before: `craftcrew agents capabilities` says `image: yes` for that agent. With Codex's
-`image_generation` feature off the smoke sends nothing and says how to turn it on
-(`codex features enable image_generation`). No app needs to run, and the real `~/.craftcrew` and
-`~/CraftCrew` are not used; the run shows up as one conversation in the CLI's own history.
+Before: `craftcrew agents capabilities` says `image: yes` for that agent. A Codex that does not
+list the `image_generation` feature is too old: the smoke sends nothing and says so (`codex
+update`). No app needs to run, and the real `~/.craftcrew` and `~/CraftCrew` are not used. For
+Both runs show up as one conversation in the CLI's own history, and the picture stays in the CLI's
+own folder (for Codex `~/.codex/generated_images/<thread_id>/`).
 
 What it does: checks the sign-in (subscription only), sends **one** prompt asking for **one**
-picture (a red circle; the file is to stay where the tool saved it) with the flags of a standard
-task and no apps, waits at most 5 minutes, and appends a section to this file. Everything the CLI
+picture (a red circle; the file is to stay where the tool saved it), waits at most 5 minutes, and
+appends a section to this file. For Codex the command is the very one the hub's `generate_image`
+starts for a picture (`craftcrew_agents::codex::image_command`: a task's command with the image
+tool on, your own skills, plugins and MCP servers off, Codex's own skills on, no hub), so the run
+answers for that command too, and the section has a line "What `generate_image` reads from these
+events": the conversation, the folder CraftCrew's own reader (`image_output`) looks in, and the
+files the answer names. The picture under "Pictures that appeared" lying in that folder means the
+tool works as built; a picture somewhere else, or "conversation unknown", means the reader must be
+changed to what the run really did (answers 2 and 3). For `agy` the command is the one
+of a standard task without apps. Everything the CLI
 printed stays in the temporary folder the section names: `events.jsonl` (stdout), `stderr.txt`,
 `command.txt`. It deletes nothing, also not the picture.
 
