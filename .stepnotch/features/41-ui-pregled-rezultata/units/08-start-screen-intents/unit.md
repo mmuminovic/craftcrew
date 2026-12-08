@@ -4,7 +4,7 @@ id: 39abc96f-c6f2-4465-abc3-8bf60c890b24
 slug: start-screen-intents
 title: Početni ekran s namjerama i template na jedan klik
 order: 8
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: a6a5a54e086df704364e060304a44a76de803e7d
 git_base: a6a5a54e086df704364e060304a44a76de803e7d

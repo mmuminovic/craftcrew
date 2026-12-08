@@ -247,7 +247,7 @@ pub fn long_jobs(app: CraftApp) -> bool {
 /// The GitHub account of every official ArtCraft app.
 pub const OFFICIAL: &str = "storytold";
 
-pub const CATALOG: [CatalogEntry; 16] = [
+pub const CATALOG: [CatalogEntry; 17] = [
     CatalogEntry {
         owner: OFFICIAL,
         app: CraftApp::VectorCraft,
@@ -739,6 +739,39 @@ pub const CATALOG: [CatalogEntry; 16] = [
         // Idle connections are closed after 600 s (10 s before `auth`).
         closes_idle: true,
     },
+    CatalogEntry {
+        owner: OFFICIAL,
+        app: CraftApp::AniCraft,
+        bundle: "AniCraft.app",
+        bundle_id: "ai.storyteller.anicraft",
+        executable: "AniCraft",
+        cli: "anicraft-cli",
+        // `AniCraft.app/Contents/MacOS/anicraft-cli`: always the app's version.
+        cli_in_bundle: true,
+        // Its window has no control channel at all: agents use it only headless
+        // (`CraftApp::works_headless`), through `anicraft-cli mcp`, and CraftCrew never starts
+        // the window. The fields of the channel below are not used; the port only has to be unique.
+        port_env: None,
+        default_port: 7992,
+        documented_port: 7992,
+        token: None,
+        token_file_env: None,
+        token_env: None,
+        automation_roots: false,
+        automation_root_env: None,
+        // No variable of its own: `HOME` holds preferences, plug-ins and recovery.
+        profile_env: "ANICRAFT_CONFIG_DIR",
+        // `anicraft-cli mcp` cannot reach the window; headless only.
+        mcp: McpMode::Connect,
+        mcp_addr: McpAddr::HostPort,
+        dialect: Dialect::Engine,
+        launch_env: &[],
+        // Opened by the user: quit through macOS, which asks about unsaved work.
+        quit: Quit::Os,
+        jobs: false,
+        screenshot_focus: false,
+        closes_idle: false,
+    },
 ];
 
 /// Bundle ids an older install of `app` may still have: the same program under an earlier name.
@@ -819,6 +852,7 @@ mod tests {
             (SolidCraft, Quit::Method),
             (TextureCraft, Quit::Menu("ui.quit")),
             (MaterialCraft, Quit::Menu("ui.quit")),
+            (AniCraft, Quit::Os),
         ];
         assert_eq!(quits, expected);
     }

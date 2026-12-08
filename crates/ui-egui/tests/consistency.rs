@@ -47,9 +47,9 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
 #[test]
 fn the_updates_counter_counts_only_upgrades() {
     let mut h = harness(CraftCrewApp::demo());
-    // The demo: three apps installed and up to date, thirteen more that could be installed.
+    // The demo: three apps installed and up to date, fourteen more that could be installed.
     let count = |h: &Harness<'static, CraftCrewApp>, s: UpdateState| h.state().state.updates.iter().filter(|u| u.state == s).count();
-    assert_eq!((count(&h, UpdateState::UpToDate), count(&h, UpdateState::Available)), (3, 13));
+    assert_eq!((count(&h, UpdateState::UpToDate), count(&h, UpdateState::Available)), (3, 14));
     assert_eq!(available(&h.state().state), 0, "an app that is not installed is not an update");
     // One of them gets a newer release: that one is counted.
     h.state_mut().state.updates[0].state = UpdateState::UpdateAvailable;
@@ -73,12 +73,24 @@ fn the_search_says_what_it_searches() {
 
 #[test]
 fn a_recipes_path_variable_is_chosen_or_dropped() {
-    let var = |name: &str, description: &str| RecipeVarInfo { name: name.into(), description: Some(description.into()), default: None };
+    let var = |name: &str, description: &str| RecipeVarInfo {
+        name: name.into(),
+        description: Some(description.into()),
+        default: None,
+        kind: String::new(),
+        choices: Vec::new(),
+    };
     assert_eq!(path_kind(&var("raw", "RAW photo (absolute path)")), Some(Pick::Files));
     assert_eq!(path_kind(&var("logo_file", "")), Some(Pick::Files));
     assert_eq!(path_kind(&var("out", "The output folder")), Some(Pick::Folders));
     assert_eq!(path_kind(&var("title", "Title on the page")), None);
     assert_eq!(path_kind(&var("profile", "The colour profile's name")), None, "a word that only contains \"file\"");
+    // What the recipe says of a variable (`type`) comes before how it is named.
+    let typed = |name: &str, description: &str, kind: &str| RecipeVarInfo { kind: kind.into(), ..var(name, description) };
+    assert_eq!(path_kind(&typed("video", "The long one", "file")), Some(Pick::Files));
+    assert_eq!(path_kind(&typed("clips", "", "folder")), Some(Pick::Folders));
+    assert_eq!(path_kind(&typed("folder", "Which folder style", "choice")), None);
+    assert_eq!(path_kind(&typed("raw", "RAW photo (absolute path)", "text")), Some(Pick::Files), "a recipe that says nothing of it: as before");
 
     let dir = tempfile::tempdir().unwrap();
     let (photo, other) = (dir.path().join("concert.raw"), dir.path().join("other.raw"));

@@ -161,6 +161,17 @@ date into `edit-plan.md`. The rate is the source's: do not turn 25 fps into 30.
 | Broadcast, Europe | 1920 × 1080 | 25 | as the station asks | −23 LUFS (EBU R 128) | as booked, to the frame |
 | Master for the archive | the sequence's | source | ProRes (`format: "prores"`, `proresProfile: "hq"`) | as mixed | the full cut |
 
+The media tool `check` (run with `media_run`) knows these deliveries by its `platform`:
+`youtube`, `shorts`, `reels`, `tiktok`, `x`, `linkedin`, `facebook`, `podcast` (the sound,
+−16 LUFS) and `broadcast` (−23 LUFS, EBU R 128). Each checks the shape, the frame rate, the
+codec, the loudness of its row (within 2 LU; 3 LU for `x`, `linkedin` and `facebook`; 1 LU for
+`podcast` and `broadcast`) and the true peak. A delivery without a name there (an archive
+master, a stage screen, a client's specification) is checked with `platform: "custom"` and its
+own targets: `lufs`, `tp`, `aspect`, `max_duration` (seconds) and `max_mb`. Add `content: true`
+for black, frozen and silent stretches and a flat first frame. A length or a file size over the
+platform's own limit comes back as a WARN, since those limits change: the row above and the
+platform's help page decide.
+
 For every row: MP4 with H.264 (`format: "h264"`), sound AAC at 48 kHz stereo, true peak at most
 −1 dBTP, square pixels, progressive. Vertical deliveries keep text and faces out of the top 14 %
 and the bottom 20–25 % (the platform's own buttons; exact bands in the skill `social-formats`).

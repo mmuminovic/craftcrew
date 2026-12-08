@@ -87,6 +87,9 @@ pub struct AgentResult {
     pub final_text: Option<String>,
     /// The usage limit, if the run hit it.
     pub limit: Option<LimitInfo>,
+    /// The agent used up its turns (`max_turns`): the run is not `ok`, `final_text` says so for
+    /// the user, and the conversation (`session_id`) can go on.
+    pub out_of_turns: bool,
     /// The last [`STDERR_LINES`] lines of stderr.
     pub stderr_tail: Vec<String>,
 }
@@ -163,6 +166,7 @@ impl AgentRun {
             session_id: None,
             final_text: None,
             limit: None,
+            out_of_turns: false,
             stderr_tail: vec!["craftcrew: the agent thread crashed".into()],
         })
     }
@@ -372,6 +376,8 @@ struct Summary {
     session_id: Option<String>,
     done: Option<(bool, Option<String>)>,
     limit: Option<LimitInfo>,
+    /// The parser said the run stopped at its turns.
+    out_of_turns: bool,
 }
 
 impl Summary {
@@ -445,6 +451,7 @@ fn read_stdout(
                 let _ = tx.send(extra);
             }
         }
+        summary.out_of_turns = parser.out_of_turns();
         if !stopping && let Some(why) = parser.stop_reason() {
             stopping = true;
             log::info!("{agent}: stopping (group {pid}): {why}");
@@ -534,6 +541,8 @@ fn finish(
         cancelled,
         session_id: summary.session_id,
         final_text,
+        // Not when it was cancelled, and a usage limit says more than the turns.
+        out_of_turns: summary.out_of_turns && !cancelled && summary.limit.is_none(),
         limit: summary.limit,
         stderr_tail,
     }

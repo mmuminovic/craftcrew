@@ -341,7 +341,7 @@ fn the_elevenlabs_key_is_checked_masked_and_removed() {
     // Remove, after a confirmation.
     click(h, |h| h.get_by_role_and_label(Role::Button, "Remove"));
     assert!(lab.daemon.last("tts.clear_key").is_none(), "asks first");
-    h.get_by_label("Remove the key from this Mac?");
+    h.get_by_label(&format!("Remove the key from {}?", craftcrew_ui_egui::platform::this_computer()));
     click(h, |h| h.get_by_role_and_label(Role::Button, "Remove key"));
     until(h, "removed", |a| a.state.settings.narrator.status.as_ref().is_some_and(|s| !s.elevenlabs.key_set));
     assert!(lab.daemon.last("tts.clear_key").is_some());

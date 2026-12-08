@@ -152,7 +152,7 @@ fn notifications_only_when_turned_on_and_without_document_content() {
     handle.push(&Push::Approval(ApprovalRequest {
         id: 9,
         task_id: "t2".into(),
-        app: CraftApp::VectorCraft,
+        subject: CraftApp::VectorCraft.into(),
         action: "file.close".into(),
         params: json!({"document": "secret-contract.svg"}),
         reason: Some("Closes secret-contract.svg without saving".into()),

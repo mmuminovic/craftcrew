@@ -55,6 +55,15 @@ impl Os {
         }
     }
 
+    /// The computer the window runs on, as a sentence names it.
+    pub const fn this_computer(self) -> &'static str {
+        match self {
+            Os::Mac => "this Mac",
+            Os::Windows => "this PC",
+            Os::Other => "this computer",
+        }
+    }
+
     /// Where a person opens an app from, beside the file manager.
     pub const fn launcher(self) -> &'static str {
         match self {
@@ -94,6 +103,11 @@ pub const fn file_manager() -> &'static str {
     Os::CURRENT.file_manager()
 }
 
+/// "this Mac", "this PC" or "this computer".
+pub const fn this_computer() -> &'static str {
+    Os::CURRENT.this_computer()
+}
+
 /// `Show in Finder`: `verb` with the file manager's name ("Show", "Open", "Reveal").
 pub fn in_file_manager(verb: &str) -> String {
     format!("{verb} in {}", file_manager())
@@ -114,6 +128,8 @@ mod tests {
         assert_eq!((Os::Mac.keys_named("Enter"), Os::Windows.keys_named("Enter")), ("⌘ Enter".to_owned(), "Ctrl+Enter".to_owned()));
         assert_eq!((Os::Mac.file_manager(), Os::Windows.file_manager(), Os::Other.file_manager()), ("Finder", "Explorer", "the file manager"));
         assert_eq!((Os::Mac.launcher(), Os::Windows.launcher(), Os::Other.launcher()), ("the Dock", "the Start menu", "the desktop's menu"));
+        assert_eq!((Os::Mac.this_computer(), Os::Windows.this_computer(), Os::Other.this_computer()), ("this Mac", "this PC", "this computer"));
+        assert_eq!(this_computer(), Os::CURRENT.this_computer());
         // On this machine.
         assert_eq!(keys("K"), Os::CURRENT.keys("K"));
         assert_eq!(in_file_manager("Show"), format!("Show in {}", Os::CURRENT.file_manager()));
@@ -122,8 +138,8 @@ mod tests {
         assert_eq!(SEND_KEYS, keys_named("Enter"));
     }
 
-    /// No screen writes a Mac's key or its file manager itself: outside this file the sources
-    /// have neither in their code (comments may speak of them).
+    /// No screen writes a Mac's key, its file manager or "this Mac" itself: outside this file the
+    /// sources have none of them in their code (comments may speak of them).
     #[test]
     fn no_other_file_spells_a_macs_key_or_finder() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -140,7 +156,7 @@ mod tests {
                 for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
                     // The code of the line: what is before a comment.
                     let code = line.split("//").next().unwrap_or_default();
-                    if code.contains('⌘') || code.contains("Finder") {
+                    if code.contains('⌘') || code.contains("Finder") || code.contains("this Mac") {
                         found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
                     }
                 }

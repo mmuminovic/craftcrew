@@ -180,6 +180,17 @@ pub fn diff_versions(d: &Daemon, app: CraftApp, old: &str, new: &str) -> Result<
 }
 
 /// "Nothing stored for that version", with the versions that are.
+/// The stored list of the installed version of `app`, without asking the app: `None` when it
+/// is not installed, `Err((version, why))` when that version has no list yet.
+pub(crate) fn stored_of_installed(d: &Daemon, app: CraftApp) -> Option<Result<Capabilities, (String, String)>> {
+    let version = installed_version(d, app).ok()?;
+    Some(match stored(d, app, &version) {
+        Ok(Some(caps)) => Ok(caps),
+        Ok(None) => Err((version.clone(), not_stored(d, app, &version))),
+        Err(e) => Err((version, e)),
+    })
+}
+
 fn not_stored(d: &Daemon, app: CraftApp, version: &str) -> String {
     let name = app.display_name();
     let versions: Vec<String> = d.db.with(|c| list_capabilities(c, app)).unwrap_or_default().into_iter().map(|c| c.version).collect();

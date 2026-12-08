@@ -349,6 +349,7 @@ fn too_many_steps_stop_the_process() {
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Text { .. } | AgentEvent::Usage { .. })), "{events:?}");
     assert_eq!(events.iter().filter(|e| matches!(e, AgentEvent::ToolResult { .. })).count(), 2, "{events:?}");
     assert!(!result.ok);
+    assert!(result.out_of_turns && result.session_id.is_some(), "{result:?}");
     assert!(result.signal.is_some() || result.exit_code != Some(0), "{result:?}");
 }
 

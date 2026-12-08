@@ -423,6 +423,11 @@ impl LineParser for GeminiParser {
     fn stop_reason(&self) -> Option<&str> {
         self.stop.as_deref()
     }
+
+    // The only reason this parser stops a run is its turns.
+    fn out_of_turns(&self) -> bool {
+        self.stop.is_some()
+    }
 }
 
 /// A tool's output as text: a string as it is, anything else as JSON.

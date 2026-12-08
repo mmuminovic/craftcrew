@@ -2,17 +2,21 @@
 schema_version: 1
 id: 5e7471c8-9f60-4172-80b5-ff6ee633efd5
 slug: progress-and-stall
-title: "Napredak i otkrivanje zastoja"
+title: Napredak i otkrivanje zastoja
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
+git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 acceptance:
-  - "Lažni agent koji miruje preko granice: sažetak kaže stalled i imenuje zadnji alat"
-  - "Korak u redu kaže koju aplikaciju čeka"
-  - "Crew od 3 koraka javlja 1/3, 2/3, 3/3"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/sessions`"
+  - >-
+    Lažni agent koji miruje preko granice: sažetak kaže stalled i imenuje zadnji
+    alat
+  - Korak u redu kaže koju aplikaciju čeka
+  - 'Crew od 3 koraka javlja 1/3, 2/3, 3/3'
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/sessions`
 priority: normal
 tags:
   - sessions
@@ -21,6 +25,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SES-08: pokretanje agenta nema vremensko ograničenje i niko ne primijeti proces koji je stao. Najduži task ovdje je trajao 9460 s.
 

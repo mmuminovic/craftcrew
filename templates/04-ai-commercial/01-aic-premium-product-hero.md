@@ -113,4 +113,5 @@ Motion for shot 5, image to video from the corrected still, 2.5 s: the product s
 - Text legible at phone size: a frame of each format rendered 360 px wide and read.
 - Measured loudness and true peak of each cut.
 - Every claim found in `facts.md`.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, length, format, file, poster, which shots are generated, where the label was composited, the AI-content label each platform needs.

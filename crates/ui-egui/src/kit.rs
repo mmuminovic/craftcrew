@@ -878,6 +878,7 @@ pub fn app_letters(app: CraftApp) -> &'static str {
         CraftApp::SolidCraft => "So",
         CraftApp::TextureCraft => "Tx",
         CraftApp::MaterialCraft => "Mt",
+        CraftApp::AniCraft => "An",
     }
 }
 
@@ -902,6 +903,13 @@ pub fn app_tile(ui: &mut Ui, app: CraftApp, size: f32) -> Response {
 /// A file's tile by its name's extension (`PNG`, `SVG`, a folder icon for `dir`).
 pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    paint_file_tile(ui.painter(), rect, name, dir);
+    response
+}
+
+/// The same tile, painted in the square `rect`.
+pub fn paint_file_tile(painter: &egui::Painter, rect: Rect, name: &str, dir: bool) {
+    let size = rect.width();
     let ext = if dir { String::new() } else { name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default() };
     use crate::theme::FileKind;
     let short = || ext.chars().take(3).collect::<String>().to_uppercase();
@@ -916,7 +924,6 @@ pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
     };
     // As the app tiles: the kind's colour at 16 % behind its letters in the colour itself.
     let col = crate::theme::file_color(kind);
-    let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same((size * 0.25) as u8), mix(col, TOKENS.bg, 0.16));
     if dir {
         icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(size * 0.58)), Icon::Folder, col, 1.6);
@@ -924,7 +931,6 @@ pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
         let scale = if label.chars().count() <= 2 { 0.3 } else { 0.27 };
         painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::new(size * scale, crate::theme::weight::bold()), col);
     }
-    response
 }
 
 /// What a path chip was asked to do.

@@ -44,6 +44,12 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
         "narration_voices" => {
             input.get("language").and_then(Value::as_str).map_or_else(|| "→ narration_voices".to_owned(), |l| format!("→ narration_voices {l}"))
         }
+        "generate_image" => {
+            let prompt = s("prompt");
+            let prompt = if prompt.chars().count() > 60 { format!("{}…", prompt.chars().take(59).collect::<String>()) } else { prompt.to_owned() };
+            let name = input.get("name").and_then(Value::as_str).unwrap_or("image");
+            format!("→ generate_image {name}: \"{prompt}\"")
+        }
         "captions_merge" => {
             let clips = input.get("clips").and_then(Value::as_array).map_or(0, Vec::len);
             let name = input.get("name").and_then(Value::as_str).unwrap_or("captions");
@@ -143,6 +149,11 @@ mod tests {
             line("captions_merge", json!({"clips": [{"srt": "a.srt", "at_s": 0}, {"srt": "b.srt", "at_s": 4}], "name": "cut"})).unwrap(),
             "→ captions_merge cut (2 clips)"
         );
+        assert_eq!(
+            line("generate_image", json!({"prompt": "A glass jar of honey", "name": "hero"})).unwrap(),
+            "→ generate_image hero: \"A glass jar of honey\""
+        );
+        assert_eq!(line("generate_image", json!({"prompt": "x".repeat(80)})).unwrap(), format!("→ generate_image image: \"{}…\"", "x".repeat(59)));
         assert_eq!(line("mcp__craftcrew__app_execute", json!({})), None, "the hub reports it");
         // What an agent does outside the hub: Codex's shell, patch and search, agy's file tools.
         assert_eq!(line("shell", json!({"command": "/bin/zsh -lc 'ls assets'"})).unwrap(), "→ shell /bin/zsh -lc 'ls assets'");

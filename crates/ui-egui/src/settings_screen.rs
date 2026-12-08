@@ -8,7 +8,8 @@
 //!   run at once, and its default model and effort (`[agents.<agent>]`, from the models its CLI
 //!   offers, `agents.models`; "Refresh models" asks the CLI again).
 //! - **Global**: agent, way of working, permission mode (`PermissionSelect`, "Dangerously skip
-//!   permissions" too), `confirm_dangerous`, concurrency, approval timeout, release checks.
+//!   permissions" too), `confirm_dangerous`, `ask_before_restart_in_dangerous`, concurrency,
+//!   approval timeout, release checks.
 //! - **Per app**: port, the app's own mode, automation roots, channel always on, a new
 //!   channel token (PhotoCraft, FilmCraft).
 //! - **Skills**: the how-tos agents get in their working folder, each on or off
@@ -45,7 +46,7 @@ pub fn remaining(until: i64, now: i64) -> String {
 
 /// A group of settings as a card: an icon tile, its title and a line under it, a separator, then
 /// its rows.
-fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: impl FnOnce(&mut egui::Ui)) {
     let t = TOKENS;
     kit::card().inner_margin(Margin::ZERO).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -78,7 +79,7 @@ fn group(ui: &mut egui::Ui, icon: Icon, title: &str, sub: &str, add: impl FnOnce
 
 /// One setting: its label with its help under it on the left, `control` on the right; a thin line
 /// under it unless `last`.
-fn setting(ui: &mut egui::Ui, label: &str, help: Option<&str>, last: bool, control: impl FnOnce(&mut egui::Ui)) -> egui::Response {
+pub(crate) fn setting(ui: &mut egui::Ui, label: &str, help: Option<&str>, last: bool, control: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     let t = TOKENS;
     let response = ui
         .horizontal(|ui| {
@@ -125,7 +126,14 @@ fn result(ui: &mut egui::Ui, s: &SettingsState, key: &str) {
 }
 
 /// A whole number saved when the field is left (or a drag ends).
-fn number(ui: &mut egui::Ui, s: &mut SettingsState, key: &str, range: std::ops::RangeInclusive<u64>, suffix: &str, actions: &mut Vec<Action>) {
+pub(crate) fn number(
+    ui: &mut egui::Ui,
+    s: &mut SettingsState,
+    key: &str,
+    range: std::ops::RangeInclusive<u64>,
+    suffix: &str,
+    actions: &mut Vec<Action>,
+) {
     let saved = s.number(key).unwrap_or(*range.start());
     let mut value: u64 = s.drafts.get(key).and_then(|d| d.parse().ok()).unwrap_or(saved);
     let before = value;
@@ -207,6 +215,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         per_app(ui, state, actions);
         skills(ui, state, actions);
         narrator(ui, state, actions);
+        // Settings › Media tools (the dependency registry's rows and installs): the ffmpeg-deps
+        // area's module. Health below says in one line how those tools stand and points here.
+        crate::media_tools_view::show(ui, state, actions);
+        crate::health::card(ui, state, actions);
         ui.label(kit::text(
             "Changes are saved to config.toml right away: a choice as soon as you make it, fields when you leave them.",
             font::small(),
@@ -216,42 +228,10 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
     });
 }
 
-/// The skills, each with a check box: off ones are in `skills.disabled`.
+/// The skills, each on or off, and the user's own skill libraries (`skills_view`).
 fn skills(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    let t = TOKENS;
-    let s = &mut state.settings;
-    group(
-        ui,
-        Icon::Book,
-        "Skills",
-        "How-tos agents get in their working folder (.claude/skills); add your own in ~/.craftcrew/skills/<name>/SKILL.md",
-        |ui| {
-            if s.skills.is_empty() {
-                ui.label(RichText::new("No skills.").size(12.0).color(t.muted));
-            }
-            let disabled = s.list("skills.disabled");
-            let mut changed = None;
-            for skill in &s.skills {
-                ui.horizontal(|ui| {
-                    let mut on = !disabled.contains(&skill.name);
-                    let label = if skill.builtin { skill.name.clone() } else { format!("{} (yours)", skill.name) };
-                    if kit::checkbox(ui, &mut on, &label).on_hover_text(&skill.description).changed() {
-                        let mut list: Vec<String> = disabled.iter().filter(|n| **n != skill.name).cloned().collect();
-                        if !on {
-                            list.push(skill.name.clone());
-                        }
-                        changed = Some(list);
-                    }
-                    ui.add(egui::Label::new(RichText::new(&skill.description).size(11.5).color(t.muted)).truncate());
-                });
-            }
-            if let Some(list) = changed {
-                let value = format!("[{}]", list.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", "));
-                actions.push(Action::SetConfig("skills.disabled".into(), value));
-            }
-            result(ui, s, "skills.disabled");
-        },
-    );
+    let sub = "How-tos an agent is given for the messages they fit; add your own in ~/.craftcrew/skills/<name>/SKILL.md";
+    crate::skills_view::settings(ui, state, actions, |ui, body| group(ui, Icon::Book, "Skills", sub, |ui| body(ui)), &result);
 }
 
 /// Where an ElevenLabs key is made.
@@ -482,9 +462,12 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
         }
     });
     ui.label(
-        RichText::new("Paid, with your ElevenLabs plan's characters. The key stays on this Mac (~/.craftcrew/tokens); agents never see it.")
-            .size(12.0)
-            .color(t.muted),
+        RichText::new(format!(
+            "Paid, with your ElevenLabs plan's characters. The key stays on {} (~/.craftcrew/tokens); agents never see it.",
+            crate::platform::this_computer()
+        ))
+        .size(12.0)
+        .color(t.muted),
     );
     let status = s.narrator.status.clone();
     let key = status.as_ref().filter(|st| st.elevenlabs.key_set).and_then(|st| st.elevenlabs.key_masked.clone());
@@ -513,7 +496,7 @@ fn elevenlabs(ui: &mut egui::Ui, s: &mut SettingsState, actions: &mut Vec<Action
                 ui.label(RichText::new(format!("Key {masked}")).monospace());
                 let n = &mut s.narrator;
                 if n.confirm_remove {
-                    ui.label(RichText::new("Remove the key from this Mac?").color(t.warn));
+                    ui.label(RichText::new(format!("Remove the key from {}?", crate::platform::this_computer())).color(t.warn));
                     if ui.add(Button::danger("Remove key").icon(Icon::Trash).small()).clicked() {
                         n.confirm_remove = false;
                         actions.push(Action::Tts(TtsCall::ClearKey));
@@ -668,6 +651,8 @@ fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Actio
                         ui.add(egui::Label::new(kit::text(warning, font::small(), color)).wrap());
                     }
                 }
+                // What it can make from a prompt (the capabilities of the `doctor` report).
+                crate::generation_view::capability(ui, state, *kind);
                 agent_setup(ui, state.agent_jobs.get(kind), *kind, status, actions);
                 // A CLI known to be missing has no models to choose from yet.
                 if !status.is_some_and(|a| a.path.is_none()) {
@@ -1000,6 +985,21 @@ fn permissions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>
             }
             result(ui, s, "confirm_dangerous");
         });
+        // An app the user opened themselves has no control channel; a task in Dangerous mode
+        // restarts it with one without asking, unless this is on.
+        setting(
+            ui,
+            "Ask before restarting an app",
+            Some("In Skip permissions mode an app you opened yourself is restarted without asking (it still asks about unsaved changes)"),
+            false,
+            |ui| {
+                let mut on = s.flag("ask_before_restart_in_dangerous").unwrap_or(false);
+                if kit::toggle(ui, &mut on, "Ask before restarting an app in \"Dangerously skip permissions\" mode").changed() {
+                    actions.push(Action::SetConfig("ask_before_restart_in_dangerous".into(), on.to_string()));
+                }
+                result(ui, s, "ask_before_restart_in_dangerous");
+            },
+        );
         setting(ui, "Approval timeout", Some("After that, the risky action is denied"), true, |ui| {
             number(ui, s, "approval_timeout_s", 10..=86_400, " s", actions);
         });
@@ -1092,6 +1092,25 @@ fn limits(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
         setting(ui, "Max agent turns", None, false, |ui| {
             number(ui, s, "max_turns", 1..=500, "", actions);
         });
+        // Long work in a session: when a silent agent is marked, and when a run is stopped.
+        setting(
+            ui,
+            "Mark as stalled after",
+            Some("A message's agent that gives no sign of life for this long is marked as stalled; it is not stopped. 0: never."),
+            false,
+            |ui| {
+                number(ui, s, "sessions.stall_minutes", 0..=1440, " min", actions);
+            },
+        );
+        setting(
+            ui,
+            "Stop a run after",
+            Some("A message's agent that runs longer than this is stopped; Continue goes on from where it was. 0: no limit."),
+            false,
+            |ui| {
+                number(ui, s, "sessions.max_minutes", 0..=10_080, " min", actions);
+            },
+        );
         setting(ui, "Release checks", None, true, |ui| {
             number(ui, s, "updates.keep_old_versions", 0..=20, "", actions);
             ui.label(kit::text("old versions to keep", font::small(), t.muted));

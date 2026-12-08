@@ -18,13 +18,18 @@ mod crew;
 pub mod deps;
 mod doctor;
 mod fetch;
+mod generate;
+mod history;
 mod hub;
+mod images;
 mod install;
 mod media;
 mod media_info;
+mod media_play;
 mod methods;
 mod narration;
 mod official;
+mod origin;
 mod phases;
 mod probe;
 mod recipes;
@@ -35,10 +40,13 @@ mod self_update;
 mod sessions;
 mod settings;
 mod shrink;
+mod skills;
 mod started;
 mod templates;
+mod transcribe;
 mod transfer;
 mod updates;
+mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
@@ -166,6 +174,12 @@ pub struct Daemon {
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
     pub clients: Mutex<HashMap<CraftApp, Arc<Mutex<ControlClient>>>>,
+    /// Each app's status as it was last read, for the calls of the next moment
+    /// (`app_calls::status`): one hub call asks for it several times.
+    statuses: Mutex<HashMap<CraftApp, (std::time::Instant, craftcrew_proto::ipc::AppStatus)>>,
+    /// The CLIs already said to be from another release than their app (`official::cli`):
+    /// `(app, app version, CLI version)`, so the log says it once, not on every call.
+    stale_clis: Mutex<std::collections::HashSet<(CraftApp, String, String)>>,
     /// Wakes calls waiting for an approval when one is decided.
     approvals: (Mutex<()>, std::sync::Condvar),
     /// The task queue.
@@ -180,15 +194,27 @@ pub struct Daemon {
     deps: deps::State,
     /// The media engine's server per task (`media`).
     media: media::State,
+    /// Whose user was told that speech to text is not installed (`transcribe`).
+    transcribe: transcribe::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
+    /// When the daily cleanup of old history is looked at next (`history`).
+    history: history::State,
     methods: Vec<String>,
+    /// The daemon itself, for work that outlives the request that started it (a background
+    /// media job); set once it is shared.
+    me: std::sync::OnceLock<std::sync::Weak<Daemon>>,
 }
 
 impl Daemon {
     /// The methods the daemon answers, sorted.
     pub fn methods(&self) -> &[String] {
         &self.methods
+    }
+
+    /// The daemon as something a thread can keep, once it serves.
+    pub(crate) fn shared(&self) -> Option<Arc<Daemon>> {
+        self.me.get().and_then(std::sync::Weak::upgrade)
     }
 
     /// The lock of session `id`: whoever adds a message to a session (`sessions.send`, a task
@@ -245,6 +271,16 @@ impl Handler for Service {
         let Some(m) = self.registry.methods.get(method) else {
             return Err(format!("unknown method \"{method}\""));
         };
+        // An agent does not give itself, or work it starts, the mode that asks nothing. (A hub
+        // tool's params are an app's own: they are not read here.)
+        if ctx.task.is_some() && !method.starts_with("hub.") && origin::asks_for_dangerous(&params) {
+            origin::not_a_task_s_own(
+                &self.daemon,
+                ctx,
+                "ask for Dangerous mode",
+                "The user chooses that mode, in the window or with `--dangerously-skip-permissions` in a terminal.",
+            )?;
+        }
         let result = m(&self.daemon, ctx, params);
         if let Err(e) = &result {
             log::debug!("{method}: {e}");
@@ -291,6 +327,8 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
+        statuses: Mutex::new(HashMap::new()),
+        stale_clis: Mutex::new(std::collections::HashSet::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),
         official: Mutex::new(HashMap::new()),
         headless: Mutex::new(HashMap::new()),
@@ -298,8 +336,11 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         narration: narration::State::default(),
         deps: deps::State::default(),
         media: media::State::default(),
+        transcribe: transcribe::State::default(),
         settings: settings::State::default(),
+        history: history::State::default(),
         methods: registry.names(),
+        me: std::sync::OnceLock::new(),
     };
     // `launchctl setenv` does not outlive a logout or restart: apply always-on again.
     methods::reapply_always_on(&daemon);
@@ -307,11 +348,13 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
     runner::recover(&daemon);
     recipes::recover(&daemon);
     let daemon = Arc::new(daemon);
+    let _ = daemon.me.set(Arc::downgrade(&daemon));
     let scheduler = runner::spawn_scheduler(Arc::clone(&daemon));
     log::info!("daemon started: pid {}, version {VERSION}, socket {}", std::process::id(), socket.display());
     let served = server.run(Service { daemon: Arc::clone(&daemon), registry });
     daemon.runner.wake();
     narration::stop_preview(&daemon);
+    media::stop_all(&daemon);
     if let Some(s) = scheduler {
         let _ = s.join();
     }
@@ -368,8 +411,10 @@ fn log_variable(is_set: impl Fn(&str) -> bool) -> &'static str {
 pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     paths.ensure(Dir::Logs)?;
     let path = log_file(paths);
+    rotate_log(&path, LOG_MAX_BYTES);
     let file = OpenOptions::new().create(true).append(true).open(&path).map_err(|source| DaemonError::Io { path: path.clone(), source })?;
-    let tee = Tee { file, stderr: std::io::stderr().is_terminal() };
+    let written = file.metadata().map_or(0, |m| m.len());
+    let tee = Tee { file, stderr: std::io::stderr().is_terminal(), path: path.clone(), written, max: LOG_MAX_BYTES };
     // Already set up in this process (tests): keep the first logger.
     let variable = log_variable(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
     let _ = env_logger::Builder::from_env(env_logger::Env::default().filter_or(variable, "info"))
@@ -379,9 +424,33 @@ pub fn init_logging(paths: &Paths) -> Result<PathBuf, DaemonError> {
     Ok(path)
 }
 
+/// `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches this size:
+/// the log takes at most twice this on disk.
+pub const LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// The log put aside: `daemon.log.1`.
+pub fn old_log_file(log: &Path) -> PathBuf {
+    let mut name = log.as_os_str().to_owned();
+    name.push(".1");
+    PathBuf::from(name)
+}
+
+/// Put `log` aside when it has reached `max` bytes; `true` when it was. Whoever opens the log to
+/// append (the daemon, and the CLI that starts it and gives it the file as stderr) calls it first.
+pub fn rotate_log(log: &Path, max: u64) -> bool {
+    if std::fs::metadata(log).map_or(0, |m| m.len()) < max {
+        return false;
+    }
+    std::fs::rename(log, old_log_file(log)).is_ok()
+}
+
 struct Tee {
     file: File,
     stderr: bool,
+    path: PathBuf,
+    /// The size of the file as this process knows it (what was there and what it wrote).
+    written: u64,
+    max: u64,
 }
 
 impl Write for Tee {
@@ -389,7 +458,17 @@ impl Write for Tee {
         if self.stderr {
             let _ = std::io::stderr().write_all(buf);
         }
+        // A record is written whole, so a file is put aside between records. What the process
+        // itself prints to stderr (a panic) still goes to the file it was started with.
+        if self.written >= self.max
+            && rotate_log(&self.path, self.max)
+            && let Ok(file) = OpenOptions::new().create(true).append(true).open(&self.path)
+        {
+            self.file = file;
+            self.written = 0;
+        }
         self.file.write_all(buf)?;
+        self.written += buf.len() as u64;
         Ok(buf.len())
     }
 
@@ -400,7 +479,35 @@ impl Write for Tee {
 
 #[cfg(test)]
 mod log_tests {
-    use super::log_variable;
+    use std::io::Write as _;
+
+    use super::{Tee, log_variable, old_log_file, rotate_log};
+
+    #[test]
+    fn a_full_log_is_put_aside_and_a_new_one_started() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("daemon.log");
+        // Below the size nothing happens; a log that is not there is not put aside either.
+        assert!(!rotate_log(&path, 100));
+        std::fs::write(&path, "x".repeat(99)).unwrap();
+        assert!(!rotate_log(&path, 100));
+        assert!(!old_log_file(&path).exists());
+
+        let file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let mut tee = Tee { file, stderr: false, path: path.clone(), written: 99, max: 100 };
+        tee.write_all(b"first record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{}first record\n", "x".repeat(99)), "a record is never cut");
+        tee.write_all(b"second record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second record\n");
+        assert_eq!(std::fs::read_to_string(old_log_file(&path)).unwrap(), format!("{}first record\n", "x".repeat(99)));
+        // The next full one replaces the one put aside: two files at most.
+        tee.write_all("y".repeat(120).as_bytes()).unwrap();
+        tee.write_all(b"third record\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "third record\n");
+        assert!(std::fs::read_to_string(old_log_file(&path)).unwrap().starts_with("second record\nyyy"));
+        let files: Vec<_> = std::fs::read_dir(tmp.path()).unwrap().collect();
+        assert_eq!(files.len(), 2);
+    }
 
     #[test]
     fn the_log_level_comes_from_craftcrew_log_and_the_old_name_still_works() {

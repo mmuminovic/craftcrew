@@ -119,13 +119,41 @@ pub fn call(port: u16, auth: Auth<'_>, method: &str, params: Value, timeout: Dur
     }
 }
 
-/// Whether a control channel listens on `127.0.0.1:port`: a harmless `ui.inspect`.
+/// Whether a control channel listens on `127.0.0.1:port`: a harmless `ui.inspect`. An app that
+/// is still starting has a channel ([`readiness`] tells it apart).
 pub fn probe(port: u16, auth: Auth<'_>, timeout: Duration) -> ChannelState {
+    match readiness(port, auth, timeout) {
+        Readiness::Ready | Readiness::Starting => ChannelState::Responds,
+        Readiness::Not(state) => state,
+    }
+}
+
+/// The error of an app whose channel listens before the app is ready: "FilmCraft is still
+/// starting; send the request again". The request was not run.
+pub fn is_starting(error: &str) -> bool {
+    let e = error.to_ascii_lowercase();
+    e.contains("still starting") || (e.contains("starting") && e.contains("send the request again"))
+}
+
+/// How far an app's channel is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// It answers requests.
+    Ready,
+    /// It listens, and refuses every request until the app has started.
+    Starting,
+    /// It does not answer, or not to us.
+    Not(ChannelState),
+}
+
+/// How far the channel on `127.0.0.1:port` is: a harmless `ui.inspect`.
+pub fn readiness(port: u16, auth: Auth<'_>, timeout: Duration) -> Readiness {
     match call(port, auth, "ui.inspect", json!({}), timeout) {
-        Ok(_) | Err(CallError::Refused(_)) => ChannelState::Responds,
-        Err(CallError::NoAnswer) => ChannelState::NoAnswer,
-        Err(CallError::TokenMissing) => ChannelState::TokenMissing,
-        Err(CallError::TokenRejected) => ChannelState::TokenRejected,
+        Err(CallError::Refused(error)) if is_starting(&error) => Readiness::Starting,
+        Ok(_) | Err(CallError::Refused(_)) => Readiness::Ready,
+        Err(CallError::NoAnswer) => Readiness::Not(ChannelState::NoAnswer),
+        Err(CallError::TokenMissing) => Readiness::Not(ChannelState::TokenMissing),
+        Err(CallError::TokenRejected) => Readiness::Not(ChannelState::TokenRejected),
     }
 }
 
@@ -172,6 +200,22 @@ mod tests {
         // A FilmCraft from before the token takes the request as it is.
         let old = craftcrew_testkit::FakeCraftConfig::new(CraftApp::FilmCraft).spawn().unwrap();
         assert_eq!(probe(old.port(), Auth::Every { token: None, field: "token" }, T), ChannelState::Responds);
+    }
+
+    /// A channel that listens while the app still starts is there, and not ready.
+    #[test]
+    fn a_starting_app_is_not_ready() {
+        let fake = craftcrew_testkit::FakeCraftConfig::new(CraftApp::FilmCraft).env("FAKE_STARTING_MS", "600").spawn().unwrap();
+        assert_eq!(readiness(fake.port(), Auth::None, T), Readiness::Starting);
+        assert_eq!(probe(fake.port(), Auth::None, T), ChannelState::Responds);
+        assert_eq!(
+            call(fake.port(), Auth::None, "ui.inspect", json!({}), T),
+            Err(CallError::Refused("FilmCraft is still starting; send the request again".into()))
+        );
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(readiness(fake.port(), Auth::None, T), Readiness::Ready);
+        assert!(is_starting("VectorCraft is still starting; send the request again") && is_starting("Starting up: send the request again"));
+        assert!(!is_starting("unknown command `starting.block`") && !is_starting("timeout"));
     }
 
     #[test]

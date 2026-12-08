@@ -254,6 +254,65 @@ fn photocraft_cli_through_the_bridge_with_the_token() {
     assert!(command.contains(" mcp --bridge 127.0.0.1:") && command.contains("--control-token-file"), "{command}");
 }
 
+/// PhotoCraft's official tools that work only headless (`doc_place` and the like send a `file.*`
+/// command the desktop refuses) are not offered to a task that works in the window, and neither
+/// are the arguments of `doc_save` that do; a headless task gets them all.
+#[test]
+fn tools_that_work_only_headless_are_not_offered_with_the_window() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    install_cli(&s, CraftApp::PhotoCraft, "0.7.0");
+    let task = new_task(&s, &[CraftApp::PhotoCraft]);
+    s.ok(&["apps", "start", "photocraft"]);
+    let only_headless = ["doc_place", "doc_select", "doc_close", "doc_export_layers", "doc_replace_smart_object"];
+    let mut c = mcp(&s, &task);
+    let listed = c.list_tools().unwrap();
+    let all = names(&listed);
+    for tool in only_headless {
+        assert!(!all.contains(&format!("photocraft__{tool}")), "{tool}: {all:?}");
+    }
+    assert!(all.iter().any(|n| n == "photocraft__ui_inspect") && all.iter().any(|n| n == "photocraft__doc_save"), "{all:?}");
+    let save = listed.iter().find(|t| t["name"] == "photocraft__doc_save").unwrap();
+    assert_eq!(save["inputSchema"]["properties"].as_object().unwrap().keys().collect::<Vec<_>>(), ["path"], "{save}");
+    // `app_tools` names every tool the task may call: not these either.
+    let index = text(&c.call_tool("app_tools", json!({"app": "photocraft"})).unwrap());
+    assert!(index.contains("doc_save") && !only_headless.iter().any(|t| index.contains(t)), "{index}");
+    // Called anyway (a habit from a headless task): nothing is sent, and it says what works.
+    for name in ["photocraft__doc_place", "app_tool"] {
+        let args = if name == "app_tool" {
+            json!({"app": "photocraft", "tool": "doc_place", "arguments": {"path": "/x.png"}})
+        } else {
+            json!({"path": "/x.png"})
+        };
+        let refused = match c.call_tool(name, args) {
+            Ok(r) => {
+                assert!(r.is_error, "{name}: {}", text(&r));
+                text(&r)
+            }
+            Err(e) => e.to_string(),
+        };
+        assert!(refused.contains("works only in a headless task") && refused.contains("`transfer` with `from_file`"), "{name}: {refused}");
+    }
+    c.close();
+    // What the server offers is stored whole; only the window's list leaves them out.
+    let stored = Db::open(s.home().join("craftcrew.db"))
+        .unwrap()
+        .with(|c| craftcrew_core::repo::get_capabilities(c, CraftApp::PhotoCraft, "0.7.0"))
+        .unwrap()
+        .unwrap();
+    let stored: Vec<String> = stored.tools.unwrap().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+    assert!(stored.iter().any(|n| n == "doc_place"), "{stored:?}");
+
+    // A headless task works in a session of its own: there they are.
+    let headless = new_task(&s, &[CraftApp::PhotoCraft]);
+    Db::open(s.home().join("craftcrew.db")).unwrap().with(|c| craftcrew_core::repo::set_task_headless(c, &headless, true)).unwrap();
+    let mut c = mcp(&s, &headless);
+    let all = names(&c.list_tools().unwrap());
+    let index = text(&c.call_tool("app_tools", json!({"app": "photocraft"})).unwrap());
+    assert!(all.iter().any(|n| n == "photocraft__doc_place") || index.contains("doc_place"), "{all:?}\n{index}");
+    c.close();
+}
+
 #[test]
 fn filmcraft_cli_through_the_bridge_with_the_token_in_its_environment() {
     let (s, apps, _) = sandbox_with_apps();

@@ -65,3 +65,4 @@ The lengths add up to `{{LENGTH}}`: for example 25 s = 3 + 5 × 4 + 2.
 - Each benefit line readable in a frame rendered 300 px wide.
 - No fallback font (the missing-fonts check and a zoomed frame of each line).
 - The poster frame is from the first seconds and shows the app in use.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

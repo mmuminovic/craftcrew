@@ -2,17 +2,23 @@
 schema_version: 1
 id: 53fcf0ac-5f2e-4b36-9493-7414c61300f5
 slug: recipes-for-media-flows
-title: "Recepti za medijske tokove"
+title: Recepti za medijske tokove
 order: 7
-status: pending
-current_iteration: 0
-unit_base: null
-git_base: null
+status: done
+current_iteration: 1
+unit_base: b806d5e904cc7411844a7d4bef78aca3e2025678
+git_base: b806d5e904cc7411844a7d4bef78aca3e2025678
 acceptance:
-  - "Recept nad folderom s fajlom `My clip 1.mp4` pušta jednu instancu po fajlu (test)"
-  - "`when` koji je netačan preskače korak i zavisne kao \"skipped\" (test)"
-  - "Suhi prolaz prikazuje komandu alata; tri nova recepta prolaze provjeru recepata"
-  - "Provjere iz odjeljka \"Kako se radi\" prolaze za dirane crate-ove; izmjena je commitovana na grani `crew/skills-engine`"
+  - >-
+    Recept nad folderom s fajlom `My clip 1.mp4` pušta jednu instancu po fajlu
+    (test)
+  - '`when` koji je netačan preskače korak i zavisne kao "skipped" (test)'
+  - >-
+    Suhi prolaz prikazuje komandu alata; tri nova recepta prolaze provjeru
+    recepata
+  - >-
+    Provjere iz odjeljka "Kako se radi" prolaze za dirane crate-ove; izmjena je
+    commitovana na grani `crew/skills-engine`
 priority: normal
 tags:
   - skills-engine
@@ -21,6 +27,7 @@ estimate: null
 depends_on: []
 checks: []
 ---
+
 ## Context
 SKL-15: recepti nemaju korak alata, uslov ni petlju po fajlovima, a `foreach` dijeli po razmacima (fajl `My clip 1.mp4` postaje tri
 stavke). Od talasa 1 postoji media engine, pa recept može raditi mehaničke poslove bez agenta i bez pretplate.

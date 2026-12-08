@@ -37,7 +37,8 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   (inspecting a file, looking at a video's frames, cutting, joining, captions, sound and loudness,
   delivery exports) is done with `media_tools` (the list, and one tool's arguments and examples)
   and `media_run {tool, arguments}`: FFmpeg behind checked tools, with the task's permission mode
-  and folders. A skill names these tools and their arguments, never an `ffmpeg` command line.
+  and folders. Work that may take more than a few minutes (a long render or export) is started
+  with `background: true` and waited for with `media_job {id}`; it is stopped when the task ends. A skill names these tools and their arguments, never an `ffmpeg` command line.
 - Material and questions: a skill names what user material would make its result much better and
   what to do without it; the shared rules (the quick quiz, free references from the web, licenses)
   are in `craftcrew-basics` › Material, references and quick questions, and the agent's
@@ -65,13 +66,26 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   A line in `COMPANIONS` there is for a companion the skill must get whether its text names it
   or not, and it comes before the ones that are only named: `typography` with every skill that
   puts text on a piece, `copywriting` with the ones that write the words of theirs,
-  `motion-direction` with the video skills, `captions` with the editing skills. At most four in
-  a line (as many as come with a skill a session chose).
+  `motion-direction` with the video skills, `captions` with the editing skills. At most five in
+  a line (as many as come with a skill a session chose; `ai-commercial` has five).
 - `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
   "NOTICE.md next to this file"; a working folder holds it once.
 
+After adding or changing skills, templates or recipes that name app commands, run `craftcrew
+skills check` on a machine with the apps installed: it reports every name that is not a command
+of the installed versions, with file and line (write a command as a code span that starts with
+its id, and name its app right beside it: "FilmCraft `timeline.place`").
+
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
-it. `[skills] disabled` in `config.toml` lists the ones agents do not get.
+it. `[skills] disabled` in `config.toml` lists the ones agents are given only when a session or a
+template names them.
+
+Skills kept for other agents (`[skills] sources`, e.g. `~/.claude/skills`) are listed by
+`craftcrew skills list --all` as `<source>:<name>`. A session may choose the ones that are only
+text (`.md`, `.json`, `.csv`, `.txt`); its copy has CraftCrew's frontmatter (`name`,
+`description`), without `allowed-tools` and `hooks`. One with scripts is listed as "needs
+programs" and is not given. `craftcrew skills import <id>` copies a text one into
+`~/.craftcrew/skills`. The sources are only read.
 
 - At most 64 text files of 1 MiB each; a file that is not text (an image, a font) is left out,
   and so is anything whose name starts with a dot.

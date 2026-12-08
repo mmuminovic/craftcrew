@@ -72,6 +72,8 @@ pub enum Action {
     Reveal(String),
     /// Open a folder in Finder (`open`).
     OpenFolder(String),
+    /// Open a file with the system's program for it: a video in the player.
+    Open(String),
     /// `updates.list {refresh: true}`: ask GitHub again.
     CheckUpdates,
     /// `config.unset key`: the default applies again.
@@ -117,6 +119,8 @@ pub enum Action {
     SignInAgent(craftcrew_proto::AgentKind),
     /// `doctor` again: how each agent CLI is signed in now.
     RecheckAgents,
+    /// A request of Settings › Media tools (`deps.*`).
+    Deps(crate::media_tools_view::DepsCall),
     /// `agents.models {agent, refresh}`: the models and efforts its CLI offers.
     LoadModels { agent: craftcrew_proto::AgentKind, refresh: bool },
 }
@@ -272,8 +276,15 @@ fn sidebar(ui: &mut egui::Ui, state: &mut UiState) {
         |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for screen in TOP {
-                if menu_item(ui, state.screen == screen, screen, count(screen), folded).clicked() {
+                // The count of what works is a button of its own (the list of it, with the way
+                // to each session); folded, it stays the dot and the hover.
+                let own_counter = screen == Screen::Tasks && !folded && active > 0;
+                let item = menu_item(ui, state.screen == screen, screen, count(screen).filter(|_| !own_counter), folded);
+                if item.clicked() {
                     state.screen = screen;
+                }
+                if own_counter {
+                    crate::running::counter(ui, state, item.rect);
                 }
             }
         },

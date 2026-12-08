@@ -177,6 +177,12 @@ pub struct TaskSummary {
     /// own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Why its last run ended without finishing (`craftcrew_proto::ending`): on a task that
+    /// failed, was cancelled or waits for a limit, and on one that is back in the queue to go on
+    /// by itself (`queued` with `out_of_turns` or `interrupted`). None: it ended well, or has not
+    /// run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<crate::ending::EndReason>,
 }
 
 /// A task's part in its session's work in phases: a version of the plan (or its questions), a run
@@ -274,10 +280,16 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
-    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
-    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    /// Its brief has prompts for an AI image or video tool: the clips and the music the user makes
+    /// themselves from the prompts CraftCrew writes; the stills too, unless this computer has a
+    /// picture generator (`generator_note` says which it is).
     #[serde(default)]
     pub generator: bool,
+    /// With `generator`: what to tell the user of it, as things stand on this computer now
+    /// (`agents.capabilities`, `images.generate`): its pictures are made here, or everything is
+    /// theirs to generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator_note: Option<String>,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,
@@ -324,6 +336,11 @@ pub struct SessionSummary {
     /// What its messages are sent with until a message changes it (`sessions.send`).
     #[serde(default, skip_serializing_if = "SessionSettings::is_empty")]
     pub settings: SessionSettings,
+    /// How far its last message is, while that one works (`sessions.answer` has it for any
+    /// message): parts done, and what each of the others does or waits for. The seconds in it
+    /// are as of when this was sent: ask `sessions.answer` for them now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What a session's messages are sent with: the choices of its last message. A message that
@@ -357,6 +374,14 @@ pub struct SessionSettings {
     pub auto_accept: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with `generate_image`; `None`: as the settings say
+    /// (`images.generate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked; `None`:
+    /// `images.max_per_message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images_per_message: Option<u32>,
 }
 
 impl SessionSettings {
@@ -489,6 +514,10 @@ pub struct MessageAnswer {
     /// Every task of the message, oldest first.
     #[serde(default)]
     pub tasks: Vec<TaskSummary>,
+    /// How far it is: the parts done and, while it is open, what each of the others does or
+    /// waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What `sessions.send` made: the session (new, when none was named) and the message's task.
@@ -499,6 +528,10 @@ pub struct SessionSent {
     /// What may not be what was meant, e.g. a model the CLI does not list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The media tools the message's skills or template need that are not on this computer
+    /// (one of `warnings` says so in words): what an Install action would install.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_deps: Vec<crate::deps::DepId>,
 }
 
 /// `tasks.enqueue`: the tasks made, and what may not be what was meant.
@@ -661,6 +694,11 @@ pub struct AppStatus {
     pub channel: ChannelState,
     /// The official `<app>-cli` CraftCrew can use.
     pub cli_version: Option<String>,
+    /// Is that CLI from the release of the installed app ([`cli_matches`])? `Some(false)`: it is
+    /// not, so CraftCrew does not use it and the app's official tools are missing until the
+    /// matching one is installed. `None`: no app, no CLI, or a CLI whose version is not known.
+    #[serde(default)]
+    pub cli_matches: Option<bool>,
     /// Something wrong with the installation, for people.
     pub problem: Option<String>,
     /// CraftCrew started this process (not the user, and not one it only attached to), so
@@ -673,6 +711,17 @@ pub struct AppStatus {
     /// Built from source: the commit, short (7 characters).
     #[serde(default)]
     pub commit: Option<String>,
+}
+
+/// Is an `<app>-cli` of `cli_version` from the release of the app at `version`? An app and its
+/// CLI are built together and the CLI's tools follow the app's commands, so only the same
+/// version counts. `None` when either is unknown (a configured CLI outside a version folder is
+/// `"unknown"`).
+pub fn cli_matches(version: Option<&str>, cli_version: Option<&str>) -> Option<bool> {
+    match (version, cli_version) {
+        (Some(app), Some(cli)) if cli != "unknown" && !app.is_empty() => Some(app == cli),
+        _ => None,
+    }
 }
 
 /// What CraftCrew can do with an app right now.
@@ -704,7 +753,9 @@ pub enum ChannelState {
 pub struct ApprovalRequest {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
     pub action: String,
     pub params: Value,
     pub reason: Option<String>,
@@ -716,8 +767,11 @@ pub struct ApprovalRequest {
 pub struct ApprovalInfo {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
-    /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
+    /// The kind of action (`file.close`, `app.quit`, `apps.restart`; for a hub tool what it would
+    /// do, e.g. `cut.overwrite`).
     pub action: String,
     pub params: Value,
     /// What the agent wants, for the user.
@@ -740,8 +794,24 @@ impl ApprovalInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
-    /// Who is asking, e.g. `craftcrew 0.1.0`.
+    /// Who is asking: the program's name, then anything (`craftcrew 0.1.0`). The daemon keeps
+    /// the name (`craftcrew`, `craftcrew-app`, `craftcrew-mcp`, `hub:<task>`) for the connection
+    /// and writes it beside what the connection decides.
     pub client: String,
+    /// The task whose agent started this client ([`TASK_VAR`] of the client's environment);
+    /// `None`: a person's terminal or the window. Such a connection decides no approval and
+    /// changes no setting unless that task runs in Dangerous mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+}
+
+/// The environment variable every agent process of a task is started with: the task's id. What
+/// the agent starts inherits it, so `craftcrew` run by an agent says in `hello` whose it is.
+pub const TASK_VAR: &str = "CRAFTCREW_TASK";
+
+/// [`TASK_VAR`] of this process, when it is set to something.
+pub fn task_of_env() -> Option<String> {
+    std::env::var(TASK_VAR).ok().map(|id| id.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
 /// `hello` result.
@@ -1800,6 +1870,13 @@ pub struct RecipeVarInfo {
     /// `None`: it must be given.
     #[serde(default)]
     pub default: Option<String>,
+    /// What its value is, as the recipe says (`type`): `text`, `file`, `folder` or `choice`.
+    /// Empty from a daemon that does not say (the window then reads the name and description).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The values of a `choice`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// A step as the recipe writes it.
@@ -2001,6 +2078,22 @@ mod tests {
 
     use super::*;
 
+    /// A CLI counts only when it is of the app's own version; what is not known is not judged.
+    #[test]
+    fn a_cli_matches_only_its_apps_version() {
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.22.0")), Some(true));
+        assert_eq!(cli_matches(Some("0.22.0"), Some("0.20.1")), Some(false));
+        assert_eq!(cli_matches(Some("0.22.0"), None), None, "no CLI");
+        assert_eq!(cli_matches(None, Some("0.20.1")), None, "no app");
+        assert_eq!(cli_matches(Some("0.22.0"), Some("unknown")), None, "a configured CLI outside a version folder");
+        // An older daemon does not say: read as unknown.
+        let old: AppStatus = serde_json::from_value(serde_json::json!({"app": "figcraft", "state": "not_running", "installed": true,
+            "path": null, "version": "0.19.0", "running": false, "pid": null, "control_port": 7982, "channel": "no_answer",
+            "cli_version": "0.18.1", "problem": null}))
+        .unwrap();
+        assert_eq!(old.cli_matches, None);
+    }
+
     #[test]
     fn shutdown_says_what_works() {
         let idle = ShutdownReply { stopping: true, ..Default::default() };
@@ -2111,6 +2204,7 @@ mod tests {
                 intent: None,
                 phase: None,
                 template: None,
+                end_reason: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),
@@ -2134,6 +2228,7 @@ mod tests {
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
                 project: None,
                 settings: SessionSettings::default(),
+                progress: None,
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {
@@ -2147,6 +2242,7 @@ mod tests {
                 control_port: Some(7878),
                 channel: ChannelState::TokenMissing,
                 cli_version: None,
+                cli_matches: None,
                 problem: None,
                 started_by_craftcrew: false,
                 source: crate::AppSource::Release,
@@ -2155,7 +2251,7 @@ mod tests {
             Push::Approval(ApprovalRequest {
                 id: 4,
                 task_id: "abc123".into(),
-                app: CraftApp::PhotoCraft,
+                subject: CraftApp::PhotoCraft.into(),
                 action: "app.quit".into(),
                 params: json!({}),
                 reason: Some("quitting".into()),

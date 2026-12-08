@@ -10,7 +10,9 @@ use std::ops::Range;
 use craftcrew_proto::CraftApp;
 use toml_edit::{Document, Item, Table};
 
-use crate::model::{Foreach, Recipe, Step, StepKind};
+use craftcrew_proto::images::{BatchOp, ImagesBatch};
+
+use crate::model::{Foreach, Recipe, STEP_TOOLS, Step, StepKind, VarKind};
 use crate::template::{self, Ref};
 
 /// An error or a warning, where it is.
@@ -109,7 +111,7 @@ fn serde_message(message: &str) -> String {
         };
     }
     if message.contains("untagged enum Foreach") {
-        return "`foreach` is a list of apps (e.g. [\"vectorcraft\", \"photocraft\"]), \"installed\" or a text of values separated by commas (\"{{vars.sizes}}\")".into();
+        return "`foreach` is a list of apps (e.g. [\"vectorcraft\", \"photocraft\"]), \"installed\", a text of values separated by commas (\"{{vars.sizes}}\") or the files of a folder ({ files = \"{{vars.folder}}/*.mp4\" })".into();
     }
     if let Some(rest) = message.strip_prefix("invalid type:") {
         return format!("wrong value type:{}", rest);
@@ -212,7 +214,29 @@ fn id_ok(id: &str) -> bool {
 }
 
 /// Every field a step can have, in order.
-const STEP_FIELDS: &[&str] = &["apps", "mode", "agent", "prompt", "headless", "input", "app", "command", "params", "from", "to", "format", "as"];
+const STEP_FIELDS: &[&str] = &[
+    "apps",
+    "mode",
+    "agent",
+    "prompt",
+    "headless",
+    "input",
+    "skills",
+    "template",
+    "model",
+    "effort",
+    "folders",
+    "app",
+    "command",
+    "params",
+    "from",
+    "to",
+    "format",
+    "as",
+    "tool",
+    "run",
+    "arguments",
+];
 
 impl Checker<'_> {
     fn error(&mut self, loc: Loc<'_>, message: String, step: Option<&str>) {
@@ -233,9 +257,36 @@ impl Checker<'_> {
         if r.steps.is_empty() {
             self.error(Loc::Key("steps"), "The recipe has no steps (`[[steps]]`)".into(), None);
         }
-        for name in r.vars.keys() {
+        for (name, var) in &r.vars {
             if !id_ok(name) {
                 self.error(Loc::Var(name), format!("The variable name `{name}` may only have letters, digits, `_` and `-`"), None);
+            }
+            let choices = var.choices.join(", ");
+            match var.kind {
+                VarKind::Choice if var.choices.is_empty() => {
+                    self.error(
+                        Loc::Var(name),
+                        format!("The variable `{name}` is a choice without `choices` (e.g. `choices = [\"shorts\", \"reels\"]`)"),
+                        None,
+                    );
+                }
+                VarKind::Choice => {
+                    if let Some(default) = var.default.as_ref().filter(|d| !var.choices.contains(d)) {
+                        self.error(
+                            Loc::Var(name),
+                            format!("The default of the variable `{name}`, \"{default}\", is not one of its choices ({choices})"),
+                            None,
+                        );
+                    }
+                }
+                _ if !var.choices.is_empty() => {
+                    self.error(
+                        Loc::Var(name),
+                        format!("The variable `{name}` has `choices`, but its type is `{}`, not `choice`", var.kind.as_str()),
+                        None,
+                    );
+                }
+                _ => {}
             }
         }
     }
@@ -262,7 +313,8 @@ impl Checker<'_> {
             let kind = s.kind;
             for field in STEP_FIELDS {
                 if s.has(field) && !kind.fields().contains(field) {
-                    let belongs = [StepKind::Agent, StepKind::App, StepKind::Transfer].into_iter().find(|k| k.fields().contains(field));
+                    let belongs =
+                        [StepKind::Agent, StepKind::App, StepKind::Transfer, StepKind::Tool].into_iter().find(|k| k.fields().contains(field));
                     let hint = belongs.map(|k| format!(" (it belongs to a step of kind `{}`)", k.as_str())).unwrap_or_default();
                     self.error(
                         Loc::Field(i, field),
@@ -282,6 +334,11 @@ impl Checker<'_> {
             }
             if matches!(&s.foreach, Some(Foreach::Apps(list)) if list.is_empty()) {
                 self.warn(Loc::Field(i, "foreach"), format!("Step `{id}`: `foreach` is empty, so the step is skipped"), step);
+            }
+            if let Some(when) = &s.when
+                && let Err(e) = crate::resolve::parse_when(when)
+            {
+                self.error(Loc::Field(i, "when"), format!("Step `{id}`: {e}"), step);
             }
         }
     }
@@ -322,11 +379,67 @@ impl Checker<'_> {
                 }
                 m
             }
+            StepKind::Images => {
+                let mut m = Vec::new();
+                match s.command.as_deref().map(str::trim) {
+                    None | Some("") => m.push(("command", "the operation: convert, resize, develop or actions")),
+                    Some(op) if !op.contains("{{") && op.parse::<BatchOp>().is_err() => self.error(
+                        Loc::Field(i, "command"),
+                        format!("Step `{id}`: `{op}` is not an operation on images (allowed: {})", BatchOp::NAMES.join(", ")),
+                        Some(id),
+                    ),
+                    Some(_) => {}
+                }
+                let params = s.params.as_ref();
+                if params.is_none_or(|p| !p.contains_key("inputs")) {
+                    m.push(("params.inputs", "the files or the folder to work on, e.g. `params = { inputs = [\"{{vars.folder}}\"] }`"));
+                }
+                for key in params.into_iter().flat_map(|p| p.keys()).filter(|k| !ImagesBatch::FIELDS.contains(&k.as_str()) || *k == "op") {
+                    self.error(
+                        Loc::Field(i, "params"),
+                        format!(
+                            "Step `{id}`: `{key}` is not a parameter of an images step (allowed: {})",
+                            ImagesBatch::FIELDS.join(", ").replace("op, ", "")
+                        ),
+                        Some(id),
+                    );
+                }
+                m
+            }
             StepKind::Summary => {
                 if each {
                     self.error(Loc::Field(i, "foreach"), format!("Field `foreach` does not apply to step `{id}` of kind `summary`"), Some(id));
                 }
                 if s.needs.is_empty() { vec![("needs", "the steps to summarize")] } else { Vec::new() }
+            }
+            StepKind::Tool => {
+                if each_app {
+                    let text = format!("Step `{id}` is a tool step, which works in no app: its `foreach` is over values or files, not apps");
+                    self.error(Loc::Field(i, "foreach"), text, Some(id));
+                }
+                let mut m = Vec::new();
+                match s.tool.as_deref().map(str::trim) {
+                    None | Some("") => m.push(("tool", "the tool to call: `media_run` or `image_info`")),
+                    Some(tool) if !STEP_TOOLS.contains(&tool) => {
+                        let text = format!("Step `{id}`: a tool step calls `media_run` or `image_info`, not `{tool}`");
+                        self.error(Loc::Field(i, "tool"), text, Some(id));
+                    }
+                    Some("media_run") => {
+                        if s.run.as_deref().is_none_or(|r| r.trim().is_empty()) {
+                            m.push(("run", "the media tool, e.g. `probe`, `cut` or `export`"));
+                        }
+                    }
+                    Some(_) => {
+                        if s.has("run") {
+                            let text = format!("Step `{id}`: `run` names a media tool and goes with `tool = \"media_run\"`, not with `image_info`");
+                            self.error(Loc::Field(i, "run"), text, Some(id));
+                        }
+                        if !s.arguments.as_ref().is_some_and(|a| a.contains_key("paths")) {
+                            m.push(("arguments", "`{ paths = [...] }`: the image files or folders"));
+                        }
+                    }
+                }
+                m
             }
         };
         for (key, what) in missing {
@@ -426,7 +539,7 @@ impl Checker<'_> {
                             (!self.recipe.vars.contains_key(name))
                                 .then(|| format!("Step `{id}` uses `{}`, but the variable `{name}` is not defined in `[vars]`", r.text()))
                         }
-                        Ref::Output(other) | Ref::Files(other) => match self.index(other) {
+                        Ref::Output(other) | Ref::Files(other) | Ref::Folder(other) => match self.index(other) {
                             None => Some(format!("Step `{id}` uses {} of a step that does not exist, `{other}`", r.text())),
                             Some(j) if !ancestors.contains(&j) => {
                                 Some(format!("Step `{id}` uses {} of step `{other}`, but does not depend on it (add `{other}` to `needs`)", r.text()))
@@ -434,16 +547,24 @@ impl Checker<'_> {
                             Some(_) => None,
                         },
                         // The `foreach` list itself has no instance yet.
-                        Ref::App | Ref::Item if field == "foreach" => Some(format!("Step `{id}`: `{}` cannot be used in `foreach` itself", r.text())),
+                        Ref::App | Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index if field == "foreach" => {
+                            Some(format!("Step `{id}`: `{}` cannot be used in `foreach` itself", r.text()))
+                        }
+                        // A condition is decided once for the step, before its instances.
+                        Ref::App | Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index if field == "when" => {
+                            Some(format!("Step `{id}`: `{}` cannot be used in `when`, which is decided once for the whole step", r.text()))
+                        }
                         Ref::App => match &s.foreach {
                             None => Some(format!("Step `{id}` uses `{{{{app}}}}`, but has no `foreach`")),
-                            Some(Foreach::Values(_)) => {
+                            Some(Foreach::Values(_) | Foreach::Files(_)) => {
                                 Some(format!("Step `{id}` uses `{{{{app}}}}`, but its `foreach` is not over apps (the value is `{{{{item}}}}`)"))
                             }
                             Some(_) => None,
                         },
-                        Ref::Item if s.foreach.is_none() => Some(format!("Step `{id}` uses `{{{{item}}}}`, but has no `foreach`")),
-                        Ref::Item | Ref::Workspace => None,
+                        Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index if s.foreach.is_none() => {
+                            Some(format!("Step `{id}` uses `{}`, but has no `foreach`", r.text()))
+                        }
+                        Ref::Item | Ref::ItemName | Ref::ItemStem | Ref::Index | Ref::Workspace => None,
                     };
                     if let Some(message) = message {
                         let span = self.at.template_span(loc, n).or_else(|| self.at.span(loc));
@@ -509,7 +630,7 @@ pub fn foreach_apps(step: &Step, installed: &BTreeSet<CraftApp>) -> Option<Vec<C
         None => None,
         Some(Foreach::Apps(list)) => Some(list.iter().copied().filter(|a| installed.contains(a)).collect()),
         Some(Foreach::Every(_)) => Some(installed.iter().copied().collect()),
-        Some(Foreach::Values(_)) => None,
+        Some(Foreach::Values(_) | Foreach::Files(_)) => None,
     }
 }
 

@@ -27,6 +27,10 @@ fn db(s: &Sandbox) -> Db {
 }
 
 fn new_task(s: &Sandbox) -> String {
+    new_task_in(s, PermissionMode::Standard)
+}
+
+fn new_task_in(s: &Sandbox, permission: PermissionMode) -> String {
     db(s)
         .with(|c| {
             let t = insert_task(
@@ -37,7 +41,7 @@ fn new_task(s: &Sandbox) -> String {
                     mode: None,
                     apps: vec![CraftApp::VectorCraft],
                     agent: Some(AgentKind::Claude),
-                    permission: PermissionMode::Standard,
+                    permission,
                     permission_source: Some("explicit".into()),
                     prompt: "x".into(),
                     workdir: None,
@@ -122,7 +126,7 @@ fn allowed_the_call_goes_on() {
 
     let call = agent.call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));
     let a = wait_pending(&s);
-    assert_eq!((a.app, a.action.as_str(), a.task_id.as_str()), (CraftApp::VectorCraft, "file.close", task.as_str()));
+    assert_eq!((a.subject.app(), a.action.as_str(), a.task_id.as_str()), (Some(CraftApp::VectorCraft), "file.close", task.as_str()));
     assert_eq!(a.reason.as_deref(), Some("close the document without saving (`file.close`)"));
     assert_eq!(db(&s).with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::WaitingApproval);
     // Events of the task come too; the approval is among them.
@@ -143,10 +147,63 @@ fn allowed_the_call_goes_on() {
     assert!(!r.is_error, "{}", text(&r));
     assert!(executed(&s).contains(&"file.close".to_owned()));
     assert_eq!(db(&s).with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::Running);
-    assert_eq!(audit_decisions(&s), [("approved".to_owned(), "user".to_owned())]);
+    assert_eq!(audit_decisions(&s), [("approved".to_owned(), "craftcrew".to_owned())]);
     // Answered once: a second answer is refused.
     let again = s.craftcrew(&["approve", &a.id.to_string(), "--deny"]);
     assert!(String::from_utf8_lossy(&again.stderr).contains(&format!("approval #{} is already decided (approved)", a.id)), "{again:?}");
+    agent.client.close();
+}
+
+/// `craftcrew` run by a task's agent (it inherits `CRAFTCREW_TASK`) does not answer the task's
+/// own request, change the settings or ask for Dangerous mode; run by the agent of a task in
+/// Dangerous mode it does, and the audit says whose it was.
+#[test]
+fn an_agent_does_not_answer_its_own_request() {
+    let (s, task) = lab();
+    // The agent's bridge carries the variable too, as everything the agent starts.
+    let mut env = s.env();
+    env.push(("CRAFTCREW_TASK".to_owned(), task.clone()));
+    let client = StdioClient::start(Path::new(BIN), ["mcp", "--task", &task], &env, Duration::from_secs(60)).unwrap();
+    let call = Agent { client }.call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));
+    let a = wait_pending(&s);
+    let id = a.id.to_string();
+    let under = |task: &str, args: &[&str]| s.command(args).env("CRAFTCREW_TASK", task).output().unwrap();
+    let refused = |args: &[&str], what: &str| {
+        let out = under(&task, args);
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
+        assert!(
+            said.contains(&format!(
+                "this was started by the agent of task {task}, which runs in Standard mode: an agent does not {what} for itself."
+            )),
+            "{args:?}: {said}"
+        );
+        said
+    };
+    let said = refused(&["approve", &id], "decide an approval");
+    assert!(said.contains("The user decides, in the window or with `craftcrew approve`."), "{said}");
+    refused(&["approve", &id, "--always"], "decide an approval");
+    refused(&["config", "set", "default_permission", "dangerous"], "change CraftCrew's settings");
+    refused(&["config", "set", "approval_timeout_s", "1"], "change CraftCrew's settings");
+    refused(&["permissions"], "ask which mode other work would get");
+    refused(&["run", "Close it", "--apps", "vectorcraft", "--dangerously-skip-permissions"], "ask for Dangerous mode");
+    assert_eq!(pending(&s).len(), 1, "still waiting for the user");
+    assert_eq!(s.ok(&["config", "get", "default_permission"]), "standard\n");
+    assert_eq!(db(&s).with(|c| craftcrew_core::repo::list_tasks(c, &craftcrew_core::repo::TaskFilter::default())).unwrap().len(), 1, "no new task");
+    assert_eq!(audit_decisions(&s), []);
+    // Reading is not refused.
+    assert!(String::from_utf8_lossy(&under(&task, &["approvals"]).stdout).contains(&format!("#{id}")));
+
+    // The agent of a task in Dangerous mode is not held back.
+    let dangerous = new_task_in(&s, PermissionMode::Dangerous);
+    let out = under(&dangerous, &["approve", &id]);
+    assert!(out.status.success(), "{out:?}");
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let row = db(&s).with(|c| list_audit(c, Some("approval"), None)).unwrap().remove(0);
+    assert_eq!((row.details["by"].as_str(), row.details["by_task"].as_str()), (Some("craftcrew"), Some(dangerous.as_str())));
+    let shown = s.ok(&["audit"]);
+    assert!(shown.contains(&format!("vectorcraft file.close → approved · by craftcrew (task {dangerous})")), "{shown}");
     agent.client.close();
 }
 
@@ -159,7 +216,7 @@ fn denied_the_agent_is_told_and_nothing_happens() {
     let (r, agent) = call.join().unwrap();
     assert!(r.is_error && text(&r).contains("The user did not allow this") && text(&r).contains("NOT done"), "{}", text(&r));
     assert!(!executed(&s).contains(&"file.close".to_owned()));
-    assert_eq!(audit_decisions(&s), [("denied".to_owned(), "user".to_owned())]);
+    assert_eq!(audit_decisions(&s), [("denied".to_owned(), "craftcrew".to_owned())]);
     agent.client.close();
 }
 
@@ -176,7 +233,10 @@ fn always_for_this_task_covers_the_same_action_in_the_same_app() {
     assert!(!again.is_error, "{}", text(&again));
     assert_eq!(executed(&s).iter().filter(|c| *c == "file.close").count(), 2);
     assert_eq!(db(&s).with(|c| list_approvals(c, &task)).unwrap().len(), 1);
-    assert_eq!(audit_decisions(&s), [("always".to_owned(), "user".to_owned()), ("always".to_owned(), "earlier \"always for this task\"".to_owned())]);
+    assert_eq!(
+        audit_decisions(&s),
+        [("always".to_owned(), "craftcrew".to_owned()), ("always".to_owned(), "earlier \"always for this task\"".to_owned())]
+    );
     agent.client.close();
 
     // Only for this task.
@@ -226,7 +286,7 @@ fn no_approval_is_left_waiting_for_a_task_that_ended() {
                 c,
                 &craftcrew_core::repo::NewApproval {
                     task_id: other.clone(),
-                    app: CraftApp::VectorCraft,
+                    subject: CraftApp::VectorCraft.into(),
                     action: "file.close".into(),
                     params: json!({}),
                     reason: Some("close the document without saving".into()),
@@ -300,6 +360,62 @@ fn the_question_in_a_terminal() {
     assert!(executed(&s).contains(&"file.close".to_owned()));
     let _ = watch.kill();
     let _ = watch.wait();
+    agent.client.close();
+}
+
+/// An app opened from the Dock, and a task in Dangerous mode: the hub restarts it with its
+/// channel without asking (the regular quit), and says so in the audit and in the task's
+/// events. With `ask_before_restart_in_dangerous` it asks first, as the other modes do.
+#[test]
+fn a_dangerous_task_restarts_the_app_without_asking_unless_the_setting_says_ask() {
+    let (s, apps, _) = sandbox_with_apps();
+    let vc = make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let open_from_the_dock = || {
+        let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
+        let dock = std::thread::spawn(move || child.wait().unwrap());
+        std::thread::sleep(Duration::from_millis(200));
+        dock
+    };
+    let dock = open_from_the_dock();
+    let task = new_task_in(&s, PermissionMode::Dangerous);
+    let mut agent = Agent::new(&s, &task);
+    let r = agent.client.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert!(s.ok(&["approvals", "--all"]).contains("No approval requests."), "nothing was asked");
+    assert!(s.osascript_log().contains("VectorCraft.app\" to quit"), "quit regularly: {}", s.osascript_log());
+    assert!(dock.join().unwrap().code().is_none(), "the one from the Dock was quit");
+    let row = db(&s).with(|c| list_audit(c, Some("app_restart"), None)).unwrap().remove(0);
+    assert_eq!(row.task_id.as_deref(), Some(task.as_str()));
+    assert_eq!(
+        row.details,
+        json!({"app": "vectorcraft", "mode": "dangerous", "asked": false, "why": "open without the control channel", "result": "ok", "error": null})
+    );
+    let shown = s.ok(&["audit"]);
+    assert!(shown.contains("vectorcraft was open without the control channel: restarted with it, without asking (dangerous mode)"), "{shown}");
+    let events = db(&s).with(|c| craftcrew_core::repo::list_events(c, &task, 0, None)).unwrap();
+    assert!(
+        events.iter().any(|e| e.kind == "progress"
+            && e.payload["text"].as_str().is_some_and(
+                |t| t.starts_with("VectorCraft was open without CraftCrew's control channel: restarted it with the channel, without asking")
+            )),
+        "{events:?}"
+    );
+    agent.client.close();
+
+    // The user who wants the question gets it: the same task asks now.
+    s.ok(&["apps", "stop", "vectorcraft"]);
+    s.ok(&["config", "set", "ask_before_restart_in_dangerous", "true"]);
+    let dock = open_from_the_dock();
+    let call = Agent::new(&s, &task).call_in_background("app_inspect", json!({"app": "vectorcraft"}));
+    let a = wait_pending(&s);
+    assert_eq!((a.action.as_str(), a.task_id.as_str()), ("apps.restart", task.as_str()));
+    s.ok(&["approve", &a.id.to_string()]);
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert!(dock.join().unwrap().code().is_none());
+    assert_eq!(db(&s).with(|c| list_audit(c, Some("app_restart"), None)).unwrap().len(), 1, "an asked restart is an approval in the audit");
+    // The change of the setting is in the audit too.
+    assert!(s.ok(&["audit"]).contains("ask_before_restart_in_dangerous: false → true · by craftcrew"));
     agent.client.close();
 }
 

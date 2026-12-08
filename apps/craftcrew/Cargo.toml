@@ -20,6 +20,8 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+# Pictures made small for the MCP client (`craftcrew mcp`: get_file, task_result, app_screenshot).
+image = { workspace = true }
 clap = { workspace = true }
 anstream = { workspace = true }
 anstyle = { workspace = true }

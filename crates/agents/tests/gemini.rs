@@ -220,6 +220,7 @@ fn too_many_steps_stop_the_process() {
     opts.max_turns = Some(1);
     let (events, result) = lab.run(&opts);
     assert!(!result.ok);
+    assert!(result.out_of_turns, "{result:?}");
     let why = craftcrew_agents::adapter::turns_exceeded(Some(1));
     assert!(events.contains(&AgentEvent::Done { ok: false, final_text: Some(why) }), "{events:?}");
     assert!(!events.iter().any(|e| matches!(e, AgentEvent::Done { ok: true, .. })), "stopped before its result");

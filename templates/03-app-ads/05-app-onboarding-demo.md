@@ -74,3 +74,4 @@ The parts add up to 45 s (3 + 35 + 7).
 - Text and captions legible at phone size (a 9:16 frame rendered 360 px wide); no fallback font in either app.
 - The voice clearly above the music (the music 12–18 dB under it while it speaks); the mix around −14 LUFS.
 - `chapters.txt` starts at 0:00 and every chapter is at least 10 s long.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

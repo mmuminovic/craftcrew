@@ -121,7 +121,7 @@ pub fn capabilities(d: &Daemon, agent: Option<AgentKind>, refresh: bool) -> Capa
             })
             .collect()
     });
-    Capabilities { agents, render: crate::render::tools() }
+    Capabilities { agents, render: crate::render::tools(d) }
 }
 
 /// How `agent` is installed and signed in, as far as its capabilities need: Claude makes nothing

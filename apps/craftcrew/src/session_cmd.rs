@@ -3,13 +3,12 @@
 //! live like `craftcrew run`.
 //! Work in phases: `session send --plan-first [--auto-accept] [--auto-next] [--wait]`, `session phases`,
 //! `session decide`, `session next`, `session auto` and `session cancel-project` (`phases.*`).
-//! `craftcrew skills list` (`skills.list`, `skills.problems`), `craftcrew templates list` / `show` (`templates.list`,
-//! `templates.get`).
+//! `craftcrew templates list` / `show` (`templates.list`, `templates.get`).
 
 use std::time::{Duration, Instant};
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{MessageAnswer, PhaseInfo, PhasePartKind, ProjectInfo, SessionInfo, SessionSent, SessionSummary, SkillInfo, TemplateInfo};
+use craftcrew_proto::ipc::{MessageAnswer, PhaseInfo, PhasePartKind, ProjectInfo, SessionInfo, SessionSent, SessionSummary, TemplateInfo};
 use craftcrew_proto::phases::{PhaseReport, plain_text_plan, plain_text_report};
 use craftcrew_proto::{Narrator, PhaseDecision, PhaseState, ProjectState, SessionMode, TaskState, TtsProvider};
 use serde_json::{Value, json};
@@ -30,6 +29,10 @@ pub fn list(client: &Client, json: bool) -> Result<(), String> {
     for s in &sessions {
         let state = s.state.map_or("empty", state_label);
         outln!("{}  {:<40}  {} messages, {state}  {}", s.id, s.title, s.message_count, s.workdir);
+        // A message that works: how far it is, and what holds a part that waits or looks stalled.
+        for line in s.progress.iter().flat_map(craftcrew_proto::progress::MessageProgress::lines) {
+            outln!("        {line}");
+        }
     }
     Ok(())
 }
@@ -131,30 +134,6 @@ fn short_tokens(n: u64) -> String {
     }
 }
 
-/// `craftcrew skills list`.
-pub fn skills(client: &Client, json: bool) -> Result<(), String> {
-    let skills: Vec<SkillInfo> = client.call("skills.list", &Value::Null).map_err(|e| e.to_string())?;
-    if json {
-        outln!("{}", serde_json::to_string_pretty(&skills).map_err(|e| e.to_string())?);
-        return Ok(());
-    }
-    if skills.is_empty() {
-        outln!("No skills.");
-    }
-    for s in &skills {
-        let mark = if s.enabled { "on " } else { "off" };
-        let from = if s.builtin { "built-in" } else { "yours" };
-        outln!("{mark}  {:<22} {from:<9} {}", s.name, s.description);
-    }
-    outln!("Turn one off: `craftcrew config set skills.disabled <NAME>,<NAME>`; your own go in ~/.craftcrew/skills/<NAME>/SKILL.md.");
-    // The user's folders that are not skills: named, with why, instead of silently missing.
-    let problems: Vec<String> = client.call("skills.problems", &Value::Null).unwrap_or_default();
-    for problem in &problems {
-        eprintln!("⚠ not a skill: {problem}");
-    }
-    Ok(())
-}
-
 /// `craftcrew templates list [SEARCH]`: by category, each with its id, name and skills.
 pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), String> {
     let all: Vec<TemplateInfo> = client.call("templates.list", &Value::Null).map_err(|e| e.to_string())?;
@@ -186,8 +165,9 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
         let tool = if t.generator { "  *" } else { "" };
         outln!("  {:<44} {}{from}{tool}", t.id, t.name);
     }
-    if shown.iter().any(|t| t.generator) {
-        outln!("\n* Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+    if let Some(first) = shown.iter().find(|t| t.generator) {
+        // The daemon says how things stand on this computer: pictures made here, or all of it the user's.
+        outln!("\n* {}", first.generator_note.as_deref().unwrap_or(GENERATOR_NOTE));
     }
     outln!(
         "\nUse one: `craftcrew session send --template <ID> \"what you want\"`; see it: `craftcrew templates show <ID>`; yours go in ~/.craftcrew/templates/<ID>.md."
@@ -199,6 +179,10 @@ pub fn templates(client: &Client, search: &[String], json: bool) -> Result<(), S
     }
     Ok(())
 }
+
+/// Said of a template with prompts for an AI tool when the daemon does not say it itself
+/// (`TemplateInfo.generator_note`).
+const GENERATOR_NOTE: &str = "Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.";
 
 /// `craftcrew templates show <ID>`.
 pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
@@ -218,7 +202,7 @@ pub fn template(client: &Client, id: &str, json: bool) -> Result<(), String> {
         outln!("Made for work in phases: a message sent with it plans first (--no-plan: as one message).");
     }
     if t.generator {
-        outln!("Needs your AI image, video or music tool: CraftCrew writes the prompts and builds the rest in the apps.");
+        outln!("{}", t.generator_note.as_deref().unwrap_or(GENERATOR_NOTE));
     }
     if !t.fields.is_empty() {
         outln!("Fields the agent fills from your request: {}", t.fields.join(", "));

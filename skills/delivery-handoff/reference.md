@@ -46,7 +46,11 @@ over.
 ## Video: check before hand-over
 
 Run this on every exported video file, not on the project: FilmCraft `sequence.inspect`, the
-reply of the export, and frames with `file.exportFrame`.
+reply of the export, and frames with `file.exportFrame`. What can be measured is measured by
+CraftCrew's media tools, each one `media_run`: the tool `probe` (pixel size, frame rate, length,
+codecs) and the tool `check` with the target as `platform` (or `custom` with its own `lufs` and
+`aspect`) and `content: true` (loudness, true peak, black, frozen and silent stretches); a FAIL
+is fixed before the hand-over.
 
 - **Frame:** the pixel size, shape, frame rate and length the target asks for (to the frame for
   a fixed slot). Sizes: skill `social-formats`.

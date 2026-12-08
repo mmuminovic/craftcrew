@@ -273,6 +273,8 @@ mod tests {
             intent: None,
             phase: None,
             template: None,
+            end_reason: None,
+            auto_continued: 0,
         }
     }
 

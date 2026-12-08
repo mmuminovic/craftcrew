@@ -25,9 +25,11 @@ const LIST_WIDTH: f32 = 320.0;
 const SIDE_WIDTH: f32 = 260.0;
 /// Files listed before "+ N more files".
 const FILES_SHOWN: usize = 8;
+/// The most of a task's files drawn when all are asked for; the folder has the rest.
+const FILES_ALL: usize = 200;
+/// The width a file row's thumbnail is decoded at.
+const FILE_PIXELS: usize = 96;
 pub(crate) const SHOT_SIZE: Vec2 = Vec2::new(132.0, 80.0);
-/// The widest a screenshot is shown large.
-const ZOOM_WIDTH: usize = 1800;
 
 /// Now, unix ms.
 fn now_ms() -> i64 {
@@ -261,7 +263,6 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnails, mar
             }
         }
     });
-    zoom(ui.ctx(), state, thumbs);
 }
 
 /// `text` on one line of at most `width` points, ending in "…" when it is cut.
@@ -504,7 +505,9 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::Alert, 16.0, t.warn);
-                ui.label(kit::text(format!("{} wants: {}", a.app.display_name(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
+                // One more picture than the message's limit asks in its own words.
+                let title = crate::generation_view::approval_title(a).unwrap_or_else(|| format!("{} wants: {}", a.subject.label(), a.action));
+                ui.label(kit::text(title, font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
             });
             if let Some(reason) = &a.reason {
                 ui.label(kit::text(reason, font::body(), t.text));
@@ -531,7 +534,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 let always = ui.add(Button::ghost("Always for this task").small()).on_hover_text(format!(
                     "Allows \"{}\" in {} until this task ends, without asking.",
                     a.action,
-                    a.app.display_name()
+                    a.subject.label()
                 ));
                 if always.clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Always));
@@ -540,7 +543,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 if a.about_unreviewed() {
                     let for_good = ui.add(Button::ghost("Allow always for this command").small()).on_hover_text(format!(
                         "Allows it now and marks {}'s new command an edit, in every task and version from now on.",
-                        a.app.display_name()
+                        a.subject.label()
                     ));
                     if for_good.clicked() {
                         actions.push(Action::DecideAlwaysCommand(a.id));
@@ -599,6 +602,7 @@ pub(crate) fn plain_step(line: &str) -> Step {
         "narrate" => step("Recorded a narration".into(), first, code(args)),
         "narration_voices" => step("Looked up the narrator's voices".into(), first, StepDetail::None),
         "captions_merge" => step("Merged the clips' subtitles".into(), first, code(args)),
+        "transcribe" => step("Wrote down what is said in a recording".into(), first, code(args)),
         "apps_list" => step("Listed the apps".into(), first, StepDetail::None),
         "workspace_info" => step("Read the workspace's folders".into(), first, StepDetail::None),
         "Bash" => step("Ran a command".into(), first, StepDetail::Code(format!("$ {args}"))),
@@ -853,7 +857,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
     let size = vec2(w, (w * 0.66).round());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(10.0);
-        for path in &d.shots {
+        for (i, path) in d.shots.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let name = std::path::Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_owned();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
@@ -873,7 +877,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                 StrokeKind::Inside,
             );
             if response.on_hover_text(format!("{name} — click to enlarge")).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                state.zoom = Some(path.clone());
+                crate::viewer::open(state, &d.shots, i);
             }
         }
     });
@@ -893,47 +897,72 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
         }
         ui.add_space(8.0);
     }
-    section(ui, &format!("Files · {}", d.files.len()));
+    section(ui, &format!("Files · {}", d.files.len() + d.files_more));
     if d.files.is_empty() {
-        ui.label(kit::text("The agent has not made any files yet.", font::small(), t.faint));
+        let none = if d.scanning || d.stale { "Reading the folder…" } else { "The agent has not made any files yet." };
+        ui.label(kit::text(none, font::small(), t.faint));
     }
     let more_id = egui::Id::new(("craftcrew-task-files-all", d.id()));
     let all: bool = ui.data(|m| m.get_temp(more_id)).unwrap_or(false);
-    let shown = if all { d.files.len() } else { d.files.len().min(FILES_SHOWN) };
+    let shown = d.files.len().min(if all { FILES_ALL } else { FILES_SHOWN });
     ui.spacing_mut().item_spacing.y = 2.0;
     for f in d.files.iter().take(shown) {
         ui.horizontal(|ui| {
             ui.set_min_height(30.0);
             ui.spacing_mut().item_spacing.x = 8.0;
-            kit::file_tile(ui, &f.name, f.dir, 22.0);
-            let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 30.0, 30.0)));
-            let right = if hovered { 64.0 } else { 52.0 };
+            // A picture is its thumbnail (a click enlarges it); any other file a tile by type.
+            if f.is_picture() {
+                let (tile, r) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Enlarge {}", f.name)));
+                crate::sessions_screen::paint_preview(ui, thumbs, &f.path, FILE_PIXELS, tile, r.hovered(), true);
+                if r.on_hover_text("Click to enlarge").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    crate::viewer::open_path(state, &f.path);
+                }
+            } else if f.kind == crate::files::FileKind::Video {
+                crate::media::video_tile(ui, state, thumbs, f, 26.0, actions);
+            } else if f.kind == crate::files::FileKind::Audio {
+                crate::media::sound_button(ui, state, f, 26.0, actions);
+            } else {
+                let (tile, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                kit::paint_file_tile(ui.painter(), tile.shrink(2.0), &f.name, false);
+            }
+            let hovered = ui.rect_contains_pointer(Rect::from_min_size(ui.min_rect().min, vec2(ui.available_width() + 34.0, 30.0)));
+            let right = if hovered {
+                64.0
+            } else if f.kind.is_media() && !f.is_picture() {
+                100.0
+            } else {
+                52.0
+            };
             let chars = (((ui.available_width() - right) / 7.0) as usize).max(8);
-            let name = if f.dir { format!("{}/", f.name) } else { f.name.clone() };
-            ui.label(kit::text(kit::middle_truncate(&name, chars), font::body(), t.text)).on_hover_text(&f.path);
+            ui.label(kit::text(kit::middle_truncate(&f.rel(), chars), font::body(), t.text)).on_hover_text(&f.path);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 if hovered {
                     if ui.add(kit::IconButton::new(Icon::Reveal, crate::platform::in_file_manager("Show")).size(24.0)).clicked() {
                         actions.push(Action::Reveal(f.path.clone()));
                     }
-                    if !f.dir
-                        && ui
-                            .add(kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0))
-                            .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
-                            .clicked()
+                    if ui
+                        .add(kit::IconButton::new(Icon::Swap, "Transfer to…").size(24.0))
+                        .on_hover_text("Opens Transfer with this file: place it into or open it in another app.")
+                        .clicked()
                     {
                         crate::transfer_screen::open_with_file(state, &f.path);
                     }
-                } else if !f.dir {
-                    ui.label(kit::text(size_text(f.size), font::small(), t.faint));
+                } else {
+                    // A video's and a sound's length before its size.
+                    let size = match crate::media::length_of(state, f) {
+                        Some(length) => format!("{length} · {}", size_text(f.size)),
+                        None => size_text(f.size),
+                    };
+                    ui.label(kit::text(size, font::small(), t.faint));
                 }
             });
         });
     }
     ui.spacing_mut().item_spacing.y = 8.0;
     if d.files.len() > FILES_SHOWN {
-        let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() - FILES_SHOWN) };
+        let label = if all { "Show fewer files".to_owned() } else { format!("+ {} more files", d.files.len() + d.files_more - FILES_SHOWN) };
         if ui
             .add(egui::Label::new(kit::text(label, font::small_strong(), t.accent_text)).sense(Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -990,41 +1019,6 @@ fn continue_row(ui: &mut egui::Ui, d: &mut TaskDetail, actions: &mut Vec<Action>
             d.continue_text.clear();
         }
     });
-}
-
-/// A screenshot shown large; a click or Esc closes it.
-pub(crate) fn zoom(ctx: &egui::Context, state: &mut UiState, thumbs: &mut Thumbnails) {
-    let Some(path) = state.zoom.clone() else { return };
-    let screen = ctx.content_rect();
-    let response = egui::Modal::new(egui::Id::new("craftcrew-zoom"))
-        .frame(
-            Frame::NONE
-                .fill(TOKENS.panel)
-                .stroke(Stroke::new(1.0, TOKENS.line_strong))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::same(8)),
-        )
-        .show(ctx, |ui| {
-            let max = screen.size() * 0.85;
-            match thumbs.get_sized(ctx, &path, ZOOM_WIDTH) {
-                Some(texture) => {
-                    let size = texture.size_vec2();
-                    let scale = (max.x / size.x).min(max.y / size.y).min(1.0);
-                    ui.add(egui::Image::new((texture.id(), size * scale)).corner_radius(CornerRadius::same(8)).sense(Sense::click()))
-                        .on_hover_text(path.clone())
-                        .clicked()
-                }
-                None => {
-                    let text = if thumbs.failed_sized(&path, ZOOM_WIDTH) { "Could not read the screenshot." } else { "Loading screenshot…" };
-                    ui.label(RichText::new(text).color(TOKENS.muted));
-                    ui.label(RichText::new(path.as_str()).font(font::small()).color(TOKENS.faint));
-                    ui.add(Button::secondary("Close")).clicked()
-                }
-            }
-        });
-    if response.inner || response.should_close() {
-        state.zoom = None;
-    }
 }
 
 #[cfg(test)]

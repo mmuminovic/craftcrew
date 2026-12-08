@@ -17,8 +17,18 @@ pub const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long requests wait once connected.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What this program is, when it is not `craftcrew` the command: `craftcrew-mcp` for the MCP
+/// server, `hub:<task>` for a task's hub bridge.
+static CLIENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Say who this program is in every `hello` from now on (once, before the first connection).
+pub fn set_client(name: &str) {
+    let _ = CLIENT.set(name.to_owned());
+}
+
+/// The name the daemon keeps for this connection (the first word), and the version.
 fn client_name() -> String {
-    format!("craftcrew {}", env!("CARGO_PKG_VERSION"))
+    format!("{} {}", CLIENT.get().map_or("craftcrew", String::as_str), env!("CARGO_PKG_VERSION"))
 }
 
 /// A daemon found on the socket.
@@ -177,10 +187,14 @@ fn only_reads(method: &str) -> bool {
 fn start(paths: &Paths) -> Result<std::process::Child, String> {
     paths.ensure(Dir::Logs).map_err(|e| e.to_string())?;
     let log = log_file(paths);
+    craftcrew_daemon::rotate_log(&log, craftcrew_daemon::LOG_MAX_BYTES);
     let stderr = OpenOptions::new().create(true).append(true).open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let exe = std::env::current_exe().map_err(|e| format!("cannot tell where craftcrew is: {e}"))?;
     let mut command = Command::new(exe);
     command.args(["daemon", "--foreground"]);
+    // The daemon is nobody's: started by `craftcrew` that an agent ran, it does not carry that
+    // task into everything it starts later.
+    command.env_remove(craftcrew_proto::ipc::TASK_VAR);
     // A group of its own: Ctrl-C in this terminal does not reach the daemon.
     #[cfg(unix)]
     {

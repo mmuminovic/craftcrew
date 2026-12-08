@@ -81,7 +81,9 @@ below are examples; they change between versions), and run them with `app_execut
    last frame. The last one, laid over the logo file, matches it exactly.
 6. **Render**: `renderQueue.add` with `format: "h264"` for the video; with `format: "prores"`,
    `proresProfile: "4444"`, `channels: "rgba"` for a version to lay over footage; then
-   `renderQueue.render` (the hub follows the render). The last frame also as a PNG.
+   `renderQueue.render` (the hub follows the render; if the answer says the queue still
+   renders, wait with `app_wait` and `app: "effectcraft"` alone: the queue has no job id to
+   pass, and it is followed as a whole). The last frame also as a PNG.
 7. **Lottie for the web**: `file.exportLottie` with `path` (`.json` or `.lottie`). It carries
    shapes, trims and transforms; effects, pictures and some text do not survive. Keep the Lottie
    version to those, bring it back with `file.importLottie` and compare a frame of it with the
@@ -106,6 +108,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The last frame equals the logo as the guide shows it, and is delivered as a PNG.
 - [ ] The alpha version shows no ground; the Lottie file was brought back and compared.
 - [ ] Each file names its size and length; versions with and without sound are told apart.
+- [ ] Every exported file was measured, not assumed: `media_run` with the media tool `probe`
+      (frame size, frame rate, length, codecs) and with `check` (`platform`: where the file
+      goes, or `custom` with the planned `lufs`; `content: true` for black, frozen and silent
+      stretches). The readings are in the summary; a FAIL was fixed and the file checked again.
 
 ## Names
 

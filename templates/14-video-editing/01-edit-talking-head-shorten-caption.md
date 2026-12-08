@@ -54,4 +54,5 @@ Edit the recording `{{SOURCE_VIDEO}}` of `{{SPEAKER}}` talking to the camera int
 - The final's size, rate and codecs equal the delivery's row, measured; its length equals the timeline's to the frame.
 - Loudness within 1 LU of the row's target, true peak at most −1 dBTP, measured.
 - Frames at the start, the middle and the last second: a picture on the first frame, captions inside the frame, no fallback font.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: reading, target, measured; and the length before and after.

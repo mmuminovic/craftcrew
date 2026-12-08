@@ -1,0 +1,146 @@
+[
+  {
+    "id": "file.new",
+    "label": "New",
+    "menu": "File",
+    "shortcut": "Ctrl+N",
+    "params": "{width?, height?, fps?}",
+    "mutates": false
+  },
+  {
+    "id": "file.open",
+    "label": "Open…",
+    "menu": "File",
+    "shortcut": "Ctrl+O",
+    "params": "{path, unsaved? (opens it as unsaved work: a restored copy), untitled? (with no file name, so Save asks for one)}",
+    "mutates": false
+  },
+  {
+    "id": "file.save",
+    "label": "Save",
+    "menu": "File",
+    "shortcut": "Ctrl+S",
+    "params": "{path?, confirm?}",
+    "mutates": false
+  },
+  {
+    "id": "file.save_as",
+    "label": "Save As…",
+    "menu": "File",
+    "shortcut": "Ctrl+Shift+S",
+    "params": "{path, confirm?}",
+    "mutates": false
+  },
+  {
+    "id": "file.export_png",
+    "label": "Export Frame as PNG…",
+    "menu": "File/Export",
+    "shortcut": null,
+    "params": "{path, frame? (in the current scene), scale?}",
+    "mutates": false
+  },
+  {
+    "id": "file.export_gif",
+    "label": "Export Animated GIF…",
+    "menu": "File/Export",
+    "shortcut": null,
+    "params": "{path, from?, to? (movie frames: every scene in order), scale?, loop?, confirm?}",
+    "mutates": false
+  },
+  {
+    "id": "file.export_video",
+    "label": "Export Video…",
+    "menu": "File/Export",
+    "shortcut": null,
+    "params": "{path (.mp4 or .webm), from?, to? (movie frames), scale?, audio? (default true: the movie's sounds, Opus in WebM, AAC in MP4), ffmpeg? (path; else ANICRAFT_FFMPEG, else ffmpeg on the PATH), confirm?}",
+    "mutates": false
+  },
+  {
+    "id": "file.export_png_sequence",
+    "label": "Export PNG Sequence…",
+    "menu": "File/Export",
+    "shortcut": null,
+    "params": "{dir, from?, to? (movie frames: every scene in order), scale?}",
+    "mutates": false
+  },
+  {
+    "id": "file.discard_recovery",
+    "label": "Discard Autosaved Document",
+    "menu": "",
+    "shortcut": null,
+    "params": "{dir, session, confirm (always: it cannot be undone)}",
+    "mutates": false
+  },
+  {
+    "id": "edit.undo",
+    "label": "Undo",
+    "menu": "Edit",
+    "shortcut": "Ctrl+Z",
+    "params": "{}",
+    "mutates": false
+  },
+  {
+    "id": "doc.info",
+    "label": "Document Info",
+    "menu": "",
+    "shortcut": null,
+    "params": "{}",
+    "mutates": false
+  },
+  {
+    "id": "draw.rect",
+    "label": "Rectangle",
+    "menu": "",
+    "shortcut": null,
+    "params": "{x, y, w, h, radius?, fill?, stroke?, stroke_width?, profile?, cap?, join?, style?, dash?, object?}",
+    "mutates": true
+  },
+  {
+    "id": "draw.ellipse",
+    "label": "Oval",
+    "menu": "",
+    "shortcut": null,
+    "params": "{x, y, w, h, fill?, stroke?, stroke_width?, profile?, cap?, join?, style?, dash?, object?}",
+    "mutates": true
+  },
+  {
+    "id": "timeline.insert_keyframe",
+    "label": "Keyframe",
+    "menu": "Insert/Timeline",
+    "shortcut": "F6",
+    "params": "{layer? | layers?: [..], frame?}",
+    "mutates": true
+  },
+  {
+    "id": "timeline.create_tween",
+    "label": "Create Classic Tween",
+    "menu": "Insert",
+    "shortcut": null,
+    "params": "{layer?, frame?, easing?}",
+    "mutates": true
+  },
+  {
+    "id": "timeline.clear_keyframe",
+    "label": "Clear Keyframe",
+    "menu": "Insert/Timeline",
+    "shortcut": "Shift+F6",
+    "params": "{layer? | layers?: [..], frame?, count?}",
+    "mutates": true
+  },
+  {
+    "id": "plugin.install",
+    "label": "Install Plug-in…",
+    "menu": "Commands",
+    "shortcut": null,
+    "params": "{path: a .wasm plug-in, confirm? (when it replaces an installed plug-in's file)} validates and installs it; with a plug-ins folder it is copied there",
+    "mutates": false
+  },
+  {
+    "id": "plugin.run",
+    "label": "Run Plug-in",
+    "menu": "",
+    "shortcut": null,
+    "params": "{id, params?: {…} (see plugin.list; missing ones take their defaults)} one undo step",
+    "mutates": true
+  }
+]

@@ -35,6 +35,12 @@
 //! 4. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
 //!    `calls: […]`): every step is decided, a batch inside a batch too, and the strictest
 //!    decision wins. A batch with a step that names no command is refused.
+//! 5. **An app that asks by itself** (AniCraft): it refuses what would lose work or replace a
+//!    file until the call says `confirm: true`, and tells the agent to ask the person first. So
+//!    the flag is the risk: a command on files, plug-ins or settings with it is risky, wherever
+//!    its path is, and one that only loses unsaved work is a change without it. A confirmed edit
+//!    of the session's own document is a change (`edit.undo` brings it back). A command with an
+//!    `ffmpeg` parameter runs that program (0.2; 0.3 refuses the parameter): risky.
 //!
 //! The command list a classification comes from carries the user's reviews: a command new in a
 //! version, suspicious by its name and not reviewed yet is `Risky` with `Risk::Unreviewed` there
@@ -398,6 +404,23 @@ impl Policy {
             }
         }
 
+        // AniCraft refuses to lose work or replace a file without `confirm: true`.
+        if app == CraftApp::AniCraft {
+            // What undo cannot bring back: files on disk, unsaved work, plug-ins. A confirmed
+            // edit of the session's own document (`layer.delete`) is undone with `edit.undo`.
+            let lasting = ANICRAFT_LASTING.iter().any(|group| id.starts_with(group));
+            if has(params, "ffmpeg") {
+                class = risky(Risk::Code, "runs the program named in `ffmpeg`");
+            } else if flag(params, "confirm") && lasting {
+                on_purpose = true;
+                if class.kind != CommandKind::Risky {
+                    class = risky(Risk::Discard, CONFIRMED);
+                }
+            } else if !flag(params, "confirm") && class.risk == Some(Risk::Discard) {
+                class = Classification { kind: CommandKind::Modify, risk: None, note: None };
+            }
+        }
+
         let writes = write_targets(id, params, class.risk == Some(Risk::Overwrite));
         let overwrite_existing =
             params.get("conflict").and_then(Value::as_str) == Some("overwrite") || params.get("overwrite").and_then(Value::as_bool) == Some(true);
@@ -449,6 +472,11 @@ enum Write {
     /// In a place where a new file is risky too, and what the place is.
     Sensitive(PathBuf, String),
 }
+
+/// What `confirm: true` means in an app that refuses without it (AniCraft).
+const CONFIRMED: &str = "`confirm: true` tells the app to go on where it would lose work or replace a file";
+/// The groups of AniCraft's commands whose loss `edit.undo` does not bring back.
+const ANICRAFT_LASTING: &[&str] = &["file.", "plugin.", "publish.", "prefs.", "macro."];
 
 fn risky(risk: Risk, note: &'static str) -> Classification {
     Classification { kind: CommandKind::Risky, risk: Some(risk), note: (!note.is_empty()).then(|| note.to_owned()) }
@@ -804,7 +832,8 @@ fn step_of(step: &Value) -> Option<(&str, &Value)> {
         return Some((id, NONE));
     }
     let params = step.get("params").unwrap_or(NONE);
-    if let Some(id) = ID_KEYS.iter().find_map(|key| step.get(*key).and_then(Value::as_str)) {
+    // `cmd` is the id in a step of AniCraft's `macro.run {steps: [{cmd, params}]}` (0.3).
+    if let Some(id) = ID_KEYS.iter().chain(&["cmd"]).find_map(|key| step.get(*key).and_then(Value::as_str)) {
         return Some((id, params));
     }
     let method = step.get("method").and_then(Value::as_str)?;
@@ -849,10 +878,10 @@ fn named(step: &Value, depth: usize) -> bool {
     steps.peek().is_none() || (depth > 0 && steps.all(|s| named(s, depth - 1)))
 }
 
-// ---- media tools ------------------------------------------------------------------------------
+// ---- tools without an app ----------------------------------------------------------------------
 
-/// What a call of a media tool would do, as the hub worked it out from the tool and its arguments
-/// ([`crate::media::check`]). A media tool works on files, without an app.
+/// What a call of a hub tool that works without an app would do, as the hub found by checking
+/// its arguments (the media tools: [`crate::media::check`]).
 ///
 /// | Mode | Reading | A look | A new file in the task's folders | Risky | Outside what the task may read |
 /// |---|---|---|---|---|---|
@@ -861,10 +890,10 @@ fn named(step: &Value, depth: usize) -> bool {
 /// | `auto` | allowed | allowed | allowed | refused | refused |
 /// | `dangerous` | allowed | allowed | allowed | allowed | allowed |
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MediaEffect {
-    /// Reads media and reports on it; writes nothing.
+pub enum ToolEffect {
+    /// Reads and reports; writes nothing.
     Read,
-    /// Writes pictures of the media into the task's screenshots folder, for the agent to see.
+    /// Writes pictures into the task's screenshots folder, for the agent to see.
     Look,
     /// Writes new files inside the task's own folders.
     Write,
@@ -876,25 +905,32 @@ pub enum MediaEffect {
 }
 
 impl Policy {
-    /// Decide the call of the media tool `tool` in `mode`.
-    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &MediaEffect) -> Decision {
+    /// Decide a call of a hub tool that works without an app (the tool subject: `narrate`,
+    /// `fetch_file`, `media_run`, …) in `mode`. `what` names it in what the agent and the user
+    /// are told ("Narration", "media tool `cut`").
+    pub fn tool(&self, mode: PermissionMode, what: &str, effect: &ToolEffect) -> Decision {
         match (mode, effect) {
-            (PermissionMode::Dangerous, _) | (_, MediaEffect::Read | MediaEffect::Look) => Decision::Allow,
-            (_, MediaEffect::Fenced { why }) => Decision::Deny { reason: format!("media tool `{tool}`: {why}") },
-            (PermissionMode::Read, MediaEffect::Write) => {
-                Decision::Deny { reason: format!("media tool `{tool}` writes a file, and the Read only mode allows only reading") }
+            (PermissionMode::Dangerous, _) | (_, ToolEffect::Read | ToolEffect::Look) => Decision::Allow,
+            (_, ToolEffect::Fenced { why }) => Decision::Deny { reason: format!("{what}: {why}") },
+            (PermissionMode::Read, ToolEffect::Write) => {
+                Decision::Deny { reason: format!("{what} writes a file, and the Read only mode allows only reading") }
             }
-            (PermissionMode::Read, MediaEffect::Risky { why, .. }) => {
-                Decision::Deny { reason: format!("media tool `{tool}`: {why}, and the Read only mode allows only reading") }
+            (PermissionMode::Read, ToolEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("{what}: {why}, and the Read only mode allows only reading") }
             }
-            (PermissionMode::Standard | PermissionMode::Auto, MediaEffect::Write) => Decision::Allow,
-            (PermissionMode::Standard, MediaEffect::Risky { why, risk }) => {
-                Decision::NeedsApproval { reason: format!("media tool `{tool}`: {why}"), risk: Some(*risk) }
+            (PermissionMode::Standard | PermissionMode::Auto, ToolEffect::Write) => Decision::Allow,
+            (PermissionMode::Standard, ToolEffect::Risky { why, risk }) => {
+                Decision::NeedsApproval { reason: format!("{what}: {why}"), risk: Some(*risk) }
             }
-            (PermissionMode::Auto, MediaEffect::Risky { why, .. }) => {
-                Decision::Deny { reason: format!("media tool `{tool}`: {why} — in Auto mode risky actions are denied without asking") }
+            (PermissionMode::Auto, ToolEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("{what}: {why} — in Auto mode risky actions are denied without asking") }
             }
         }
+    }
+
+    /// [`Policy::tool`] for the media tool `tool`.
+    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &ToolEffect) -> Decision {
+        self.tool(mode, &format!("media tool `{tool}`"), effect)
     }
 }
 
@@ -975,17 +1011,17 @@ mod tests {
     fn media_tools_by_mode() {
         use PermissionMode::{Auto, Dangerous, Read, Standard};
         let policy = Policy::new("/w");
-        let risky = MediaEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
-        let fenced = MediaEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
-        let decide = |mode, effect: &MediaEffect| match policy.media(mode, "cut", effect) {
+        let risky = ToolEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
+        let fenced = ToolEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
+        let decide = |mode, effect: &ToolEffect| match policy.media(mode, "cut", effect) {
             Decision::Allow => "allow",
             Decision::NeedsApproval { .. } => "ask",
             Decision::Deny { .. } => "deny",
         };
-        let row = |effect: &MediaEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
-        assert_eq!(row(&MediaEffect::Read), ["allow", "allow", "allow", "allow"]);
-        assert_eq!(row(&MediaEffect::Look), ["allow", "allow", "allow", "allow"]);
-        assert_eq!(row(&MediaEffect::Write), ["deny", "allow", "allow", "allow"]);
+        let row = |effect: &ToolEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
+        assert_eq!(row(&ToolEffect::Read), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&ToolEffect::Look), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&ToolEffect::Write), ["deny", "allow", "allow", "allow"]);
         assert_eq!(row(&risky), ["deny", "ask", "deny", "allow"]);
         assert_eq!(row(&fenced), ["deny", "deny", "deny", "allow"]);
         let Decision::NeedsApproval { reason, risk } = policy.media(Standard, "cut", &risky) else { panic!("asked") };

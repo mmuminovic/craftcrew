@@ -59,7 +59,7 @@
       "File"
     ],
     "shortcut": "Cmd+W",
-    "params": "{\"document\":index?}",
+    "params": "{\"document\":index?,\"save\":\"discard|ask\"|false=\"discard\"} (false means discard; ask refuses to close a changed document in headless playback)",
     "enabled": true
   },
   {
@@ -121,6 +121,22 @@
     ],
     "shortcut": null,
     "params": "{\"layer\":id?,\"inPlace\":bool=false (artboards: keep the copy on the original instead of beside it)} (no layer: every selected layer)",
+    "enabled": true
+  },
+  {
+    "id": "layer.copyToDocument",
+    "label": "Copy Layers to Document",
+    "menu": [],
+    "shortcut": null,
+    "params": "{\"document\":index (destination),\"layers\":[id,…]?=the source's selected layers,\"source\":index?=active,\"selectionOnly\":bool=false (copy selected pixels from one raster layer),\"center\":bool=false (centre on the destination's canvas),\"at\":[x,y]? (centre the copies on this point),\"offset\":[dx,dy]?=[0,0] (from their place in the source),\"name\":str? (one layer: the copy's name)}",
+    "enabled": true
+  },
+  {
+    "id": "document.activate",
+    "label": "Activate Document",
+    "menu": [],
+    "shortcut": null,
+    "params": "{\"document\":index|{\"index\":uint}} or {\"offset\":int} (numeric document: zero-based tab index; typed index: one-based opening order; offset: places after the active document in opening order, before it when negative)",
     "enabled": true
   }
 ]

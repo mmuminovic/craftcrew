@@ -30,6 +30,10 @@ pub struct Config {
     pub default_permission: PermissionMode,
     /// The desktop app asks before running in `dangerous` mode; the CLI never asks.
     pub confirm_dangerous: bool,
+    /// A task in `dangerous` mode still asks before an app that is open without the control
+    /// channel is restarted with it (`Hub::ready`). `false` (the default): it restarts the app
+    /// itself, the regular way, and writes it to the audit; the other modes always ask.
+    pub ask_before_restart_in_dangerous: bool,
     /// Most turns an agent may take in one task.
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
@@ -54,8 +58,10 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub images: Images,
     pub hub: HubSettings,
     pub media: Media,
+    pub history: History,
 }
 
 impl Default for Config {
@@ -68,6 +74,7 @@ impl Default for Config {
             default_mode: RunMode::PerApp,
             default_permission: PermissionMode::Standard,
             confirm_dangerous: true,
+            ask_before_restart_in_dangerous: false,
             max_turns: 40,
             approval_timeout_s: 300,
             isolate_mcp: true,
@@ -81,8 +88,10 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            images: Images::default(),
             hub: HubSettings::default(),
             media: Media::default(),
+            history: History::default(),
         }
     }
 }
@@ -241,6 +250,9 @@ impl Default for Ui {
 pub struct Skills {
     /// Skills agents do not get unless a session chooses them (by name).
     pub disabled: Vec<String>,
+    /// The user's own skill libraries (`~/.claude/skills`, `~/.agents/skills`): folders a session
+    /// may choose text skills from (`craftcrew_core::skill_sources`). Empty: none is looked at.
+    pub sources: Vec<String>,
 }
 
 /// `[apps_lifecycle]`: when CraftCrew quits the apps it started itself (never the ones the user
@@ -258,6 +270,20 @@ impl Default for AppsLifecycle {
     fn default() -> Self {
         Self { quit_on_daemon_stop: true, idle_quit_minutes: 0 }
     }
+}
+
+/// `[history]`: how long CraftCrew keeps its own past (`crate::retention`). Both `0` (the
+/// default): everything is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Days the tasks that are one app command, the files in `prompts/` and the command lists of
+    /// old app versions are kept; `0`: for good.
+    pub keep_days: u32,
+    /// Days the events of a task (what the agent reported step by step) are kept; `0`: for good.
+    /// A task's prompt, answer and files, the audit and the events of each session's last message
+    /// stay whatever this says.
+    pub keep_events_days: u32,
 }
 
 /// `[sessions]`: conversations in one folder.
@@ -290,6 +316,32 @@ pub struct Sessions {
     /// Work in phases, the default of a new project: after an approval (the user's or
     /// Auto-accept's) the next phase starts by itself; `false`: it waits for `phases.start_next`.
     pub auto_next: bool,
+    /// Most turns an agent may take in one run of a part of a session (a message, a step of a
+    /// crew, a phase), unless the message says its own; outside sessions: `max_turns`.
+    pub max_turns: u32,
+    /// How many times a part of a session that ran out of its turns goes on by itself, in the
+    /// same conversation, before it fails; `0`: it fails the first time.
+    pub auto_continue: u32,
+    /// A running part of a session whose agent gave no sign for this many minutes is marked as
+    /// stalled (it is not stopped); a job the hub follows may be silent for `hub.job_minutes`.
+    /// `0`: nothing is marked.
+    pub stall_minutes: u32,
+    /// A part of a session whose run takes longer than this many minutes is stopped (its end
+    /// reason: `timed_out`); the time it waits for the user's approval is not counted. `0`: no
+    /// limit.
+    pub max_minutes: u32,
+}
+
+impl Sessions {
+    /// How long a running part may be silent before it is marked as stalled; `None`: never.
+    pub fn stall_after(&self) -> Option<std::time::Duration> {
+        (self.stall_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.stall_minutes) * 60))
+    }
+
+    /// How long one run of a part may take; `None`: as long as it does.
+    pub fn run_limit(&self) -> Option<std::time::Duration> {
+        (self.max_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.max_minutes) * 60))
+    }
 }
 
 impl Default for Sessions {
@@ -303,7 +355,28 @@ impl Default for Sessions {
             phase_fresh: true,
             auto_accept: false,
             auto_next: false,
+            max_turns: 80,
+            auto_continue: 2,
+            stall_minutes: 20,
+            max_minutes: 0,
         }
+    }
+}
+
+/// `[images]`: pictures made from a prompt by an agent CLI's own image tool, on that agent's
+/// subscription (the hub's `generate_image`). A session's Options › Images may say otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Images {
+    /// Agents may make pictures with `generate_image`.
+    pub generate: bool,
+    /// How many pictures one message may make before the user is asked to allow each further one.
+    pub max_per_message: u32,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        Self { generate: true, max_per_message: crate::generate::MAX_PER_MESSAGE }
     }
 }
 
@@ -355,12 +428,28 @@ impl HubSettings {
 }
 
 /// `[media]`: the media tools (`craftcrew_core::deps`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Media {
     /// A folder with the user's own copy of ffmpeg-skill, used instead of the pinned one under
     /// `~/.craftcrew/tools` (`~` is the user's home); empty: the pinned one.
     pub skill_dir: String,
+    /// How many minutes a media tool started in the background (`media_run {background: true}`)
+    /// may work before it is stopped.
+    pub job_minutes: u32,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self { skill_dir: String::new(), job_minutes: 120 }
+    }
+}
+
+impl Media {
+    /// How long a background media job may run.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
+    }
 }
 
 /// `[narration]`: the narrator, which speaks a text an agent wrote (`craftcrew-tts`).
@@ -489,6 +578,11 @@ default_mode = "per_app"
 default_permission = "standard"
 # The desktop app asks for confirmation before working in dangerous mode (the CLI does not ask).
 confirm_dangerous = true
+# An app you opened yourself (from the Dock) has no control channel, and CraftCrew must restart it
+# to work in it. A task in dangerous mode does that without asking: the app quits the regular way
+# (it still asks you about unsaved changes, and is never quit by force) and the restart is in the
+# audit. true: ask first, as the other modes always do.
+ask_before_restart_in_dangerous = false
 # Most turns an agent may take in one task.
 max_turns = 40
 # How many seconds to wait for you to approve a risky action before it is denied.
@@ -580,6 +674,10 @@ notifications = false
 [skills]
 # Skills agents do not get, by name, e.g. ["promo-video"].
 disabled = []
+# Your own skill libraries, e.g. ["~/.claude/skills", "~/.agents/skills"]: a session may choose
+# the skills there that are only text (`craftcrew skills list --all`). They are only read, and
+# none is given to an agent unless a session chooses it. Empty: no library is looked at.
+sources = []
 
 # Sessions: conversations in one folder (~/CraftCrew/sessions/<id>).
 [sessions]
@@ -610,6 +708,32 @@ phase_fresh = true
 # CraftCrew goes from the plan to the last phase without stopping, and you review it afterwards.
 auto_accept = false
 auto_next = false
+# Most turns an agent may take in one run of a message, a step or a phase of a session (work in a
+# session is bigger than a single task; outside sessions: max_turns above).
+max_turns = 80
+# A part of a session that runs out of its turns is not a failure yet: it goes on by itself in the
+# same conversation, at most this many times. 0: it fails the first time, and you press Continue.
+auto_continue = 2
+# A part of a session whose agent gives no sign of life for this many minutes (no text, no tool
+# call, no progress of a job) is marked as stalled, so you see that it may hang; it is not stopped.
+# A job CraftCrew follows (an export, a render) may be silent for job_minutes of [hub]. 0: never.
+stall_minutes = 20
+# Stop a part of a session whose run takes longer than this many minutes (waiting for your
+# approval is not counted); what it made stays and Continue goes on. 0: no limit.
+max_minutes = 0
+
+# History: how long CraftCrew keeps its own past. 0 keeps it for good (the default). With a number
+# of days the daemon cleans up once a day; `craftcrew history prune --older-than <DAYS> --dry-run`
+# shows what would go. The audit, every task's prompt, answer and files, and the steps of each
+# session's last message are never removed.
+[history]
+# Days the steps of a task are kept (what the agent reported as it worked: the bulk of the
+# database). Older tasks still show their prompt and their answer.
+keep_events_days = 0
+# Days the rest is kept: tasks that are one command sent to an app (a screenshot, `craftcrew app
+# call`), the files in ~/.craftcrew/prompts of tasks that ended, and the command lists of app
+# versions beyond the newest five.
+keep_days = 0
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -650,6 +774,15 @@ stability = 0.5
 similarity = 0.75
 url = "https://api.elevenlabs.io"
 
+# Pictures from a prompt: an agent asks CraftCrew's generate_image tool, and CraftCrew has the
+# image tool of an agent CLI make it on that CLI's subscription (Codex on the ChatGPT plan), saves
+# it in assets/generated and logs the prompt in GENERATED.md there. No API key is used, ever.
+[images]
+# false: agents make no pictures from a prompt (a session's Options > Images can say otherwise).
+generate = true
+# Pictures one message may make before you are asked to allow each further one.
+max_per_message = 8
+
 # What the CraftCrew MCP hub lets one tool list and one answer cost the agent that reads them.
 [hub]
 # Most official tools of one app (<app>-cli mcp) in the agent's tool list, and most kilobytes of
@@ -674,6 +807,9 @@ job_minutes = 60
 # A folder with your own copy of ffmpeg-skill (e.g. "~/.claude/skills/ffmpeg-skill"), used instead
 # of the pinned one CraftCrew downloads into ~/.craftcrew/tools; empty: the pinned one.
 skill_dir = ""
+# How many minutes a media tool started in the background (a long render or export) may work
+# before it is stopped. A call that is not in the background ends after ten minutes.
+job_minutes = 120
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -722,6 +858,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("default_mode", Kind::Choice(RunMode::NAMES)),
     ("default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("confirm_dangerous", Kind::Bool),
+    ("ask_before_restart_in_dangerous", Kind::Bool),
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
     ("isolate_mcp", Kind::Bool),
@@ -758,6 +895,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("apps_lifecycle.idle_quit_minutes", Kind::Int { min: 0, max: 4_294_967_295 }),
     ("ui.notifications", Kind::Bool),
     ("skills.disabled", Kind::TextList),
+    ("skills.sources", Kind::TextList),
     ("sessions.default_mode", Kind::Choice(SessionMode::NAMES)),
     ("sessions.fresh_after_tokens", Kind::Int { min: 0, max: i64::MAX }),
     ("sessions.coordinator_model", Kind::Text),
@@ -766,6 +904,14 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("history.keep_days", Kind::Int { min: 0, max: 36_500 }),
+    ("history.keep_events_days", Kind::Int { min: 0, max: 36_500 }),
+    ("sessions.max_turns", COUNT),
+    ("sessions.auto_continue", Kind::Int { min: 0, max: 20 }),
+    ("sessions.stall_minutes", Kind::Int { min: 0, max: 1440 }),
+    ("sessions.max_minutes", Kind::Int { min: 0, max: 10_080 }),
+    ("images.generate", Kind::Bool),
+    ("images.max_per_message", Kind::Int { min: 0, max: 1000 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),
@@ -790,6 +936,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("hub.screenshot_kb", Kind::Int { min: 50, max: 20_000 }),
     ("hub.job_minutes", Kind::Int { min: 1, max: 1440 }),
     ("media.skill_dir", Kind::Text),
+    ("media.job_minutes", Kind::Int { min: 1, max: 1440 }),
 ];
 
 fn known_keys() -> String {
@@ -1370,6 +1517,9 @@ mod tests {
         set(&paths, "concurrency.global", "5").unwrap();
         set(&paths, "app_dirs", "/Applications, ~/Apps").unwrap();
         set(&paths, "confirm_dangerous", "false").unwrap();
+        assert!(!load_config(&paths).unwrap().ask_before_restart_in_dangerous, "not asked unless the user says so");
+        set(&paths, "ask_before_restart_in_dangerous", "true").unwrap();
+        assert!(load_config(&paths).unwrap().ask_before_restart_in_dangerous);
         set(&paths, "updates.release_url", "file:///tmp/{app}.json").unwrap();
         let text = file(&paths);
         assert!(text.contains("global = 5   # in total"), "{text}");
@@ -1449,6 +1599,7 @@ mod tests {
             ("default_mode", "both", "allowed values: per_app, single"),
             ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
             ("confirm_dangerous", "yes", "allowed values: true, false"),
+            ("ask_before_restart_in_dangerous", "1", "allowed values: true, false"),
             ("max_turns", "0", "a whole number from 1 to 4294967295 expected"),
             ("concurrency.global", "three", "a whole number from 1"),
             ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
@@ -1680,9 +1831,15 @@ mod tests {
             let e = set(&paths, key, value).unwrap_err().to_string();
             assert!(e.contains(why), "{key}: {e}");
         }
+        // A background media job: two hours unless the settings say otherwise.
+        assert_eq!(config.media.job_limit(), std::time::Duration::from_secs(7200));
+        set(&paths, "media.job_minutes", "30").unwrap();
+        assert_eq!(load_config(&paths).unwrap().media.job_limit(), std::time::Duration::from_secs(1800));
+        assert!(set(&paths, "media.job_minutes", "0").unwrap_err().to_string().contains("a whole number from 1 to 1440 expected"));
         // A file from before the section: the defaults.
         fs::write(paths.config_file(), "max_turns = 10\n").unwrap();
         assert_eq!(load_config(&paths).unwrap().hub, HubSettings::default());
+        assert_eq!(load_config(&paths).unwrap().media, Media::default());
     }
 
     /// `KEYS` lists exactly the settings of `Config`.

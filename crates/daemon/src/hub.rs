@@ -99,7 +99,7 @@ impl HubBackend for DaemonHub<'_> {
     }
 
     fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
-        Ok(craftcrew_craft::status_of(&crate::methods::manage_config(self.d)?.scan, app))
+        crate::app_calls::status(self.d, app)
     }
 
     fn start_app(&mut self, app: CraftApp) -> Result<(), String> {
@@ -153,6 +153,10 @@ impl HubBackend for DaemonHub<'_> {
         crate::methods::restart_app(self.d, app).map(drop)
     }
 
+    fn ask_before_restart_in_dangerous(&self) -> bool {
+        self.config.ask_before_restart_in_dangerous
+    }
+
     fn event(&mut self, event: AgentEvent) {
         crate::app_calls::record_event(self.d, &self.task.id, event);
     }
@@ -189,12 +193,32 @@ impl HubBackend for DaemonHub<'_> {
         crate::narration::voices(self.d, provider, language, false)
     }
 
+    fn transcribe(
+        &mut self,
+        req: &craftcrew_core::transcript::TranscribeArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+        crate::transcribe::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
 
     fn render_html(&mut self, req: &craftcrew_core::render::RenderArgs, out_dir: &Path) -> Result<craftcrew_core::render::Rendered, String> {
         crate::render::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
+    fn image_budget(&mut self) -> craftcrew_core::generate::ImageBudget {
+        crate::generate::budget(self.d, &self.task, &self.config)
+    }
+
+    fn generate_image(
+        &mut self,
+        req: &craftcrew_core::generate::GenerateArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_core::generate::Generated, String> {
+        crate::generate::for_task(self.d, &self.task, req, out_dir)
     }
 
     /// What the agent itself may read of the user's files: each material folder, and the folder
@@ -224,6 +248,25 @@ impl HubBackend for DaemonHub<'_> {
         crate::media::call(self.d, &self.task.id, server, tool, arguments)
     }
 
+    fn media_start(&mut self, server: &craftcrew_core::media::Server<'_>, job: &craftcrew_core::media::Job) -> Result<String, String> {
+        crate::media::start(self.d, &self.task.id, server, job)
+    }
+
+    fn media_job(&mut self, id: &str, wait: std::time::Duration) -> Result<craftcrew_core::media::JobReport, String> {
+        crate::media::job(self.d, &self.task.id, id, wait)
+    }
+
+    fn images_batch(
+        &mut self,
+        batch: &craftcrew_proto::images::ImagesBatch,
+        base: &std::path::Path,
+        roots: Option<&[PathBuf]>,
+        results: &std::path::Path,
+    ) -> Result<craftcrew_proto::images::ImagesBatchDone, String> {
+        let plan = crate::images::plan(self.d, batch, base, roots)?;
+        crate::images::run(self.d, &plan, &self.task.id, results)
+    }
+
     fn audit(&mut self, action: &str, details: &Value) {
         if let Err(e) = self.d.db.with(|c| craftcrew_core::repo::insert_audit(c, action, Some(&self.task.id), details)) {
             log::warn!("task {}: the audit record of {action} was not written: {e}", self.task.id);
@@ -232,10 +275,10 @@ impl HubBackend for DaemonHub<'_> {
 }
 
 /// Official tools that run a command by id, inspect the document, take a picture.
-const RUN_TOOLS: &[&str] = &["command_run", "run_command", "command", "exec"];
-const INSPECT_TOOLS: &[&str] = &["doc_inspect", "inspect_document", "session_list", "project_inspect", "sequence_inspect"];
-const LIST_TOOLS: &[&str] = &["command_list", "list_commands"];
-const SHOT_TOOLS: &[&str] = &["screenshot", "render_preview", "doc_render_preview", "render_frame"];
+const RUN_TOOLS: &[&str] = &["command_run", "run_command", "command", "exec", "anicraft_run"];
+const INSPECT_TOOLS: &[&str] = &["doc_inspect", "inspect_document", "session_list", "project_inspect", "sequence_inspect", "anicraft_document"];
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "anicraft_commands"];
+const SHOT_TOOLS: &[&str] = &["screenshot", "render_preview", "doc_render_preview", "render_frame", "anicraft_render"];
 
 /// The text of a result, as JSON when it is.
 fn result_value(r: &ToolResult) -> Value {

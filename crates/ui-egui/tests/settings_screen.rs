@@ -196,6 +196,10 @@ fn every_setting_is_saved_through_the_daemon() {
     until(&mut h, "confirm_dangerous", |a| !a.state.defaults.confirm_dangerous);
     assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "confirm_dangerous", "value": "false"}));
     h.get_by_label("Saved: false");
+    // The restart of an app opened without its channel: not asked in Dangerous mode unless this is on.
+    h.get_by_role_and_label(Role::CheckBox, "Ask before restarting an app in \"Dangerously skip permissions\" mode").click();
+    until(&mut h, "ask_before_restart_in_dangerous", |_| daemon.last("config.set").is_some_and(|p| p["key"] == "ask_before_restart_in_dangerous"));
+    assert_eq!(daemon.last("config.set").unwrap(), json!({"key": "ask_before_restart_in_dangerous", "value": "true"}));
 
     // The global mode, dangerous too, with `PermissionSelect`; the prompt bar follows.
     below_top_bar(h.query_all_by_role_and_label(Role::Button, "Standard")).click();

@@ -63,4 +63,5 @@ Compose a sonic logo for `{{BRAND}}` in SoundCraft: a 3–5 note motif, recognis
 - The bounce readings: integrated LUFS for the full, short and soft variants (within 1 LU of each other), true peak and peak for all four; no clipping.
 - The soft variant has no drum track (the session's track list in `review.md`).
 - `brand.json` still parses as JSON and every earlier key is unchanged.
+- Every bounced or recorded sound file read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (length, sample rate, channels) and with the tool `check` (`platform: "custom"`, `lufs`: this brief's target, `content: true`), which reads the loudness and the true peak and finds silence and dropouts. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: variant, file, length, LUFS, true peak, peak, use.

@@ -9,6 +9,9 @@
 //! fake-craft commands [--json] [--app <name>]
 //! ```
 //!
+//! Started as `photocraft-cli` or `lightcraft-cli` it also has their commands that work on files
+//! (`convert`, `run`, `batch`, `render`): [`images`].
+//!
 //! - Started as `<App>.app/Contents/MacOS/<App>` (a symlink made by `make_fake_app_bundle`), it
 //!   takes the app from its own name and the version from the bundle's `Info.plist`, so `ps`
 //!   shows the bundle's executable like for a real app. Started as `<root>/bin/<app>` of a
@@ -31,6 +34,8 @@
 //! - `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs (default 8x6).
 //! - `FAKE_JOB_MS=<ms>` (default 0): how long an export (FilmCraft), a render (EffectCraft) or a
 //!   bounce (SoundCraft) takes; `FAKE_REPLY_DEADLINE_MS` and `FAKE_JOB_FAIL` with it (`long.rs`).
+//! - `FAKE_STARTING_MS=<ms>`: for that long after its start every request is refused with
+//!   "<App> is still starting; send the request again", as a slow app does while it loads.
 //! - `FAKE_MCP_TOOLS=<n>`: `fake-craft mcp` offers `n` tools, like LightCraft's large server
 //!   (`mcp.rs`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
@@ -44,6 +49,7 @@
 //! - Isolation flags the real apps take (`--automation-read-root`, `--library`, `--no-demo`, …)
 //!   are accepted and reported in `ui.inspect` → `args`.
 
+pub mod images;
 mod long;
 mod mcp;
 mod server;
@@ -65,7 +71,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 16] = [
+const FIXTURES: [(CraftApp, &str); 17] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -82,11 +88,12 @@ const FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/commands.json")),
     (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/commands.json")),
     (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/commands.json")),
+    (CraftApp::AniCraft, include_str!("../../fixtures/craft/anicraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 16] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 17] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -103,6 +110,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/headless-commands.json")),
     (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/headless-commands.json")),
     (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/headless-commands.json")),
+    (CraftApp::AniCraft, include_str!("../../fixtures/craft/anicraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -127,6 +135,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
         CraftApp::MaterialCraft => "0.2.0",
+        CraftApp::AniCraft => "0.3.0",
         CraftApp::TextureCraft => "0.4.0",
         CraftApp::SolidCraft => "0.30.1",
         CraftApp::CADCraft => "0.18.0",
@@ -369,7 +378,17 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     if args.first().map(String::as_str) == Some("mcp") {
         // As `<app>-cli` (a stand-in for an official CLI), the app is in the name.
         let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
-        return parse_mcp(args.get(1..).unwrap_or_default(), cli_app);
+        let command = parse_mcp(args.get(1..).unwrap_or_default(), cli_app)?;
+        // AniCraft from 0.3.0 does not start `mcp` without both roots (its `docs/mcp.md`); 0.2
+        // has no such flags and takes any `--key value`. The version is the bundle's.
+        if let Command::Headless { app: CraftApp::AniCraft, read_root, write_root } = &command {
+            let version = exe.and_then(version_from_bundle).unwrap_or_else(|| default_version(CraftApp::AniCraft).to_owned());
+            let old = version.starts_with("0.1.") || version.starts_with("0.2.");
+            if !old && (read_root.is_none() || write_root.is_none()) {
+                return Err("anicraft-cli mcp needs --automation-read-root <folder> and --automation-write-root <folder>".into());
+            }
+        }
+        return Ok(command);
     }
     if args.first().map(String::as_str) == Some("commands") {
         let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
@@ -466,6 +485,19 @@ fn parse_mcp(args: &[String], cli_app: Option<CraftApp>) -> Result<Command, Stri
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exe = std::env::args_os().next().map(PathBuf::from);
+    // As `<app>-cli`, the commands that work on files (`convert`, `run`, `batch`, `render`).
+    let cli_app = exe.as_deref().and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
+    if let Some(app) = cli_app
+        && args.first().is_some_and(|first| images::is_file_command(app, first))
+    {
+        return match images::run(app, &args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(1)
+            }
+        };
+    }
     let command = match parse(&args, exe.as_deref(), &|key| std::env::var(key).ok()) {
         Ok(c) => c,
         Err(e) => {

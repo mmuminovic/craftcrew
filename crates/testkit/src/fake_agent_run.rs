@@ -26,7 +26,13 @@
 //!   agent "works" (write a file the answer names, cancel the task) makes the file when it is
 //!   done, instead of racing a `FAKE_DELAY_MS`. `{run}` in the path is the two-digit number of
 //!   the `FAKE_FIXTURE_DIR` fixture the run took (`00` without one), so each run can have a file
-//!   of its own.
+//!   of its own. `FAKE_WAIT_AFTER` (a number): the run prints that many lines of its answer first
+//!   and waits then — with 1, an agent that has said which session it is and is in the middle of
+//!   its work (what a test stops the daemon under).
+//! - `FAKE_IDLE_MS` (a number): the run says nothing for that long, once, at the same place (after
+//!   the `FAKE_WAIT_AFTER` lines, once its `FAKE_WAIT_FILE` is there): an agent that hangs in the
+//!   middle of its work — after a tool call, with `FAKE_WAIT_AFTER` up to that line — and then
+//!   goes on.
 //! - `FAKE_WRITE_FILES` (a JSON object `{"<path>": "<source>"}`): before it answers, the run
 //!   "generates" those files, as an agent that made a picture or a clip would. A path is taken
 //!   from the folder the run started in (the task's folder) unless it is absolute; folders on the
@@ -39,6 +45,9 @@
 //!   empty prompt, which is how `doctor` checks that a CLI still takes CraftCrew's arguments.
 //!   `FAKE_EMPTY_PROMPT=<words>` makes it refuse an argument in those words instead (exit 2), and
 //!   `FAKE_EMPTY_PROMPT=auto-unavailable` makes `agy` warn that the account has no Auto mode.
+//! - `codex exec` with the image tool on (`-c features.image_generation=true`) is not a task: it
+//!   "makes" one picture, as `FAKE_IMAGE` says ([`crate::fake_image`]); the arguments are still
+//!   written to `FAKE_ARGS_OUT`.
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
 //! `FAKE_FIXTURE_GEMINI` (`agy` is the `gemini` agent), …
@@ -636,7 +645,11 @@ fn write_files(spec: &str, cwd: &Path, run: &str) -> Result<(), String> {
             Some(text) => std::fs::write(&to, text).map_err(failed)?,
             None => {
                 let from = if Path::new(&source).is_absolute() { PathBuf::from(&source) } else { crate::media::media_fixture(&source) };
-                std::fs::copy(&from, &to).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                // Read and written, not `fs::copy`: on macOS a copy keeps the source's time, and a
+                // file the agent just made is new (a message's results are the files changed since
+                // its task started).
+                let bytes = std::fs::read(&from).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                std::fs::write(&to, bytes).map_err(failed)?;
             }
         }
     }
@@ -682,13 +695,18 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         // The deadlines for MCP tool calls it was started with (Claude Code reads them there).
         let tool_env: serde_json::Map<String, Value> =
             TOOL_ENV_VARS.iter().filter_map(|v| std::env::var(v).ok().map(|value| ((*v).to_owned(), Value::String(value)))).collect();
-        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin), "tool_env": tool_env});
+        // `task`: whose agent CraftCrew said this is (`CRAFTCREW_TASK`).
+        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin), "tool_env": tool_env, "task": env(craftcrew_proto::ipc::TASK_VAR)});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }
     }
 
     let delay = env("FAKE_DELAY_MS").and_then(|v| v.parse::<u64>().ok()).map(Duration::from_millis);
+    // The run that makes one picture for the hub's `generate_image`: see `crate::fake_image`.
+    if agent == "codex" && crate::fake_image::is_image_run(args) {
+        return crate::fake_image::main(env("FAKE_IMAGE").as_deref(), delay);
+    }
     let mut exit: u8 = env("FAKE_EXIT").and_then(|v| v.parse().ok()).unwrap_or(0);
     // The number of the `FAKE_FIXTURE_DIR` fixture this run took, for `{run}` in `FAKE_WAIT_FILE`.
     let mut run_number = "00".to_owned();
@@ -749,11 +767,28 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         }
     };
 
+    let mut stdout = std::io::stdout().lock();
+    let mut print = |line: &str| {
+        if let Some(d) = delay {
+            std::thread::sleep(d);
+        }
+        writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_ok()
+    };
+    // What it says before it waits (`FAKE_WAIT_AFTER`).
+    let first = env("FAKE_WAIT_AFTER").and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(lines.len());
+    let (before, rest) = lines.split_at(first);
+    // The reader may have gone (a cancelled run): stop quietly.
+    if !before.iter().all(|line| print(line)) {
+        return ExitCode::from(exit);
+    }
     if let Some(file) = env("FAKE_WAIT_FILE")
         && let Err(e) = wait_for_file(Path::new(&file.replace("{run}", &run_number)), WAIT_FILE_MAX)
     {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(3);
+    }
+    if let Some(idle) = env("FAKE_IDLE_MS").and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(idle));
     }
     if let Some(files) = env("FAKE_WRITE_FILES")
         && let Err(e) = write_files(&files, Path::new(&cwd), &run_number)
@@ -761,15 +796,8 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(4);
     }
-    let mut stdout = std::io::stdout().lock();
-    for line in lines {
-        if let Some(d) = delay {
-            std::thread::sleep(d);
-        }
-        // The reader may have gone (a cancelled run): stop quietly.
-        if writeln!(stdout, "{line}").and_then(|()| stdout.flush()).is_err() {
-            return ExitCode::from(exit);
-        }
+    if !rest.iter().all(|line| print(line)) {
+        return ExitCode::from(exit);
     }
     if let Some(text) = env("FAKE_STDERR") {
         eprintln!("{text}");
