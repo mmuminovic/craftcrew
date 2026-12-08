@@ -806,7 +806,8 @@ fn download_sample(url: &str, dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// `afplay <file>` in its own process group, kept in the daemon's [`PreviewSlot`] until it ends.
-fn play(d: &Daemon, file: &Path) -> Result<(), String> {
+/// Also what `media.play` plays a sound file with.
+pub(crate) fn play(d: &Daemon, file: &Path) -> Result<(), String> {
     if cfg!(not(target_os = "macos")) && std::env::var_os("CRAFTCREW_AFPLAY").is_none() {
         return Err("voice previews play with macOS's afplay: not supported on this platform yet".into());
     }
@@ -861,6 +862,12 @@ fn stop_player(slot: &PreviewSlot, signal: impl FnOnce(u32) -> bool) -> bool {
         let _ = child.wait();
     });
     sent
+}
+
+/// `media.playing`: whether the slot's player (a preview, or a sound file of `media.play`) is
+/// still heard.
+pub(crate) fn preview_playing(d: &Daemon) -> bool {
+    lock(&d.narration.preview).as_mut().is_some_and(|player| matches!(player.try_wait(), Ok(None)))
 }
 
 /// `tts.preview_stop` (and before a new preview, and when the daemon stops): stop the preview

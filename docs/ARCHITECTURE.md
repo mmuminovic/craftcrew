@@ -848,13 +848,26 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `v<N>/<app>/` by message, the layout before).
 - `sessions.list | get | rename | delete`; `Push::Session` when a session or one of its messages
   changes, `Push::SessionDeleted`. Deleting keeps the tasks (without a session) and the folder.
+- **The start of a session** (`crates/ui-egui/src/intents.rs`, `sessions_screen::new_session`): six
+  cards (`Intent`: edit a photo, edit a video, generate an image, generate a video, make an ad,
+  just talk). `intents::choose` sets the composer's apps (the installed ones of the intent's),
+  its mode and a template where one fits the whole intent; for a picture it chooses no app (so
+  "One agent" for the new session, since a message with no app is refused with an agent per app)
+  and turns on `PromptState.generate_images` when there is a generator and the switch is off; the
+  composer's agent is never changed. The keyboard goes to the composer. The two generating cards
+  word themselves from `UiState.capabilities` (one field for the whole window: `Option<Capabilities>`
+  from `DoctorReport.capabilities`) by `generation_view::maker`, the same rule as Options › Images
+  and the rows of Settings › Subscriptions, and the card's hover is `capability_text` per agent.
+  Under the cards the intent's template categories (`Intent::categories`), three rows and "All
+  templates"; a drop zone; "How sessions work", folded.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
   The window's only prompt bar is there, across the bottom of the window: it sends
   `sessions.send` (agent, apps, permission, folders — no way of working, no "Both"). "Agent per app"
   and "Both" are for `craftcrew run` and recipes. Its one row (`prompt_bar::composer`): **+**
   material, the Apps popover, the mode switch **Talk | Plan first | Work** (`prompt_bar::Mode`,
   `talk`/`plan_first`; hidden while work in phases is open), the model chip (agent, model, effort
-  in one popover), **Options** (`OPTIONS_POPUP`: Template, Fresh start, Auto-accept/Auto-next —
+  in one popover), **Template** (`template_picker::button`, one click to the list; not while work
+  in phases is open), **Options** (`OPTIONS_POPUP`: Fresh start, Auto-accept/Auto-next —
   of the next plan or, via `phases.set_auto`, of the open project — and the message's permission
   mode), Send. Quiet `kit::hint_line`s above it: a fresh start, why an automatic run stopped,
   skipped permissions (its "Change" opens Options). The session's header has its settings
@@ -1107,7 +1120,8 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   generator the stills go through `generate_image` and only clips and music are handed over;
   without one all of it is (AI generation › The texts follow the probe). Such a message also
   gets the skill `image-generation` (`runner::selected_skills`), unless the user turned it off. `templates.problems`: the
-  user's files left out, with why. The composer's Options › **Template** row (`template_picker::popover_at`): search,
+  user's files left out, with why. The composer's **Template** button (`template_picker::button`; `template_picker::open`
+  opens it from elsewhere on a category; the list gets the height the window leaves): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
   cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
   `craftcrew templates list [SEARCH]`, `templates show <id>`, `session send --template <id>
@@ -1340,6 +1354,20 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   Tests give the testkit's stand-ins through `CRAFTCREW_FFMPEG` / `CRAFTCREW_FFPROBE`
   (`fake_media::fake_ffmpeg` / `fake_ffprobe`, which answer the registry's `-version`, `-filters`
   and `-encoders`), or a path that does not exist for "not installed".
+- **Hearing a sound: `media.play {path}`** → `MediaPlaying {playing, path}`, **`media.playing`** →
+  `MediaPlaying {playing}` and **`media.stop`** → `MediaStopped {stopped}`
+  (`craftcrew_daemon::media_play`, types in `craftcrew_proto::playback`): the window's play and
+  stop beside a narration or a track. The file is played as a voice preview is (`afplay` in the
+  narrator's one player slot, `CRAFTCREW_AFPLAY` in tests), so one sound is heard at a time: a new
+  one stops the one before, a preview included, and `tts.preview_stop` stops it too. The same
+  files as `media.info` and no others. macOS only for now; elsewhere the answer is an error and the
+  window opens the system's player instead.
+- **In the window** (`craftcrew-ui-egui`, `media.rs`): a video a message made is a card with its
+  poster, its length and a play mark (a click hands the file to the system's player), a sound a
+  row with play, stop and its length; the files panel, a task's files and a phase's report show
+  the same in small. What a file holds is asked for when it is first drawn, four calls at a time,
+  and kept by path and size. An error that says FFmpeg is not ready stops the asking for 20 s and
+  turns the card into a plain tile with "Install media tools" (the Settings).
 
 ## Speech to text
 
@@ -1898,8 +1926,26 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.
+- **How far long work is, in the window** (`crates/ui-egui/src/progress.rs`, `running.rs`,
+  `health.rs`). A view keeps one `AgentEvent::Progress` per run of them (`progress::push` for an
+  event that arrives, `progress::collapse` for a task or session as loaded): an hour-long export
+  reports about 780 times and is one line of the activity. The line of a working message
+  (`progress::Line`, drawn by `progress::show`) says what the agent does now (the followed job's
+  text while its report is the task's last event, else its last step), the steps so far, the
+  elapsed time, and a bar (an accessibility node with the role of a progress indicator and the
+  fraction as its value) when the report has `done` and `total`; a crew's line is
+  `sessions_screen::crew_line`. `Line::told` adds what the daemon tells of the message
+  (`SessionSummary.progress`, the session's last message only): the open parts in
+  `MessageProgress`'s own words, a stalled one marked. A crew whose step works again after its
+  answer shows the line above the earlier answer. `UiState.jobs` keeps the job each working task
+  is in for the sidebar's list (`running::rows`, the popover `running::POPUP`); a row leads to
+  `open_session` or to the task. `health::Health` is `doctor`'s `settings`, `narration`, API
+  variable names, the user's own MCP servers and `deps`, with `Push::Settings` applied since;
+  `Health::findings` words them and `health::card` draws Settings › Health (the media tools get
+  one line there: their rows and installs belong to Settings › Media tools). The Stop button of a
+  message sets `Dialog::StopMessage` as the shortcut does.
 - The window's shortcuts, with ⌘ on a Mac and Ctrl elsewhere (`crates/ui-egui/src/shell.rs`
-  `shortcuts`; how they and the file manager's name are written per platform is in
+  `shortcuts`; how they, the file manager's name and "this Mac" are written per platform is in
   `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
   results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
   the open session's running message after asking, Enter sends the message.

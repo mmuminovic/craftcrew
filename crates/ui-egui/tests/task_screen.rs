@@ -144,6 +144,8 @@ fn the_task_screen_end_to_end() {
     std::fs::create_dir_all(workdir.join("screenshots")).unwrap();
     png(&workdir.join("screenshots/01-vectorcraft.png"));
     std::fs::write(workdir.join("logo.svg"), "<svg/>").unwrap();
+    std::fs::create_dir_all(workdir.join("exports")).unwrap();
+    png(&workdir.join("exports/poster.png"));
     // `open` is a script that writes down what it was asked.
     let log = dir.path().join("open.log");
     let tool = dir.path().join("open");
@@ -197,7 +199,19 @@ fn the_task_screen_end_to_end() {
     h.run_steps(2);
     assert_eq!(h.state().state.viewer, None);
 
-    // Files: shown in the file manager (the row's buttons show under the pointer).
+    // Files: the folder with what is below it (read by the link); a picture is its thumbnail,
+    // larger on a click.
+    h.get_by_label("FILES · 2");
+    h.get_by_label("exports/poster.png");
+    h.get_by_role_and_label(Role::Button, "Enlarge poster.png").click();
+    h.run_steps(2);
+    let poster = workdir.join("exports/poster.png").display().to_string();
+    assert_eq!(h.state().state.viewer.as_ref().and_then(|v| v.current()), Some(poster.as_str()));
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().state.viewer, None);
+
+    // Shown in the file manager (the row's buttons show under the pointer).
     h.get_by_label("logo.svg").hover();
     h.run_steps(2);
     h.get_by_role_and_label(Role::Button, &craftcrew_ui_egui::platform::in_file_manager("Show")).click();

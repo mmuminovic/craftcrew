@@ -62,10 +62,12 @@ pub enum Icon {
     Wand,
     Camera,
     Repeat,
+    Film,
+    Megaphone,
 }
 impl Icon {
     /// Every icon, for the style guide test.
-    pub const ALL: [Icon; 51] = [
+    pub const ALL: [Icon; 53] = [
         Icon::Message,
         Icon::Tasks,
         Icon::Book,
@@ -117,6 +119,8 @@ impl Icon {
         Icon::Wand,
         Icon::Camera,
         Icon::Repeat,
+        Icon::Film,
+        Icon::Megaphone,
     ];
 
     /// The SVG path (24 × 24, stroked) of the icon, as `build/gen.py` of the redesign draws it.
@@ -177,6 +181,8 @@ impl Icon {
                 "M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z"
             }
             Icon::Repeat => "M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3",
+            Icon::Film => "M4 3h16v18H4zM8 3v18M16 3v18M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4",
+            Icon::Megaphone => "M3 10v4h3l7 5V5L6 10zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12",
         }
     }
 }

@@ -23,6 +23,7 @@ mod images;
 mod install;
 mod media;
 mod media_info;
+mod media_play;
 mod methods;
 mod narration;
 mod official;

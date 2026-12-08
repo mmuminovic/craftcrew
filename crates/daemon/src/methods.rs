@@ -979,6 +979,12 @@ pub fn builtin() -> Registry {
         let craftcrew_proto::media::MediaPosterRequest { path, max_px } = params("media.poster", p)?;
         to_value(crate::media_info::poster(d, &path, max_px)?)
     });
+    r.add("media.play", |d, _, p| {
+        let craftcrew_proto::playback::MediaPlayRequest { path } = params("media.play", p)?;
+        to_value(crate::media_play::play(d, &path)?)
+    });
+    r.add("media.playing", |d, _, _| to_value(crate::media_play::playing(d)));
+    r.add("media.stop", |d, _, _| to_value(crate::media_play::stop(d)));
     r.add("images.batch", |d, _, p| {
         let req: craftcrew_proto::images::ImagesBatchRequest = params("images.batch", p)?;
         to_value(crate::images::start(d, &req)?)

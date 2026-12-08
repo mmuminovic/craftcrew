@@ -155,6 +155,39 @@ place you write to an agent: the **prompt bar** runs across the bottom of the wi
   sessions, tasks and settings stay. A release without a built app shows the command that updates
   from its source (`install.sh --ref <tag>`).
 
+### The start of a session
+
+**New session** shows what a session can start as. A card sets up the composer in one click and
+leaves the keyboard in it:
+
+| Card | Apps | Mode | Template |
+|---|---|---|---|
+| **Edit a photo** | LightCraft, PhotoCraft | Work | "Fix one photo"; the other photo templates are listed under the cards |
+| **Edit a video** | FilmCraft, SoundCraft | Work | none chosen; the video-editing templates are listed under the cards |
+| **Generate an image** | none (one agent) | Work | none |
+| **Generate a video** | FilmCraft, SoundCraft | Work | none chosen; the templates that write prompts are listed |
+| **Make an ad** | every installed app | Plan first | none chosen; the ad templates are listed |
+| **Just talk** | as they are | Talk | none |
+
+Only installed apps are chosen; when none of a card's apps is installed the screen says which to
+install (a video can still be worked on with the media tools alone, and it says that). Under the cards, **Start from a template** lists three templates of the card's kind (one
+click chooses, a click on the chosen one takes it off) and **All templates** opens the whole list
+on that kind. Everything a card set can still be changed in the composer.
+
+The two cards that generate say what the agents on this computer can really do (`craftcrew
+agents capabilities`). **Generate an image** says who makes the picture: Codex's image tool, on
+your ChatGPT subscription, whichever agent you write to (the agent of the composer stays as it
+is), and the card turns on **Options › Images › Generate images** for the session, so the card
+and the Options always say the same. When Codex has no image tool the card says there is no
+generator on this computer, and the agent builds the picture from code (SVG, HTML) or writes
+prompts for your own tool; Antigravity's own image tool is shown in its row in the Settings and
+never used. **Generate a video** is a hand-off, since no agent CLI makes video on a
+subscription: the agent writes a prompt per clip, you make the clips in your own tool and put
+them in the session's `assets/takes`, and the agent cuts the video from them.
+
+Below: a place to drop the material (or click it to choose files), and **How sessions work**,
+folded. The session's mode, skills and narrator are beside the title.
+
 ### Prompt bar (Sessions screen only)
 
 The bar sends the next message of the session open on the left — or, after **New session**, the
@@ -175,14 +208,15 @@ first message of a new one. The other screens have no prompt.
    changed. *Plan first*: it plans the whole job, you approve it, then it works in phases
    (section 6.8). *Work* (the default): the agent decides itself whether you are talking or asking
    for work. While work in phases is open in the session the switch is hidden.
-5. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
+5. **Template** — one click opens the list of ready briefs to shape the message into (section
+   6.9): pick one, then write what you want in your own words. The chosen one shows as a chip
+   above the controls and stays for the session's next messages, × takes it off; one made for
+   phases turns Plan first on, and off again when you take it off. Hidden while work in phases is
+   open.
+6. **Model chip** — "Claude · Default · Effort default": the agent of this message (Claude /
    Codex / Gemini), a model its CLI lists ("Default": the one in Settings, else the CLI's own;
    Claude also takes a full name under "Other…") and how hard it thinks.
-6. **Options** — **Template** (a ready brief to shape the message into, section 6.9: pick one,
-   then write what you want in your own words; the chosen one shows as a chip above the controls
-   and stays for the session's next messages,
-   × takes it off; one made for phases turns Plan first on, and off again when you take it off),
-   **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
+7. **Options** — **Fresh start** (a new agent conversation for the next message), **Auto-accept** and
    **Auto-next** (of the next plan, or of the work in phases that is open), and the **permission
    mode** of this message — Read only / Standard / Auto / Dangerously skip permissions
    (section 6.2). A dot on Options says something in it differs from the defaults.
@@ -210,13 +244,13 @@ start separate, parallel agents that could not continue one conversation. They s
 
 | Screen | What it is for |
 |---|---|
-| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) and **More**: **Rename**, **Show files** (the session folder's files, on the right), **Cancel project…**, **Delete** (the files stay). |
+| **Sessions** | Conversations with an agent. **New session** starts one; the list on the left shows them, the one used last first. The open session reads like a chat: each message, what the agent did (collapsed), its screenshots and answer, and **Retry** under a message that failed; the approvals it waits for stay at the bottom of the chat. The header has the session's settings (folder, agent mode, skills, narrator, each app agent's context) **Files · N** (what the session made and the rest of its folder, on the right), **Open folder** and **More**: **Rename**, **Cancel project…**, **Delete** (the files stay). |
 | **Apps** | Every app, in groups (Images & design, Video & audio, Documents, 3D & CAD): installed version, running with CraftCrew's channel or not, a live preview, what an agent is doing in each right now. Start, stop or restart an app with its channel; install missing ones. |
 | **Tasks** | Statistics, filters (app, agent, state, mode, time, text search) and the history of all tasks. Open one to see its live activity per app, approvals, screenshots, material folders, files, the final text, and **Continue** to go on in the same session. |
 | **Transfer** | Move the active document of one app into another: pick the source document and format, the target and whether to *place* it into the open document or *open* it as new; *Without AI* (direct) or *With an agent*. |
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
-| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
+| **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, the limits of long work, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. At the bottom, **Health**: what `craftcrew doctor` found on this computer in one line each — whether `config.toml` reads (an unusable file stops every task, and is also said on every screen the moment it happens), the free Edge voices, `afconvert` and `afplay` (without `afplay` voice previews and sounds make no sound), API key variables found in the environment (their names; agents never get them), your own MCP servers that Antigravity and Codex load, and whether the media tools are ready. **Check again** asks anew. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
 ### Looking at pictures
@@ -334,7 +368,20 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
   part that has not started, what it waits for (its app, the steps it needs, the agent's usage
   limit). To stop any run after a fixed time, set `sessions.max_minutes`
   (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
-  stays, and **Continue** goes on.
+  stays, and **Continue** goes on. Both limits are also in Settings › Limits (**Mark as stalled
+  after**, **Stop a run after**).
+- **How far a working message is, in the window:** a message that works has one line: what its
+  agent does now, the steps so far and how long it has run ("Cutting the silences. · 4 steps ·
+  1 min 35 s"); a crew's says the step that works and "2 of 3 steps done", work in phases adds
+  "phase 2 of 4". An export or render CraftCrew follows adds its percentage and a bar that
+  moves; however many reports the job sends, it is one line of the activity. Under the line are
+  the parts the daemon tells of: for a crew every step that has not ended (what it does, or what
+  it waits for), for one agent only what is worth knowing (stalled, silent for a while, held by a
+  busy app or a usage limit). The **Stop** button of a message asks first, like its shortcut.
+- **What works now, from any screen:** the number beside **Tasks** in the sidebar is a button:
+  it lists every task that runs or waits with what it does, how far its followed job is and how
+  long it has run. A row opens the task's session (the task itself when it has none); **All
+  tasks** opens the Tasks screen.
 - **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
   that were skipped for it run, and the message gets a new answer (the old one stays in the
   history). A phase's task takes its phase back to work and its report is written again. What has
@@ -455,9 +502,21 @@ coordinator: talk it answers itself, with no plan and no app started.
 - **Retry.** A message that failed (or was cancelled) has **↻ Retry** under it: it sends the same
   message again, with the same apps, agent, permission and material, as the next message of the
   session. What you are typing in the bar stays.
-- **Files on the right.** More › **Show files · N** lists everything in the session's folder on
-  the right of the chat (Show, Transfer to…); the panel can be made wider, and **Hide files** in
-  the same menu puts it away.
+- **What a message made, in its answer.** The pictures a message made are shown under its answer
+  as thumbnails with their names (results first; a click enlarges one), its other files as chips
+  (a click shows the file in the file manager; a secondary click offers Transfer to…). An answer
+  shows six at most; **+N more** opens the session's files.
+- **Videos and sounds.** A video a message made is a card with a frame of it, its length and a
+  play mark: a click plays it in your system's player, the icon beside its name shows it in the
+  file manager. A sound (a narration, a track) is a row with **play** and **stop** and its
+  length; one sound plays at a time. The session's files, a task's files and a phase's report
+  show the same in small. This needs FFmpeg: without it a video is a plain tile that still plays
+  and says **Install media tools**, which opens the Settings.
+- **Files on the right.** **Files · N** in the session's header lists what the agents made and
+  everything else in the session's folder, with what is in its subfolders: the results' folders
+  first, pictures as thumbnails, each file with its folder and size (Show, Transfer to…). The
+  panel can be made wider; the same button (or the ✕) puts it away. On a small window it opens
+  over the chat.
 - **Only the apps it needs.** The app chips say which apps the agent *may* use (none chosen: any
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
@@ -905,7 +964,7 @@ whole campaign, a photo to fix or a folder of photos to make ready, a recording 
 package, a product demo or an explainer, name straps and a logo sting. CraftCrew has about 260 of
 them in seventeen categories; you can add your own.
 
-- **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
+- **Use one:** on the Sessions screen, **Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
   write what you want in your own words — the product, the brand, the audience, what to stress —
   and send. From the terminal: `craftcrew templates list [<search>]`, `craftcrew templates show

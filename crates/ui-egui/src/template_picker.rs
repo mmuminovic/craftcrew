@@ -16,11 +16,13 @@ use crate::theme::{RADIUS, TOKENS, font, mix};
 /// What the button says on hover.
 pub const HINT: &str = "Start from a ready brief: pick a template, then write what you want in your own words. The agent shapes your request into the template, fills its fields from your words and the material, and gets the skills it needs.";
 
-/// The button's widest label before the name is cut.
-const NAME_MAX: usize = 26;
-
 /// The popover's width.
 const WIDTH: f32 = 460.0;
+/// The list's height: at most, and at least on a window too small for it.
+const LIST_MAX: f32 = 380.0;
+const LIST_MIN: f32 = 120.0;
+/// The height of what is under the list: the line, the note (two lines at most) and the buttons.
+const FOOTER: f32 = 110.0;
 
 /// The categories in the order of the list (the order the daemon sends).
 pub fn categories(all: &[TemplateInfo]) -> Vec<&str> {
@@ -77,21 +79,18 @@ pub fn clear(state: &mut UiState) {
     }
 }
 
-fn short(name: &str) -> String {
-    if name.chars().count() > NAME_MAX { format!("{}…", name.chars().take(NAME_MAX - 1).collect::<String>()) } else { name.to_owned() }
-}
-
 /// The "Template" button and its popover, in the composer's main row. Nothing while the daemon
 /// offers no templates.
 pub fn button(ui: &mut egui::Ui, state: &mut UiState) {
     let t = TOKENS;
     let Some(count) = state.sessions.templates.as_ref().map(Vec::len).filter(|n| *n > 0) else { return };
     let chosen = state.prompt_template().map(|t| t.name.clone());
-    let label = chosen.as_deref().map_or_else(|| "Template".to_owned(), short);
+    // The chip above the controls names the chosen one in full; here only that one is chosen.
+    let label = "Template".to_owned();
     let galley = ui.painter().layout_no_wrap(label.clone(), font::body_strong(), Color32::PLACEHOLDER);
     let w = 10.0 + 16.0 + 8.0 + galley.size().x + 6.0 + 16.0 + 10.0;
     let (rect, response) = ui.allocate_exact_size(vec2(w, 32.0), Sense::click());
-    let popup_id = ui.id().with("craftcrew-template-picker");
+    let popup_id = egui::Id::new(POPUP);
     let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let name = match &chosen {
         Some(n) => format!("Template: {n}"),
@@ -133,29 +132,27 @@ pub fn button(ui: &mut egui::Ui, state: &mut UiState) {
         .show(|ui| popover(ui, state, count));
 }
 
-/// The popover's id when it opens from the composer's Options (`Template ›`).
-pub const OPTIONS_POPUP: &str = "craftcrew-template-picker-options";
+/// The id of the composer's template list.
+pub const POPUP: &str = "craftcrew-template-picker";
+const SEARCH: &str = "craftcrew-template-picker-search";
+const CATEGORY: &str = "craftcrew-template-picker-category";
 
-/// The template popover, opened from the composer's Options and shown at `anchor` (the Options
-/// button): [`OPTIONS_POPUP`] is opened by the Options' "Template" row.
-pub fn popover_at(state: &mut UiState, anchor: &egui::Response) {
-    let Some(count) = state.sessions.templates.as_ref().map(Vec::len).filter(|n| *n > 0) else { return };
-    egui::Popup::from_response(anchor)
-        .id(egui::Id::new(OPTIONS_POPUP))
-        .open_memory(None)
-        .align(egui::RectAlign::TOP_END)
-        .align_alternatives(&[egui::RectAlign::TOP_START, egui::RectAlign::BOTTOM_END])
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(kit::popup().inner_margin(Margin::same(0)))
-        .show(|ui| popover(ui, state, count));
+/// Open the composer's template list from elsewhere (the start screen's "All templates"), on
+/// `category` (`None`: all), with an empty search.
+pub fn open(ctx: &egui::Context, category: Option<String>) {
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::new(SEARCH), String::new());
+        d.insert_temp(egui::Id::new(CATEGORY), category);
+    });
+    egui::Popup::open_id(ctx, egui::Id::new(POPUP));
 }
 
 fn popover(ui: &mut egui::Ui, state: &mut UiState, count: usize) {
     let t = TOKENS;
     ui.set_width(WIDTH);
     ui.spacing_mut().item_spacing.y = 0.0;
-    let search_id = egui::Id::new("craftcrew-template-picker-search");
-    let category_id = egui::Id::new("craftcrew-template-picker-category");
+    let search_id = egui::Id::new(SEARCH);
+    let category_id = egui::Id::new(CATEGORY);
     let mut query: String = ui.data(|d| d.get_temp(search_id)).unwrap_or_default();
     let mut category: Option<String> = ui.data(|d| d.get_temp(category_id)).unwrap_or_default();
     let mut picked: Option<Option<String>> = None;
@@ -203,8 +200,13 @@ fn popover(ui: &mut egui::Ui, state: &mut UiState, count: usize) {
         });
         ui.data_mut(|d| d.insert_temp(category_id, category.clone()));
         let rows = matching(&all, category.as_deref(), &query);
-        // A fixed height: the popover stays where it is while a search or a category changes the list.
-        egui::ScrollArea::vertical().id_salt("craftcrew-template-picker-list").max_height(380.0).auto_shrink([false, false]).show(ui, |ui| {
+        // A fixed height: the popover stays where it is while a search or a category changes the
+        // list. On a small window, with many categories above it, the list gets what is left, so
+        // "Done" stays on screen.
+        let above = ui.min_rect().height() + 14.0 + 10.0;
+        let room = ui.ctx().content_rect().height() - 16.0 - above - FOOTER;
+        let height = room.clamp(LIST_MIN, LIST_MAX);
+        egui::ScrollArea::vertical().id_salt("craftcrew-template-picker-list").max_height(height).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             if rows.is_empty() {
                 ui.add_space(8.0);
@@ -259,10 +261,11 @@ fn popover(ui: &mut egui::Ui, state: &mut UiState, count: usize) {
 
 /// One template in the list: its name and, under it, when to pick it (cut to one line; all of it
 /// on hover, with its skills and fields).
-fn template_row(ui: &mut egui::Ui, row: &TemplateInfo, on: bool) -> egui::Response {
+pub(crate) fn template_row(ui: &mut egui::Ui, row: &TemplateInfo, on: bool) -> egui::Response {
     let t = TOKENS;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-    let response = ui.interact(rect, egui::Id::new(("craftcrew-template-row", &row.id)), Sense::click());
+    // The same template may be listed twice in a frame (the start screen and the open list).
+    let response = ui.interact(rect, ui.id().with(("craftcrew-template-row", &row.id)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, &row.name));
     let painter = ui.painter();
     if on {

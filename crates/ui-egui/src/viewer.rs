@@ -370,10 +370,10 @@ fn beside(state: &UiState, path: &str) -> Vec<String> {
         return detail.shots.clone();
     }
     let folder = Path::new(path).parent();
-    let listed = view.into_iter().flat_map(|v| &v.files).chain(state.detail.iter().flat_map(|d| &d.files));
+    let listed = view.into_iter().flat_map(|v| &v.files.files).chain(state.detail.iter().flat_map(|d| &d.files));
     let mut set: Vec<String> = Vec::new();
     for f in listed {
-        if !f.dir && crate::thumbs::is_image(&f.path) && Path::new(&f.path).parent() == folder && !set.contains(&f.path) {
+        if crate::thumbs::is_image(&f.path) && Path::new(&f.path).parent() == folder && !set.contains(&f.path) {
             set.push(f.path.clone());
         }
     }
