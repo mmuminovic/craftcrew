@@ -232,10 +232,10 @@ impl HubBackend for DaemonHub<'_> {
 }
 
 /// Official tools that run a command by id, inspect the document, take a picture.
-const RUN_TOOLS: &[&str] = &["command_run", "run_command", "command", "exec"];
-const INSPECT_TOOLS: &[&str] = &["doc_inspect", "inspect_document", "session_list", "project_inspect", "sequence_inspect"];
-const LIST_TOOLS: &[&str] = &["command_list", "list_commands"];
-const SHOT_TOOLS: &[&str] = &["screenshot", "render_preview", "doc_render_preview", "render_frame"];
+const RUN_TOOLS: &[&str] = &["command_run", "run_command", "command", "exec", "anicraft_run"];
+const INSPECT_TOOLS: &[&str] = &["doc_inspect", "inspect_document", "session_list", "project_inspect", "sequence_inspect", "anicraft_document"];
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "anicraft_commands"];
+const SHOT_TOOLS: &[&str] = &["screenshot", "render_preview", "doc_render_preview", "render_frame", "anicraft_render"];
 
 /// The text of a result, as JSON when it is.
 fn result_value(r: &ToolResult) -> Value {

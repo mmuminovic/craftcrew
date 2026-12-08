@@ -255,16 +255,29 @@ fn strip(mut tool: Value) -> Value {
 /// Headless sessions: one official server per (task, app), without the app's window.
 pub type Headless = std::collections::HashMap<(String, CraftApp), Arc<Mutex<OfficialServer>>>;
 
-/// `<app>-cli mcp` arguments for a headless session held to `root` (`docs/APPS.md` ›
-/// `<app>-cli mcp`): VectorCraft needs `--headless` (without it, it looks for the app on 7979);
-/// VectorCraft, PhotoCraft, EffectCraft and SoundCraft take automation roots; the others are headless by
-/// default and have no roots.
-pub fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
-    headless_args_reading(app, root, root)
+/// AniCraft's `mcp` takes the two automation roots from this version on, and does not start
+/// without them; 0.2 has no roots (it reads and writes wherever a command's path says).
+const ANICRAFT_ROOTS_FROM: (u64, u64) = (0, 3);
+
+/// `version` is `major.minor` or later (`0.3.0`, `0.10.1-rc.1`); a version that cannot be read
+/// counts as later, the current release.
+fn at_least(version: &str, (major, minor): (u64, u64)) -> bool {
+    let mut parts = version.trim_start_matches('v').split(['.', '-']).map(str::parse::<u64>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(a)), Some(Ok(b))) => (a, b) >= (major, minor),
+        _ => true,
+    }
 }
 
-/// [`headless_args`] with a wider read root than the write root, for an app that takes both.
-pub fn headless_args_reading(app: CraftApp, root: &std::path::Path, read: &std::path::Path) -> Vec<String> {
+/// `<app>-cli mcp` arguments for a headless session that writes in `root` and reads in `read`
+/// (the same folder, or a wider one for an app that takes both), for the CLI of `version`
+/// (`None`: the current release; only AniCraft's arguments changed between versions)
+/// (`docs/APPS.md` › `<app>-cli mcp`): VectorCraft needs `--headless` (without it, it looks for
+/// the app on 7979); VectorCraft, PhotoCraft, EffectCraft and SoundCraft take automation roots;
+/// the others are headless by default and have no roots. AniCraft's `mcp [file]` starts with a
+/// new, empty document (no file is given); its `--plugins <folder>` is never passed, so no
+/// plug-in code runs in a session.
+pub fn headless_args_at(app: CraftApp, version: Option<&str>, root: &std::path::Path, read: &std::path::Path) -> Vec<String> {
     let read = read.display().to_string();
     let root = root.display().to_string();
     let roots = || ["--automation-read-root".to_owned(), read.clone(), "--automation-write-root".to_owned(), root.clone()];
@@ -285,6 +298,11 @@ pub fn headless_args_reading(app: CraftApp, root: &std::path::Path, read: &std::
         }
         CraftApp::PhotoCraft | CraftApp::EffectCraft | CraftApp::SoundCraft | CraftApp::DeckCraft => args.extend(roots()),
         CraftApp::LightCraft | CraftApp::DesignCraft | CraftApp::FilmCraft | CraftApp::FigCraft => {}
+        CraftApp::AniCraft => {
+            if version.is_none_or(|v| at_least(v, ANICRAFT_ROOTS_FROM)) {
+                args.extend(roots());
+            }
+        }
     }
     args
 }
@@ -301,15 +319,20 @@ pub fn headless_ready(d: &Daemon, app: CraftApp) -> Result<(), String> {
 /// The headless session of `task_id` in `app`, held to `root` (the task folder); started on
 /// first use.
 fn headless_server(d: &Daemon, task_id: &str, app: CraftApp, root: &std::path::Path) -> Result<Arc<Mutex<OfficialServer>>, String> {
-    let (cli, _, _) = cli(d, app).map_err(|why| why.describe(app))?;
+    let (cli, version, _) = cli(d, app).map_err(|why| why.describe(app))?;
     let mut sessions = d.headless.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(s) = sessions.get(&(task_id.to_owned(), app)) {
         return Ok(Arc::clone(s));
     }
     // An app used only headless (PdfCraft) works on what other apps made: it may read the whole
     // workspace (every task's and session's results), and writes only in its task folder.
-    let args = if app.works_headless() { headless_args_reading(app, root, d.paths.workspace()) } else { headless_args(app, root) };
-    let spec = ServerSpec { command: cli, args, envs: Vec::new(), timeout: CALL_TIMEOUT, cwd: None, clean_env: false };
+    let read = if app.works_headless() { d.paths.workspace() } else { root };
+    let args = headless_args_at(app, Some(&version), root, read);
+    // AniCraft: a relative path of a command starts in the task folder, and the plug-ins folder
+    // of the daemon's own environment is not loaded (an empty `ANICRAFT_PLUGINS` is none).
+    let anicraft = app == CraftApp::AniCraft;
+    let envs = if anicraft { vec![("ANICRAFT_PLUGINS".to_owned(), String::new())] } else { Vec::new() };
+    let spec = ServerSpec { command: cli, args, envs, timeout: CALL_TIMEOUT, cwd: anicraft.then(|| root.to_path_buf()), clean_env: false };
     log::info!("task {task_id}: headless {}: {} {}", app.display_name(), spec.command.display(), spec.args.join(" "));
     let fresh = Arc::new(Mutex::new(OfficialServer { process: McpProcess::new(spec) }));
     sessions.insert((task_id.to_owned(), app), Arc::clone(&fresh));
@@ -353,6 +376,14 @@ pub fn call(d: &Daemon, task_id: &str, app: CraftApp, tool: &str, arguments: &Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn headless_args(app: CraftApp, root: &std::path::Path) -> Vec<String> {
+        headless_args_at(app, None, root, root)
+    }
+
+    fn headless_args_reading(app: CraftApp, root: &std::path::Path, read: &std::path::Path) -> Vec<String> {
+        headless_args_at(app, None, root, read)
+    }
 
     /// A server's progress becomes the task's event: a share when the server says how much
     /// there is, its message otherwise.
@@ -399,6 +430,14 @@ mod tests {
         assert_eq!(args(CraftApp::SolidCraft), "mcp --headless --allow-path /w/tasks/t");
         let wide = headless_args_reading(CraftApp::PdfCraft, std::path::Path::new("/w/tasks/t"), std::path::Path::new("/w")).join(" ");
         assert_eq!(wide, "mcp --automation-read-root /w --automation-write-root /w/tasks/t");
+        // AniCraft: the roots from 0.3.0 (its `mcp` does not start without them), none in 0.2;
+        // never a document, never `--plugins`.
+        let ani = |version| headless_args_at(CraftApp::AniCraft, version, std::path::Path::new("/w/tasks/t"), std::path::Path::new("/w")).join(" ");
+        assert_eq!(ani(Some("0.2.1")), "mcp");
+        for current in [Some("0.3.0"), Some("0.10.2"), Some("1.0.0-rc.1"), Some("?"), None] {
+            assert_eq!(ani(current), "mcp --automation-read-root /w --automation-write-root /w/tasks/t", "{current:?}");
+        }
+        assert_eq!(args(CraftApp::AniCraft), "mcp --automation-read-root /w/tasks/t --automation-write-root /w/tasks/t");
     }
 
     #[test]

@@ -67,7 +67,7 @@ pub const DEFAULT_IDLE_MS: u64 = 30_000;
 /// Simultaneous connections, as in every real app.
 pub const MAX_CONNECTIONS: usize = 16;
 
-const FIXTURES: [(CraftApp, &str); 16] = [
+const FIXTURES: [(CraftApp, &str); 17] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/commands.json")),
@@ -84,11 +84,12 @@ const FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/commands.json")),
     (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/commands.json")),
     (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/commands.json")),
+    (CraftApp::AniCraft, include_str!("../../fixtures/craft/anicraft/commands.json")),
 ];
 
 /// What each real `<app>-cli` gives headless as its command list (the way in
 /// `craftcrew_craft::capabilities::headless_list`), a few real entries in the real shape.
-const HEADLESS_FIXTURES: [(CraftApp, &str); 16] = [
+const HEADLESS_FIXTURES: [(CraftApp, &str); 17] = [
     (CraftApp::VectorCraft, include_str!("../../fixtures/craft/vectorcraft/headless-commands.json")),
     (CraftApp::PhotoCraft, include_str!("../../fixtures/craft/photocraft/headless-commands.json")),
     (CraftApp::LightCraft, include_str!("../../fixtures/craft/lightcraft/headless-commands.json")),
@@ -105,6 +106,7 @@ const HEADLESS_FIXTURES: [(CraftApp, &str); 16] = [
     (CraftApp::SolidCraft, include_str!("../../fixtures/craft/solidcraft/headless-commands.json")),
     (CraftApp::TextureCraft, include_str!("../../fixtures/craft/texturecraft/headless-commands.json")),
     (CraftApp::MaterialCraft, include_str!("../../fixtures/craft/materialcraft/headless-commands.json")),
+    (CraftApp::AniCraft, include_str!("../../fixtures/craft/anicraft/headless-commands.json")),
 ];
 
 /// The headless command list of `app` as its CLI prints it
@@ -129,6 +131,7 @@ pub fn default_version(app: CraftApp) -> &'static str {
         CraftApp::EffectCraft => "0.8.0",
         CraftApp::SoundCraft => "0.7.0",
         CraftApp::MaterialCraft => "0.2.0",
+        CraftApp::AniCraft => "0.3.0",
         CraftApp::TextureCraft => "0.4.0",
         CraftApp::SolidCraft => "0.30.1",
         CraftApp::CADCraft => "0.18.0",
@@ -371,7 +374,17 @@ fn parse(args: &[String], exe: Option<&Path>, env: &dyn Fn(&str) -> Option<Strin
     if args.first().map(String::as_str) == Some("mcp") {
         // As `<app>-cli` (a stand-in for an official CLI), the app is in the name.
         let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());
-        return parse_mcp(args.get(1..).unwrap_or_default(), cli_app);
+        let command = parse_mcp(args.get(1..).unwrap_or_default(), cli_app)?;
+        // AniCraft from 0.3.0 does not start `mcp` without both roots (its `docs/mcp.md`); 0.2
+        // has no such flags and takes any `--key value`. The version is the bundle's.
+        if let Command::Headless { app: CraftApp::AniCraft, read_root, write_root } = &command {
+            let version = exe.and_then(version_from_bundle).unwrap_or_else(|| default_version(CraftApp::AniCraft).to_owned());
+            let old = version.starts_with("0.1.") || version.starts_with("0.2.");
+            if !old && (read_root.is_none() || write_root.is_none()) {
+                return Err("anicraft-cli mcp needs --automation-read-root <folder> and --automation-write-root <folder>".into());
+            }
+        }
+        return Ok(command);
     }
     if args.first().map(String::as_str) == Some("commands") {
         let cli_app = exe.and_then(|e| e.file_name()?.to_str()?.strip_suffix("-cli")?.parse::<CraftApp>().ok());

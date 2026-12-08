@@ -307,16 +307,17 @@ impl Official {
 /// Official tools that run a command of the app by id: decided as that command. (The names the
 /// installed CLIs use: `command_run` and `run_command` in most, `execute` in CADCraft, DesignCraft,
 /// SolidCraft, SoundCraft and WordCraft, `execute_command` in EffectCraft and GridCraft,
-/// `ui_menu_invoke` in MaterialCraft, PhotoCraft and TextureCraft.)
-const COMMAND_TOOLS: &[&str] = &["command_run", "run_command", "invoke_menu", "ui_menu_invoke", "command", "exec", "execute", "execute_command"];
+/// `ui_menu_invoke` in MaterialCraft, PhotoCraft and TextureCraft, `anicraft_run` in AniCraft.)
+const COMMAND_TOOLS: &[&str] =
+    &["command_run", "run_command", "invoke_menu", "ui_menu_invoke", "command", "exec", "execute", "execute_command", "anicraft_run"];
 /// Official tools that run several commands: decided step by step.
-const BATCH_TOOLS: &[&str] = &["command_batch", "batch"];
+const BATCH_TOOLS: &[&str] = &["command_batch", "batch", "anicraft_run_script"];
 /// Official tools that call any channel method: decided as that method (`ui_control` is
 /// FilmCraft's, `control_call` PhotoCraft's).
 const CHANNEL_TOOLS: &[&str] = &["ui_control", "control_call"];
 
 /// Official tools that list the app's commands: `app_commands` answers the same.
-const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "describe_command", "menu_list"];
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "describe_command", "menu_list", "anicraft_commands"];
 /// Words in the name of an official tool that gives real input to the window (or looks at it):
 /// what `app_ui`, `app_inspect` and `app_screenshot` do.
 const INPUT_WORDS: &[&str] = &["ui", "pointer", "key", "click", "drag", "type", "ime", "dialog", "menu", "screenshot", "gesture"];

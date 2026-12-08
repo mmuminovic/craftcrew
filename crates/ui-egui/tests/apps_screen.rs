@@ -207,6 +207,7 @@ fn actions_go_to_the_daemon_and_pushes_come_back() {
             status("filmcraft", "not_installed", None, 9876),
             status("figcraft", "not_installed", None, 7982),
             status("soundcraft", "not_installed", None, 7801),
+            status("anicraft", "not_installed", None, 7992),
             status("materialcraft", "not_installed", None, 7988),
             status("texturecraft", "not_installed", None, 7987),
             status("solidcraft", "not_installed", None, 7989),
@@ -388,5 +389,39 @@ fn a_cli_from_another_release_is_said_and_the_matching_one_offered() {
     until(&mut h, "matches", |a| a.state.app(CraftApp::DesignCraft).cli_matches == Some(true));
     assert_eq!(h.query_all_by_label("CLI 0.20.1, app 0.22.0").count(), 0);
     assert_eq!(h.query_all_by_role_and_label(Role::Button, install).count(), 0);
+    handle.stop();
+}
+
+/// AniCraft is used only headless, with the CLI of its own bundle: its card says so and has no
+/// Start, and it stands with the video and audio apps.
+#[test]
+fn anicraft_s_card_is_a_headless_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut anicraft = status("anicraft", "not_running", Some("0.2.1"), 7992);
+    anicraft["cli_version"] = json!("0.2.1");
+    anicraft["cli_matches"] = json!(true);
+    let daemon = FakeDaemon {
+        asked: Arc::default(),
+        apps: Arc::new(Mutex::new(json!([anicraft, status("filmcraft", "not_running", Some("0.6.0"), 9876)]))),
+        workdir: dir.path().to_path_buf(),
+    };
+    let socket = dir.path().join("craftcrew.sock");
+    let server = Server::bind(&socket).unwrap();
+    let handle: ServerHandle = server.handle();
+    let served = daemon.clone();
+    std::thread::spawn(move || server.run(served));
+    let link =
+        DaemonLink::spawn(LinkConfig { socket, client: "test".into(), starter: None, retry: Duration::from_millis(50) }, egui::Context::default());
+    let mut h = harness(CraftCrewApp::new(UiState::default()).with_link(link));
+    until(&mut h, "connected", |a| a.state.connection.is_connected() && a.state.apps.len() == 2);
+
+    h.get_by_role_and_label(Role::Label, "AniCraft");
+    h.get_by_label("Ready (headless)");
+    h.get_by_label("Works without a window");
+    assert_eq!(craftcrew_proto::CraftApp::AniCraft.group(), craftcrew_proto::AppGroup::VideoAudio);
+    h.get_by_role_and_label(Role::Label, craftcrew_proto::AppGroup::VideoAudio.label());
+    // One Start: FilmCraft's. AniCraft's window is never started from here.
+    assert_eq!(h.query_all_by_role_and_label(Role::Button, "Start").count(), 1);
+    assert_eq!(h.query_all_by_label_contains("CLI 0.2.1").count(), 0, "the CLI of the bundle is the app's own");
     handle.stop();
 }

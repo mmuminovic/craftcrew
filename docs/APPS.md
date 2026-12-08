@@ -37,6 +37,7 @@ How each ArtCraft app CraftCrew drives is packaged, launched with the control ch
 | SolidCraft | — (added 2026-11-07 from the tag; a community app) | — | `v0.30.1`, 2026-11-02 17:21 ([release](https://github.com/tangency-labs/solidcraft/releases/tag/v0.30.1)) | **0.30.1** (`/Applications/SolidCraft.app`, read with `plutil`, not launched) |
 | TextureCraft | — (added 2026-11-07 from the tag) | — | `v0.4.0` = `16e9d215`, 2026-11-06 20:22 ([release](https://github.com/storytold/texturecraft/releases/tag/v0.4.0)) | **0.4.0** (`/Applications/TextureCraft.app`, read with `plutil`, not launched) |
 | MaterialCraft | — (added 2026-11-07 from the tag) | — | `v0.2.0` = `a1bbd4a8`, 2026-11-06 20:21 ([release](https://github.com/storytold/materialcraft/releases/tag/v0.2.0)) | not installed |
+| AniCraft | — (added 2026-12-08 from the tags `v0.2.1` and `v0.3.0`, read on GitHub) | — | `v0.3.0`, 2026-11-28 08:56 ([release](https://github.com/storytold/anicraft/releases/tag/v0.3.0)) | **0.2.1** on 2026-12-08 (`/Applications/AniCraft.app`, read with `PlistBuddy`, not launched) |
 
 - The tag's commit and time are the release's `target_commitish` and `published_at` (`https://api.github.com/repos/storytold/<app>/releases`, read 2026-10-24).
 - The installed versions are `CFBundleShortVersionString` of `/Applications/<App>.app/Contents/Info.plist` (read with `plutil`, 2026-10-24); all eight were installed by `craftcrew update` that day.
@@ -66,6 +67,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | SolidCraft | `--control PORT` / `SOLIDCRAFT_CONTROL_PORT`; without them it listens on **27878–27893** by itself | `7878` in the documentation (PhotoCraft's); CraftCrew uses **7989** | **yes, always**: `SOLIDCRAFT_CONTROL_TOKEN` (≥ 32 characters) or its own per launch; a top-level `token` in every request (`TokenStyle::EveryRequest`) | none at launch; per request `allow_paths`; headless `mcp` `--allow-path DIR` | `SOLIDCRAFT_SETTINGS_DIR` (absolute), `SOLIDCRAFT_RECOVERY_DIR`, `SOLIDCRAFT_CONTROL_DIR`; `SOLIDCRAFT_UPDATE_CHECK=0` | **bridges to a running app by itself unless `--headless`**; `--connect HOST:PORT` | `solidcraft/apps/solidcraft/src/main.rs@v0.30.1:730-733`, `:898-941`; `solidcraft/crates/engine/src/control_auth.rs@v0.30.1:12-138`; `solidcraft/apps/solidcraft-cli/src/main.rs@v0.30.1:703-770`; `solidcraft/docs/mcp.md@v0.30.1:18-152` |
 | TextureCraft | **only** `--control <port>` (**no env**: no channel from the Dock); the **`command.run` dialect** | **none**; `7878` in the documentation (PhotoCraft's); CraftCrew uses **7987** | **yes**: `auth {token}` first within 10 s, the token from `TEXTURECRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `TEXTURECRAFT_NO_PREFS` + `HOME` (data in `~/Documents/TextureCraft`) | headless; `--bridge <port>` (+ `--token`) | `texturecraft/apps/texturecraft/src/main.rs@v0.4.0`; `texturecraft/docs/control-protocol.md@v0.4.0:67-106`; `texturecraft/apps/texturecraft-cli/src/main.rs@v0.4.0:41-99` |
 | MaterialCraft | **only** `--control <port>` (two arguments; `--control=PORT` refused; **no env**); the **`command.run` dialect** | **none**; `7878` in the README (PhotoCraft's); CraftCrew uses **7988** | **yes**: `auth {token}` first, the token from `MATERIALCRAFT_CONTROL_TOKEN` (else the app writes its own to `$TMPDIR`) (`TokenStyle::AuthFirstEnv`) | only in headless `mcp` (`--read-root`, `--write-root` = `--automation-*`) | **none**: `MATERIALCRAFT_NO_PREFS` + `HOME` | headless; `--bridge <port>` — **the port alone** (`McpAddr::Port`); bridged, no file tools | `materialcraft/docs/control-protocol.md@v0.2.0`; `materialcraft/apps/materialcraft-cli/src/main.rs@v0.2.0:120-127`; `materialcraft/crates/automation/src/server/material_craft_mcp.rs@v0.2.0:97-108` |
+| AniCraft | 0.2: **none** (the window takes no requests). 0.3: `anicraft --control <port>`. **CraftCrew does not use it**: agents work headless (`CraftApp::works_headless`) | — (the catalog's 7992 is never used) | 0.3: the run's token in `control.json` in the settings folder (not used) | 0.2: none; from 0.3 `--automation-read-root` / `--automation-write-root`, required by `mcp` | **none**: `HOME` | headless: `mcp [file\|--sample]` (0.3 also `--bridge <port>`, not used); the CLI is in the app's bundle | `anicraft/crates/cli/src/lib.rs@v0.2.1:222-228`; `anicraft/docs/mcp.md@v0.2.1`, `@v0.3.0` |
 
 **Common to all six:**
 - the channel listens only on `127.0.0.1`;
@@ -92,6 +94,7 @@ Every app has two more facts in the catalog (`crates/craft/src/catalog.rs`): its
 | SolidCraft | `SolidCraft.app` → `Contents/MacOS/SolidCraft` (+ `Contents/MacOS/solidcraft-cli`) | `io.tangencylabs.solidcraft` (was `ai.storyteller.solidcraft`, `ai.storyteller.solvecraft`) | `solidcraft-<v>-macos-universal.dmg` (also an unversioned `solidcraft-macos-universal.dmg`) | `solidcraft-cli-<v>-macos-universal.zip` | `solidcraft/packaging/macos/package.sh@v0.30.1:4-7`, `:157-174`; `solidcraft/docs/compatibility.md@v0.30.1:132-141` |
 | TextureCraft | `TextureCraft.app` → `Contents/MacOS/TextureCraft` | `ai.storyteller.texturecraft` | `texturecraft-<v>-macos-universal.dmg` | `texturecraft-cli-<v>-macos-universal.zip` | `/Applications/TextureCraft.app/Contents/Info.plist` (0.4.0); `texturecraft/packaging/macos/package.sh@v0.4.0` |
 | MaterialCraft | `MaterialCraft.app` → `Contents/MacOS/MaterialCraft` | `ai.storyteller.materialcraft` | `materialcraft-<v>-macos-universal.dmg` | `materialcraft-cli-<v>-macos-universal.zip` | `materialcraft/packaging/macos/package.sh@v0.2.0` |
+| AniCraft | `AniCraft.app` → `Contents/MacOS/AniCraft` (+ `Contents/MacOS/anicraft-cli`) | `ai.storyteller.anicraft` | `anicraft-<v>-macos-universal.dmg` | in the bundle; also `anicraft-cli-<v>-macos-universal.zip` | `/Applications/AniCraft.app` 0.2.1 (`ls Contents/MacOS`); the release `v0.3.0` |
 
 **Which package CraftCrew takes, per platform** (`crates/craft/src/releases.rs::parse_for`, `Release::package` in `craftcrew-proto`)
 
@@ -222,6 +225,7 @@ This is the summary of the exact commands for the permission policy (`docs/ARCHI
 | SolidCraft | `app.quit {force: true}` (without `force` it asks) | `ui.documents {action: "close", force: true}` / `{answer: "dont_save"}`, `file.new` (replaces the active design), `doc.recover {discard: true}` | `file.save_as` (keeps `.bak`), `file.save {path}`, every `file.export*`, `file.save_mesh`, `sketch.export_dxf`, `parameters.export`, `motion.export_animation` | `doc.recovery_discard`, `diagnostics.crash_reports.clear` | no plug-ins run; **reaches outside**: `file.open_in_easyprint` (**uploads the model to Printables**), `file.send_to_slicer` / `file.save_mesh {slicer}` (open another program), `ui.agent_chat` (AI agents or an AI service) |
 | TextureCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.close`, `file.open`, `file.new`, `project.new`, `project.sample` replace the project **without asking** | `file.save`, `file.saveAs`, `file.saveCopy`, `file.exportTextures`, `file.exportMesh`, `material.save`, `brush.preset.save` (silent) | `export.preset.remove` | no plug-ins; **runs another program**: `material.link.*` and a `.mcraft` `material.load` start `materialcraft-cli` |
 | MaterialCraft | no quit method; `ui.menu.invoke {id: "ui.quit"}` asks | through `command.run`: `file.newPackage` and `file.open` replace the package **without asking** | `file.save`, `file.saveAs`, `file.export {dir}` (every output), `file.exportMaterial` (silent) | no command | no plug-ins; `file.sendToTextureCraft` writes into TextureCraft's library (`~/Documents/TextureCraft/library`), outside any chosen folder |
+| AniCraft (ids for `anicraft_run`) | the window is the user's (CraftCrew never starts it) | with `confirm: true`: `file.new`, `file.new_sample`, `file.open`, `file.open_recent`, `file.recover` over unsaved changes | with `confirm: true`: `file.save`, `file.save_as`, every `file.export_*`, `file.publish`; `file.autosave {dir}` | `file.discard_recovery` (an autosaved document), `plugin.remove` (the plug-in's file) | `plugin.install`, `plugin.reload`, `plugin.run` (WebAssembly plug-ins); in 0.2 any `ffmpeg` param (the program a video export runs); `prefs.recent_clear`, `prefs.recent_remove` |
 
 ## Where the code differs from `ARCHITECTURE.md`
 
@@ -353,6 +357,7 @@ CraftCrew picks the way that leaves the user a chance to save changes. It sends 
 | SolidCraft | method `app.quit` | asks about unsaved designs (`{quitting: false, asking: true}`); `force: true` would not | `solidcraft/crates/ui-egui/src/control.rs@v0.30.1:1319-1330`; `solidcraft/crates/ui-egui/src/documents.rs@v0.30.1:638-663` |
 | TextureCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item asks to save changed work | `texturecraft/crates/ui-egui/src/menus.rs@v0.4.0:136-141` |
 | MaterialCraft | `ui.menu.invoke {"id": "ui.quit"}` | there is no quit method; the menu item shows Save / Discard / Cancel in the window for a changed package | `materialcraft/crates/ui-egui/src/menus.rs@v0.2.0:154` |
+| AniCraft | not started by CraftCrew; opened by the user: macOS (`osascript … quit`) | not checked: the app was not launched | — |
 
 - **Without a channel** (opened from the Dock) every app is quit through macOS:
   `osascript -e 'if application "<.app path>" is running then' -e 'ignoring application responses' -e 'tell application "<.app path>" to quit' -e 'end ignoring' -e 'end if'`
@@ -519,6 +524,7 @@ This is done by `crates/core/src/policy.rs`; the mode table is in `docs/ARCHITEC
 - **One form for a command** (`craftcrew_core::policy::normalize`): the apps take a command as `engine.execute {command}`, with `id` (or `command_id`) for `command`, as the method `command`, and TextureCraft and MaterialCraft as `command.run {id}`. Before anything is decided or sent the hub turns each into `engine.execute {command, params}` (`ui.menu.invoke {command, …}` stays a menu choice; on the wire it also carries `id`, which PhotoCraft, TextureCraft and MaterialCraft document). A command call that names no command, or two different ones, is refused in every mode but Dangerous, where the call goes as the agent wrote it. A method no rule knows that is a command of the app's list (GridCraft takes any command id as a method) is classified as that command.
 - **Batch** (`command.batch {commands:[{command, params}]}`, `steps:[{id, params}]`, `calls:[…]`; a step may also be a request `{method, params}` or a bare id): each step is decided separately, a batch inside a batch too (eight deep), and the strictest decision wins. A batch (`command.batch`, `engine.batch`, the official `batch` tools) with a step that names no command is refused. VectorCraft batch steps go straight to the engine and close without asking.
 - **A render by where its queue writes:** EffectCraft's `renderQueue.render` names no file, so by the call alone it is risky ("render outputs are not checked"). In Standard and Auto the hub reads `renderQueue.list` first: when the queue has items, every one names its output, and each output is inside the task's own folders (its folder, results, assets, the exchange folder; links resolved), the render is decided as a change, like an export there. One output elsewhere, an empty queue or an item without an output: asked about (Standard) or refused (Auto) as before.
+- **An app that asks by itself:** AniCraft refuses what would lose work or replace a file until the params carry `confirm: true`. So the flag is the risk: on a command of `file.`, `plugin.`, `publish.`, `prefs.` or `macro.` it is risky wherever the path is (asked about in Standard, refused in Auto), and `file.new`/`file.open`/`file.recover` without it are changes (the app refuses to drop unsaved work). `confirm: true` on an edit of the session's own document is a change (`edit.undo`). A command with an `ffmpeg` param is risky as code (§ AniCraft › Risky actions).
 - **Added from the newer command lists** (they run code, fetch from the network or delete; `craftcrew_craft::capabilities`): VectorCraft `script.run`, `ui.runScript`, `ui.runInstalledScript`; EffectCraft `library.install`, `library.update`, `library.preview`, `library.refresh`, `effect.plugins.install`, `effect.helpers.load`, `effect.helpers.scan`, `file.runStartupScripts`, `file.runShutdownScripts`; LightCraft `lens.downloadDatabase`; FigCraft `font.download`; DesignCraft `layout.alternate.delete`, and `links.unembed` as a write (its `dir` is checked). LightCraft `app.export {dir, conflict: "overwrite"}` and FigCraft `file.save {path, overwrite}` are decided by the path rules below. No official server is started with VectorCraft's `--allow-plugin-grants` (a test holds that).
 - **Real input** (`ui.key`, `ui.click`, and the official servers' `key`, `ui_key`, `press_key`, `click`, `ui_click`; `craftcrew_craft::capabilities::{key_risk, click_risk, unsaved_dialog}`):
   - a key press that is a quit or close shortcut is risky as the command it stands for: Cmd+Q, Ctrl+Q, Alt+F4 (quitting); Cmd+W, Ctrl+W, Ctrl+F4, with Shift or Alt too (closing). The keys are read in every form the apps take: `{key, modifiers: […]}`, `{key, cmd, ctrl, alt, shift}`, `{key, mods: {…}}` and one chord (`"Cmd+Q"`);
@@ -3185,6 +3191,71 @@ Headless, through `materialcraft-cli mcp`, every `file.*` command with a path is
 
 - With TextureCraft: export a `.mcmat` (`file.exportMaterial`) and load it there with `material.load`, or the maps folder for any other renderer.
 - Not checked in a running app: the channel, the in-window quit dialog, `osascript quit`.
+
+## AniCraft
+
+Repo `storytold/anicraft`. Installed here: **0.2.1** (`/Applications/AniCraft.app`, with `anicraft-cli` in the bundle); the latest release is `v0.3.0` (2026-11-28). Read on GitHub at the tags `v0.2.1` and `v0.3.0` on 2026-12-08 (`docs/mcp.md`, `crates/cli/src/{lib,mcp}.rs`, `crates/engine/src/{lib,confirm,cmds_file,cmds_plugin,cmds_recovery,cmds_recent,publish}.rs`), and `anicraft-cli --help` of the installed 0.2.1. A 2D animation studio in the manner of Flash: a timeline with layers, keyframes and tweens, symbols, sounds; exports GIF, video, PNG frames, sprite sheets, SVG, Lottie and an HTML canvas page. **The app was not launched, and no command of the real CLI was run** (only `--help`).
+
+**CraftCrew uses AniCraft only headless** (`CraftApp::works_headless`, `docs/ARCHITECTURE.md` › Apps used only headless): 0.2 has no control channel at all, and `anicraft-cli mcp` is the app's whole engine. Every task's agent gets a session of `anicraft-cli mcp`; the window is never started, restarted or asked for anything. 0.3 adds a channel (`anicraft --control <port>`, `anicraft-cli mcp --bridge <port>`: the same five tools on the open window); CraftCrew does not use it yet.
+
+### Package (macOS)
+
+- `AniCraft.app` → `Contents/MacOS/AniCraft`, bundle id `ai.storyteller.anicraft`. `Contents/MacOS/anicraft-cli` is in the bundle (`cli_in_bundle` in the catalog), so the CLI is always the app's version and there is nothing to install beside it; the release also has `anicraft-cli-<v>-macos-universal.zip`.
+- No profile variable: preferences, plug-ins and recovery follow `HOME`.
+
+### `anicraft-cli mcp`
+
+- `anicraft-cli mcp [file|--sample]`: JSON lines on stdio, opens no port. Without a file it starts with a new, empty document: that is how CraftCrew starts it (the agent opens a file with `file.open`).
+- **Arguments by version** (`crates/daemon/src/official.rs` › `headless_args_at`):
+  - 0.2: `mcp`. It has no roots: "Commands read and write files with your permissions, at the paths the assistant gives" (`anicraft/docs/mcp.md@v0.2.1`). An unknown `--key value` is taken and ignored (`anicraft/crates/cli/src/lib.rs@v0.2.1:46-61`). What keeps a 0.2 session in place is CraftCrew's policy on paths (§ How the permission policy looks at parameters): reading is not fenced.
+  - from 0.3: `mcp --automation-read-root <workspace> --automation-write-root <task folder>`. `mcp` "does not start without both of these (it prints why and exits with code 2)"; reads only inside the read root, writes only inside the write root (`anicraft/docs/mcp.md@v0.3.0`).
+- `--plugins <folder>` is never passed, and the session runs with an empty `ANICRAFT_PLUGINS` (an empty value is "none", `anicraft/crates/cli/src/lib.rs@v0.2.1:88`): no plug-in code runs unless a call the user approved loads one. The session's working folder is the task folder, so a relative path lands there.
+- **Five tools** (`anicraft/crates/cli/src/mcp.rs@v0.2.1:31-92`), the same in 0.3:
+
+| tool | arguments | in CraftCrew |
+|---|---|---|
+| `anicraft_commands` | `{filter?}` (words in the id or label) → a JSON list of `{id, label, menu, shortcut, params, mutates}` | the command list (`app_commands`, `craftcrew app anicraft commands`); read after install like every app's |
+| `anicraft_run` | `{command, params?}` → `{result, revision, frame, scene}` | `app_execute`; decided as the command it runs |
+| `anicraft_run_script` | `{steps: [{command, params?}]}`; stops at the first error (`{failed_step, error, done}`), the steps before it stay done | decided step by step, like a batch |
+| `anicraft_document` | `{}` → stage, scenes, layers and keyframes, library, the current scene, frame, layer and selection | `app_inspect` |
+| `anicraft_render` | `{frame? (0-based), scale? (default 0.5, up to 4)}` → a PNG picture and a caption | `app_screenshot` (the picture is saved into the task's `screenshots/`) |
+
+- Frames in params are 0-based (the CLI's own `--frame` flags are 1-based). Every edit is undone with `edit.undo`.
+- `macro.run {steps: [{cmd, params}]}` (0.3) runs saved commands as one undo step: its steps are decided like a batch's (`cmd` is read as the id).
+
+### Document work (ids for `anicraft_run`)
+
+| action | command |
+|---|---|
+| new | `file.new {width?, height?, fps?}`, `file.new_sample` |
+| open | `file.open {path}` |
+| save | `file.save {path?, confirm?}`, `file.save_as {path, confirm?}` |
+| export | `file.export_png {path, frame?, scale?}`, `file.export_gif {path, from?, to?, scale?, loop?}`, `file.export_video {path (.mp4 or .webm), …}` (needs ffmpeg), `file.export_png_sequence {dir, …}`, `file.export_sprite_sheet`, `file.export_svg`, `file.export_lottie`, `file.export_html`, `file.export_audio`, `file.publish {formats?}` (the formats of the publish settings, beside the document) |
+| place | `file.import {path}` (`.svg`, `.png`, `.jpg`; a `.wav`, `.ogg` or `.mp3` goes onto a new layer at the playhead) |
+| draw and animate | `draw.rect`, `draw.ellipse`, `draw.star`, `draw.line`, `timeline.insert_keyframe`, `timeline.create_tween`, `timeline.create_motion_tween`, `timeline.create_shape_tween`, … (`anicraft_commands` lists them) |
+| check | `doc.info`, `anicraft_document`, `anicraft_render` |
+| CraftCrew's transfers | none: `transfer` to or from AniCraft is refused; the agent exports a picture from the other app into the task folder and imports it with `file.import`, or exports from AniCraft and opens the file in the other app |
+
+### Risky actions
+
+AniCraft asks by itself (its ADR 0004): a command that would lose work or replace a file is refused until its params carry `confirm: true`, and the server's instructions tell the assistant to ask the person first. CraftCrew makes that asking real (`crates/core/src/policy.rs`, § How the permission policy looks at parameters):
+
+- **`confirm: true` on files, plug-ins and settings** (ids beginning `file.`, `plugin.`, `publish.`, `prefs.`, `macro.`) is risky wherever the path is: asked about in Standard, refused in Auto.
+- **Writing over files:** `file.save`, `file.save_as`, every export (`file.export_*`), `file.publish`, `file.autosave {dir}`. Without `confirm` a new file in the task's folders is a change; an existing file outside the workspace is risky (the app would refuse it anyway).
+- **Discarding:** `file.new`, `file.new_sample`, `file.open`, `file.open_recent`, `file.recover` are risky only with `confirm: true` (without it the app refuses to drop unsaved changes).
+- **Deleting files:** `file.discard_recovery` (an autosaved document, for good), `plugin.remove` (the plug-in's file in the plug-ins folder).
+- **Code:** `plugin.install` (a `.wasm` plug-in, copied into the plug-ins folder), `plugin.reload {folder?}`, `plugin.run`; in 0.2 any command with an `ffmpeg` param runs that program (0.3 refuses the param over `mcp`).
+- **The user's settings:** `prefs.recent_clear`, `prefs.recent_remove`.
+- **A confirmed edit of the session's own document** (`layer.delete`, `scene.delete`, `timeline.clear_keyframe`, `library.delete`, … with `confirm: true`) is a change: `edit.undo` brings it back, and nothing on disk changes until a save.
+
+### Releases
+
+- `v0.3.0` (2026-11-28) has the macOS DMG and the CLI zip, `SHA256SUMS.txt` (+ `.asc`), Linux `x86_64`/`aarch64`/`riscv64` (tar.gz, AppImage, deb, rpm, flatpak, pkg.tar.zst), the Windows MSI and portable zips for x64 and arm64, FreeBSD (`api.github.com/repos/storytold/anicraft/releases/latest`, 2026-12-08).
+
+### Notes
+
+- Not checked against the real CLI: everything above is from the sources and `--help`. `anicraft-cli` 0.3.0 was not downloaded or run; that `mcp` of 0.3 refuses to start without the roots is from its `docs/mcp.md`.
+- Not used yet: the window's channel of 0.3 (`--control`, `--bridge`), `render-seq` and `gif` of the CLI itself (the commands `file.export_png_sequence` and `file.export_gif` do the same in a session).
 
 ## Verification
 

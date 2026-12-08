@@ -35,6 +35,12 @@
 //! 4. **Batches** (`command.batch {commands: [{command, params}]}`, `steps: [{id, params}]`,
 //!    `calls: […]`): every step is decided, a batch inside a batch too, and the strictest
 //!    decision wins. A batch with a step that names no command is refused.
+//! 5. **An app that asks by itself** (AniCraft): it refuses what would lose work or replace a
+//!    file until the call says `confirm: true`, and tells the agent to ask the person first. So
+//!    the flag is the risk: a command on files, plug-ins or settings with it is risky, wherever
+//!    its path is, and one that only loses unsaved work is a change without it. A confirmed edit
+//!    of the session's own document is a change (`edit.undo` brings it back). A command with an
+//!    `ffmpeg` parameter runs that program (0.2; 0.3 refuses the parameter): risky.
 //!
 //! The command list a classification comes from carries the user's reviews: a command new in a
 //! version, suspicious by its name and not reviewed yet is `Risky` with `Risk::Unreviewed` there
@@ -398,6 +404,23 @@ impl Policy {
             }
         }
 
+        // AniCraft refuses to lose work or replace a file without `confirm: true`.
+        if app == CraftApp::AniCraft {
+            // What undo cannot bring back: files on disk, unsaved work, plug-ins. A confirmed
+            // edit of the session's own document (`layer.delete`) is undone with `edit.undo`.
+            let lasting = ANICRAFT_LASTING.iter().any(|group| id.starts_with(group));
+            if has(params, "ffmpeg") {
+                class = risky(Risk::Code, "runs the program named in `ffmpeg`");
+            } else if flag(params, "confirm") && lasting {
+                on_purpose = true;
+                if class.kind != CommandKind::Risky {
+                    class = risky(Risk::Discard, CONFIRMED);
+                }
+            } else if !flag(params, "confirm") && class.risk == Some(Risk::Discard) {
+                class = Classification { kind: CommandKind::Modify, risk: None, note: None };
+            }
+        }
+
         let writes = write_targets(id, params, class.risk == Some(Risk::Overwrite));
         let overwrite_existing =
             params.get("conflict").and_then(Value::as_str) == Some("overwrite") || params.get("overwrite").and_then(Value::as_bool) == Some(true);
@@ -449,6 +472,11 @@ enum Write {
     /// In a place where a new file is risky too, and what the place is.
     Sensitive(PathBuf, String),
 }
+
+/// What `confirm: true` means in an app that refuses without it (AniCraft).
+const CONFIRMED: &str = "`confirm: true` tells the app to go on where it would lose work or replace a file";
+/// The groups of AniCraft's commands whose loss `edit.undo` does not bring back.
+const ANICRAFT_LASTING: &[&str] = &["file.", "plugin.", "publish.", "prefs.", "macro."];
 
 fn risky(risk: Risk, note: &'static str) -> Classification {
     Classification { kind: CommandKind::Risky, risk: Some(risk), note: (!note.is_empty()).then(|| note.to_owned()) }
@@ -804,7 +832,8 @@ fn step_of(step: &Value) -> Option<(&str, &Value)> {
         return Some((id, NONE));
     }
     let params = step.get("params").unwrap_or(NONE);
-    if let Some(id) = ID_KEYS.iter().find_map(|key| step.get(*key).and_then(Value::as_str)) {
+    // `cmd` is the id in a step of AniCraft's `macro.run {steps: [{cmd, params}]}` (0.3).
+    if let Some(id) = ID_KEYS.iter().chain(&["cmd"]).find_map(|key| step.get(*key).and_then(Value::as_str)) {
         return Some((id, params));
     }
     let method = step.get("method").and_then(Value::as_str)?;

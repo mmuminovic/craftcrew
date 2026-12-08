@@ -877,6 +877,30 @@ const MATERIALCRAFT: &[Documented] = &[
 ];
 
 /// The commands `docs/APPS.md` names for `app`.
+/// `docs/APPS.md` › AniCraft › Risky actions (the ids its headless `anicraft_run` takes). The app
+/// itself refuses what would lose work or replace a file until the call says `confirm: true`;
+/// the policy treats that flag as the risk (`craftcrew_core::policy`), so the rows here are what
+/// the flag would do, plus what is risky without it.
+const ANICRAFT: &[Documented] = &[
+    r("file.save", Overwrite, "with `confirm: true` replaces a file that is there"),
+    r("file.save_as", Overwrite, "with `confirm: true` replaces a file that is there"),
+    r("file.export_*", Overwrite, "with `confirm: true` replaces files of the same name"),
+    r("file.autosave", Overwrite, "writes a recovery copy into `dir`"),
+    r("file.publish", Overwrite, "writes every format of the publish settings beside the document"),
+    r("file.new", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.new_sample", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.open", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.open_recent", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.recover", Discard, "with `confirm: true` drops unsaved changes"),
+    r("file.discard_recovery", Files, "deletes an autosaved document for good"),
+    r("plugin.install", Code, "installs a WebAssembly plug-in into the user's plug-ins folder"),
+    r("plugin.remove", Files, "deletes the plug-in's file from the user's plug-ins folder"),
+    r("plugin.reload", Code, "loads the plug-ins of a folder"),
+    r("plugin.run", Code, "runs a plug-in's code"),
+    r("prefs.recent_clear", Profile, "empties the user's list of recent files"),
+    r("prefs.recent_remove", Profile, "changes the user's list of recent files"),
+];
+
 pub fn documented(app: CraftApp) -> &'static [Documented] {
     match app {
         CraftApp::VectorCraft => VECTORCRAFT,
@@ -895,6 +919,7 @@ pub fn documented(app: CraftApp) -> &'static [Documented] {
         CraftApp::SolidCraft => SOLIDCRAFT,
         CraftApp::TextureCraft => TEXTURECRAFT,
         CraftApp::MaterialCraft => MATERIALCRAFT,
+        CraftApp::AniCraft => ANICRAFT,
     }
 }
 
@@ -928,6 +953,8 @@ pub enum HeadlessList {
 /// | DeckCraft 0.16 | tool `list_commands` | `[{…, disabled_reason}]`; 331 (`commands` has no `--json`; the window adds 52 `ui.*`) |
 pub fn headless_list(app: CraftApp) -> HeadlessList {
     match app {
+        // `[{id, label, menu, shortcut, params, …}]` with whether each changes the document.
+        CraftApp::AniCraft => HeadlessList::Tool("anicraft_commands"),
         CraftApp::MaterialCraft => HeadlessList::Tool("command_list"),
         CraftApp::TextureCraft => HeadlessList::Tool("command_list"),
         CraftApp::SolidCraft => HeadlessList::Tool("list_commands"),
@@ -1343,6 +1370,15 @@ mod tests {
         assert_eq!(kind(MaterialCraft, "file.export"), (CommandKind::Risky, Some(Overwrite)));
         assert_eq!(kind(MaterialCraft, "file.sendToTextureCraft"), (CommandKind::Risky, Some(Outside)));
         assert_eq!(kind(MaterialCraft, "graph.node.add"), (CommandKind::Modify, None));
+        // AniCraft: what its `confirm: true` would do, and what is risky without it.
+        assert_eq!(kind(AniCraft, "file.export_gif"), (CommandKind::Risky, Some(Overwrite)), "`file.export_*`");
+        assert_eq!(kind(AniCraft, "file.save"), (CommandKind::Risky, Some(Overwrite)));
+        assert_eq!(kind(AniCraft, "file.open"), (CommandKind::Risky, Some(Discard)));
+        assert_eq!(kind(AniCraft, "file.discard_recovery"), (CommandKind::Risky, Some(Files)));
+        assert_eq!(kind(AniCraft, "plugin.install"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(AniCraft, "plugin.run"), (CommandKind::Risky, Some(Code)));
+        assert_eq!(kind(AniCraft, "draw.rect"), (CommandKind::Modify, None));
+        assert_eq!(kind(AniCraft, "doc.info"), (CommandKind::Read, None));
         assert_eq!(kind(PhotoCraft, "ui.screenshot"), (CommandKind::Risky, Some(Overwrite)), "with a path it replaces the file");
         // PhotoCraft 0.15's contour library: deleting and replacing are permanent profile changes
         // (`load` only with `mode: "replace"`, in the policy); the rest follows the name rules.

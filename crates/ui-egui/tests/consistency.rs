@@ -47,9 +47,9 @@ fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&Craf
 #[test]
 fn the_updates_counter_counts_only_upgrades() {
     let mut h = harness(CraftCrewApp::demo());
-    // The demo: three apps installed and up to date, thirteen more that could be installed.
+    // The demo: three apps installed and up to date, fourteen more that could be installed.
     let count = |h: &Harness<'static, CraftCrewApp>, s: UpdateState| h.state().state.updates.iter().filter(|u| u.state == s).count();
-    assert_eq!((count(&h, UpdateState::UpToDate), count(&h, UpdateState::Available)), (3, 13));
+    assert_eq!((count(&h, UpdateState::UpToDate), count(&h, UpdateState::Available)), (3, 14));
     assert_eq!(available(&h.state().state), 0, "an app that is not installed is not an update");
     // One of them gets a newer release: that one is counted.
     h.state_mut().state.updates[0].state = UpdateState::UpdateAvailable;

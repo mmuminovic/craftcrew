@@ -26,6 +26,7 @@
 //! | GridCraft | `file.new` | `file.open` | `file.exportPdf {path, sheets: "all"}`, `file.exportCsv` (the active sheet), `file.exportHtml`, `file.saveAs` to `.tsv`/`.json` (no image export) | `insert.picture` (PNG, JPEG), `data.getData` (CSV, TSV, JSON: a table on a new sheet) | `file.saveAs` (`.xlsx`) |
 //! | WordCraft | `file.new {template: "blank"}` | `file.open` | `file.exportPdf`, `file.exportPng {page: 1}`, `file.saveAs` to docx/odt/rtf/html/md/txt (a copy) | `insert.picture` (no SVG), `insert.textFromFile` (text) | `file.saveAs` (`.docx`) |
 //! | PdfCraft | — | — | — | — | — (used only headless: an agent opens, combines and exports with its tools in the task folder) |
+//! | AniCraft | — | — | — | — | — (used only headless: an agent draws, animates and exports with its commands in the task folder) |
 //! | CADCraft | `new {metric: true}` | `open` (DXF, DWG, SVG) | `exportpdf {paper: "A4", fit: true}`, `export {format}` (svg, png, dxf, dwg) | `import` (DXF, DWG), `imageattach` (PNG, JPEG, BMP, TIFF) | `saveas` (`.dxf`) |
 //! | SolidCraft | `file.new {name}` | `doc.open` (`.sc`, STEP, IGES, meshes, DXF, SVG) | `file.export {path, format}` (stl, step, 3mf, obj) | `file.insert_step` (STEP, IGES), `file.insert_mesh` (STL, OBJ, 3MF, glTF), `sketch.insert_svg` (SVG) | `file.save_as` (`.sc`) |
 //! | TextureCraft | `project.new` | `file.open` (`.tcraft`) | `file.exportMesh {path, format}` (glb, usdz, obj, usda, usdc), `file.exportTextures {dir, format}` (png, tga, exr: a folder of maps) | `resource.import` (an image as a resource) | `file.saveAs` (`.tcraft`) |
@@ -325,6 +326,8 @@ pub const METHODS: &[(CraftApp, &[&str])] = &[
     // The `command.run` channel has no `app.*` methods.
     (CraftApp::TextureCraft, &[]),
     (CraftApp::MaterialCraft, &[]),
+    // No channel at all.
+    (CraftApp::AniCraft, &[]),
 ];
 
 fn has_method(app: CraftApp, name: &str) -> bool {
@@ -1023,6 +1026,36 @@ impl CraftAdapter for MaterialCraft {
     }
 }
 
+struct AniCraft;
+
+/// Why AniCraft has no transfers without AI: its window has no control channel; everything
+/// happens headless, in a task.
+const ANI_HEADLESS: &str = "AniCraft works without its window: an agent draws, animates and exports (GIF, video, PNG frames, SVG, Lottie) with its commands in the task folder (export a picture from the other app there first and import it)";
+
+impl CraftAdapter for AniCraft {
+    fn app(&self) -> CraftApp {
+        CraftApp::AniCraft
+    }
+    fn export_formats(&self) -> &'static [&'static str] {
+        &[]
+    }
+    fn new_doc(&self, _: &NewDoc) -> Plan {
+        Plan::Unsupported(ANI_HEADLESS.into())
+    }
+    fn open(&self, _: &Path) -> Plan {
+        Plan::Unsupported(ANI_HEADLESS.into())
+    }
+    fn export(&self, _: &Path, _: &str) -> Plan {
+        Plan::Unsupported(ANI_HEADLESS.into())
+    }
+    fn import_or_place(&self, _: &Path) -> Plan {
+        Plan::Unsupported(ANI_HEADLESS.into())
+    }
+    fn save_as(&self, _: &Path) -> Plan {
+        Plan::Unsupported(ANI_HEADLESS.into())
+    }
+}
+
 /// The adapter of `app`.
 pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
     match app {
@@ -1042,6 +1075,7 @@ pub fn adapter(app: CraftApp) -> &'static dyn CraftAdapter {
         CraftApp::SolidCraft => &SolidCraft,
         CraftApp::TextureCraft => &TextureCraft,
         CraftApp::MaterialCraft => &MaterialCraft,
+        CraftApp::AniCraft => &AniCraft,
     }
 }
 

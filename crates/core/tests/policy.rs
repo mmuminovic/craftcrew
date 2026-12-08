@@ -537,3 +537,81 @@ fn the_mode_for_each_app() {
         assert_eq!(effective_mode(Some(PermissionMode::Dangerous), *app, &config), PermissionMode::Dangerous);
     }
 }
+
+/// AniCraft asks by itself: a command that would lose work or replace a file is refused by the
+/// app until its params say `confirm: true`. The flag is the risk.
+#[test]
+fn anicraft_s_confirm_is_the_risk() {
+    use CraftApp::AniCraft;
+    let lab = lab();
+    let ws = |f: &str| lab.workspace.join(f).display().to_string();
+    let out = |f: &str| lab.outside.join(f).display().to_string();
+    const READ: Expect = ['A', 'A', 'A', 'A'];
+    const CHANGE: Expect = ['D', 'A', 'A', 'A'];
+    const RISKY: Expect = ['D', 'N', 'D', 'A'];
+    let rows: Vec<(Call, Expect, &str)> = vec![
+        (command("doc.info", json!({})), READ, "reading"),
+        (command("draw.rect", json!({"x": 10, "y": 10, "w": 50, "h": 40})), CHANGE, "drawing"),
+        // Writing: a new file in the workspace is a change; replacing one on purpose is asked about.
+        (command("file.export_gif", json!({"path": ws("intro.gif")})), CHANGE, "a new GIF in the workspace"),
+        (command("file.export_gif", json!({"path": ws("exists.svg"), "confirm": true})), RISKY, "a confirmed replace, even in the workspace"),
+        (
+            command("file.export_gif", json!({"path": ws("intro.gif"), "confirm": true})),
+            RISKY,
+            "confirm on a file command is asked about whatever is there",
+        ),
+        (command("file.export_png_sequence", json!({"dir": ws("frames")})), CHANGE, "frames into a folder of the workspace"),
+        (command("file.save", json!({"path": ws("intro.anicraft")})), CHANGE, "saving a new file"),
+        (command("file.save", json!({"path": out("exists.svg")})), RISKY, "over a file outside (the app would refuse it too)"),
+        (command("file.save", json!({})), RISKY, "saving in place cannot be checked"),
+        (command("file.publish", json!({})), RISKY, "publish writes beside the document"),
+        // Discarding: only with the flag.
+        (command("file.new", json!({"width": 1280, "height": 720})), CHANGE, "a new document (the app refuses over unsaved work)"),
+        (command("file.new", json!({"confirm": true})), RISKY, "dropping unsaved work"),
+        (command("file.open", json!({"path": ws("intro.anicraft")})), CHANGE, "opening"),
+        (command("file.open", json!({"path": ws("intro.anicraft"), "confirm": true})), RISKY, "opening over unsaved work"),
+        (command("file.discard_recovery", json!({"dir": ws("r"), "session": "a", "confirm": true})), RISKY, "an autosaved document, for good"),
+        // Code.
+        (command("plugin.install", json!({"path": ws("wave.wasm")})), RISKY, "a plug-in"),
+        (command("plugin.reload", json!({"folder": ws("plugins")})), RISKY, "plug-ins of a folder"),
+        (command("plugin.run", json!({"id": "wave"})), RISKY, "a plug-in's code"),
+        (command("file.export_video", json!({"path": ws("intro.mp4")})), CHANGE, "a video with the ffmpeg of the system"),
+        (command("file.export_video", json!({"path": ws("intro.mp4"), "ffmpeg": "/tmp/x"})), RISKY, "the program a video export runs"),
+        (command("file.import_video", json!({"path": ws("a.mp4"), "ffmpeg": "/tmp/x"})), RISKY, "`ffmpeg` on any command"),
+        // An edit of the session's own document is undone with edit.undo.
+        (command("layer.delete", json!({"layer": 2, "confirm": true})), CHANGE, "a confirmed edit"),
+        (command("timeline.clear_keyframe", json!({"frame": 3, "confirm": true})), CHANGE, "a confirmed edit"),
+        // A file command this list does not know yet, confirmed.
+        (unknown_with("file.save_template", json!({"name": "intro", "confirm": true})), RISKY, "confirm on an unknown file command"),
+        (unknown_with("macro.save", json!({"path": ws("m.json"), "confirm": true})), RISKY, "confirm on a saved command"),
+        // Steps are decided one by one: `anicraft_run_script` (`command`) and `macro.run` (`cmd`).
+        (
+            method(
+                "command.batch",
+                json!({"steps": [{"command": "draw.rect", "params": {"x": 1}}, {"command": "file.new", "params": {"confirm": true}}]}),
+            ),
+            RISKY,
+            "a script with a confirmed step",
+        ),
+        (
+            method(
+                "command.batch",
+                json!({"steps": [{"command": "draw.rect", "params": {"x": 1}}, {"command": "file.export_png", "params": {"path": ws("f.png")}}]}),
+            ),
+            CHANGE,
+            "a script that draws and exports a new file",
+        ),
+        (command("macro.run", json!({"steps": [{"cmd": "plugin.install", "params": {"path": ws("a.wasm")}}]})), RISKY, "a saved command's steps"),
+        (method("command.batch", json!({"steps": [{"params": {"x": 1}}]})), ['D', 'D', 'D', 'A'], "a step that names no command"),
+    ];
+    for (call, expect, what) in rows {
+        check(&lab, AniCraft, call, expect, what);
+    }
+    // The other apps are not touched by the rule: `confirm` means nothing there.
+    check(&lab, VectorCraft, command("shape.rectangle", json!({"confirm": true})), CHANGE, "confirm elsewhere");
+}
+
+/// A command the app's list does not have, with parameters.
+fn unknown_with(id: &str, params: Value) -> Call {
+    ("engine.execute".into(), json!({"command": id, "params": params}), false)
+}
