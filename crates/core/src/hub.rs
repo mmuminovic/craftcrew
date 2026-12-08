@@ -591,7 +591,8 @@ impl Hub {
                 crate::fetch::check_url(&url)?;
                 let given = text("name");
                 let name = crate::fetch::file_name(given.as_deref(), &url)?;
-                let opt = |key: &str| text(key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+                // One line each: they are written into `SOURCES.md`.
+                let opt = |key: &str| text(key).and_then(|s| crate::fetch::clean_field(&s));
                 HubCall::Fetch(FetchArgs { url, name, source: opt("source"), license: opt("license") })
             }
             "narration_voices" => HubCall::NarrationVoices {

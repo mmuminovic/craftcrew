@@ -852,11 +852,17 @@ The hub's `fetch_file {url, name?, source?, license?}` (`craftcrew_core::fetch`,
 `craftcrew_daemon::fetch`): an agent that found a reference, template, mock-up, stock photo or video,
 texture, sound or font saves it into `references/` of the assets folder (a session's
 `assets/references/`), to open and edit in the apps. Only `http(s)`, never `localhost`, `*.local` or
-an IP of this computer or a private network (the apps' channels listen there); the system `curl`
-(`--proto =http,https`, at most 5 redirects, 180 s, 200 MB) writes a hidden `.part`; its first bytes
+an IP of this computer or a private network (the apps' channels listen there). The host must be a
+plain name or an address written the usual way: `2130706433`, `127.1`, `0x7f.0.0.1` and hosts with
+`{…}` or `[…]` are refused. The daemon resolves the name itself, refuses it unless every address is
+public, and runs the system `curl` pinned to those addresses (`--resolve`, `-g`, `--proto
+=http,https`, 180 s, 200 MB, no `-L`): a redirect comes back to the daemon and passes the same check,
+at most 5 times. curl writes a hidden `.part`; its first bytes
 (the `Content-Type` only for SVG) must be an image, audio, video, font or PDF, or it is removed ("the
 address is a web page…"); then it gets `<name>.<ext>` (never over a file: `-2`, …), a line in
-`SOURCES.md` there (address, page, license) and an audit entry (`fetch_file`). Refused in `read` mode.
+`SOURCES.md` there (address, page, license; always one line, `source` and `license` without control
+characters) and an audit entry (`fetch_file`). `references/` and `SOURCES.md` are never written
+through a symbolic link: a linked folder or list is refused before the download. Refused in `read` mode.
 The agent's instructions (`## Material that makes it better`) and the skill `craftcrew-basics` say
 when: the user's material first, the quiz for what only the user has, free-to-use sources otherwise,
 never watermarked files, other brands' assets or stock passed off as the user's product.
