@@ -704,6 +704,7 @@ fn sessions(s: &mut UiState) {
     ]);
     let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
         generator: false,
+        generator_note: None,
         id: id.into(),
         name: name.into(),
         category: category.into(),

@@ -471,3 +471,122 @@ fn turned_off_in_the_settings_and_a_limit_of_the_sessions_own() {
     assert!(r.is_error && text(&r).contains("Not allowed in mode"), "{}", text(&r));
     assert!(pending(&lab.s).is_empty() && !dir.join("generated/b.png").exists());
 }
+
+/// A template of the user's whose brief has a prompt for an AI image tool.
+fn key_visual_template(s: &Sandbox) {
+    let dir = s.home().join("templates");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("key-visual.md"),
+        "---\nname: Key visual\ncategory: My templates\ndescription: One key visual with a headline.\ngenerator: true\n---\n\
+         A key visual for {{PRODUCT}}.\n\n### AI generator prompt\n\nA still of {{PRODUCT}} on {{SURFACE}}; the user generates it in their own tool.\n",
+    )
+    .unwrap();
+}
+
+/// What the stand-in Claude was told with the message that starts with `prompt`.
+fn told(lab: &Lab, prompt: &str) -> String {
+    let log = std::fs::read_to_string(&lab.args).unwrap();
+    let run: Value = log
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .find(|r: &Value| r["agent"] == "claude" && r["stdin"].as_str().is_some_and(|x| x.starts_with(prompt)))
+        .unwrap_or_else(|| panic!("no run of claude for \"{prompt}\" in {log}"));
+    run["stdin"].as_str().unwrap().to_owned()
+}
+
+fn templates(c: &Client) -> Vec<craftcrew_proto::ipc::TemplateInfo> {
+    c.call("templates.list", &Value::Null).unwrap()
+}
+
+/// What a template with prompts for an AI tool says, to people and to the agent, follows what
+/// this computer can make: with a generator the stills are made in the session.
+#[test]
+fn with_a_generator_a_templates_stills_are_made_here_and_the_texts_say_so() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    key_visual_template(&s);
+    let lab = Lab::with(s, &[]);
+    let c = Client::connect(&lab.s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+
+    // For people: the picker's note (`templates.list`) and the terminal.
+    let list = templates(&c);
+    let mine = list.iter().find(|t| t.id == "key-visual").unwrap();
+    let note = mine.generator_note.as_deref().unwrap();
+    assert!(mine.generator && note.starts_with("Its pictures are made here, with Codex's own image tool on your subscription"), "{note}");
+    assert!(note.contains("Video clips and music need your own AI tool") && !note.contains("makes no picture"), "{note}");
+    // Every built-in one says the same, and a template without such prompts says nothing.
+    assert!(list.iter().filter(|t| t.generator).all(|t| t.generator_note.as_deref() == Some(note)));
+    assert!(list.iter().filter(|t| !t.generator).all(|t| t.generator_note.is_none()));
+    let listed = lab.s.ok(&["templates", "list", "key visual"]);
+    assert!(listed.contains("key-visual") && listed.contains(&format!("\n* {note}\n")), "{listed}");
+    assert!(lab.s.ok(&["templates", "show", "key-visual"]).contains(note));
+
+    // For the agent: the note under the message, and the skill that says how.
+    let send = |prompt: &str, extra: Value| -> SessionSent {
+        let mut params = json!({"prompt": prompt, "apps": ["photocraft"], "agent": "claude", "mode": "single", "template": "key-visual"});
+        for (key, value) in extra.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        let sent: SessionSent = c.call("sessions.send", &params).unwrap();
+        done(&c, &sent.task.id);
+        sent
+    };
+    let sent = send("A key visual for our honey", json!({}));
+    let said = told(&lab, "A key visual for our honey");
+    assert!(said.contains("**Stills are made here**") && said.contains("`generate_image`") && said.contains("Codex's own image tool"), "{said}");
+    assert!(said.contains("This message may make 8 pictures") && said.contains("the skill `image-generation`"), "{said}");
+    assert!(said.contains("**Video clips, music and voices are never made from a prompt here.**") && said.contains("`assets/takes/`"), "{said}");
+    assert!(!said.contains("CraftCrew makes no picture"), "{said}");
+    let folder = Path::new(&sent.session.workdir);
+    let skill = std::fs::read_to_string(folder.join(".claude/skills/image-generation/SKILL.md")).unwrap();
+    assert!(skill.contains("## Without a generator") && skill.contains("## Never a key"), "{skill}");
+
+    // The session's own limit is the one the note names; turned off for the session, or a
+    // read-only message: everything is handed over, as without a generator.
+    send("Two more", json!({"id": sent.session.id, "images_per_message": 3}));
+    assert!(told(&lab, "Two more").contains("This message may make 3 pictures"));
+    send("None now", json!({"id": sent.session.id, "generate_images": false}));
+    let off = told(&lab, "None now");
+    assert!(off.contains("CraftCrew makes no picture or video from a prompt here") && !off.contains("Stills are made here"), "{off}");
+    send("Only look", json!({"permission": "read"}));
+    assert!(told(&lab, "Only look").contains("CraftCrew makes no picture or video from a prompt here"));
+
+    // Turned off in the settings: people are told at once.
+    lab.s.ok(&["config", "set", "images.generate", "false"]);
+    let note = templates(&c).into_iter().find(|t| t.id == "key-visual").unwrap().generator_note.unwrap();
+    assert!(note.starts_with("Needs your AI image or video tool"), "{note}");
+}
+
+#[test]
+fn without_a_generator_a_templates_prompts_are_all_handed_over_and_the_texts_say_so() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    key_visual_template(&s);
+    // No Codex on this computer: nothing makes a picture.
+    std::fs::remove_file(s.tmp.path().join("agents-bin/codex")).unwrap();
+    let lab = Lab::with(s, &[]);
+    let c = Client::connect(&lab.s.socket()).unwrap().with_timeout(Duration::from_secs(60));
+
+    let note = templates(&c).into_iter().find(|t| t.id == "key-visual").unwrap().generator_note.unwrap();
+    assert_eq!(
+        note,
+        "Needs your AI image or video tool: CraftCrew writes the prompts and builds the rest in the apps, it makes no picture or video from a prompt."
+    );
+    let listed = lab.s.ok(&["templates", "list", "key visual"]);
+    assert!(listed.contains(&format!("\n* {note}\n")) && !listed.contains("made here"), "{listed}");
+
+    let sent: SessionSent = c
+        .call(
+            "sessions.send",
+            &json!({"prompt": "A key visual for our honey", "apps": ["photocraft"], "agent": "claude", "mode": "single", "template": "key-visual"}),
+        )
+        .unwrap();
+    done(&c, &sent.task.id);
+    let said = told(&lab, "A key visual for our honey");
+    assert!(said.contains("CraftCrew makes no picture or video from a prompt here (no picture generator is installed and signed in"), "{said}");
+    assert!(!said.contains("Stills are made here") && !said.contains("generate_image"), "{said}");
+    assert!(said.contains("`handoff.md`") && said.contains("`assets/takes/`"), "{said}");
+    // The skill still comes: it says what to do without a generator.
+    assert!(Path::new(&sent.session.workdir).join(".claude/skills/image-generation/SKILL.md").is_file());
+}

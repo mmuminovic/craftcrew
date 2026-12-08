@@ -7,8 +7,10 @@ use craftcrew_proto::ipc::TemplateInfo;
 
 use crate::Daemon;
 
-fn info(t: Template, body: bool) -> TemplateInfo {
+/// `maker`: who makes pictures on this computer now ([`crate::generate::maker`]).
+fn info(t: Template, body: bool, maker: Option<craftcrew_proto::AgentKind>) -> TemplateInfo {
     TemplateInfo {
+        generator_note: t.generator.then(|| templates::generator_note(maker)),
         fields: t.fields(),
         body: body.then(|| t.body.clone()),
         id: t.id,
@@ -26,12 +28,13 @@ fn info(t: Template, body: bool) -> TemplateInfo {
 /// (without their briefs).
 pub fn list(d: &Daemon) -> Vec<TemplateInfo> {
     let (all, _) = templates::load(&d.paths.dir(Dir::Templates));
-    all.into_iter().map(|t| info(t, false)).collect()
+    let maker = crate::generate::maker(d);
+    all.into_iter().map(|t| info(t, false, maker)).collect()
 }
 
 /// `templates.get`: one template with its brief.
 pub fn get(d: &Daemon, id: &str) -> Result<TemplateInfo, String> {
-    find(d, id).map(|t| info(t, true))
+    find(d, id).map(|t| info(t, true, crate::generate::maker(d)))
 }
 
 /// The template `id`, or what there is.
@@ -67,7 +70,10 @@ pub(crate) fn note_of(d: &Daemon, task: &craftcrew_core::repo::Task, who: craftc
                 && !crate::phases::part_of(o).is_some_and(|p| p.kind == craftcrew_proto::ipc::PhasePartKind::Plan)
         })
     });
-    Some(craftcrew_core::templates::note(&t, who, !earlier))
+    // Only a brief with prompts for an AI tool is told what is made here: nothing is asked of
+    // the CLIs for the others.
+    let making = if t.generator { crate::generate::making(d, task) } else { craftcrew_core::templates::Making::default() };
+    Some(craftcrew_core::templates::note(&t, who, !earlier, making))
 }
 
 /// What a message sent with `t` says may not be what was meant: a skill the template names that

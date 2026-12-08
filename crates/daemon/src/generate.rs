@@ -25,7 +25,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use craftcrew_agents::capabilities as caps;
 use craftcrew_agents::codex::{ImageOutput, ImageRun, image_command, image_output};
@@ -111,6 +111,48 @@ pub(crate) fn generator_of(status: &AgentStatus, capability: &craftcrew_proto::c
 fn generator(d: &Daemon) -> Result<Generator, String> {
     let status = craftcrew_agents::auth::check(AgentKind::Codex);
     generator_of(&status, &crate::agent_models::capabilities_of(d, &status, false))
+}
+
+/// How long an answer of [`maker`] is kept: it is asked for every list of templates and every
+/// message sent with one, and each asking starts the CLI.
+const MAKER_KEPT: Duration = Duration::from_secs(30);
+
+/// Who makes pictures for this daemon now, when generating is on in the settings: for what
+/// people and agents are *told* (the note of a template, the picker). `generate_image` itself
+/// asks anew each time ([`generator`]).
+pub(crate) fn maker(d: &Daemon) -> Option<AgentKind> {
+    // The settings are read each time: turning generating off shows at once.
+    if !craftcrew_core::config::load_config(&d.paths).map_or(true, |c| c.images.generate) {
+        return None;
+    }
+    static KEPT: Mutex<Option<(PathBuf, Instant, Option<AgentKind>)>> = Mutex::new(None);
+    let home = d.paths.dir(Dir::Cache);
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((of, at, answer)) = kept.as_ref()
+        && *of == home
+        && at.elapsed() < MAKER_KEPT
+    {
+        return *answer;
+    }
+    let answer = generator(d).ok().map(|g| g.agent);
+    *kept = Some((home, Instant::now(), answer));
+    answer
+}
+
+/// What `task`'s agent is told CraftCrew makes for it ([`craftcrew_core::templates::Making`]):
+/// pictures when there is a generator, its session has not turned them off, it may write, and it
+/// has an app (only then does it have the hub's tools).
+pub(crate) fn making(d: &Daemon, task: &Task) -> craftcrew_core::templates::Making {
+    use craftcrew_core::templates::{Making, Pictures};
+    if task.apps.is_empty() || task.permission == craftcrew_proto::PermissionMode::Read {
+        return Making::default();
+    }
+    let Ok(config) = craftcrew_core::config::load_config(&d.paths) else { return Making::default() };
+    let budget = budget(d, task, &config);
+    if !budget.allowed {
+        return Making::default();
+    }
+    Making { pictures: maker(d).map(|by| Pictures { by, per_message: budget.max }) }
 }
 
 /// [`TIMEOUT`], or [`TIMEOUT_VAR`]'s.

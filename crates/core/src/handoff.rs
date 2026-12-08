@@ -471,8 +471,15 @@ mod tests {
         assert!(parse(skill).is_empty());
 
         let template = crate::templates::builtin().into_iter().find(|t| t.generator).unwrap();
-        let note = crate::templates::note(&template, crate::templates::NoteFor::Agent, true);
-        assert!(note.contains("`handoff.md`") && note.contains("`assets/takes/`") && note.contains("marked `prompt`"), "{note}");
+        // With a picture generator and without one: the clips are handed over either way.
+        let making = [
+            crate::templates::Making::default(),
+            crate::templates::Making { pictures: Some(crate::templates::Pictures { by: craftcrew_proto::AgentKind::Codex, per_message: 8 }) },
+        ];
+        for making in making {
+            let note = crate::templates::note(&template, crate::templates::NoteFor::Agent, true, making);
+            assert!(note.contains("`handoff.md`") && note.contains("`assets/takes/`") && note.contains("marked `prompt`"), "{note}");
+        }
         assert!(crate::layout::instructions(Path::new("/s")).contains("`/s/assets/takes`"));
     }
 

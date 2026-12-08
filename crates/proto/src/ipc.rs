@@ -272,10 +272,16 @@ pub struct TemplateInfo {
     /// Big enough for phases: choosing it turns "Plan first" on.
     #[serde(default)]
     pub plan_first: bool,
-    /// Its brief has prompts for an AI image or video tool, which the user runs themselves:
-    /// CraftCrew writes the prompts and builds the rest, it makes no picture or video from a prompt.
+    /// Its brief has prompts for an AI image or video tool: the clips and the music the user makes
+    /// themselves from the prompts CraftCrew writes; the stills too, unless this computer has a
+    /// picture generator (`generator_note` says which it is).
     #[serde(default)]
     pub generator: bool,
+    /// With `generator`: what to tell the user of it, as things stand on this computer now
+    /// (`agents.capabilities`, `images.generate`): its pictures are made here, or everything is
+    /// theirs to generate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator_note: Option<String>,
     /// Built into CraftCrew rather than from `~/.craftcrew/templates`.
     #[serde(default)]
     pub builtin: bool,

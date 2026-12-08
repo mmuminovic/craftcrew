@@ -79,8 +79,8 @@ reference exists. Never a stock face or a stock product standing in for the user
      the camera move; enough to approve order, framing and pace;
    - **a sketch** in VectorCraft, when the pose or the hands matter;
    - **the user's photo or a frame of their footage**, cropped to the panel's framing;
-   - **a key frame** the user generates from a prompt written here, when the shot will be a
-     generated clip: it becomes the clip's start frame, so it is approved like the final picture.
+   - **a key frame** generated from a prompt written here, when the shot will be a generated
+     clip: it becomes the clip's start frame, so it is approved like the final picture.
 7. **Write the key-frame prompts** into `prompts.md` (the rules of `ad-creative` and
    `graphic-design` › Generated pictures apply), one per panel, sheet by sheet:
    - the references first, each with its label and role, **in the same order every time**: the
@@ -96,9 +96,12 @@ reference exists. Never a stock face or a stock product standing in for the user
      label is the only lettering), two well-formed hands per person, faces clear, nothing floating,
      no other brand, nothing claimed that the user did not give; no mirror or phone showing the
      person in a selfie shot; no lens effects or color grade unless the look asks for them.
-   The user generates them in their own tool, with one tool and one model for the whole video, and
-   puts the files in the material folder. Write the next sheet's prompts only once the previous
-   sheet's key frames are approved: each sheet is written against the one before.
+   Make them with `generate_image` when this computer has a generator (skill `image-generation`:
+   the same `references` in the same order for every panel, one sheet's panels inside the limit
+   per message). Without one the user generates them in their own tool, with one tool and one
+   model for the whole video, and puts the files in the material folder. Write the next sheet's
+   prompts only once the previous sheet's key frames are approved: each sheet is written against
+   the one before.
 
 ## Build the sheets
 

@@ -429,6 +429,34 @@ coordinator: talk it answers itself, with no plan and no app started.
   a sound or a font to start from, and save it with `fetch_file` into the session's
   `assets/references/`, with where it came from and its license in `SOURCES.md` there. Check the
   licenses before you publish.
+- **Pictures from code.** What is laid out rather than drawn (a quote card, a chart, a price
+  table, a title card, a diagram) the agent can write as an HTML or SVG file and turn into a PNG
+  of the exact size with `render_html`: the page is rendered by a Chromium browser on this
+  computer (Chrome, Chromium, Edge or Brave), headless, with its own empty profile and no
+  network, so everything the page shows comes from the session's folder. The picture lands next
+  to the page and is then used in the apps like any other. Without such a browser the agent is
+  told so and builds the picture in an app instead (`craftcrew agents capabilities` shows which
+  browser was found).
+- **Pictures from a prompt.** When a picture has to be invented (a scene, a background, a key
+  frame, an illustration), the agent asks `generate_image`, and CraftCrew has it made by an agent
+  CLI's own image tool, on **your** subscription: today that is Codex on a ChatGPT plan. No API
+  key is used and none is ever asked for; Claude's agents ask the same tool, so a picture can be
+  made whoever does the work. `craftcrew agents capabilities` says whether this computer has a
+  generator.
+  - Each picture is saved in the session's `assets/generated/`, never over a file, and
+    `GENERATED.md` there lists every one with its prompt, references and time.
+  - A message makes at most **8** pictures (`images.max_per_message`); each further one asks you
+    first (in **Auto** it is refused, in **Dangerously skip permissions** nothing is asked).
+    `images.generate = false` turns generating off; a session can say otherwise for itself.
+  - Pictures count against your plan's own image allowance. When it is used up the agent is told
+    when it resets and goes on without generating.
+  - Words, logos and your real product are never generated: text is set in the apps and the
+    product is your photo (skill `image-generation`).
+  - Without a generator the agent builds the picture another way (from code, in an app, from
+    stock) or hands you the prompt, as it does for video.
+- **Video from a prompt is yours to make.** No agent CLI makes a clip on a subscription: the
+  agent writes the prompts into `handoff.md`, you run them in your own tool and put the clips in
+  the session's `assets/takes/`, and the session goes on with them.
 - Deleting a session takes it off the list; its messages stay in Tasks and its files on disk.
 - From the terminal: `craftcrew session list`, `craftcrew session send "<message>"` (a new session)
   and `craftcrew session send --id <id> "<message>"`.
@@ -560,7 +588,7 @@ through CraftCrew's tools in the apps.
   - `ad-creative` — what an ad or post says before it is designed: the strategy in one sentence
     with a human insight, the obvious ideas set aside, the awareness stage, 3–5 angles, 15–20
     headlines, concepts with a key visual that pass a filter (the competitor's logo test) and a
-    recommendation, prompts for pictures you generate elsewhere (ArtCraft), a layout from a library of proven static templates (founder message, product grid,
+    recommendation, prompts for the generated pictures (made with `generate_image`, or by you in your own tool), a layout from a library of proven static templates (founder message, product grid,
     demo, callout, FAQ card, before/after…), the hook, headlines and copy within each platform's
     limits, no generated-sounding phrases, every claim from real material (`proof.md`), in
     `concepts.md`;
@@ -657,6 +685,11 @@ through CraftCrew's tools in the apps.
     approved;
   - `video-prompts` — the motion prompt per clip for the AI video tool you bring (such as
     ArtCraft), in the shape the model reads, 2–3 takes judged, everything logged in `prompts.md`;
+  - `image-generation` — a picture from a prompt with `generate_image`: when to generate and
+    when to build it in the apps, the prompt and the references, a few takes and choosing one,
+    never text, a logo or your real product in the picture, never an API key, and what to do
+    when this computer has no generator; it comes with every template whose brief has prompts
+    for an AI tool;
   - `ai-commercial` — a product commercial from generated stills and clips: a look bible, one
     approved presenter reference, the real product as the reference and its label composited,
     never generated, stills approved before image-to-video, the edit in FilmCraft;
@@ -755,11 +788,13 @@ them in thirteen categories; you can add your own.
   safe zones, loudness, checks), never one job's content: the product, brand, market, language,
   occasion and every line of copy are fields filled from your words and material. Each lists its
   inputs, what it delivers, the order of work and the checks the agent runs before it hands over.
-- **Templates that need your AI tool.** CraftCrew makes no picture, video or music from a prompt:
-  its agents work in the ArtCraft apps. A template whose brief hands prompts to an AI image,
-  video or music tool says so in the list (hover it in the window; `*` in `craftcrew templates
-  list`): the agent writes the prompts to a file for you, builds everything that can be built in
-  the apps, and says what is still to generate and where to put it.
+- **Templates that need an AI tool.** A template whose brief has prompts for an AI image, video
+  or music tool says so in the list (hover it in the window; `*` in `craftcrew templates list`),
+  in the words that fit this computer. With a picture generator (above: Pictures from a prompt)
+  its stills are made in the session, and only the clips and the music are yours to generate.
+  Without one, everything is: the agent writes the prompts to a file for you, builds everything
+  that can be built in the apps, and says what is still to generate and where to put it. No
+  video and no music is ever made from a prompt by CraftCrew.
 - **Skills:** the template's skills go with that message's agents only; the session's own choice
   of skills stays as it is. The window says so above the chat when a template names a skill that
   does not exist.

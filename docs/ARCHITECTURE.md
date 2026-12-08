@@ -839,9 +839,12 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`daemon::templates::skills_of`, which `skills::choose` takes whole), not into the session's choice; an unknown skill is a warning
   (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
   such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
-  a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
-  or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
-  is told to hand the prompts over and say what is still to generate. `templates.problems`: the
+  a `### AI generator prompt` section in the brief): the brief has prompts for an AI image, video
+  or music tool. The picker and `templates list` mark it with `TemplateInfo.generator_note`, and
+  the agent's note says what is made here (`templates::note` with `Making`): with a picture
+  generator the stills go through `generate_image` and only clips and music are handed over;
+  without one all of it is (AI generation › The texts follow the probe). Such a message also
+  gets the skill `image-generation` (`runner::selected_skills`), unless the user turned it off. `templates.problems`: the
   user's files left out, with why. The composer's Options › **Template** row (`template_picker::popover_at`): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
   cleared after sending; one made for phases turns Plan first on, and off again with it. CLI:
@@ -1227,6 +1230,30 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     command, for the generator that is still to come.
   - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
     fixture where the real CLI is said to save and prints the events as they are expected.
+- **The texts follow the probe.** Nothing an agent or the user reads says that CraftCrew cannot
+  make a picture where it can, or that it can where it cannot:
+  - `daemon::generate::maker` is who makes pictures now (`None` with `images.generate = false`);
+    the CLI is asked at most every 30 s for this, since every list of templates and every message
+    sent with one needs it. `generate_image` itself asks anew each time.
+  - `templates::note(t, who, first, making)`: for a `generator` brief, `Making {pictures:
+    Some(Pictures {by, per_message})}` tells the agent that stills are made here (by whom, how
+    many a message, to read the skill first, to hand a still over when the tool cannot) and that
+    clips, music and voices never are; `Making::default()` (no generator, turned off for the
+    session, a read-only message, a task without an app) tells it to hand everything over. The
+    hand-off lines (`handoff.md`, `assets/takes/`) are in both.
+  - `TemplateInfo.generator_note` (`templates::generator_note`) is the same for people: the
+    picker shows it under a generator template, `craftcrew templates list` as its footnote and
+    `templates show` in its head.
+  - The skill `image-generation` (any app): when to generate and when to build, the call,
+    the limit, no text, logo or real product in a picture, never a key, and the order of things
+    to do without a generator (`render_html` or the apps, stock through `fetch_file`, the prompt
+    in `handoff.md`). `video-prompts`, `ai-commercial`, `product-scenes`, `storyboard`,
+    `graphic-design`, `ad-creative` and `ugc-video` name it; `product-scenes` and `storyboard`
+    bring it (`COMPANIONS`). A test in `skills.rs` forbids the sentences that said CraftCrew
+    makes no picture.
+  - `prompts/agent.md` names `generate_image` under "Material that makes it better" and has
+    the rule "Never a key": no key or token of an AI service is asked for, read or used, and no
+    such service is called by hand.
 ## Reading image files
 
 The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent
