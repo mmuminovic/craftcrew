@@ -176,6 +176,62 @@ fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// Pictures go to Claude Code inside the prompt: one message of `--input-format stream-json`,
+/// each picture after a line naming its file, then the prompt. The fake records what it got.
+#[test]
+fn pictures_go_with_the_prompt() {
+    use base64::Engine as _;
+    use craftcrew_agents::adapter::PromptImage;
+    let lab = Lab::new();
+    let out = lab.work.path().join("args.jsonl");
+    let mut opts = lab.opts(&[("FAKE_ARGS_OUT", out.display().to_string())]);
+    let (photo, logo) = (craftcrew_testkit::media::media_fixture("image.jpg"), craftcrew_testkit::media::media_fixture("image.webp"));
+    let gone = lab.work.path().join("gone.png");
+    opts.images =
+        vec![PromptImage { file: photo.clone(), source: "/Users/ana/Pictures/photo.jpg".into() }, PromptImage::of(&logo), PromptImage::of(&gone)];
+    let run = run_adapter(&ClaudeAdapter, &opts).unwrap();
+    let _events: Vec<AgentEvent> = run.events.iter().collect();
+    assert!(run.wait().ok);
+
+    let r: Value = serde_json::from_str(std::fs::read_to_string(&out).unwrap().lines().next().unwrap()).unwrap();
+    let argv: Vec<String> = serde_json::from_value(r["argv"].clone()).unwrap();
+    assert_eq!(argv, ClaudeAdapter.build_command(&opts).args);
+    let input = argv.iter().position(|a| a == "--input-format").unwrap();
+    assert_eq!(argv[input + 1], "stream-json");
+    assert!(input < argv.iter().position(|a| a == "--allowedTools").unwrap(), "before the words `--allowedTools` takes: {argv:?}");
+    // What the CLI was handed: two pictures, each under its label; the third could not be read.
+    assert_eq!(
+        r["images"],
+        json!([
+            {"media_type": "image/jpeg", "bytes": std::fs::metadata(&photo).unwrap().len(), "label": "Picture 1: `/Users/ana/Pictures/photo.jpg`"},
+            {"media_type": "image/webp", "bytes": std::fs::metadata(&logo).unwrap().len(), "label": format!("Picture 2: `{}`", logo.display())},
+        ])
+    );
+    // One line, one user message: the pictures as they are on disk, then the prompt last.
+    let stdin = r["stdin"].as_str().unwrap();
+    assert!(stdin.ends_with('\n') && stdin.trim_end().lines().count() == 1, "{}", stdin.len());
+    let message: Value = serde_json::from_str(stdin).unwrap();
+    assert_eq!((message["type"].as_str(), message["message"]["role"].as_str()), (Some("user"), Some("user")));
+    let content = message["message"]["content"].as_array().unwrap();
+    let kinds: Vec<&str> = content.iter().map(|c| c["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["text", "image", "text", "image", "text", "text"]);
+    assert_eq!(content[1]["source"]["type"], "base64");
+    let data = base64::engine::general_purpose::STANDARD.decode(content[1]["source"]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(data, std::fs::read(&photo).unwrap());
+    let missing = content[4]["text"].as_str().unwrap();
+    assert!(
+        missing.starts_with(&format!("Picture 3: `{}` (could not be shown: ", gone.display())) && missing.ends_with("open the file yourself)"),
+        "{missing}"
+    );
+    assert_eq!(content[5], json!({"type": "text", "text": "Make a new document"}));
+
+    // Without pictures the prompt is plain text on stdin, with no `--input-format`.
+    opts.images.clear();
+    let spec = ClaudeAdapter.build_command(&opts);
+    assert!(!spec.args.iter().any(|a| a == "--input-format"));
+    assert_eq!(spec.stdin.as_deref(), Some("Make a new document"));
+}
+
 /// A finished `Write` or `Edit` is a written file; one that failed is not.
 #[test]
 fn the_agents_own_file_tools_give_written_files() {
@@ -340,5 +396,38 @@ fn the_installed_claude_accepts_every_flag() {
         p.child.wait().unwrap();
         assert!(!out.contains("unknown option"), "{mode}: {out}");
         assert!(out.contains("Input must be provided"), "{mode}: {out}");
+    }
+}
+
+/// The command a prompt with pictures makes is one the installed `claude` takes: with nothing on
+/// stdin it ends at once, quietly and with 0 (so the end of stdin ends the run), and a line that
+/// is not a message is refused as "streaming input" before anything is asked of the model.
+#[test]
+fn the_installed_claude_reads_the_prompt_as_stream_json() {
+    let Some(claude) = on_path("claude") else {
+        eprintln!("claude is not on PATH: test skipped");
+        return;
+    };
+    let lab = Lab::new();
+    let config = lab.work.path().join("mcp.json");
+    std::fs::write(&config, r#"{"mcpServers":{}}"#).unwrap();
+    let mut opts = lab.opts(&[]);
+    opts.bin = None;
+    opts.mcp_config_path = Some(config);
+    opts.permission = PermissionMode::Read;
+    opts.images = vec![craftcrew_agents::adapter::PromptImage::of(craftcrew_testkit::media::media_fixture("image.png"))];
+    let args = ClaudeAdapter.build_command(&opts).args;
+    assert!(args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json"), "{args:?}");
+    for (stdin, code, said) in [("", 0, ""), ("this is not a message\n", 1, "Error parsing streaming input line")] {
+        let extra_env = path_with_bin_dir(&claude).into_iter().collect();
+        let stdin_bytes = AgentStdin::Bytes(stdin.as_bytes().to_vec());
+        let mut p = spawn_agent_process(&claude, &args, SpawnOptions { cwd: Some(lab.work.path().into()), stdin: stdin_bytes, extra_env }).unwrap();
+        let (mut out, mut err) = (String::new(), String::new());
+        p.child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        p.child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+        let status = p.child.wait().unwrap();
+        assert_eq!(status.code(), Some(code), "stdin {stdin:?}: {out}{err}");
+        assert!(out.is_empty(), "nothing was asked of the model: {out}");
+        assert!(err.contains(said), "stdin {stdin:?}: {err}");
     }
 }

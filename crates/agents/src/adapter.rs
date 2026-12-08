@@ -2,7 +2,7 @@
 //! no I/O) and how to read its output ([`LineParser`]). [`crate::run::run_adapter`] does the rest
 //! the same way for all: spawn through `spawn_agent_process`, prompt on stdin, events out.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use craftcrew_proto::{AgentEvent, AgentKind, PermissionMode};
 
@@ -61,6 +61,10 @@ pub struct AgentRunOptions {
     /// with `isolate_mcp`. Each must exist there: Codex refuses to start when a server that is
     /// not configured is turned off.
     pub codex_user_mcp_servers: Vec<String>,
+    /// Pictures sent with the prompt (at most [`IMAGES_MAX`]; the runner checks and sizes them).
+    /// Codex: `--image <file>`; Claude: image blocks of its stream-json input; `agy` takes no
+    /// pictures, so it is told where the files are and to open them itself.
+    pub images: Vec<PromptImage>,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -93,6 +97,7 @@ impl AgentRunOptions {
             isolate_skills: true,
             codex_user_skills: Vec::new(),
             codex_user_mcp_servers: Vec::new(),
+            images: Vec::new(),
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,
@@ -178,6 +183,61 @@ pub fn turns_exceeded(max: Option<u32>) -> String {
     )
 }
 
+/// A picture sent with the prompt, so the agent sees what the message is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptImage {
+    /// The file handed to the CLI: a PNG, JPEG or WebP of at most [`IMAGE_MAX_SIDE`] pixels a
+    /// side (the user's own file, or a smaller copy CraftCrew made of it).
+    pub file: PathBuf,
+    /// The user's file it shows: the one the agent is told of and works on.
+    pub source: PathBuf,
+}
+
+impl PromptImage {
+    /// A picture that needs no copy: the file itself is sent.
+    pub fn of(file: impl Into<PathBuf>) -> Self {
+        let file = file.into();
+        Self { source: file.clone(), file }
+    }
+}
+
+/// The most pictures sent with one prompt.
+pub const IMAGES_MAX: usize = 4;
+/// The longer side of a picture sent with a prompt, in pixels, at most: what the models read
+/// without scaling it down themselves.
+pub const IMAGE_MAX_SIDE: u32 = 1568;
+/// The largest file sent as a picture (Claude takes 5 MB of base64 a picture).
+pub const IMAGE_MAX_BYTES: u64 = 3_500_000;
+
+/// `image/png`, `image/jpeg` or `image/webp` by how the file starts; `None`: none of the three
+/// kinds a picture may be sent as.
+pub fn image_media_type(start: &[u8]) -> Option<&'static str> {
+    if start.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if start.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if start.len() >= 12 && start.starts_with(b"RIFF") && start.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// What the agent is told of the pictures of its prompt: which file each one is, in the order
+/// they are shown, so "this photo" is a path it can open in an app. `how`: how they reach it.
+pub fn pictures_note(images: &[PromptImage], how: &str) -> String {
+    let mut note = format!("Pictures sent with this message ({how}), in this order:\n");
+    for (n, image) in images.iter().enumerate() {
+        note.push_str(&format!("{}. `{}`\n", n + 1, image.source.display()));
+    }
+    note
+}
+
+/// `name` of `path` for a message to the user.
+pub fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
 /// The tool calls a run was refused, as one line for the user: "3 tool calls were refused by the
 /// permission mode: Bash (2), Write". `tools`: the name of each refused call, in the order they
 /// were refused. `None` without any. An [`AgentEvent::Error`], so the run's own result (`Done`)
@@ -213,6 +273,27 @@ pub fn written_file(name: &str, input: &serde_json::Value, tools: &[&str], keys:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_known_by_how_it_starts() {
+        assert_eq!(image_media_type(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), Some("image/png"));
+        assert_eq!(image_media_type(&[0xff, 0xd8, 0xff, 0xe0, 0, 16]), Some("image/jpeg"));
+        assert_eq!(image_media_type(b"RIFF\x24\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_media_type(b"RIFF\x24\0\0\0WAVEfmt "), None);
+        assert_eq!(image_media_type(b"GIF89a"), None);
+        assert_eq!(image_media_type(b"<svg xmlns"), None);
+        assert_eq!(image_media_type(b""), None);
+    }
+
+    #[test]
+    fn the_note_names_each_picture_in_order() {
+        let images =
+            [PromptImage { file: "/w/.craftcrew/attachments/t-1.jpg".into(), source: "/m/photo.jpg".into() }, PromptImage::of("/m/logo.png")];
+        assert_eq!(
+            pictures_note(&images, "attached"),
+            "Pictures sent with this message (attached), in this order:\n1. `/m/photo.jpg`\n2. `/m/logo.png`\n"
+        );
+    }
 
     #[test]
     fn refused_calls_are_one_line() {

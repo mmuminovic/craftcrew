@@ -131,6 +131,56 @@ fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+/// Pictures go to Codex as `--image <file>`, for a new and a resumed run, and the prompt says
+/// which file each one is. The fake records what it was handed.
+#[test]
+fn pictures_go_with_the_prompt() {
+    use craftcrew_agents::adapter::PromptImage;
+    let lab = Lab::new();
+    let out = lab.work.path().join("args.jsonl");
+    let mut opts = lab.opts(&[("FAKE_ARGS_OUT", out.display().to_string())]);
+    let (photo, logo) = (craftcrew_testkit::media::media_fixture("image.jpg"), craftcrew_testkit::media::media_fixture("image.png"));
+    // The first is a smaller copy of the user's photo, the second the user's own file.
+    opts.images = vec![PromptImage { file: photo.clone(), source: "/Users/ana/Pictures/photo.jpg".into() }, PromptImage::of(&logo)];
+    let (_, result) = lab.run_with(&opts);
+    assert!(result.ok);
+    let mut resumed = opts.clone();
+    resumed.resume_session_id = Some(THREAD.into());
+    assert!(lab.run_with(&resumed).1.ok);
+
+    let recorded: Vec<Value> = std::fs::read_to_string(&out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(recorded.len(), 2);
+    let note =
+        format!("\n\n---\nPictures sent with this message (attached), in this order:\n1. `/Users/ana/Pictures/photo.jpg`\n2. `{}`\n", logo.display());
+    for (r, resumed) in recorded.iter().zip([false, true]) {
+        assert_eq!(
+            r["images"],
+            json!([
+                {"path": photo.display().to_string(), "media_type": "image/jpeg", "bytes": std::fs::metadata(&photo).unwrap().len()},
+                {"path": logo.display().to_string(), "media_type": "image/png", "bytes": std::fs::metadata(&logo).unwrap().len()},
+            ]),
+            "resumed={resumed}"
+        );
+        let argv: Vec<String> = serde_json::from_value(r["argv"].clone()).unwrap();
+        // Each picture has its own flag, and a flag follows the last one (`--image` takes every
+        // word after it): the `-` of the prompt is never taken for a file.
+        let at: Vec<usize> = argv.iter().enumerate().filter(|(_, a)| *a == "--image").map(|(i, _)| i).collect();
+        assert_eq!(at.len(), 2, "{argv:?}");
+        assert_eq!(argv[at[1] + 2], "-c", "{argv:?}");
+        assert_eq!(argv.last().map(String::as_str), Some("-"));
+        assert_eq!(argv.iter().any(|a| a == "resume"), resumed);
+        let stdin = r["stdin"].as_str().unwrap();
+        assert!(stdin.ends_with(&format!("Make a new document{note}")), "{stdin}");
+    }
+    // Without pictures: no flag and the prompt as it is.
+    opts.images.clear();
+    assert!(lab.run_with(&opts).1.ok);
+    let last: Value = serde_json::from_str(std::fs::read_to_string(&out).unwrap().lines().last().unwrap()).unwrap();
+    assert_eq!(last["images"], json!([]));
+    assert!(!last["argv"].as_array().unwrap().contains(&json!("--image")));
+    assert!(last["stdin"].as_str().unwrap().ends_with("Make a new document"));
+}
+
 /// A shell command is a call and its result: one that worked, one that failed with its output,
 /// and one the approval policy refused, which the end of the turn names.
 #[test]
@@ -329,8 +379,14 @@ fn the_installed_codex_accepts_every_combination() {
             opts.resume_session_id = resume.then(|| "00000000-0000-7000-8000-000000000000".into());
             // What the runner adds to keep the user's own skills and MCP servers out.
             (opts.codex_user_skills, opts.codex_user_mcp_servers) = users_own();
+            // Two pictures with the prompt.
+            opts.images = ["image.jpg", "image.png"]
+                .iter()
+                .map(|name| craftcrew_agents::adapter::PromptImage::of(craftcrew_testkit::media::media_fixture(name)))
+                .collect();
             let args = CodexAdapter.build_command(&opts).args;
             assert!(args.iter().any(|a| a == "features.plugins=false"), "{args:?}");
+            assert_eq!(args.iter().filter(|a| *a == "--image").count(), 2, "{args:?}");
             let extra_env = path_with_bin_dir(&codex).into_iter().collect();
             let mut p =
                 spawn_agent_process(&codex, &args, SpawnOptions { cwd: Some(lab.task_dir()), stdin: AgentStdin::Bytes(Vec::new()), extra_env })

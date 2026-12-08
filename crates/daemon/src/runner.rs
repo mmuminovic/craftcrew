@@ -700,6 +700,18 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         None => prompt,
     };
     let mut opts = AgentRunOptions::new(&dir, &workspace, prompt, task.permission);
+    // The pictures of the message's material go with its own prompt; what is not sent is said in
+    // the stream. Not again to a conversation that has them: a task that only goes on, and a
+    // continuation (`craftcrew continue`), which keeps its parent's material and resumes its
+    // conversation.
+    let continuation = task.parent_task_id.is_some() && task.crew_session.is_none() && task.session_id.is_some();
+    if !ran_before && !continuation {
+        let pictures = crate::attachments::prepare(&task.folders, &dir, &task.id);
+        if let Some(notice) = pictures.notice() {
+            crate::app_calls::record_event(d, &task.id, AgentEvent::Error { message: notice });
+        }
+        opts.images = pictures.images;
+    }
     opts.resume_session_id = task.session_id.clone();
     opts.max_turns = Some(max_turns);
     // The task's own choice, else `[agents.<agent>]` as it is now; nothing: no flag.

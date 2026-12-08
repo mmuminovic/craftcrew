@@ -12,6 +12,7 @@ mod agent_install;
 mod agent_models;
 mod app_calls;
 mod approvals;
+mod attachments;
 mod commands;
 mod crew;
 mod doctor;

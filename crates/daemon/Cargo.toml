@@ -22,6 +22,8 @@ craftcrew-proto = { workspace = true }
 craftcrew-recipes = { workspace = true }
 craftcrew-tts = { workspace = true }
 env_logger = { workspace = true }
+# A picture sent with a prompt is scaled down first (`attachments.rs`).
+image = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -7,13 +7,13 @@
 
 use std::path::PathBuf;
 
-use craftcrew_agents::adapter::AgentRunOptions;
+use craftcrew_agents::adapter::{AgentAdapter as _, AgentRunOptions};
 use craftcrew_agents::auth::GEMINI_NOT_LOGGED_IN;
 use craftcrew_agents::gemini::GeminiAdapter;
 use craftcrew_agents::run::{AgentResult, run_adapter};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp, PermissionMode};
 use craftcrew_testkit::{agent_fixture, fake_bin_dir};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 struct Lab {
     bins: tempfile::TempDir,
@@ -97,6 +97,31 @@ fn outside(events: &[AgentEvent], folder: &std::path::Path) -> Vec<String> {
         })
         .map(|line| line.replace(&folder, "<task>"))
         .collect()
+}
+
+/// `agy` takes no pictures with a prompt: its prompt names the files and asks it to look at them,
+/// and nothing else of the command changes.
+#[test]
+fn pictures_are_named_in_the_prompt() {
+    use craftcrew_agents::adapter::PromptImage;
+    let lab = Lab::new();
+    let out = lab.work.path().join("args.jsonl");
+    let mut opts = lab.opts(&[("FAKE_ARGS_OUT", out.display().to_string())]);
+    let without = GeminiAdapter.build_command(&opts);
+    opts.images = vec![PromptImage { file: "/w/.craftcrew/attachments/t-1.jpg".into(), source: "/Users/ana/Pictures/photo.jpg".into() }];
+    assert_eq!(GeminiAdapter.build_command(&opts).args, without.args);
+    let (_, result) = lab.run(&opts);
+    assert!(result.ok);
+    let r: Value = serde_json::from_str(std::fs::read_to_string(&out).unwrap().lines().next().unwrap()).unwrap();
+    assert_eq!(r["images"], json!([]), "nothing is attached");
+    let event: Value = serde_json::from_str(r["stdin"].as_str().unwrap()).unwrap();
+    let content = event["message"]["content"].as_str().unwrap();
+    assert!(
+        content.ends_with(
+            "Make a new document\n\n---\nPictures sent with this message (not attached: open each with your file viewer before you answer), in this order:\n1. `/Users/ana/Pictures/photo.jpg`\n"
+        ),
+        "{content}"
+    );
 }
 
 /// A finished `write_to_file` or `replace_file_content` is a written file; one that failed is not.

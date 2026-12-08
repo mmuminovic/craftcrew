@@ -41,6 +41,8 @@ pub struct RunRequest {
     pub input: Option<PathBuf>,
     /// Folders with the material to work from.
     pub folders: Vec<PathBuf>,
+    /// Pictures the agent sees with the prompt (`--image`).
+    pub images: Vec<PathBuf>,
     pub permission: Option<PermissionMode>,
     pub max_turns: Option<u32>,
     /// `--model`: one, or one per agent (`claude=opus`).
@@ -172,7 +174,7 @@ pub fn run(client: &Client, req: &RunRequest) -> Result<(), String> {
     let spec = json!({
         "mode": req.mode, "apps": apps, "agent": req.agent, "prompt": req.prompt, "permission": req.permission,
         "max_turns": req.max_turns, "model": req.model, "effort": req.effort, "batch_id": batch, "both": req.both, "input": req.input,
-        "folders": req.folders,
+        "folders": req.folders, "images": req.images,
     });
     let Enqueued { tasks, warnings } = client.call("tasks.enqueue", &spec).map_err(|e| e.to_string())?;
     for w in &warnings {

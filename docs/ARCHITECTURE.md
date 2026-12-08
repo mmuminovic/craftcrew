@@ -920,6 +920,28 @@ dangerous mode no agent gets a deny rule, § Permission modes) and a listing of 
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.
 
+**Pictures with the prompt** (`craftcrew_daemon::attachments`, `AgentRunOptions::images`). The
+picture files among a message's material (a file the user attached, not what is inside a folder)
+are shown to the agent with the prompt, so "edit this photo" needs no tool call to see it: PNG,
+JPEG and WebP, the first 4, each at most 1568 px on the longer side and 3.5 MB — a larger one goes
+as a smaller copy in `<working folder>/.craftcrew/attachments/` (turned as its EXIF orientation
+says; JPEG, or PNG when it has transparency), and the agent is told the user's file, never the
+copy. `tasks.enqueue` and `sessions.send` take `images: [path]` (`craftcrew run --image FILE`,
+`craftcrew session send --image FILE`): each must be such a picture, or the request is refused with
+the reason; then it is material like any attached file, first in the list.
+
+| Agent | How it gets them |
+|---|---|
+| Codex | `--image <file>` for each, on `exec` and `exec resume`; the prompt ends with which file each is |
+| Claude Code | the prompt becomes one message of `--input-format stream-json` on stdin: `Picture 1: <file>`, the image as base64, …, then the prompt |
+| Gemini (`agy`) | not at all: its stream-json input takes text only and it has no flag for a file, so the prompt names the files and asks it to open each itself |
+
+What is not sent is said in the task's stream in one line (`AgentEvent::Error`: "Not shown to the
+agent with this message …: scan.tiff (is not a PNG, JPEG or WebP picture)"): a picture of another
+kind, one over 40 MB or 100 megapixels, one that cannot be read, every picture after the fourth.
+Pictures go with the message's own prompt only: not again when a task goes on after a limit or a
+restart, nor with `craftcrew continue`, whose conversation has them.
+
 ## Narration
 
 CraftCrew can speak a text an agent wrote: the narrator (`craftcrew-tts`) turns it into a WAV with

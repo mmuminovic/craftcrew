@@ -8,6 +8,8 @@
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
 //!       [-c features.plugins=false [-c skills.config=[{path="…/SKILL.md",enabled=false},…]]]
 //!       [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
+//!       (with pictures: `--image <file>` for each after the mode flags, new and resumed alike,
+//!       and the prompt ends with which file each one is)
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
 //!       <-c sandbox_mode=… | dangerous flag> <the same MCP, plugin and skill settings> [-m <model>]
 //!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
@@ -132,6 +134,11 @@ impl AgentAdapter for CodexAdapter {
             }
         }
         args.extend(permission_args(AgentKind::Codex, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
+        // The pictures of the prompt, one flag each (`--image` takes every word after it, and
+        // what follows here is always a flag).
+        for image in &opts.images {
+            args.extend(["--image".to_owned(), image.file.display().to_string()]);
+        }
         // Live web search (references, templates, stock pictures; files are saved with the hub's
         // `fetch_file`). A setting rather than `--search`, which `exec resume` does not take.
         args.extend(["-c".to_owned(), WEB_SEARCH.to_owned()]);
@@ -163,10 +170,13 @@ impl AgentAdapter for CodexAdapter {
             args.extend(["--output-schema".to_owned(), schema.display().to_string()]);
         }
         args.push("-".to_owned());
-        let prompt = match (&opts.instructions, is_resume) {
+        let mut prompt = match (&opts.instructions, is_resume) {
             (Some(instructions), false) => format!("{}\n\n---\n\n{}", instructions.trim_end(), opts.prompt),
             _ => opts.prompt.clone(),
         };
+        if !opts.images.is_empty() {
+            prompt.push_str(&format!("\n\n---\n{}", crate::adapter::pictures_note(&opts.images, "attached")));
+        }
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("codex")), args, stdin: Some(prompt) }
     }
 

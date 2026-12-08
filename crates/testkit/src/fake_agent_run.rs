@@ -2,7 +2,10 @@
 //! stream-json …` (see [`crate::fake_agent`]).
 //!
 //! - Reads the prompt from stdin, and with `FAKE_ARGS_OUT` appends one JSON line: `{agent,
-//!   argv, cwd, stdin, api_vars: {NAME: present}}`.
+//!   argv, cwd, stdin, api_vars: {NAME: present}, images}`. `images` are the pictures it got with
+//!   the prompt ([`images_got`]): Codex's `--image <file>` (`{path, media_type, bytes}`; a file
+//!   that is not there has `bytes: null`), the image blocks of Claude's stream-json input
+//!   (`{media_type, bytes}`, with `label`: the text block before it); `agy` takes none.
 //! - Without `FAKE_MCP_CALLS`: prints the JSONL fixture `FAKE_FIXTURE` (default: the agent's
 //!   `success.jsonl`; `agy`: `gemini/ok.jsonl`), waiting `FAKE_DELAY_MS` before each line.
 //! - `FAKE_FIXTURE_DIR` (before `FAKE_FIXTURE`): a different answer for every run, e.g. a
@@ -92,6 +95,69 @@ fn skip_globals(args: &[String]) -> &[String] {
         rest = tail;
     }
     rest
+}
+
+/// `image/png`, `image/jpeg` or `image/webp` by how a file starts.
+fn media_type(start: &[u8]) -> Option<&'static str> {
+    if start.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if start.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if start.starts_with(b"RIFF") && start.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// The pictures a run got with its prompt, as the real CLI would take them: see the module's
+/// documentation.
+pub fn images_got(agent: &str, args: &[String], stdin: &str) -> Vec<Value> {
+    match agent {
+        // `-i, --image <FILE>...`: every word up to the next option.
+        "codex" => {
+            let mut files: Vec<&String> = Vec::new();
+            let mut taking = false;
+            for arg in args {
+                if arg == "-i" || arg == "--image" {
+                    taking = true;
+                } else if arg.starts_with('-') {
+                    taking = false;
+                } else if taking {
+                    files.push(arg);
+                }
+            }
+            files
+                .iter()
+                .map(|file| {
+                    let bytes = std::fs::read(file).ok();
+                    json!({"path": file, "media_type": bytes.as_deref().and_then(media_type), "bytes": bytes.as_ref().map(Vec::len)})
+                })
+                .collect()
+        }
+        // `--input-format stream-json`: `{"type":"user","message":{"content":[{"type":"image",
+        // "source":{"type":"base64","media_type","data"}}…]}}` on each line.
+        "claude" if args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json") => {
+            let mut images = Vec::new();
+            for message in stdin.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+                let mut label = Value::Null;
+                for block in message["message"]["content"].as_array().into_iter().flatten() {
+                    match block["type"].as_str() {
+                        Some("text") => label = block["text"].clone(),
+                        Some("image") => {
+                            let data = block["source"]["data"].as_str().unwrap_or_default();
+                            let padding = data.bytes().rev().take_while(|b| *b == b'=').count();
+                            let bytes = (data.len() / 4 * 3).saturating_sub(padding);
+                            images.push(json!({"media_type": block["source"]["media_type"], "bytes": bytes, "label": std::mem::take(&mut label)}));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            images
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// One MCP server from the agent's configuration.
@@ -553,7 +619,7 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =
             API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
-        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars});
+        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "images": images_got(agent, args, &stdin)});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }

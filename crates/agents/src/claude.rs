@@ -20,6 +20,15 @@
 //!   Claude Code 2.1.296 (the option table has `--max-turns <turns>` with `.hideHelp()`;
 //!   `claude -p --max-turns 2` with no prompt says "Input must be provided…", while
 //!   `--max-turnz` is an unknown option), so turns are limited by the CLI itself.
+//! - **Pictures** (`AgentRunOptions::images`): the prompt is then one message of `--input-format
+//!   stream-json` on stdin ([`user_message`]): `{"type":"user","message":{"role":"user",
+//!   "content":[{"type":"text","text":"Picture 1: `<file>`"},{"type":"image","source":{"type":
+//!   "base64","media_type":"image/jpeg","data":"…"}},…,{"type":"text","text":"<prompt>"}]}}`.
+//!   Stdin ends after it, and Claude Code ends the run when the turn is done. Checked on Claude
+//!   Code 2.1.339 without sending anything: with an empty stdin the same flags exit with 0 and
+//!   print nothing, and a line that is not JSON gives "Error parsing streaming input line". The
+//!   message's shape is the Agent SDK's streaming input; a run with a picture was not recorded.
+//!   Without pictures the prompt stays plain text, as before.
 //! - Without `model` / `effort`, the CLI's own default (`claude --help`: `--effort <level>`, "low,
 //!   medium, high, xhigh, max").
 //!
@@ -43,7 +52,7 @@ use std::path::{Path, PathBuf};
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::{Value, json};
 
-use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser};
+use crate::adapter::{AgentAdapter, AgentRunOptions, CommandSpec, LineParser, PromptImage};
 use crate::permissions::{PermissionArgsOpts, permission_args};
 
 /// The exchange folder every agent may use besides its task folder: `~/CraftCrew/exchange`.
@@ -104,9 +113,17 @@ impl AgentAdapter for ClaudeAdapter {
         if opts.isolate_skills {
             args.extend(["--setting-sources".to_owned(), "project,local".to_owned()]);
         }
+        // Pictures go in the prompt itself, which then is one message of the stream-json input
+        // (stdin ends after it, and with it the run). Without pictures: the prompt as text.
+        let stdin = if opts.images.is_empty() {
+            opts.prompt.clone()
+        } else {
+            args.extend(["--input-format".to_owned(), "stream-json".to_owned()]);
+            user_message(&opts.prompt, &opts.images)
+        };
         // Last: `--allowedTools` takes every word after it.
         args.extend(permission_args(AgentKind::Claude, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
-        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(opts.prompt.clone()) }
+        CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("claude")), args, stdin: Some(stdin) }
     }
 
     fn new_parser(&self, _opts: &AgentRunOptions) -> Box<dyn LineParser> {
@@ -136,6 +153,35 @@ pub fn write_mcp_config(prompts_dir: &Path, task_id: &str, craftcrew: &Path) -> 
     let mut file = options.open(&path)?;
     file.write_all(format!("{:#}\n", mcp_config(craftcrew, task_id)).as_bytes())?;
     Ok(path)
+}
+
+/// The prompt with its pictures as one line of `--input-format stream-json`:
+/// `{"type":"user","message":{"role":"user","content":[…]}}`, each picture after a line that
+/// says which file it is (`Picture 1: <path>`), then the prompt. The files are read here; one
+/// that cannot be read, or is not a PNG, JPEG or WebP after all, is named as not shown.
+pub fn user_message(prompt: &str, images: &[PromptImage]) -> String {
+    use base64::Engine as _;
+    let mut content = Vec::new();
+    for (n, image) in images.iter().enumerate() {
+        let label = format!("Picture {}: `{}`", n + 1, image.source.display());
+        let read = std::fs::read(&image.file).map_err(|e| e.to_string()).and_then(|bytes| match crate::adapter::image_media_type(&bytes) {
+            Some(media_type) => Ok((media_type, bytes)),
+            None => Err("not a PNG, JPEG or WebP picture".to_owned()),
+        });
+        match read {
+            Ok((media_type, bytes)) => {
+                let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+                content.push(json!({"type": "text", "text": label}));
+                content.push(json!({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}}));
+            }
+            Err(e) => {
+                log::warn!("claude: picture {}: {e}", image.file.display());
+                content.push(json!({"type": "text", "text": format!("{label} (could not be shown: {e}; open the file yourself)")}));
+            }
+        }
+    }
+    content.push(json!({"type": "text", "text": prompt}));
+    format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": content}}))
 }
 
 /// `claude -p --output-format stream-json` → events.

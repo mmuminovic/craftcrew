@@ -112,10 +112,16 @@ impl AgentAdapter for GeminiAdapter {
             args.extend(["--add-dir".to_owned(), dir.display().to_string()]);
         }
         args.extend(permission_args(AgentKind::Gemini, opts.permission, &PermissionArgsOpts::of(opts, is_resume)));
-        let prompt = match (&opts.instructions, is_resume) {
+        let mut prompt = match (&opts.instructions, is_resume) {
             (Some(instructions), false) => format!("{}\n\n---\n\n{}", instructions.trim_end(), opts.prompt),
             _ => opts.prompt.clone(),
         };
+        // `agy` takes no pictures with a prompt (its stream-json input: "`text` is the only
+        // supported block type", and it has no flag for a file): it is told which files they
+        // are and to look at each itself.
+        if !opts.images.is_empty() {
+            prompt.push_str(&format!("\n\n---\n{}", crate::adapter::pictures_note(&opts.images, PICTURES_HOW)));
+        }
         CommandSpec { bin: opts.bin.clone().unwrap_or_else(|| PathBuf::from("agy")), args, stdin: Some(user_event(&prompt)) }
     }
 
@@ -123,6 +129,9 @@ impl AgentAdapter for GeminiAdapter {
         Box::new(GeminiParser::new(opts.max_turns))
     }
 }
+
+/// How `agy` gets the pictures of a prompt: by their paths.
+const PICTURES_HOW: &str = "not attached: open each with your file viewer before you answer";
 
 /// The prompt as one stream-json input line: `{"event":"user","message":{"content":"…"}}`.
 pub fn user_event(prompt: &str) -> String {
