@@ -28,7 +28,7 @@ Design the caption style of `{{BRAND}}` for short vertical videos and apply it t
 
 ## Work plan
 
-1. Measure the source. Get the words and their times: the given transcript, or a transcription in FilmCraft. Without speech, stop and say so.
+1. Measure the source. Get the words and their times: the given transcript, or a transcription with the `transcribe` tool as the captions skill describes. Without speech, stop and say so.
 2. Correct the text against the sound: `{{NAMES}}` first, then numbers, then anything misheard.
 3. Make the pages at the size for `{{ENERGY}}`; breaks fall at phrases, never inside a name or between a number and its unit.
 4. Style the caption track once: the font and size, the outline or band, the anchor and margin for the format; mark the spoken word when the installed version can.
