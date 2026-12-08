@@ -13,7 +13,7 @@ Make a roll-up banner for `{{BRAND}}` for `{{SETTING}}`, seen from 2–5 m by so
 - `{{KEY_MESSAGE}}` — what is offered, in one sentence (required).
 - `{{OFFER_POINTS}}` — up to three short things offered (optional; from `info.txt`).
 - `{{URL}}`, `{{PHONE}}`, `{{STAND_NUMBER}}` — only from `info.txt`.
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
 - `{{LANGUAGE}}` — of the text (default: the language of the user's words).
 - `{{PRINTER_SPEC}}` — the printer's spec: size, how much goes into the cassette and under the top rail, bleed (optional; it wins over every default below). `{{COLOR_PROFILE}}` — the output profile the printer names (optional).
@@ -27,7 +27,7 @@ Make a roll-up banner for `{{BRAND}}` for `{{SETTING}}`, seen from 2–5 m by so
 3. `{{SLUG}}_rollup_850x2000.designcraft` and `_print.pdf` (bleed per the printer; the cassette zone marked on a non-printing layer).
 4. `{{SLUG}}_rollup_preview.png` and `_rollup_mockup.png` — the banner next to a 175 cm silhouette (preview only).
 5. `review.md` — preflight and the checks below with their results.
-6. `handoff.md` — the cassette and rail measurements to confirm, the printer's proof, the QR code if missing.
+6. `handoff.md` — the cassette and rail measurements to confirm, the printer's proof, the phone scan of the QR code from the proof.
 
 ## Work plan
 
@@ -54,6 +54,7 @@ Make a roll-up banner for `{{BRAND}}` for `{{SETTING}}`, seen from 2–5 m by so
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - One strong background colour; no small text, no paragraphs.
 - The logo at the top is how people find the stand: it is the largest element after the message.
 - Photos only real ones; a scene's background blends into the banner colour without a hard edge.
@@ -63,6 +64,6 @@ Make a roll-up banner for `{{BRAND}}` for `{{SETTING}}`, seen from 2–5 m by so
 
 - On the mockup: the message at the silhouette's eye level, the logo above its head, nothing important below 300 mm or under the rail.
 - The distance test: render the banner about 1380 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 5 m); the logo and the message read.
-- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded".
+- The QR code: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); for `{{QR_FILE}}`, the link decoded from a render equals `{{URL}}`, otherwise `review.md` says "not decoded".
 - Contact details and stand number compared with `info.txt`.
 - `preflight.run` and `font.list` clean; in PdfCraft the page size matches the printer's figure with bleed, every font embedded.

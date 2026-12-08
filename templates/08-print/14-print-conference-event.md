@@ -13,7 +13,7 @@ Make the print and social system for the conference `{{EVENT_NAME}}` by `{{ORGAN
 - `{{EVENT_DATE}}`, `{{VENUE}}`, `{{CITY}}` — when and where (required; from `info.txt`).
 - `{{THEME}}` — the conference theme (required); `{{MOTIF}}` — the graphic idea drawn from it (optional; default: proposed in phase 1).
 - `{{ADMISSION}}`, `{{URL}}`, `{{DEADLINE}}` — fee or free, registration and its deadline (only from `info.txt`).
-- `{{QR_FILE}}` — a vector QR code (SVG or PDF) for `{{URL}}`, made by the user (optional).
+- `{{QR_FILE}}` — the user's own QR code for `{{URL}}` as SVG or PDF (optional; without it the code is generated in DesignCraft).
 - `{{PHOTO_TREATMENT}}` — one treatment for every speaker photo, such as black and white or a duotone in the brand colour (optional; default: chosen in phase 1).
 - `{{PRIMARY_COLOR}}`, `{{ACCENT_COLOR}}`, `{{HEADLINE_FONT}}`, `{{BODY_FONT}}` — from `brand/` or `brand.json`.
 - `{{LANGUAGE}}` — of the text (default: the language of the user's words).
@@ -32,7 +32,7 @@ Make the print and social system for the conference `{{EVENT_NAME}}` by `{{ORGAN
 3. `{{SLUG}}_poster_A2.designcraft` and `_poster_A2_print.pdf`; `{{SLUG}}_program_A4.designcraft` and `_program_A4_print.pdf` (bleed and crop marks).
 4. `{{SLUG}}_speaker_<speaker-slug>_1080x1350.png` for every speaker, from one FigCraft component.
 5. `{{SLUG}}_linkedin_1200x627.png`.
-6. `review.md` — preflight and the checks with their results; `handoff.md` — the QR code if missing, the printer's proof, what to re-export when a session changes.
+6. `review.md` — preflight and the checks with their results; `handoff.md` — the phone scan of the QR code from the proof, the printer's proof, what to re-export when a session changes.
 
 ## Phases
 
@@ -50,6 +50,7 @@ Make the print and social system for the conference `{{EVENT_NAME}}` by `{{ORGAN
 
 ## Craft rules
 
+- The QR code is generated, never drawn by hand and never left as a placeholder: without `{{QR_FILE}}`, DesignCraft's `object.qrCode` (`type: "url"`, `content`: `{{URL}}` exactly, `rect`: its place and size) makes it as vector art in a dark swatch, and its reply's `content` is what the code holds.
 - One motif, derived from the theme, on every piece; no stock photos of people at laptops.
 - Confirmed speakers and partners only; each name spelled the way its owner spells it.
 - Speaker photos all in one treatment and one crop, so no speaker looks more important by accident.
@@ -60,5 +61,5 @@ Make the print and social system for the conference `{{EVENT_NAME}}` by `{{ORGAN
 - Every name, title, organisation, time and room compared with `speakers/` and `program.csv`; the programme's row count equals the CSV's.
 - Speaker photos measured: the same size and the same head height on the poster and the cards.
 - The distance test: render the A2 poster about 680 px tall (at roughly one arcminute per pixel, what normal eyesight resolves from 3 m); the name and the date read.
-- The QR code: if you can decode it from a render, the decoded link equals `{{URL}}`; otherwise `review.md` says "not decoded".
+- The QR code: a generated one holds `{{URL}}` character by character (the `content` that `object.qrCode` answered); for `{{QR_FILE}}`, the link decoded from a render equals `{{URL}}`, otherwise `review.md` says "not decoded".
 - `preflight.run` and `font.list` clean; in PdfCraft the page sizes include the bleed and every font is embedded.

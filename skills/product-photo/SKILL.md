@@ -66,7 +66,12 @@ names below are examples; they change between versions).
    color. Then match the off frames to the chosen look with Color Grading midtones, per photo.
 6. **Export the developed photos.** Full size: `app.export` with `ids`, quality 100, sRGB, `dir` in
    the session's folder (a folder per series, `<product>-<color>`). For retouching: `format: "tiff"`
-   or `"png"`.
+   or `"png"`. LightCraft's command list shows `app.export` without its parameters: they are those
+   of the official `lightcraft__export` tool, which lists every one (`longEdge`, `width`, `height`,
+   `fit`, `quality`, `limitKb`, `ppi`, `colorSpace`, `sharpen`, `naming`, `conflict`, `preset`);
+   use that tool when it is offered. Without any size the export is 3000 px on the long edge:
+   pass `longEdge: 0` for full size. `export.presets` lists the saved export settings and
+   `export.savePreset` keeps yours for the next series.
 7. **Background and retouch (PhotoCraft)**, when the set needs it. For each photo (`app.open` with
    `path`):
    - select the product (filter `"select subject object mask"`); check the selection: Select Subject

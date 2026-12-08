@@ -28,6 +28,7 @@ spec, theirs wins).
    - **Stills, layouts:** FigCraft — one frame per format (`frame.create` with `width`/`height` or
      a `preset`; check with `app_commands`, filter `"frame"`), auto layout so the parts move, then
      `file.export` per frame (`ids`, `format`, `path`). VectorCraft works the same with artboards.
+     Many frames or sizes go out in one call instead (step 7).
    - **Photos:** PhotoCraft — a document per format (`file.new` with `width`, `height`), the photo
      brought in (`app.open` it, then `layer.copyToDocument` into the new document; skill
      `craftcrew-basics` › Placing an image into PhotoCraft) and cropped for that format.
@@ -46,6 +47,18 @@ spec, theirs wins).
 7. **Export** with the reference's settings and names:
    `<campaign>_<platform>-<placement>_<w>x<h>.<ext>`, e.g. `spring_instagram-reel_1080x1920.mp4`,
    `spring_youtube-thumbnail_1280x720.jpg`. New versions get `-v2`, never over an older file.
+   A set of stills goes out in one call, named after its frames, artboards or layouts, so name
+   those as the files first:
+   - **FigCraft:** give each frame its export setting once (`export.add` with `ids` and `setting`:
+     `format`, `size` such as `"2x"` or `"1080w"`, `suffix`, `colorProfile: "srgb"`), then
+     `file.exportLayers` with `dir` writes every frame in every setting.
+   - **VectorCraft:** `document.exportForScreens` with `folder` and `formats` (rows of `format`,
+     `scale` or `width`, `suffix`, `quality`) writes every artboard in every row;
+     `document.exportPresets.list` shows the ready sets and `exportPreset` uses one.
+   - **DesignCraft:** `file.exportBatch` with `dir` and a `job` (`versions`: rows of `name`,
+     `format`, `ppi`, `quality`) writes every layout in every version; `file.exportPresets` lists
+     the ready ones and `preset` uses one; `dryRun: true` lists the files first.
+   Then `image_info` on the folder: every file is there at its exact size.
 
 ## Checklist
 

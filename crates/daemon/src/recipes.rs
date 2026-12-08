@@ -872,12 +872,13 @@ fn app_command(w: &StepWork<'_>, i: &Instance) -> Result<Vec<String>, String> {
         }
         Err(e) => (TaskState::Failed, None, Some(e)),
     };
-    // A path the command wrote is a file of the step.
-    if let Some(path) =
-        text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).and_then(|v| v.get("path").and_then(Value::as_str).map(str::to_owned))
-        && std::path::Path::new(&path).is_file()
-    {
-        crate::app_calls::record_event(w.d, &task.id, AgentEvent::FileWritten { path });
+    // What the command wrote is a file of the step: its `path`, or each of its `files` (a batch
+    // export such as VectorCraft's `document.exportForScreens` answers with the list).
+    let reply = text.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok());
+    let one = reply.as_ref().and_then(|v| v.get("path")).and_then(Value::as_str);
+    let many = reply.as_ref().and_then(|v| v.get("files")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    for path in one.into_iter().chain(many).filter(|p| std::path::Path::new(p).is_file()) {
+        crate::app_calls::record_event(w.d, &task.id, AgentEvent::FileWritten { path: path.to_owned() });
     }
     let done = TaskOutcome { state, final_text: text, error, usage: None };
     if let Err(e) = w.d.db.with(|c| finish_task(c, &task.id, &done)) {
