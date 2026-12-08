@@ -29,7 +29,8 @@ spec, theirs wins).
      a `preset`; check with `app_commands`, filter `"frame"`), auto layout so the parts move, then
      `file.export` per frame (`ids`, `format`, `path`). VectorCraft works the same with artboards.
    - **Photos:** PhotoCraft — a document per format (`file.new` with `width`, `height`), the photo
-     placed and cropped for that format.
+     brought in (`app.open` it, then `layer.copyToDocument` into the new document; skill
+     `craftcrew-basics` › Placing an image into PhotoCraft) and cropped for that format.
    - **Video:** EffectCraft — a composition per format (`comp.new` with `width`, `height`), then
      the render queue; or FilmCraft — a sequence per format (`file.newSequence` with `width`,
      `height`, `fps`), then `file.exportMedia`. The skill `promo-video` has the rest.

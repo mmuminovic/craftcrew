@@ -55,6 +55,24 @@ What each app reads and writes, and the usual way between apps: [reference.md](r
 - An app that works without its window (PdfCraft) sees only the task folder: export or copy the
   files there first. `transfer` does not reach it; export a file and open it with the app's tools.
 
+## Placing an image into PhotoCraft
+
+With its window, PhotoCraft refuses the Place commands (File › Place Embedded, Place Linked) and
+its official `doc_place` tool, because they read a path. One image goes into another document
+like this:
+
+1. `app_call` with the method `app.open` and `path`: the image opens as a document of its own.
+2. `app_inspect`: the indexes of the open documents (the target and the one just opened).
+3. `app_execute` `layer.copyToDocument` with `document` (the target's index), `source` (the opened
+   image's index) and `center: true`, or `at: [x, y]` for the point its centre lands on; `name`
+   names the new layer.
+4. Close the opened image: `file.close` with `document` (its index) and `save: "discard"`. The
+   file itself is untouched; closing may ask for the user's approval.
+5. Scale, rotate and mask the new layer in the target (`edit.transform`), then `app_screenshot`.
+
+Several images: open them all, copy each over, close them at the end. JPEG from PhotoCraft:
+`app.save` takes `quality` 0–12 (12 the best), not 0–100.
+
 ## Material, references and quick questions
 
 Real material beats invention: a design built on the user's product photo, logo or footage, or on

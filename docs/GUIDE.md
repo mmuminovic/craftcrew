@@ -299,6 +299,16 @@ A transfer exports the active document of one app to `~/CraftCrew/exchange/` and
 that way (e.g. placing into PhotoCraft), an agent does it. Every transfer is a task with a
 screenshot of the target.
 
+**Placing an image into PhotoCraft.** With its window, PhotoCraft refuses the Place commands
+(Place Embedded, Place Linked) under automation, so an image is placed in three calls: `app.open
+{path}` opens it as a document of its own; `layer.copyToDocument {document: <the target's index>,
+source: <the opened image's index>, center: true}` (or `at: [x, y]`) copies it into the target as
+a new layer; `file.close {document: <the opened image's index>, save: "discard"}` closes the
+opened image (the file itself is untouched; closing may ask for your approval). Agents are told
+this in their instructions and in the skill `craftcrew-basics`; in a recipe of your own, give the
+placing to an agent step. PhotoCraft's `app.save` takes a JPEG `quality` of 0–12 (12 the best),
+not 0–100.
+
 ### 6.7 Sessions
 
 A **session** is a conversation: you write a message, the agent answers or works, you write the
