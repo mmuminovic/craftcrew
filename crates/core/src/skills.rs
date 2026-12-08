@@ -142,7 +142,6 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("reference.md", include_str!("../../../skills/product-photo/reference.md")),
         ],
     ),
-    ("campaign-pack", &[("SKILL.md", include_str!("../../../skills/campaign-pack/SKILL.md"))]),
     (
         "ui-design-system",
         &[
@@ -286,7 +285,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("app-store-assets", &["typography"]),
     ("product-photo", &["typography"]),
     ("promo-video", &["typography"]),
-    ("campaign-pack", &["typography"]),
+    ("delivery-handoff", &["typography"]),
     ("brand-kit", &["typography"]),
     ("graphic-design", &["typography"]),
     ("carousel", &["typography"]),
@@ -1346,7 +1345,7 @@ mod tests {
         "voice-over",
         "brand-kit",
         "campaign-plan",
-        "campaign-pack",
+        "delivery-handoff",
         "pitch-deck",
         "ui-screens",
         "ui-design-system",

@@ -324,8 +324,13 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 
 - TOML (`craftcrew-recipes`): `name`, `description`, `permission`, `[vars.<name>]` (`description`,
   `default`) and `[[steps]]` with `id`, `kind = "agent" | "app" | "transfer"`, `needs`, `permission`
-  (and `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (a list of apps or
-  `"installed"`) and the fields of its kind: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
+  (and `dangerous`), `on_fail = "stop" | "continue"`, `fail_message` (told to the user when the
+  step fails, before the reason), `foreach` (a list of apps or `"installed"`: one instance per
+  app, `{{app}}`; or a text of values separated by commas, usually a variable such as
+  `"{{vars.sizes}}"`: one instance per value, `{{item}}`) and the fields of its kind: agent
+  `apps`, `mode`, `agent` (`claude`, `codex` or `gemini`; default `default_agent`), `prompt`,
+  `headless` (in headless sessions of the official `<app>-cli`, on copies in the task folder) and
+  `input` (a file copied into the task folder, so the agent works on the copy); app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
 - `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
@@ -340,7 +345,10 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
   earlier steps' files, and writes only in its task folder.
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
-  (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
+  (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
+  `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
+  `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
+  and `{{item}}` cannot be used in `foreach` itself.
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors
   are an unknown field or value, a cycle in `needs`, a missing step, an unknown template or
   variable. Warnings: an app that isn't installed (the step is skipped), an empty `foreach`, a
@@ -659,7 +667,7 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
   brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
-  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
+  `app-store-assets`, `product-photo`, `promo-video`, `delivery-handoff`, `brand-kit`,
   `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
   brings `typography`, so a session that chose only `promo-video` still gets the font rules it
   refers to. The companion is added to what the agent gets (its folder, Gemini's

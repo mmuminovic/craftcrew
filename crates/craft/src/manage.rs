@@ -656,7 +656,7 @@ mod tests {
 
     #[test]
     fn wmctrl_windows_and_close_commands() {
-        let out = "0x03a00003  0 4242   host VectorCraft — logo.vcraft\n\
+        let out = "0x03a00003  0 4242   host VectorCraft — logo.vectorcraft\n\
                    0x03a0000a -1 4242   host Save changes?\n\
                    0x01200007  0 77     host Terminal\n\
                    0x01400001  0 0      host  \n\

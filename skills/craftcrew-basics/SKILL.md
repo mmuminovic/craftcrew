@@ -26,10 +26,10 @@ yourself and do not use other programs in their place.
 
 | deliverable | app | native file | hand over as |
 |---|---|---|---|
-| logo, icon, illustration, vector graphic | VectorCraft | `.vcraft` | SVG, PDF, PNG |
+| logo, icon, illustration, vector graphic | VectorCraft | `.vectorcraft` | SVG, PDF, PNG |
 | photo retouch, composite, ad image | PhotoCraft | `.psd` | PNG, JPEG, PSD |
 | photo grading of many shots | LightCraft | library | JPEG, TIFF |
-| brochure, flyer, magazine page, print layout | DesignCraft | `.dcraft` | PDF (print), PNG |
+| brochure, flyer, magazine page, print layout | DesignCraft | `.designcraft` | PDF (print), PNG |
 | UI screens, prototype, app-store frames | FigCraft | `.figcraft` | PNG, SVG, PDF |
 | motion graphics, animated ad | EffectCraft | project | MP4, GIF, Lottie |
 | video edit, captions | FilmCraft | project | MP4, a poster frame PNG |

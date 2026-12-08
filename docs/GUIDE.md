@@ -574,8 +574,6 @@ through CraftCrew's tools in the apps.
     a RAW shoot: you tune one photo per color, the agent matches the rest of each series to it and
     asks when a series splits into two colors), backgrounds, shadow, retouch and crops per channel
     (also 1600 × 2000 in 100 px margins), checked file by file; the originals stay as they are;
-  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
-    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
@@ -596,7 +594,9 @@ through CraftCrew's tools in the apps.
     finished in PhotoCraft; PNG shots, GLB/USDZ, STEP/STL when it is made;
   - `technical-drawing` — plans, parts and dielines in CADCraft at 1:1 in mm with layers, dimensions and a
     title block; PDF and DXF;
-  - `delivery-handoff` — the client's delivery folder: sorted, named, a contact sheet, a README, a last check;
+  - `delivery-handoff` — the hand-off of a campaign or any job with several deliverables: finals in
+    `deliverables/<platform or use>/`, projects in `source/`, posters, a contact sheet and a
+    `README.md` of what is where, a last check; nothing deleted or overwritten;
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
@@ -819,9 +819,13 @@ permission = "auto"            # this step's own mode
 prompt = "Make an A3 poster around the placed logo with the title {{vars.title}}."
 ```
 
-Steps without `needs` between them run at the same time; `foreach` repeats a step per app or per
-value; `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on. `recipes/schema.json`
-gives completion in editors.
+Steps without `needs` between them run at the same time; `foreach` repeats a step per app
+(`{{app}}`) or per value of a list such as `"{{vars.sizes}}"` (`{{item}}`);
+`{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on, and `{{workspace}}` is the
+workspace folder as a whole path. An agent step may name its `agent` (`claude`, `codex` or
+`gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
+`input` file to work on a copy of; any step may carry a `fail_message` for the user.
+`recipes/schema.json` gives completion in editors.
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 

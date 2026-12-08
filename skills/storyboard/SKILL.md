@@ -169,7 +169,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 
 ## Deliver
 
-- `<project>_storyboard.figcraft` (or `.vcraft`) and `storyboard.md` in the session's folder.
+- `<project>_storyboard.figcraft` (or `.vectorcraft`) and `storyboard.md` in the session's folder.
 - `storyboard/<project>_sheet-01-v1.png` … and `storyboard/<project>_storyboard-v1.pdf`; new
   versions `-v2`, never over an older file.
 - `prompts.md` with every key-frame prompt, the tool and model, and the chosen frame per panel.

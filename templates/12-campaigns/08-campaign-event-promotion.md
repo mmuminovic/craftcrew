@@ -2,10 +2,10 @@
 name: Event promotion campaign (conference, concert, fair)
 category: Full campaigns
 description: A promotion campaign for an event with a date, a programme and tickets or registration, planned first and made phase by phase with a review after each: plan, event identity, a 20 s one-take teaser, speaker cards, programme carousel, countdown, sponsor deck, event-day stories, share packs.
-skills: campaign-plan, brand-kit, ad-creative, spec-ad, music-for-video, graphic-design, social-formats, carousel, pitch-deck, ad-variants, creative-review, campaign-pack
+skills: campaign-plan, brand-kit, ad-creative, spec-ad, music-for-video, graphic-design, social-formats, carousel, pitch-deck, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the promotion for `{{EVENT}}`, organised by `{{BRAND}}` on `{{EVENT_DATE}}` at `{{VENUE}}`: one reason to come for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the announcement through the programme and the countdown to the event day, with the speakers and partners as a channel of their own. Use campaign-plan for the plan; brand-kit and ad-creative for the event identity and the concepts; spec-ad in EffectCraft with music-for-video in SoundCraft for the teaser; graphic-design, social-formats and carousel in FigCraft for the cards, carousel and stories; pitch-deck in DeckCraft for the sponsor deck; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the promotion for `{{EVENT}}`, organised by `{{BRAND}}` on `{{EVENT_DATE}}` at `{{VENUE}}`: one reason to come for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the announcement through the programme and the countdown to the event day, with the speakers and partners as a channel of their own. Use campaign-plan for the plan; brand-kit and ad-creative for the event identity and the concepts; spec-ad in EffectCraft with music-for-video in SoundCraft for the teaser; graphic-design, social-formats and carousel in FigCraft for the cards, carousel and stories; pitch-deck in DeckCraft for the sponsor deck; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 
