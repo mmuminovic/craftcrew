@@ -48,10 +48,21 @@ pub struct LinkConfig {
 
 type SharedClient = Arc<Mutex<Option<Arc<Client>>>>;
 
+/// One save of the Settings screen, waiting for its turn (see [`DaemonLink::save`]).
+struct Save {
+    client: Arc<Client>,
+    key: String,
+    method: String,
+    params: Value,
+    done: fn(&Value) -> String,
+}
+
 /// The window's end of the link.
 pub struct DaemonLink {
     events: Receiver<LinkEvent>,
     sender: Sender<LinkEvent>,
+    /// The saves, in the order the window made them: one thread sends them one after the other.
+    saves: Sender<Save>,
     client: SharedClient,
     ctx: egui::Context,
     socket: PathBuf,
@@ -70,7 +81,11 @@ impl DaemonLink {
         if let Err(e) = spawned {
             let _ = tx.send(LinkEvent::Unavailable(format!("cannot start the thread for the daemon link: {e}")));
         }
-        Self { events: rx, sender: tx, client, ctx, socket, name }
+        let (saves, waiting) = channel();
+        let (save_tx, save_ctx) = (tx.clone(), ctx.clone());
+        // Without this thread every save answers "cannot be sent" (the receiver is gone).
+        let _ = std::thread::Builder::new().name("craftcrew-daemon-saves".into()).spawn(move || run_saves(&waiting, &save_tx, &save_ctx));
+        Self { events: rx, sender: tx, saves, client, ctx, socket, name }
     }
 
     /// Everything the daemon said since the last frame.
@@ -166,19 +181,18 @@ impl DaemonLink {
     }
 
     /// Save something of the Settings screen: `method` with `params`; [`LinkEvent::Saved`] for
-    /// `key`, then the settings again.
+    /// `key`, then the settings again. Saves reach the daemon in the order they were made here,
+    /// one after the other: of two saves of one key the later one stays.
     pub fn save(&self, key: &str, method: &str, params: Value, done: fn(&Value) -> String) {
         let client = self.client.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let (tx, ctx, key, method) = (self.sender.clone(), self.ctx.clone(), key.to_owned(), method.to_owned());
+        let (tx, ctx, key, method) = (&self.sender, &self.ctx, key.to_owned(), method.to_owned());
         let Some(client) = client else {
-            send(&tx, &ctx, LinkEvent::Saved { key, result: Err("the daemon is not connected".into()) });
+            send(tx, ctx, LinkEvent::Saved { key, result: Err("the daemon is not connected".into()) });
             return;
         };
-        std::thread::spawn(move || {
-            let result = client.request(&method, params).map(|v| done(&v)).map_err(|e| e.to_string());
-            send(&tx, &ctx, LinkEvent::Saved { key, result });
-            send(&tx, &ctx, settings_event(&client));
-        });
+        if let Err(unsent) = self.saves.send(Save { client, key, method, params, done }) {
+            send(tx, ctx, LinkEvent::Saved { key: unsent.0.key, result: Err("the save cannot be sent: its thread is not running".into()) });
+        }
     }
 
     /// `updates.list`, asking GitHub again with `refresh` (else as the cache and `check_every_hours`
@@ -261,6 +275,28 @@ impl DaemonLink {
                 send(&tx, &ctx, LinkEvent::Updates(updates));
             }
         });
+    }
+}
+
+/// The saves, one after the other in the order they were made, until the window is gone. The
+/// settings are read again once nothing more waits, so a save in between does not show old values.
+fn run_saves(waiting: &Receiver<Save>, tx: &Sender<LinkEvent>, ctx: &egui::Context) {
+    while let Ok(first) = waiting.recv() {
+        let mut next = Some(first);
+        let mut last_client = None;
+        while let Some(save) = next {
+            let result = save.client.request(&save.method, save.params).map(|v| (save.done)(&v)).map_err(|e| e.to_string());
+            if !send(tx, ctx, LinkEvent::Saved { key: save.key, result }) {
+                return;
+            }
+            last_client = Some(save.client);
+            next = waiting.try_recv().ok();
+        }
+        if let Some(client) = last_client
+            && !send(tx, ctx, settings_event(&client))
+        {
+            return;
+        }
     }
 }
 
