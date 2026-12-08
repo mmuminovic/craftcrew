@@ -9,6 +9,8 @@
 //! |---|---|
 //! | `apps_list` | the task's apps: installed, running, channel, version, permission mode |
 //! | `app_commands` | the app's commands (`engine.commands`), classified; call it before working |
+//! | `app_tools` | the tools of the app's official MCP server: names by kind, or with `filter` their descriptions and arguments |
+//! | `app_tool` | call any of them by name (the few listed as `<app>__<tool>` too) |
 //! | `app_execute` | `engine.execute {command, params}` |
 //! | `app_call` | any control-channel method |
 //! | `app_inspect` | `ui.inspect` |
@@ -24,6 +26,11 @@
 //! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
 //! to restart it is made. A call the policy wants approved is refused with the reason and an
 //! approval request is made (the approval flow itself comes later).
+//!
+//! An app's official server may offer hundreds of tools (LightCraft 409, a quarter of a megabyte
+//! of definitions): the tool list carries a ranked few per app ([`HubLimits::official_tools`],
+//! [`HubLimits::official_bytes`]), and `app_tools` / `app_tool` reach every one of them through
+//! the same permission check.
 //!
 //! An answer never costs more than [`HubLimits`] allows: a long reply is cut and saved whole in
 //! `<task>/replies/`, data sent as base64 goes into a file there, and a picture is scaled down
@@ -132,11 +139,16 @@ pub struct HubLimits {
     pub shot_side: u32,
     /// Most bytes of a picture given back.
     pub shot_bytes: usize,
+    /// Most official tools of one app in the tool list (`<app>__<tool>`); the others are reached
+    /// through `app_tools` and `app_tool`.
+    pub official_tools: usize,
+    /// Most bytes of one app's official tool definitions in the tool list.
+    pub official_bytes: usize,
 }
 
 impl Default for HubLimits {
     fn default() -> Self {
-        Self { reply_chars: 30_000, shot_side: 1568, shot_bytes: 400_000 }
+        Self { reply_chars: 30_000, shot_side: 1568, shot_bytes: 400_000, official_tools: 12, official_bytes: 16_000 }
     }
 }
 
@@ -212,7 +224,9 @@ impl Official {
     /// For `apps_list`, in English (the model reads it).
     pub fn describe(&self, app: CraftApp) -> String {
         match self {
-            Self::Tools(tools) => format!("{} tools as {app}__<tool>", tools.len()),
+            Self::Tools(tools) => {
+                format!("{} tools as {app}__<tool> (the main ones are in the tool list; app_tools names all, app_tool calls any)", tools.len())
+            }
             Self::NoCli => format!("{app}-cli is not installed (`craftcrew install-cli {app}` installs it)"),
             Self::VersionMismatch { app_version, cli_version } => format!(
                 "not used: {app}-cli {cli_version} is not from the release of {} {app_version} (`craftcrew install-cli {app}` installs the matching one)",
@@ -233,6 +247,101 @@ const BATCH_TOOLS: &[&str] = &["command_batch", "batch"];
 /// Official tools that call any channel method: decided as that method (`ui_control` is
 /// FilmCraft's, `control_call` PhotoCraft's).
 const CHANNEL_TOOLS: &[&str] = &["ui_control", "control_call"];
+
+/// Official tools that list the app's commands: `app_commands` answers the same.
+const LIST_TOOLS: &[&str] = &["command_list", "list_commands", "describe_command", "menu_list"];
+/// Words in the name of an official tool that gives real input to the window (or looks at it):
+/// what `app_ui`, `app_inspect` and `app_screenshot` do.
+const INPUT_WORDS: &[&str] = &["ui", "pointer", "key", "click", "drag", "type", "ime", "dialog", "menu", "screenshot", "gesture"];
+/// What an official tool's name says it does, in the order a short list wants them: look at the
+/// document, get content in, get results out, read, change.
+const RANKED_WORDS: &[&[&str]] = &[
+    &["inspect", "info", "state", "status"],
+    &["open", "new", "import", "place"],
+    &["save", "export", "render", "bounce", "bake"],
+    &["get", "query", "read", "list", "find", "measure", "extract"],
+    &["set", "add", "create", "insert", "write", "apply", "draw", "select", "format"],
+];
+/// The prefix of an official tool that is one command of the app under another name
+/// (LightCraft: `cmd_<id with . as _>`, 392 of its 409 tools).
+const MIRROR_PREFIX: &str = "cmd_";
+/// Most characters of an official tool's description in the tool list; `app_tools` gives all of
+/// it (LightCraft's `export` describes itself in 7 000).
+const LISTED_DESCRIPTION: usize = 1500;
+/// Descriptions and arguments for at most this many tools in one `app_tools` answer.
+pub const TOOLS_DETAIL: usize = 20;
+
+/// Words for the thing an app works on: a tool named for it (`doc_open`) comes before one named
+/// for a part (`link_open`).
+const MAIN_NOUNS: &[&str] = &["doc", "document", "project", "session", "file", "workbook", "presentation", "design", "drawing", "package"];
+
+/// [`official_rank`]: tier, what it does, not named for the document, words in the name.
+type Rank = (u8, usize, bool, usize);
+
+/// Where an official tool stands when only a few fit in the tool list (lower first): the tier
+/// (the app's own high-level tools, then real input in the window, then the tools CraftCrew's
+/// own repeat: `app_execute`, `app_commands`), what its name says it does ([`RANKED_WORDS`]),
+/// and how general it is (named for the document, with fewer words).
+fn official_rank(name: &str) -> Rank {
+    let words: Vec<&str> = name.split(['_', '.', '-']).collect();
+    let tier = if COMMAND_TOOLS.contains(&name) || BATCH_TOOLS.contains(&name) || CHANNEL_TOOLS.contains(&name) || LIST_TOOLS.contains(&name) {
+        2
+    } else if words.iter().any(|w| INPUT_WORDS.contains(w)) {
+        1
+    } else {
+        0
+    };
+    let does = RANKED_WORDS.iter().position(|group| words.iter().any(|w| group.contains(w))).unwrap_or(RANKED_WORDS.len());
+    (tier, does, !words.iter().any(|w| MAIN_NOUNS.contains(w)), words.len())
+}
+
+/// The official tools the tool list carries for `app`, as offered (`<app>__<tool>`): the best
+/// ranked that fit `limits` together. Within a tier the kinds of tools take turns (one that
+/// inspects, one that opens, one that saves, …), so a server of two hundred tools is not listed
+/// as its twelve inspectors. A description is cut at [`LISTED_DESCRIPTION`]; the mirrors of
+/// single commands (`cmd_…`) are never listed: `app_execute` runs those.
+pub fn official_short_list(app: CraftApp, tools: &[Value], limits: &HubLimits) -> Vec<Value> {
+    let mut ranked: Vec<(&Value, &str, Rank)> = tools
+        .iter()
+        .filter_map(|t| {
+            let name = t.get("name").and_then(Value::as_str).filter(|n| !n.starts_with(MIRROR_PREFIX))?;
+            Some((t, name, official_rank(name)))
+        })
+        .collect();
+    ranked.sort_by_key(|(_, _, rank)| *rank);
+    // Its place among the tools of its tier that do the same thing.
+    let mut turns: std::collections::HashMap<(u8, usize), usize> = std::collections::HashMap::new();
+    let mut in_turn: Vec<((u8, usize, usize), &Value, &str)> = ranked
+        .into_iter()
+        .map(|(tool, name, (tier, does, ..))| {
+            let turn = turns.entry((tier, does)).or_default();
+            *turn += 1;
+            ((tier, *turn, does), tool, name)
+        })
+        .collect();
+    in_turn.sort_by_key(|(key, ..)| *key);
+    let mut listed = Vec::new();
+    let mut bytes = 0;
+    for (_, tool, name) in in_turn {
+        // Not worth looking further: no definition is this small.
+        if listed.len() >= limits.official_tools || bytes + 100 > limits.official_bytes {
+            break;
+        }
+        let Some(mut definition) = official_definition(app, tool) else { continue };
+        if let Some(description) = definition.get("description").and_then(Value::as_str)
+            && description.chars().count() > LISTED_DESCRIPTION
+        {
+            let head: String = description.chars().take(LISTED_DESCRIPTION).collect();
+            definition["description"] = json!(format!("{head}… (cut: app_tools with filter \"{name}\" gives all of it)"));
+        }
+        let size = definition.to_string().len();
+        if bytes + size <= limits.official_bytes {
+            bytes += size;
+            listed.push(definition);
+        }
+    }
+    listed
+}
 
 /// The task the hub serves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,7 +379,9 @@ back scaled to fit (pass region to see a part in detail); a reply too long to ca
 replies folder, and the answer says where. Risky actions (quitting, \
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
-richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
+richer tools are offered too: the main ones in the tool list, named <app>__<tool> (e.g. vectorcraft__doc_inspect), and \
+every one of them through app_tools (their names; with a filter, descriptions and arguments) and app_tool (call one by \
+name); they go through the same permissions. \
 For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the assets folder; \
 put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
 Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
@@ -304,6 +415,11 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                "inputSchema": object(json!({"app": app, "command": {"type": "string"}, "params": {"type": "object"}}), &["app", "command"])}),
         json!({"name": "app_call", "description": "Call any method of the app's control channel (e.g. document.inspect, ui.render). Prefer app_execute for commands.",
                "inputSchema": object(json!({"app": app, "method": {"type": "string"}, "params": {"type": "object"}}), &["app", "method"])}),
+        json!({"name": "app_tools", "description": "The tools of the app's official MCP server (its richer, higher-level tools; only the main ones are in the tool list as <app>__<tool>). Without a filter: every tool's name, by kind. With a filter: the matching tools with their descriptions and arguments. Call any of them with app_tool.",
+               "inputSchema": object(json!({"app": app, "filter": {"type": "string", "description": "One or more words (space or comma separated): tools whose name or description contains any of them, e.g. \"export render\"."}}), &["app"]),
+               "annotations": {"readOnlyHint": true}}),
+        json!({"name": "app_tool", "description": "Call one tool of the app's official MCP server by name (see app_tools), e.g. {\"app\": \"lightcraft\", \"tool\": \"query_photos\", \"arguments\": {}}. It goes through the same permissions as every other call.",
+               "inputSchema": object(json!({"app": app, "tool": {"type": "string", "description": "The tool's name, as app_tools gives it."}, "arguments": {"type": "object", "description": "The tool's arguments (see app_tools with a filter)."}}), &["app", "tool"])}),
         json!({"name": "app_inspect", "description": "The app's UI state (ui.inspect): windows, documents, panels, selection.",
                "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved whole in the task's screenshots folder and returned as an image scaled to fit (at most 1568 px on the long edge). For detail, pass region to see a part of it at a larger scale.",
@@ -370,6 +486,11 @@ enum HubCall {
     },
     /// A transfer between two of the task's apps.
     Transfer(craftcrew_proto::ipc::TransferRequest),
+    /// The tools of the app's official MCP server.
+    Tools {
+        app: CraftApp,
+        filter: Option<String>,
+    },
     /// A tool of the app's official MCP server.
     Official {
         app: CraftApp,
@@ -391,7 +512,11 @@ impl HubCall {
         match self {
             // A transfer makes both of its apps ready itself.
             Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
-            Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app, .. } | Self::Official { app, .. } => Some(*app),
+            Self::Commands { app, .. }
+            | Self::Tools { app, .. }
+            | Self::Channel { app, .. }
+            | Self::Screenshot { app, .. }
+            | Self::Official { app, .. } => Some(*app),
         }
     }
 }
@@ -434,12 +559,13 @@ impl Hub {
         &self.policy
     }
 
-    /// CraftCrew's tools, then each app's official ones as `<app>__<tool>`.
+    /// CraftCrew's tools, then the main official ones of each app as `<app>__<tool>`
+    /// ([`official_short_list`]; `app_tools` and `app_tool` reach the others).
     pub fn tools(&self, backend: &mut dyn HubBackend) -> Vec<Value> {
         let mut tools = tool_definitions(&self.task.apps);
         for app in &self.task.apps {
             match backend.official_tools(*app) {
-                Official::Tools(list) => tools.extend(list.iter().filter_map(|t| official_definition(*app, t))),
+                Official::Tools(list) => tools.extend(official_short_list(*app, &list, &self.limits)),
                 other => log::info!("hub: {}: official MCP: {}", app.display_name(), other.describe(*app)),
             }
         }
@@ -489,6 +615,11 @@ impl Hub {
                 // so a question about an app ("can it export ProRes?") does not open the app.
                 // Only an app whose list was never read is started, to read it.
                 if backend.commands(app, None).is_err() {
+                    self.ready(backend, app)?;
+                }
+            } else if matches!(call, HubCall::Tools { .. }) {
+                // The same for its official tools: stored per version, read from a running app.
+                if matches!(backend.official_tools(app), Official::Unavailable(_)) {
                     self.ready(backend, app)?;
                 }
             } else {
@@ -555,13 +686,20 @@ impl Hub {
                 let reply = backend.call(app, &method, params, read_only)?;
                 Ok(self.bounded(backend, app, &what, reply))
             }
+            HubCall::Tools { app, filter } => match backend.official_tools(app) {
+                Official::Tools(tools) => {
+                    let listed = official_short_list(app, &tools, &self.limits);
+                    Ok(compact_text(&tools_answer(app, &tools, &listed, filter.as_deref(), self.limits.reply_chars)))
+                }
+                other => Err(format!("{}'s official tools: {}", app.display_name(), other.describe(app))),
+            },
             HubCall::Official { app, tool, arguments } => {
                 let Official::Tools(tools) = backend.official_tools(app) else {
                     return Err(format!("{app}__{tool}: {}", backend.official_tools(app).describe(app)));
                 };
                 let definition = tools.iter().find(|t| t.get("name").and_then(Value::as_str) == Some(tool.as_str()));
                 let Some(definition) = definition else {
-                    return Err(format!("{}'s official MCP server has no tool `{tool}`", app.display_name()));
+                    return Err(format!("{}'s official MCP server has no tool `{tool}` (app_tools lists them)", app.display_name()));
                 };
                 // Decided as what it does on the channel, where that is known.
                 let (method, params, class) = if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -573,6 +711,10 @@ impl Hub {
                     let params = json!({"command": id, "params": arguments.get("params").cloned().unwrap_or_else(|| json!({}))});
                     let class = self.classification(backend, app, &id);
                     ("engine.execute".to_owned(), params, class)
+                } else if let Some(id) = self.mirrored(backend, app, &tool) {
+                    // One command under a tool's name: decided as the command, with its parameters.
+                    let class = self.classification(backend, app, &id);
+                    ("engine.execute".to_owned(), json!({"command": id, "params": arguments}), class)
                 } else if BATCH_TOOLS.contains(&tool.as_str()) {
                     ("command.batch".to_owned(), arguments.clone(), Some(Classification { kind: CommandKind::Modify, risk: None, note: None }))
                 } else if CHANNEL_TOOLS.contains(&tool.as_str())
@@ -711,6 +853,19 @@ impl Hub {
             "apps_list" => HubCall::AppsList,
             "workspace_info" => HubCall::WorkspaceInfo,
             "app_commands" => HubCall::Commands { app: app()?, filter: text("filter") },
+            "app_tools" => HubCall::Tools { app: app()?, filter: text("filter") },
+            "app_tool" => {
+                let app = app()?;
+                let tool = need("tool")?;
+                // The name as `app_tools` gives it, or as the tool list does (`<app>__<tool>`).
+                let tool = tool.strip_prefix(&format!("{app}__")).unwrap_or(&tool).to_owned();
+                let arguments = match args.get("arguments") {
+                    None | Some(Value::Null) => json!({}),
+                    Some(a) if a.is_object() => a.clone(),
+                    Some(_) => return Err("`arguments` must be an object".into()),
+                };
+                HubCall::Official { app, tool, arguments }
+            }
             "app_execute" => HubCall::Channel {
                 app: app()?,
                 method: "engine.execute".into(),
@@ -1018,6 +1173,13 @@ impl Hub {
         Value::Object(self.task.results_by_app.iter().map(|(a, dir)| (a.as_str().to_owned(), json!(dir))).collect())
     }
 
+    /// The command an official tool named `cmd_<id with . as _>` runs, if the app's list has it.
+    fn mirrored(&self, backend: &mut dyn HubBackend, app: CraftApp, tool: &str) -> Option<String> {
+        let rest = tool.strip_prefix(MIRROR_PREFIX)?;
+        let list = backend.commands(app, None).ok()?;
+        list.commands.iter().find(|c| c.id.replace('.', "_") == rest).map(|c| c.id.clone())
+    }
+
     /// The stored classification of command `id`, if the app's list has it.
     pub(crate) fn classification(&self, backend: &mut dyn HubBackend, app: CraftApp, id: &str) -> Option<Classification> {
         let list = backend.commands(app, None).ok()?;
@@ -1155,6 +1317,101 @@ pub fn commands_answer(app: CraftApp, list: &AppCommands, filter: Option<&str>) 
             v
         })
         .collect();
+    answer
+}
+
+/// What `app_tools` answers. Without a filter: the names by kind (the mirrors of single commands
+/// only counted). With one: the tools whose name or description has any of its words, best match
+/// first, with description and arguments for as many as fit ([`TOOLS_DETAIL`], `room` characters)
+/// and the names of the rest. `listed`: the tools the tool list carries.
+pub fn tools_answer(app: CraftApp, tools: &[Value], listed: &[Value], filter: Option<&str>, room: usize) -> Value {
+    let name_of = |t: &Value| t.get("name").and_then(Value::as_str).map(str::to_owned);
+    let prefix = format!("{app}__");
+    let listed: Vec<String> = listed.iter().filter_map(name_of).map(|n| n.strip_prefix(&prefix).unwrap_or(&n).to_owned()).collect();
+    let kind_of = |t: &Value, name: &str| -> &'static str {
+        if COMMAND_TOOLS.contains(&name) || BATCH_TOOLS.contains(&name) || CHANNEL_TOOLS.contains(&name) || name.starts_with(MIRROR_PREFIX) {
+            "as the command it runs"
+        } else {
+            craftcrew_craft::capabilities::classify_tool(t).kind.as_str()
+        }
+    };
+    let how = format!(
+        "Call a tool with app_tool {{\"app\": \"{app}\", \"tool\": <name>, \"arguments\": {{…}}}}; the ones in `listed` are also in the tool list as {app}__<name>."
+    );
+    let words: Vec<String> =
+        filter.unwrap_or_default().split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let mut answer = json!({"app": app, "total": tools.len(), "listed": listed});
+    if words.is_empty() {
+        let mut by: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
+        let mut mirrors = 0;
+        for tool in tools {
+            let Some(name) = tool.get("name").and_then(Value::as_str) else { continue };
+            if name.starts_with(MIRROR_PREFIX) {
+                mirrors += 1;
+            } else {
+                by.entry(kind_of(tool, name)).or_default().push(name);
+            }
+        }
+        answer["names"] = json!(by);
+        if mirrors > 0 {
+            answer["command_tools"] = json!(format!(
+                "{mirrors} more are single commands under a tool's name ({MIRROR_PREFIX}<command id with . as _>): run those with app_execute and the command's id (app_commands lists them)."
+            ));
+        }
+        answer["note"] = json!(format!(
+            "Only names, by kind. Call app_tools again with `filter` (one or more words, e.g. \"export render\") for the descriptions and arguments of up to {TOOLS_DETAIL} tools. {how}"
+        ));
+        return answer;
+    }
+    // Best first: a word in the name counts more than one in the description.
+    let mut matching: Vec<(usize, &Value, &str)> = tools
+        .iter()
+        .filter_map(|tool| {
+            let name = tool.get("name").and_then(Value::as_str)?;
+            let lower = name.to_lowercase();
+            let description = tool.get("description").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+            let score: usize = words.iter().map(|w| if lower.contains(w) { 2 } else { usize::from(description.contains(w)) }).sum();
+            (score > 0).then_some((score, tool, name))
+        })
+        .collect();
+    matching.sort_by_key(|(score, _, name)| (std::cmp::Reverse(*score), name.starts_with(MIRROR_PREFIX), official_rank(name)));
+    answer["matching"] = json!(matching.len());
+    let mut detailed = Vec::new();
+    let mut more = Vec::new();
+    // Room is left for the names of the rest and the note.
+    let mut left = room.saturating_sub(2000).max(1000);
+    for (_, tool, name) in matching {
+        let mut v = json!({"name": name, "kind": kind_of(tool, name)});
+        if let Some(risk) = craftcrew_craft::capabilities::classify_tool(tool).risk.filter(|_| v["kind"] == "risky") {
+            v["risk"] = json!(risk.label());
+        }
+        if let Some(description) = tool.get("description").filter(|d| d.is_string()) {
+            v["description"] = description.clone();
+        }
+        if let Some(schema) = tool.get("inputSchema") {
+            v["arguments"] = schema.clone();
+        }
+        let size = v.to_string().chars().count();
+        if detailed.len() < TOOLS_DETAIL && size <= left {
+            left -= size;
+            detailed.push(v);
+        } else {
+            more.push(name);
+        }
+    }
+    answer["tools"] = json!(detailed);
+    if !more.is_empty() {
+        // The names of hundreds of matches would be the whole answer.
+        let shown: Vec<&str> = more.iter().copied().take(200).collect();
+        answer["more"] = json!(shown);
+        answer["note"] = json!(format!(
+            "`more` names {} matching tools not described here ({} in all): filter more narrowly to see them. {how}",
+            shown.len(),
+            more.len()
+        ));
+    } else {
+        answer["note"] = json!(how);
+    }
     answer
 }
 
@@ -1435,6 +1692,8 @@ mod tests {
                 "app_commands",
                 "app_execute",
                 "app_call",
+                "app_tools",
+                "app_tool",
                 "app_inspect",
                 "app_screenshot",
                 "app_ui",
@@ -1445,12 +1704,15 @@ mod tests {
                 "transfer"
             ]
         );
-        assert_eq!(tools[10]["inputSchema"]["required"], json!(["url"]));
-        assert_eq!(tools[11]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
-        assert_eq!(tools[8]["inputSchema"]["required"], json!(["text"]));
-        assert_eq!(tools[9]["annotations"]["readOnlyHint"], json!(true));
-        assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
-        assert!(tools[1]["description"].as_str().unwrap().contains("Call it before working"));
+        let tool = |name: &str| tools.iter().find(|t| t["name"] == name).unwrap();
+        assert_eq!(tool("fetch_file")["inputSchema"]["required"], json!(["url"]));
+        assert_eq!(tool("transfer")["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tool("narrate")["inputSchema"]["required"], json!(["text"]));
+        assert_eq!(tool("narration_voices")["annotations"]["readOnlyHint"], json!(true));
+        assert_eq!(tool("app_execute")["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tool("app_tool")["inputSchema"]["required"], json!(["app", "tool"]));
+        assert_eq!(tool("app_tools")["annotations"]["readOnlyHint"], json!(true));
+        assert!(tool("app_commands")["description"].as_str().unwrap().contains("Call it before working"));
     }
 
     #[test]
@@ -1679,11 +1941,13 @@ mod tests {
         official_result: Option<ToolResult>,
         /// The PNG `ui.screenshot` writes.
         shot: Option<Vec<u8>>,
+        /// The official server's tools instead of the five that run commands.
+        tools: Option<Vec<Value>>,
     }
 
     impl Recording {
         fn new(mode: PermissionMode) -> Self {
-            Self { mode, sent: vec![], asked: vec![], official: vec![], reply: None, official_result: None, shot: None }
+            Self { mode, sent: vec![], asked: vec![], official: vec![], reply: None, official_result: None, shot: None, tools: None }
         }
     }
 
@@ -1739,6 +2003,9 @@ mod tests {
         }
         fn event(&mut self, _: AgentEvent) {}
         fn official_tools(&mut self, _: CraftApp) -> Official {
+            if let Some(tools) = &self.tools {
+                return Official::Tools(tools.clone());
+            }
             let tool = |name: &str| json!({"name": name, "description": "", "inputSchema": {"type": "object"}});
             Official::Tools(["execute", "execute_command", "ui_menu_invoke", "control_call", "batch"].into_iter().map(tool).collect())
         }
@@ -1754,6 +2021,238 @@ mod tests {
         }
         fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
             Ok(vec![])
+        }
+    }
+
+    /// A server shaped like LightCraft's: 17 tools of its own (one of them 7.5 KB), then one tool
+    /// per command, `count` in all.
+    fn large_server(count: usize) -> Vec<Value> {
+        let own = [
+            "command_list",
+            "command_run",
+            "command_batch",
+            "doc_inspect",
+            "render_preview",
+            "list_commands",
+            "run_command",
+            "import",
+            "query_photos",
+            "select_photos",
+            "list_controls",
+            "get_develop",
+            "set_develop",
+            "apply_preset",
+            "crop",
+            "render_photo",
+            "export",
+        ];
+        let tool = |name: String, chars: usize, read: bool| {
+            json!({"name": name, "description": format!("{name}. {}", "x".repeat(chars)), "inputSchema": {"type": "object", "additionalProperties": true},
+                   "annotations": {"readOnlyHint": read, "destructiveHint": !read}})
+        };
+        let mirrors = ["layers.list", "file.new", "sheet.wipe", "layer.purgeAll"].map(|id| format!("cmd_{}", id.replace('.', "_")));
+        own.iter()
+            .map(|n| tool((*n).to_owned(), if *n == "export" { 7300 } else { 900 }, matches!(*n, "doc_inspect" | "query_photos" | "get_develop")))
+            .chain(mirrors.into_iter().map(|n| tool(n, 450, false)))
+            .chain((0..count).map(|i| tool(format!("cmd_library_action{i}"), 450, false)))
+            .take(count)
+            .collect()
+    }
+
+    #[test]
+    fn the_tool_list_carries_a_ranked_few_official_tools() {
+        let hub = Hub::new(task(&[CraftApp::LightCraft], Path::new("/w/tasks/t")));
+        let mut backend = Recording::new(PermissionMode::Standard);
+        let server = large_server(400);
+        assert!(serde_json::to_string(&server).unwrap().len() > 200_000);
+        backend.tools = Some(server.clone());
+        let tools = hub.tools(&mut backend);
+        let size = serde_json::to_string(&tools).unwrap().len();
+        assert!(size < 40_000, "the whole tool list: {size}");
+        let official: Vec<&Value> = tools.iter().filter(|t| t["name"].as_str().unwrap().starts_with("lightcraft__")).collect();
+        let names: Vec<&str> = official.iter().map(|t| t["name"].as_str().unwrap().trim_start_matches("lightcraft__")).collect();
+        // The app's own tools, the kinds in turn (one that inspects, opens, saves, reads, changes, …);
+        // `export` with its description cut; no tool that CraftCrew's own repeat, no mirror of a command.
+        assert_eq!(
+            names,
+            [
+                "doc_inspect",
+                "import",
+                "export",
+                "query_photos",
+                "select_photos",
+                "crop",
+                "render_preview",
+                "list_controls",
+                "set_develop",
+                "render_photo",
+                "get_develop",
+                "apply_preset"
+            ]
+        );
+        assert!(official.iter().map(|t| t.to_string().len()).sum::<usize>() <= 16_000);
+        assert!(official[0]["description"].as_str().unwrap().starts_with("[LightCraft, official lightcraft-cli] doc_inspect."));
+        let export = official[2]["description"].as_str().unwrap();
+        assert!(export.chars().count() < 1600 && export.ends_with("… (cut: app_tools with filter \"export\" gives all of it)"), "{}", export.len());
+
+        // Nothing but mirrors: none is listed.
+        backend.tools = Some(server.iter().filter(|t| t["name"].as_str().unwrap().starts_with("cmd_")).cloned().collect());
+        assert!(!hub.tools(&mut backend).iter().any(|t| t["name"].as_str().unwrap().starts_with("lightcraft__")));
+        // Two hundred tools of the app's own, each with 5 KB of arguments (PdfCraft): as many as fit in the bytes.
+        backend.tools = Some(
+            (0..200).map(|i| json!({"name": format!("doc_action{i}"), "inputSchema": {"type": "object", "description": "y".repeat(5000)}})).collect(),
+        );
+        let official: Vec<Value> = hub.tools(&mut backend).into_iter().filter(|t| t["name"].as_str().unwrap().starts_with("lightcraft__")).collect();
+        assert_eq!(official.len(), 3);
+        // Other limits, from the settings.
+        let hub =
+            Hub::new(task(&[CraftApp::LightCraft], Path::new("/w/tasks/t"))).with_limits(HubLimits { official_tools: 2, ..HubLimits::default() });
+        backend.tools = Some(server.clone());
+        let listed = official_short_list(CraftApp::LightCraft, &server, hub.limits());
+        assert_eq!(listed.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["lightcraft__doc_inspect", "lightcraft__import"]);
+        let none = HubLimits { official_tools: 0, ..HubLimits::default() };
+        assert!(official_short_list(CraftApp::LightCraft, &server, &none).is_empty());
+        // A small server is listed whole, the tools CraftCrew's own repeat last.
+        let small: Vec<Value> =
+            ["command_list", "command_run", "ui_inspect", "ui_screenshot", "open_file"].iter().map(|n| json!({"name": n})).collect();
+        let listed = official_short_list(CraftApp::VectorCraft, &small, &HubLimits::default());
+        assert_eq!(
+            listed.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(),
+            [
+                "vectorcraft__open_file",
+                "vectorcraft__ui_inspect",
+                "vectorcraft__ui_screenshot",
+                "vectorcraft__command_list",
+                "vectorcraft__command_run"
+            ]
+        );
+        // A large server's document tools before the tools of its parts, the kinds in turn.
+        let names = [
+            "link_open",
+            "ocr_status",
+            "doc_set_info",
+            "doc_info",
+            "doc_open",
+            "page_render",
+            "doc_save",
+            "doc_list",
+            "text_font_import",
+            "doc_close",
+        ];
+        let pdf: Vec<Value> = names.iter().map(|n| json!({"name": n})).collect();
+        let listed = official_short_list(CraftApp::PdfCraft, &pdf, &HubLimits { official_tools: 6, ..HubLimits::default() });
+        assert_eq!(
+            listed.iter().map(|t| t["name"].as_str().unwrap().trim_start_matches("pdfcraft__")).collect::<Vec<_>>(),
+            ["doc_info", "doc_open", "doc_save", "doc_list", "doc_close", "doc_set_info"]
+        );
+    }
+
+    #[test]
+    fn app_tools_names_every_official_tool_and_describes_the_ones_asked_for() {
+        let hub = Hub::new(task(&[CraftApp::LightCraft], Path::new("/w/tasks/t")));
+        let mut backend = Recording::new(PermissionMode::Read);
+        backend.tools = Some(large_server(400));
+        let r = hub.call(&mut backend, "app_tools", &json!({"app": "lightcraft"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert!(text_of(&r).len() < 3000, "{}", text_of(&r).len());
+        let all: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(all["total"], 400);
+        assert_eq!(all["listed"].as_array().unwrap().len(), 12);
+        assert_eq!(
+            all["names"]["read"],
+            json!(["command_list", "doc_inspect", "render_preview", "list_commands", "query_photos", "list_controls", "get_develop"])
+        );
+        assert_eq!(all["names"]["as the command it runs"], json!(["command_run", "command_batch", "run_command"]));
+        assert!(all["names"]["risky"].as_array().unwrap().contains(&json!("export")));
+        assert!(
+            all["command_tools"].as_str().unwrap().starts_with("383 more are single commands under a tool's name (cmd_<command id with . as _>)")
+        );
+        assert!(all["note"].as_str().unwrap().contains("app_tool {\"app\": \"lightcraft\", \"tool\": <name>"));
+
+        // With a filter: descriptions and arguments, the best match first.
+        let r = hub.call(&mut backend, "app_tools", &json!({"app": "lightcraft", "filter": "develop preset"}));
+        let found: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(found["matching"], 3);
+        let names: Vec<&str> = found["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["get_develop", "set_develop", "apply_preset"]);
+        assert_eq!(found["tools"][0]["kind"], "read");
+        assert_eq!(found["tools"][1]["arguments"], json!({"type": "object", "additionalProperties": true}));
+        assert!(found["tools"][1]["description"].as_str().unwrap().starts_with("set_develop. xxx"));
+        // Hundreds match: twenty are described, the rest named, and the answer still fits.
+        let r = hub.call(&mut backend, "app_tools", &json!({"app": "lightcraft", "filter": "library"}));
+        assert!(text_of(&r).chars().count() <= 30_000, "{}", text_of(&r).len());
+        let many: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!(
+            (many["matching"].as_u64(), many["tools"].as_array().unwrap().len(), many["more"].as_array().unwrap().len()),
+            (Some(379), 20, 200)
+        );
+        assert!(many["note"].as_str().unwrap().contains("200 matching tools not described here (359 in all)"));
+        assert_eq!(many["tools"][0]["kind"], "as the command it runs");
+        // The 7.5 KB one alone.
+        let r = hub.call(&mut backend, "app_tools", &json!({"app": "lightcraft", "filter": "export"}));
+        let one: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        assert_eq!((one["tools"][0]["name"].as_str(), one["tools"][0]["risk"].as_str()), (Some("export"), Some("writes over an existing file")));
+        // Nothing was sent to the app or asked of the user for any of this.
+        assert!(backend.official.is_empty() && backend.asked.is_empty() && backend.sent.is_empty());
+        // No official server: said.
+        let mut none = Narrating::new(PermissionMode::Standard);
+        let hub = Hub::new(task(&[CraftApp::VectorCraft], Path::new("/w/tasks/t")));
+        let r = hub.call(&mut none, "app_tools", &json!({"app": "vectorcraft"}));
+        assert!(r.is_error && text_of(&r).contains("vectorcraft-cli is not installed"), "{}", text_of(&r));
+    }
+
+    /// `app_tool` reaches every tool of the server, listed or not, and each call is decided
+    /// first: by what the tool is, or as the command it runs.
+    #[test]
+    fn every_official_tool_is_called_through_app_tool_and_decided() {
+        let hub = Hub::new(task(&[CraftApp::LightCraft], Path::new("/w/tasks/t")));
+        let server = large_server(400);
+        let name = |t: &Value| t["name"].as_str().unwrap().to_owned();
+        // What each one runs as, for the tools that run a command.
+        let arguments = |tool: &str| match tool {
+            "command_run" => json!({"id": "file.new"}),
+            "run_command" => json!({"command": "file.new"}),
+            "command_batch" => json!({"steps": [{"command": "file.new"}]}),
+            _ => json!({}),
+        };
+        // Read only: what reads goes through, everything else is refused before it is sent.
+        let mut backend = Recording::new(PermissionMode::Read);
+        backend.tools = Some(server.clone());
+        let reads =
+            ["command_list", "doc_inspect", "render_preview", "list_commands", "query_photos", "list_controls", "get_develop", "cmd_layers_list"];
+        for tool in server.iter().map(name) {
+            let r = hub.call(&mut backend, "app_tool", &json!({"app": "lightcraft", "tool": tool, "arguments": arguments(&tool)}));
+            assert_eq!(!r.is_error, reads.contains(&tool.as_str()), "{tool} in read mode: {}", text_of(&r));
+        }
+        assert_eq!(backend.official.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), reads);
+        assert!(backend.asked.is_empty());
+
+        // Standard: every tool reaches the server, but for the risky ones, which ask first: the
+        // save-like `export`, and the mirrors of the commands the app's list marks risky.
+        let mut backend = Recording::new(PermissionMode::Standard);
+        backend.tools = Some(server.clone());
+        let asks = ["export", "cmd_sheet_wipe", "cmd_layer_purgeAll"];
+        for tool in server.iter().map(name) {
+            let r = hub.call(&mut backend, "app_tool", &json!({"app": "lightcraft", "tool": tool, "arguments": arguments(&tool)}));
+            assert_eq!(r.is_error, asks.contains(&tool.as_str()), "{tool} in standard mode: {}", text_of(&r));
+        }
+        assert_eq!(backend.official.len(), 400 - asks.len());
+        assert_eq!(backend.asked, ["export", "sheet.wipe", "layer.purgeAll"], "a mirror is asked about as its command");
+
+        // The name as the tool list gives it works too, and the direct name of a tool that is not listed.
+        let r = hub.call(&mut backend, "app_tool", &json!({"app": "lightcraft", "tool": "lightcraft__crop", "arguments": {"ratio": "4:5"}}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!(backend.official.last(), Some(&("crop".to_owned(), json!({"ratio": "4:5"}))));
+        assert!(!hub.call(&mut backend, "lightcraft__cmd_library_action7", &json!({})).is_error);
+        // Checked first.
+        for (args, why) in [
+            (json!({"app": "lightcraft"}), "`app_tool` needs `tool`"),
+            (json!({"app": "lightcraft", "tool": "crop", "arguments": [1]}), "`arguments` must be an object"),
+            (json!({"app": "lightcraft", "tool": "nope"}), "has no tool `nope` (app_tools lists them)"),
+            (json!({"app": "filmcraft", "tool": "crop"}), "not one of this task's apps"),
+        ] {
+            let r = hub.call(&mut backend, "app_tool", &args);
+            assert!(r.is_error && text_of(&r).contains(why), "{args}: {}", text_of(&r));
         }
     }
 

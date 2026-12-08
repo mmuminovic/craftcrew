@@ -29,6 +29,8 @@
 //!   params}`, `command.list`, no `engine.*` and no `app.quit`; `ui.screenshot` only answers
 //!   `{width, height, png}`).
 //! - `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs (default 8x6).
+//! - `FAKE_MCP_TOOLS=<n>`: `fake-craft mcp` offers `n` tools, like LightCraft's large server
+//!   (`mcp.rs`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
 //!   "no document open", as VectorCraft's do.
 //! - `FAKE_IDLE_MS` (default 30000, `0` = never) closes idle connections (LightCraft with an

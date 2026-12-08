@@ -127,9 +127,15 @@ You → craftcrew (window) / craftcrew (terminal)
   parameters is hundreds of thousands of characters. The agent instructions also have per-app
   notes (`runner::APP_NOTES`, e.g. how PhotoCraft saves files under automation) and the turn
   limit (`max_turns`). When the agent uses up its turns, the message says how to continue.
+- **The tool list has a size.** An app's official MCP server may offer hundreds of tools; the hub
+  lists a ranked few per app (`[hub]` `official_tools` = 12, `official_tools_kb` = 16) and reaches
+  the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
+  descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
+  permission check (`docs/APPS.md` › `<app>-cli mcp`).
 - **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
-  (`craftcrew_core::hub::HubLimits`: 30 000 characters of text, a picture of at most 1568 px on its
-  long edge and 400 000 bytes). A longer reply of an app (or of an official tool) is cut: the answer
+  (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
+  characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and
+  `screenshot_kb` = 400 kilobytes). A longer reply of an app (or of an official tool) is cut: the answer
   says so, what the reply holds and where all of it is, `<task>/replies/NN-<app>-<command>.json`.
   Data an app sends as base64 (`ui.screenshot` or `ui.render` without a path, FigCraft's exports) is
   written to a file there instead, and a PNG among it is shown. `app_screenshot` saves the whole

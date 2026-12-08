@@ -174,7 +174,7 @@ mod tests {
     use super::*;
     use craftcrew_testkit::png::tiny_png;
 
-    const LIMITS: HubLimits = HubLimits { reply_chars: 30_000, shot_side: 1568, shot_bytes: 400_000 };
+    const LIMITS: HubLimits = HubLimits { reply_chars: 30_000, shot_side: 1568, shot_bytes: 400_000, official_tools: 12, official_bytes: 16_000 };
 
     fn whole() -> ShotView {
         ShotView::default()

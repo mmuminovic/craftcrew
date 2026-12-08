@@ -13,8 +13,10 @@ and look exactly like the source.
 1. **Collect** the parts in the task or session folder: PDFs exported from DeckCraft, WordCraft,
    DesignCraft, VectorCraft or CADCraft, and images. PdfCraft sees only that folder — export or copy
    everything there first, and give paths relative to it if a tool refuses an absolute one.
-   `transfer` does not reach PdfCraft. Its tools come as `pdfcraft__<tool>` (`pdfcraft__doc_combine`,
-   …); `app_execute` runs its commands by id (`app_commands` lists which have a headless tool).
+   `transfer` does not reach PdfCraft. Its main tools are in the tool list as `pdfcraft__<tool>` (`pdfcraft__doc_open`,
+   …); every one of them is called with `app_tool {app: "pdfcraft", tool, arguments}` (`doc_combine`,
+   `page_insert_file`, …; `app_tools` with a filter gives a tool's parameters). `app_execute` runs
+   its commands by id (`app_commands` lists which have a headless tool).
 2. **Plan the order** in `pdf.md`: part, pages, bookmark title. A cover first, the contents (if the
    parts have none), then the parts.
 3. **Combine** (check each tool's parameters in its description first): `doc_combine {paths, out}`

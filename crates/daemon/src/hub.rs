@@ -43,7 +43,9 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
 }
 
 fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {
-    Hub::new(hub_task(d, task)).with_max_narration_chars(usize::try_from(config.narration.max_chars).unwrap_or(usize::MAX))
+    Hub::new(hub_task(d, task))
+        .with_max_narration_chars(usize::try_from(config.narration.max_chars).unwrap_or(usize::MAX))
+        .with_limits(config.hub.limits())
 }
 
 /// The hub and its backend for the task `task_id` (for a transfer task, too).

@@ -1,6 +1,12 @@
 //! `fake-craft mcp --connect <addr>`: an MCP server on stdio (JSON-RPC 2.0) that drives a running
 //! app over its control channel, like `<app>-cli mcp --connect` (`docs/APPS.md`). It offers
 //! a few tools, enough to test forwarding the official MCP.
+//!
+//! `FAKE_MCP_TOOLS=<n>` makes it a large server of `n` tools, shaped like LightCraft's (409 tools,
+//! a quarter of a megabyte): the four below, a dozen high-level tools with long descriptions, one
+//! `cmd_<id with . as _>` per fixture command (it runs that command on the channel), and
+//! `cmd_fake_<i>` up to `n`. A tool that is not one of the four answers
+//! `{"tool", "arguments"}` without asking the app.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -248,11 +254,11 @@ fn handle(app: CraftApp, channel: &Channel, msg: &Value) -> Option<Value> {
             }))
         }
         "ping" => ok(json!({})),
-        "tools/list" => ok(json!({"tools": tools()})),
+        "tools/list" => ok(json!({"tools": all_tools(app)})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match call_tool(channel, name, &args) {
+            match call_tool(channel, name, &args).or_else(|| call_extra(app, channel, name, &args)) {
                 Some(result) => ok(result),
                 None => error(id.clone(), -32602, &format!("unknown tool `{name}`")),
             }
@@ -273,6 +279,79 @@ fn tools() -> Value {
         {"name": "ui_screenshot", "description": "A PNG of the app window (ui.screenshot).",
          "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}},
     ])
+}
+
+/// The high-level tools of a large server.
+const EXTRA_TOOLS: &[&str] = &[
+    "doc_inspect",
+    "render_preview",
+    "import",
+    "query_photos",
+    "select_photos",
+    "list_controls",
+    "get_develop",
+    "set_develop",
+    "apply_preset",
+    "crop",
+    "render_photo",
+    "export",
+    "run_command",
+];
+
+/// `FAKE_MCP_TOOLS`: how many tools the server offers, when it is a large one.
+fn tool_count() -> Option<usize> {
+    std::env::var("FAKE_MCP_TOOLS").ok()?.trim().parse().ok()
+}
+
+/// The tools of a large server beyond the four of [`tools`]: see the module's description.
+fn extra_tools(app: CraftApp, count: usize) -> Vec<Value> {
+    // As long as the real ones: 600 to 7500 characters a definition.
+    let long = |what: &str, chars: usize| {
+        format!("{what} {}", "Params: {ids?, preset?, format?: jpeg|png|tiff, longEdge?, quality?: 1..100}. ".repeat(chars / 80))
+    };
+    let read = |name: &str| ["inspect", "preview", "query", "list", "get"].iter().any(|w| name.split('_').any(|p| p == *w));
+    let high = EXTRA_TOOLS.iter().map(|name| {
+        json!({"name": name, "description": long(&format!("{name}: a high-level tool."), if *name == "export" { 7000 } else { 900 }),
+               "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"readOnlyHint": read(name)}})
+    });
+    let mirrors = super::fixture_commands(app).into_iter().filter_map(|c| {
+        let id = c.get("id")?.as_str()?.to_owned();
+        Some(json!({"name": format!("cmd_{}", id.replace('.', "_")), "description": long(&format!("(command `{id}`)."), 400),
+                    "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"destructiveHint": true}}))
+    });
+    let mut extra: Vec<Value> = high.chain(mirrors).collect();
+    let filler = (0..count.saturating_sub(4 + extra.len())).map(|i| {
+        json!({"name": format!("cmd_fake_{i}"), "description": long(&format!("Fake {i} (command `fake.{i}`)."), 400),
+               "inputSchema": {"type": "object", "additionalProperties": true}, "annotations": {"destructiveHint": true}})
+    });
+    extra.extend(filler);
+    extra.truncate(count.saturating_sub(4));
+    extra
+}
+
+fn all_tools(app: CraftApp) -> Value {
+    let mut all = tools();
+    if let (Some(count), Some(list)) = (tool_count(), all.as_array_mut()) {
+        list.extend(extra_tools(app, count));
+    }
+    all
+}
+
+/// A tool of a large server: the mirror of a fixture command runs it, any other answers what it
+/// was called with. `None` for an unknown tool.
+fn call_extra(app: CraftApp, channel: &Channel, name: &str, args: &Value) -> Option<Value> {
+    extra_tools(app, tool_count()?).iter().find(|t| t["name"] == name)?;
+    let mirrored = super::fixture_commands(app).into_iter().find_map(|c| {
+        let id = c.get("id")?.as_str()?.to_owned();
+        (format!("cmd_{}", id.replace('.', "_")) == name).then_some(id)
+    });
+    Some(match mirrored {
+        Some(id) => match channel.call("engine.execute", json!({"command": id, "params": args})) {
+            Ok(result) => json!({"content": [{"type": "text", "text": result.to_string()}], "isError": false}),
+            Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+        },
+        None => json!({"content": [{"type": "text", "text": json!({"tool": name, "arguments": args}).to_string()}], "isError": false}),
+    })
 }
 
 /// `None` for an unknown tool.
