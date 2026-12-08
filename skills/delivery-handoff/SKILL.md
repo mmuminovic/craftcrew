@@ -105,6 +105,9 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The same fonts for the same role in every format, platform and app.
 - [ ] Type hierarchy readable at phone size (sizes from `typography`, reference › Hierarchy for
       images).
+- [ ] The README says what is what and what is open.
+- [ ] Every file opened once; nothing written over; originals kept.
+- [ ] Video: every file passes [reference.md](reference.md) › Video: check before hand-over.
 
 ## At the end
 

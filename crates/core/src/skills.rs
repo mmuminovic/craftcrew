@@ -298,6 +298,24 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         "broll-cutaways",
         &[("SKILL.md", include_str!("../../../skills/broll-cutaways/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
     ),
+    (
+        "motion-direction",
+        &[
+            ("SKILL.md", include_str!("../../../skills/motion-direction/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/motion-direction/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
+    ),
+    (
+        "talking-head-edit",
+        &[("SKILL.md", include_str!("../../../skills/talking-head-edit/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    ("captions", &[("SKILL.md", include_str!("../../../skills/captions/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))]),
+    (
+        "shorts-cutdowns",
+        &[("SKILL.md", include_str!("../../../skills/shorts-cutdowns/SKILL.md")), ("NOTICE.md", include_str!("../../../skills/NOTICE.md"))],
+    ),
+    ("youtube-package", &[("SKILL.md", include_str!("../../../skills/youtube-package/SKILL.md"))]),
 ];
 
 /// Skills that go with another one besides those its text names ([`companions`]): kept for a
@@ -309,7 +327,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("ad-creative", &["typography", "copywriting"]),
     ("app-store-assets", &["typography", "copywriting"]),
     ("product-photo", &["typography"]),
-    ("promo-video", &["typography"]),
+    ("promo-video", &["typography", "motion-direction"]),
     ("delivery-handoff", &["typography", "copywriting"]),
     ("brand-kit", &["typography"]),
     ("graphic-design", &["typography", "copywriting"]),
@@ -323,12 +341,16 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("data-report", &["typography"]),
     ("product-3d", &["typography"]),
     ("technical-drawing", &["typography"]),
-    ("spec-ad", &["typography"]),
+    ("spec-ad", &["typography", "motion-direction"]),
     ("storyboard", &["typography"]),
-    ("ai-commercial", &["typography", "storyboard", "video-prompts"]),
-    ("ugc-video", &["typography"]),
+    ("ai-commercial", &["typography", "storyboard", "video-prompts", "motion-direction"]),
+    ("ugc-video", &["typography", "motion-direction"]),
     ("product-scenes", &["typography"]),
-    ("broll-cutaways", &["typography"]),
+    ("broll-cutaways", &["typography", "motion-direction"]),
+    ("talking-head-edit", &["typography", "motion-direction", "captions"]),
+    ("captions", &["typography"]),
+    ("shorts-cutdowns", &["typography", "motion-direction", "captions"]),
+    ("youtube-package", &["typography"]),
 ];
 
 /// The skills every task gets, whatever its apps, when its session chose none.
@@ -2151,6 +2173,89 @@ mod tests {
         }
     }
 
+    /// A video skill brings `motion-direction` along (and `typography`), unless it is turned off;
+    /// a skill for stills does not.
+    #[test]
+    fn a_video_skill_brings_motion_direction() {
+        let all = builtin();
+        let pick = |names: &[&str]| all.iter().filter(|s| names.contains(&s.name.as_str())).cloned().collect::<Vec<_>>();
+        let names = |list: &[Skill]| list.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+
+        for video in ["promo-video", "spec-ad", "ai-commercial", "ugc-video", "broll-cutaways", "talking-head-edit", "shorts-cutdowns"] {
+            let (given, added) = with_companions(pick(&[video]), &all, &[]);
+            assert!(names(&given).contains(&"motion-direction".to_owned()), "{video}: {:?}", names(&given));
+            assert!(names(&given).contains(&"typography".to_owned()), "{video}");
+            assert!(added.contains(&("motion-direction".to_owned(), video.to_owned())), "{video}: {added:?}");
+        }
+        let (given, _) = with_companions(pick(&["promo-video"]), &all, &[]);
+        assert_eq!(names(&given), ["promo-video", "typography", "motion-direction"]);
+        // Two video skills: once. Turned off: not added. A skill for stills: not added.
+        let (given, _) = with_companions(pick(&["promo-video", "spec-ad"]), &all, &[]);
+        assert_eq!(names(&given).iter().filter(|n| *n == "motion-direction").count(), 1);
+        let (given, _) = with_companions(pick(&["promo-video"]), &all, &["motion-direction".to_owned()]);
+        assert_eq!(names(&given), ["promo-video", "typography"]);
+        assert!(!names(&with_companions(pick(&["graphic-design"]), &all, &[]).0).contains(&"motion-direction".to_owned()));
+        // It points to its reference and carries the licenses of what it adapts.
+        let skill = pick(&["motion-direction"]);
+        let files: Vec<&str> = skill.first().map(|s| s.files.iter().map(|(p, _)| p.as_str()).collect()).unwrap_or_default();
+        assert_eq!(files, ["SKILL.md", "reference.md", "NOTICE.md"]);
+    }
+
+    /// What the editing skills promise: the plan is shown before anything is cut, and the caption
+    /// commands are named.
+    #[test]
+    fn the_editing_skills_show_the_plan_first() {
+        let all = builtin();
+        let text = |name: &str| all.iter().find(|s| s.name == name).and_then(|s| s.files.first()).map(|(_, t)| t.clone()).unwrap_or_default();
+        let first_phase =
+            |name: &str| text(name).lines().skip_while(|l| l.trim_end() != "## Phases").find(|l| l.starts_with("| `")).unwrap_or_default().to_owned();
+        let row = first_phase("talking-head-edit");
+        assert!(row.starts_with("| `cut-list` |") && row.contains("nothing cut"), "{row}");
+        // Shorts: the candidates carry their time ranges from the transcript, and the user picks first.
+        let row = first_phase("shorts-cutdowns");
+        assert!(row.starts_with("| `candidates` |") && row.contains("time range from the transcript") && row.contains("nothing cut"), "{row}");
+        assert!(row.contains("the user has picked"), "{row}");
+        // YouTube: the checklist keeps the title cut-offs, the thumbnail's three words without a repeated
+        // word, and the three rules a chapter list must pass.
+        let youtube = text("youtube-package");
+        let checklist = youtube.split("\n## Checklist\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default();
+        for rule in ["**60**", "**40**", "**three words**", "**no word repeated**", "**00:00**", "**at least three**", "**at least 10 s**"] {
+            assert!(checklist.contains(rule), "{rule}: {checklist}");
+        }
+        for command in ["transcript.createCaptions", "captions.setStyle", "captions.export"] {
+            assert!(text("captions").contains(&format!("`{command}`")), "{command}");
+        }
+    }
+
+    /// A video review has the never-ship list and gates that are measured, with the same numbers the
+    /// video skills build to; the sound reference has the cue map and the licences of downloaded sounds.
+    #[test]
+    fn the_video_review_has_its_list_and_gates() {
+        let all = builtin();
+        let file = |skill: &str, file: &str| {
+            all.iter()
+                .find(|s| s.name == skill)
+                .and_then(|s| s.files.iter().find(|(name, _)| name.as_str() == file))
+                .map(|(_, text)| text.clone())
+                .unwrap_or_default()
+        };
+        let reference = file("creative-review", "reference.md");
+        let section =
+            reference.split("\n## Video: never ship, and the gates\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default();
+        assert!(section.contains("**Never ship.**") && section.contains("**Gates.**"), "{section}");
+        for gate in ["**at most 1.4 s**", "**at most a quarter of the film**", "**words ÷ 3 + 0.5 s**"] {
+            assert!(section.contains(gate), "{gate}");
+        }
+        assert!(file("creative-review", "SKILL.md").contains("› Video: never ship, and the gates"));
+        let motion = file("motion-direction", "reference.md");
+        assert!(motion.contains("words ÷ 3 + 0.5 s") && motion.contains("at most 1.4 s") && motion.contains("at most a quarter of the film"));
+        assert!(file("typography", "reference.md").contains("words ÷ 3 + 0.5 s"));
+        let sound = file("music-for-video", "reference.md");
+        for part in ["\n## Cue map", "voice > effects > music", "\n## Downloaded sounds and their licences", "No sound files come with CraftCrew"] {
+            assert!(sound.contains(part), "{part}");
+        }
+    }
+
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
         "spec-ad",
@@ -2174,6 +2279,10 @@ mod tests {
         "ad-creative",
         "business-documents",
         "data-report",
+        "talking-head-edit",
+        "captions",
+        "shorts-cutdowns",
+        "youtube-package",
     ];
 
     /// A `## Phases` section, when the skill has one, holds a table with the header

@@ -18,6 +18,24 @@ come with their `path`), e.g. `transform/position`, `transform/poi`, `transform/
 - Copy budget: 3–7 words per station; one accent word in the brand's accent color or weight
   (`layer.setText {range, fill}`).
 
+## The mark as the motif
+
+One simple shape that is already in the brand's mark (a line, a curve, a dot, a corner, a ring)
+can do every job in the spot, so the film reads as the brand before the logo shows.
+
+- Write one sentence into `spot.md`: "<the shape> does every job: <its job at station 1>, <at
+  station 2>…, and comes back as the logo on the last hit." When the sentence cannot be written,
+  the mark has no usable motif: do not force one.
+- One job per station, taken from the customer's own path (looking, finding, choosing, getting,
+  enjoying): it underlines the search, becomes the route, draws the chart's line, rings the
+  product.
+- It is what the camera follows through every transit, so no transit is empty.
+- Its color is the film's one accent; nothing else uses it.
+- On the last station it returns to its place in the logo: the logo is assembled by the story,
+  not faded in.
+- Never the first thing the brand's name suggests (stars for a star name, a rocket for a
+  launch): the motif comes from the mark as drawn, or from the product's own shape.
+
 ## Camera grammar
 
 - **Meaning of a move:** sideways = "meanwhile, elsewhere"; into depth = "inside, deeper";
@@ -106,6 +124,19 @@ come with their `path`), e.g. `transform/position`, `transform/poi`, `transform/
 - Mix: about −14 LUFS integrated, true peak at most −1 dBTP (`file.bounce_mix` reports both);
   stems with `file.bounce_stems`. Under a voice the bed sits 12–18 dB below it.
 - Into each comp: `file.import {paths, addToComp: true}`; render with `audio: "on"`.
+
+## With a voice-over: the voice first
+
+- Record the lines before the grid is fixed (`narrate`, skill `voice-over`): its `.srt` gives
+  each line's start and length.
+- Pick the tempo and the station lengths so that every station starts on the beat nearest to
+  its line's start; a station lasts at least its line plus 0.3 s.
+- The picture event a line names lands on its word, or up to 3 frames before it.
+- When a line does not fit, move the station, or shorten the copy and record again. Never
+  stretch or speed up the voice.
+- The music is written after the voice (skill `music-for-video`) and leaves room under it.
+- A spot that plays in a loop joins its last station to its first: the skill `promo-video`, in
+  its hooks file › The loop seam.
 
 ## Per-format layout
 

@@ -704,6 +704,18 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   skill that only came along does not make a message one with a voice-over (› Narration).
 - `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
   task gets it"); the Settings screen turns each on or off by
+- **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
+  brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
+  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
+  `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
+  brings `typography`, so a session that chose only `promo-video` still gets the font rules it
+  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
+  `## Skills`), not to the session's choice; it is the user's skill of that name when there is
+  one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
+  off). The runner logs "skill typography added for promo-video". The video skills (`promo-video`,
+  `spec-ad`, `ai-commercial`, `ugc-video`, `broll-cutaways`) bring `motion-direction` the same way:
+  how things move (easing by role, durations, reading time, transitions with a cause).
+- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
   default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
   session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt
   tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,

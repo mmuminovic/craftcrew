@@ -580,7 +580,8 @@ through CraftCrew's tools in the apps.
     feed, thumbnails, covers) and how to make every format from one master;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
-    changes that matter most, in `review-<file>.md`;
+    changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
+    measured gates (the end hold, the last shot's share, each line's reading time);
   - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
     product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
     framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
@@ -645,6 +646,22 @@ through CraftCrew's tools in the apps.
     its packshot and label composited in PhotoCraft;
   - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
     transcript's words, the sound running on and the length unchanged.
+  - `motion-direction` — how things move, for every video skill (it comes along with them): one
+    motion character, easing by role, durations, stagger, reading time, transitions with a cause,
+    depth and camera, and the moves that make a film look generated.
+  - `talking-head-edit` — a raw recording of someone talking, edited in FilmCraft: the best take
+    of each sentence chosen from the transcript, the cut list approved before any cut, pauses and
+    fillers out, jump cuts hidden, graphics and cutaways while the voice runs; the recording
+    itself is never changed;
+  - `captions` — captions and subtitles from the transcript: page size, placement inside each
+    format's safe zone, the spoken word emphasized when asked, burned in or as `.srt` / `.vtt`;
+  - `shorts-cutdowns` — short vertical clips out of a long video: 8–12 candidates scored from the
+    transcript with their time ranges, you pick, then each is cut on sentence ends, reframed to
+    9:16 and captioned; nothing is posted;
+  - `youtube-package` — a YouTube video's packaging in `youtube.md`: ten titles checked against the
+    60 and 40 character cut-offs with two kept, a thumbnail of at most three words that never
+    repeats the title (looked at 320 px wide), chapters from the transcript, the description,
+    the end plate and a short sting.
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and
@@ -657,6 +674,11 @@ through CraftCrew's tools in the apps.
   and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and claude-seo by
   AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`' listing text
   marketingskills (MIT). The licenses and sources are in
+  (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
+  Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
+  Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
+  caption reference of HyperFrames (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici
+  (MIT). The licenses and sources are in
   `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 

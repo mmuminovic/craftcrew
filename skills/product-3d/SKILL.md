@@ -47,7 +47,7 @@ material, the logo sharp and in the right place, light that shows the shape.
 6. **Finish in PhotoCraft:** open the render, background (clean colour, gradient or the user's
    scene), a soft contact shadow, the crop for each format; export PNG (with transparency when
    asked) and JPEG. For the web and AR: TextureCraft `file.exportMesh {path, format: "glb"}` and
-   `"usdz"` (iOS).
+   `"usdz"` (iOS), within the size for where it goes ([reference.md](reference.md) › GLB sizes).
 7. **Hand over:** `<project>_render_<shot>_<w>x<h>.png`, `<project>_model.glb` / `.usdz`, and the
    source files (`.sc`, `.tcraft`, `.mcmat`); STEP/STL only when it will be made or printed.
 
@@ -73,7 +73,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The logo and the label are sharp, not stretched, on the right face and the right way up.
 - [ ] Every shot has the same light, background and lens; nothing floats (a contact shadow).
 - [ ] Material reads as the real one (metal reflects, glass shows thickness, paper is matte).
-- [ ] Sizes and crops per format; PNG with transparency where asked; GLB under ~10 MB for the web.
+- [ ] Sizes and crops per format; PNG with transparency where asked; the GLB within the
+      size for where it goes (reference › GLB sizes), its size written down.
 - [ ] Source files kept with versions; no file written over.
 
 ## At the end

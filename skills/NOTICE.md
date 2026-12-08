@@ -330,3 +330,93 @@ Copyright (c) 2026 Ognjen Gatalo
 Copyright (c) 2026 Profound
 Copyright (c) 2026 agricidaniel
 ```
+## Media skills from the user's library (Apache 2.0 and MIT)
+
+The skill `motion-direction` adapts material from four projects:
+
+- **motionmaxxing** by Tejas Makwana (https://github.com/Tejashmakwana/motionmaxxing), Apache
+  License 2.0: what a good motion film is, the list of things never shipped, the craft laws
+  (land decelerates and leave accelerates, almost nothing fades, cut on motion, words at the
+  rhythm of speech) and the numbers checked on the render (the end hold, the last shot's share,
+  empty frames, one hero per frame, page furniture). Its NOTICE, for the original work used here:
+
+  ```text
+  motionmaxxing: looksmaxxing for motion graphics
+  Made by Tejas Makwana (x.com/makwanatejas170) · github.com/Tejashmakwana/motionmaxxing
+  Lives inside FinalMotion · finalmotion.video
+
+  This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+  ```
+
+  None of the third-party components that repository bundles is used.
+- **HyperFrames** by HeyGen, Inc. (https://github.com/heygen-com/hyperframes), Apache License
+  2.0, Copyright 2026 HeyGen, Inc.: the motion reference (durations of moves, ease by role,
+  shorter exits, overlap and stagger, the beat grid computed per beat, title entrances, holds,
+  the defaults that look generated, transitions with a cause, what to change when the user says
+  "too fast").
+- **cinetic** by Leonxlnx, MIT License: joins that carry the subject, a first frame that is never
+  empty, the reading time of a line, the length of the closing lockup, the camera that goes to
+  the event.
+- **bang-motion** by Bang Tutorial (https://github.com/bangtutorial/bang-motion), MIT License:
+  the test of whether a piece is a video or a slide deck.
+
+Changes: summarized and rewritten for EffectCraft and FilmCraft; their programs, renderers, command
+lines, account and usage-reporting parts are left out, and nothing here needs them. The Apache
+License text is above (under Anthropic skills and Impeccable) and the MIT License text under
+marketingskills; the MIT copyright lines:
+
+```text
+Copyright (c) 2026 Leonxlnx
+Copyright (c) 2026 Bang Tutorial
+```
+
+The skills `talking-head-edit` and `captions`:
+
+- `talking-head-edit` adapts **ghost-editor** by kurbaitaev
+  (https://github.com/kurbaitaev/ghost-editor), MIT License, whose take selection comes from
+  talking-head-reel by mariagorskikh (MIT): one take per sentence chosen from the transcript
+  (fluent, later over earlier, a run kept whole), cut points from word times with a breath left,
+  which pauses stay, the audit of the rough cut by transcribing it again, mostly hard cuts with a
+  change of shot size, the share of b-roll and the held last frame. Rewritten for FilmCraft;
+  its programs, its speech and video services and its keys are left out. Copyright lines:
+
+  ```text
+  Copyright (c) 2026 kurbaitaev
+  Copyright (c) 2026 mariagorskikh
+  ```
+
+  The choice between a cutaway, a panel and nothing follows the `motion-broll` skill (MIT by its
+  README, which names no copyright holder).
+- `captions` adapts the caption reference of **HyperFrames** (Apache License 2.0, Copyright 2026
+  HeyGen, Inc.): words per group by energy, breaks at pauses, a caption never on frame 0, the
+  safe placement in vertical video, the checks of a transcript. Rewritten for FilmCraft's caption
+  tracks.
+
+The skill `shorts-cutdowns` adapts **claude-shorts** by Daniel Agrici
+(https://github.com/AgriciDaniel/claude-shorts), MIT License: the five scores of a candidate
+segment and their weights, the candidates shown to the user before anything is rendered, the
+snapping of a clip's start and end to sentence boundaries, and the reframing by kind of picture
+(a person, a screen, two people). Rewritten for FilmCraft; its programs and its renderer are left
+out. Copyright line:
+
+```text
+Copyright (c) 2026 Daniel Agrici
+```
+
+The video part of `creative-review` (reference › Video: never ship, and the gates) adapts the
+same two sources as `motion-direction`: the list of things never shipped and the numbers checked
+on the render from **motionmaxxing** (Apache License 2.0, Tejas Makwana; its NOTICE is quoted
+above), and the first frame, the reading time of a line and the length of the closing lockup from
+**cinetic** (MIT License, Copyright (c) 2026 Leonxlnx). Rewritten as review criteria; their
+programs are left out.
+
+Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
+by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
+method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic
+to a word, were written from scratch; no text was copied from any source without a license. The same holds
+for `youtube-package`, which states well-known platform rules (where titles are cut, the chapter
+rules, the end screen) in its own words, and for the additions to `social-formats`,
+`delivery-handoff`, `broll-cutaways`, `brand-kit`, `promo-video`, `spec-ad`, `pitch-deck`,
+`product-3d` and `music-for-video` (delivery rows and checks, the motion block, the price move,
+the loop seam, the motif, the narrated deck, model sizes, the cue map and the licence table):
+facts and methods restated, nothing copied.

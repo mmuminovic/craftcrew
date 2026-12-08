@@ -51,6 +51,9 @@ for Codex and Gemini. Each agent picks a skill by its `description`.
   `COMPANIONS` is only for a companion the text does not name.
 - `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
   "NOTICE.md next to this file"; a working folder holds it once.
+- A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
+  `typography`, every video skill `motion-direction`): an agent given the one gets the other too,
+  unless `[skills] disabled` names it.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.
