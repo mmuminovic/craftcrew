@@ -6,7 +6,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::time::{Duration, Instant};
 
 use craftcrew_proto::AgentKind;
 use craftcrew_proto::ipc::{RecipeVarInfo, UpdateState};
@@ -19,6 +18,9 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     let mut h = Harness::builder().with_size(egui::vec2(1280.0, 1400.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -29,19 +31,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     );
     h.run_steps(4);
     h
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 #[test]

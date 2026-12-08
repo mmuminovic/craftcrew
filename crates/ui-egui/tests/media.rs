@@ -22,6 +22,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 const NO_FFMPEG: &str = "ffmpeg was not found: install FFmpeg (macOS: `brew install ffmpeg`) so CraftCrew can read videos and sound";
 
 /// A daemon whose session `s1` (in `folder`) has one finished message that made a video and a
@@ -77,19 +80,6 @@ impl Handler for MediaDaemon {
             "media.stop" => Ok(json!({"stopped": true})),
             _ => Err(format!("unknown method {method}")),
         }
-    }
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.media);
-        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

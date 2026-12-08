@@ -1,11 +1,12 @@
 //! The Claude adapter end to end with `fake-agent` as `claude`: fixtures through the runner, the
-//! environment it gets, real MCP calls; and the installed `claude` accepting every flag.
+//! environment it gets, real MCP calls; and, only with `CRAFTCREW_TEST_REAL_CLI=1`, the installed
+//! `claude` accepting every flag.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use craftcrew_agents::adapter::{AgentAdapter, AgentRunOptions, LineParser as _};
 use craftcrew_agents::claude::{ClaudeAdapter, ClaudeParser, mcp_config, write_mcp_config};
@@ -352,16 +353,11 @@ fn the_mcp_config_names_ork_mcp() {
     assert_eq!(config["mcpServers"]["craftcrew"]["timeout"], json!(3_900_000));
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
-}
-
 /// Every flag the adapter uses (hidden ones too) passes the installed `claude`'s option parser:
 /// with no prompt it stops at "Input must be provided", before asking the model.
 #[test]
 fn the_installed_claude_accepts_every_flag() {
-    let Some(claude) = on_path("claude") else {
-        eprintln!("claude is not on PATH: test skipped");
+    let Some(claude) = craftcrew_testkit::real_cli("claude") else {
         return;
     };
     let lab = Lab::new();
@@ -410,8 +406,7 @@ fn the_installed_claude_accepts_every_flag() {
 /// is not a message is refused as "streaming input" before anything is asked of the model.
 #[test]
 fn the_installed_claude_reads_the_prompt_as_stream_json() {
-    let Some(claude) = on_path("claude") else {
-        eprintln!("claude is not on PATH: test skipped");
+    let Some(claude) = craftcrew_testkit::real_cli("claude") else {
         return;
     };
     let lab = Lab::new();
@@ -465,8 +460,7 @@ fn the_deadline_for_the_hubs_answers_reaches_the_process() {
 /// the field is known. Nothing is asked of a model.
 #[test]
 fn the_installed_claude_knows_the_hubs_timeout() {
-    let Some(claude) = on_path("claude") else {
-        eprintln!("claude is not on PATH: test skipped");
+    let Some(claude) = craftcrew_testkit::real_cli("claude") else {
         return;
     };
     // The test's own configuration folder must reach `claude`, or it would write to the user's.

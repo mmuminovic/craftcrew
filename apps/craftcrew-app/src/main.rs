@@ -1,7 +1,9 @@
-//! `craftcrew-app`: the desktop app. One window for the official ArtCraft apps, Claude Code and Codex;
+//! `craftcrew-app`: the desktop app. One window for the official ArtCraft apps, Claude Code, Codex
+//! and Gemini (Google's Antigravity CLI);
 //! everything it shows and does goes through `craftcrew daemon` (`craftcrew-ui-egui`).
 //!
-//! Usage: `craftcrew-app [--control <port>] [--demo]`, or `craftcrew-app <command> …`
+//! Usage: `craftcrew-app [--control <port>] [--demo]`, `craftcrew-app --version`, or
+//! `craftcrew-app <command> …`
 //!
 //! - The program carries the whole command line (`craftcrew_cli`): with a command first
 //!   (`craftcrew-app daemon`, `craftcrew-app mcp --task <id>`, `craftcrew-app doctor`) it is
@@ -39,7 +41,19 @@ const USAGE: &str = "Usage: craftcrew-app [--control <port>] [--demo]
 
   --control <port>   control channel on 127.0.0.1:<port> (JSON lines: ui.state, ui.screenshot, …);
                      same as CRAFTCREW_CONTROL_PORT
-  --demo             sample state without the daemon (to look at the screens); nothing is started";
+  --demo             sample state without the daemon (to look at the screens); nothing is started
+  -V, --version      the version and the commit this app was built from";
+
+/// What `craftcrew-app --version` prints: the version with the commit, as `craftcrew --version`
+/// does (`craftcrew_cli::VERSION_LONG`: both programs are one build).
+fn version_line() -> String {
+    format!("craftcrew-app {}", craftcrew_cli::VERSION_LONG)
+}
+
+/// `args` (after the program's name) ask for the version.
+fn wants_version(args: &[std::ffi::OsString]) -> bool {
+    args.first().is_some_and(|a| a == "--version" || a == "-V")
+}
 
 #[derive(Debug)]
 struct Args {
@@ -119,6 +133,10 @@ fn main() -> std::process::ExitCode {
     let all: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if is_cli(all.get(1..).unwrap_or_default()) {
         return craftcrew_cli::main_from(std::iter::once("craftcrew".into()).chain(all.into_iter().skip(1)));
+    }
+    if wants_version(all.get(1..).unwrap_or_default()) {
+        println!("{}", version_line());
+        return std::process::ExitCode::SUCCESS;
     }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = match parse_args(std::env::args().skip(1)) {
@@ -221,5 +239,16 @@ mod tests {
         assert!(!is_cli(&args(&["--control", "7990"])));
         assert!(!is_cli(&args(&["--demo"])));
         assert!(!is_cli(&[]));
+    }
+
+    #[test]
+    fn the_version_with_the_commit() {
+        let args = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert!(wants_version(&args(&["--version"])) && wants_version(&args(&["-V"])));
+        assert!(!wants_version(&args(&["--demo", "--version"])) && !wants_version(&[]));
+        assert!(!is_cli(&args(&["--version"])), "the window's own, not the command line's");
+        let line = version_line();
+        assert!(line.starts_with(concat!("craftcrew-app ", env!("CARGO_PKG_VERSION"))), "{line}");
+        assert_eq!(line, format!("craftcrew-app {}", craftcrew_cli::VERSION_LONG));
     }
 }

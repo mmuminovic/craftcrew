@@ -4,19 +4,29 @@
 //! asks (an Update button) — never by itself.
 //!
 //! An update takes the release's built CraftCrew for this computer, as `cargo xtask bundle --dist`
-//! names them: download, the SHA256 from `SHA256SUMS.txt` when the release has it, unpack, check
-//! its version, then put it in place of the one the daemon runs from — the old one is moved aside
-//! first and put back if anything fails. The window then opens the new app, which stops this daemon
-//! and starts its own.
+//! names them: download, the SHA256 from the release's `SHA256SUMS.txt`, unpack, check its version
+//! (and on macOS who signed it), then put it in place of the one the daemon runs from — the old one
+//! is moved aside first and put back if anything fails. The window then opens the new app, which
+//! stops this daemon and starts its own.
+//!
+//! Nothing that cannot be verified is installed: a release without `SHA256SUMS.txt`, or one whose
+//! list does not name the package, is refused before anything is downloaded.
 //!
 //! - macOS: `CraftCrew-macos-universal.zip` (else `CraftCrew-macos-<arm64|x86_64>.zip`), unzipped
-//!   with `ditto`, in place of the CraftCrew.app (`CRAFTCREW_APP` instead, for tests).
+//!   with `ditto`, in place of the CraftCrew.app (`CRAFTCREW_APP` instead, for tests). When the
+//!   installed app is signed with a Developer ID, the new one must pass `codesign --verify --deep
+//!   --strict` and carry the same Team ID (`CRAFTCREW_CODESIGN` instead of `/usr/bin/codesign`, for
+//!   tests). An installed app without a Team ID is a build of one's own: there is nobody to compare
+//!   with, so only the SHA256 and the version are checked, and the log says so.
 //! - Windows: `CraftCrew-windows-x64.zip`, unpacked with `tar.exe`, its `craftcrew-app.exe`,
 //!   `craftcrew.exe` and `README.txt` in place of those in the folder the daemon runs from. A
 //!   running program cannot be overwritten there but can be renamed: the old ones become `<name>.old`,
 //!   which the next app removes; the installer's entry in Settings › Apps gets the new version.
-//! - A release without a built CraftCrew for this computer (and Linux) is updated from its source:
-//!   `command` is the `install.sh --ref <tag>` line (none on Windows: the release page has it).
+//! - A release without a built CraftCrew for this Mac is updated from its source: `command` is the
+//!   `install.sh --ref <tag>` line. Windows has no such line: the release page has the installer.
+//! - Linux is updated by hand (`CraftCrew-linux-x64.tar.gz` from the release page, then its own
+//!   `install.sh`): `install.sh` at the root of the repository builds the Mac app only, so no
+//!   command is offered there, and `updates.self_apply` says what to do.
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
@@ -78,7 +88,8 @@ fn arch() -> &'static str {
 }
 
 /// The built CraftCrew a release has for this computer, the first of these names it has: macOS
-/// `universal` before this Mac's own architecture; none for Linux (it updates from its source).
+/// `universal` before this Mac's own architecture; none for Linux (it is updated by hand, see
+/// [`without_a_built_app`]).
 fn wanted(arch: &str) -> Vec<String> {
     if cfg!(windows) {
         vec![WINDOWS_ZIP.into()]
@@ -91,6 +102,47 @@ fn wanted(arch: &str) -> Vec<String> {
 
 /// Windows' built CraftCrew (`cargo xtask bundle --windows --dist`): `CraftCrew/` with the programs.
 const WINDOWS_ZIP: &str = "CraftCrew-windows-x64.zip";
+/// Linux' built CraftCrew (`cargo xtask bundle --linux --dist`): `CraftCrew/` with the programs and
+/// its own `install.sh`.
+const LINUX_TAR: &str = "CraftCrew-linux-x64.tar.gz";
+
+/// The systems an update differs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum System {
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl System {
+    fn here() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::Mac
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// A release without a built CraftCrew this computer can take: the command that updates from its
+/// source (macOS only: the repository's `install.sh` builds the Mac app and exits elsewhere), and
+/// what `updates.self_apply` answers.
+pub(crate) fn without_a_built_app(system: System, tag: &str, page: Option<&str>) -> (Option<String>, String) {
+    let page = page.map_or_else(|| "the release page".to_owned(), |p| format!("the release page ({p})"));
+    match system {
+        System::Mac => {
+            let command = source_command(tag);
+            let why = format!("this release has no built app for this computer; update from its source: {command}");
+            (Some(command), why)
+        }
+        System::Windows => (None, format!("this release has no {WINDOWS_ZIP}; download CraftCrew from {page}")),
+        System::Linux => {
+            (None, format!("on Linux CraftCrew is updated by hand: download {LINUX_TAR} from {page}, unpack it and run ./CraftCrew/install.sh"))
+        }
+    }
+}
 /// What the Windows update puts in place, in the zip's `CraftCrew/` and next to the running program.
 const WINDOWS_FILES: [&str; 3] = ["craftcrew-app.exe", "craftcrew.exe", "README.txt"];
 /// The installer's entry in Settings › Apps (`packaging/windows/installer.nsi`).
@@ -183,7 +235,7 @@ fn snapshot(d: &Daemon) -> SelfUpdate {
         notes: latest.as_ref().and_then(|l| l.notes.clone()),
         page: latest.as_ref().and_then(|l| l.page.clone()),
         asset: latest.as_ref().and_then(|l| l.asset.as_ref().map(|a| a.name.clone())),
-        command: latest.as_ref().filter(|l| l.asset.is_none() && !cfg!(windows)).map(|l| source_command(&l.tag)),
+        command: latest.as_ref().filter(|l| l.asset.is_none()).and_then(|l| without_a_built_app(System::here(), &l.tag, l.page.as_deref()).0),
         latest: latest.map(|l| l.version),
         checked_at: state.check.as_ref().and_then(|c| c.checked_at),
         check_error: state.check.as_ref().and_then(|c| c.error.clone()),
@@ -245,38 +297,117 @@ fn update(d: &Daemon) -> Result<PathBuf, String> {
         return Err(format!("CraftCrew {} is the newest version", crate::VERSION));
     }
     let Some(asset) = latest.asset.clone() else {
-        if cfg!(windows) {
-            return Err(format!("this release has no {WINDOWS_ZIP}; download CraftCrew from the release page"));
-        }
-        return Err(format!("this release has no built app for this computer; update from its source: {}", source_command(&latest.tag)));
+        return Err(without_a_built_app(System::here(), &latest.tag, latest.page.as_deref()).1);
+    };
+    // Before anything is downloaded: what cannot be verified is not installed.
+    let Some(sums) = latest.sums.clone() else {
+        return Err(unverifiable(&asset.name, latest.page.as_deref()));
     };
     let tools = Tools { curl: crate::updates::curl(), ..Tools::system() };
     let work = d.paths.dir(Dir::Cache).join("self-update");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    let zip = download_checked(d, &latest, &asset, &tools, &work)?;
+    let zip = download_checked(d, &sums, &asset, &tools, &work)?;
     let placed = if cfg!(windows) { update_windows(d, &latest, &asset, &tools, &zip) } else { update_mac(d, &latest, &asset, &tools, &zip) };
     let _ = std::fs::remove_dir_all(&work);
     placed
 }
 
-/// The release's `asset`, downloaded into `work` and checked against its `SHA256SUMS.txt`.
-fn download_checked(d: &Daemon, latest: &Latest, asset: &ReleaseAsset, tools: &Tools, work: &Path) -> Result<PathBuf, String> {
+/// Why a release without `SHA256SUMS.txt` is not installed.
+pub(crate) fn unverifiable(asset: &str, page: Option<&str>) -> String {
+    let page = page.map_or_else(|| "its release page".to_owned(), |p| format!("its release page ({p})"));
+    format!(
+        "this release has no SHA256SUMS.txt, so {asset} cannot be verified and was not downloaded; nothing was changed. If you trust the release, install it by hand from {page}"
+    )
+}
+
+/// The release's `asset`, checked against its `SHA256SUMS.txt` (`sums`) and downloaded into `work`.
+/// The list is read first: a package it does not name is not downloaded.
+fn download_checked(d: &Daemon, sums: &ReleaseAsset, asset: &ReleaseAsset, tools: &Tools, work: &Path) -> Result<PathBuf, String> {
+    let file = work.join("SHA256SUMS.txt");
+    download(&tools.curl, &sums.url, &file)?;
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let expected = parse_sums(&text)
+        .remove(&asset.name)
+        .ok_or_else(|| format!("SHA256SUMS.txt does not name {}, so it cannot be verified; nothing was changed", asset.name))?;
     progress(d, &format!("Downloading {}", asset.name));
     let zip = work.join(&asset.name);
     download(&tools.curl, &asset.url, &zip)?;
-    if let Some(sums) = &latest.sums {
-        progress(d, "Checking its SHA256");
-        let file = work.join("SHA256SUMS.txt");
-        download(&tools.curl, &sums.url, &file)?;
-        let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let expected = parse_sums(&text).remove(&asset.name).ok_or_else(|| format!("SHA256SUMS.txt does not name {}", asset.name))?;
-        let actual = sha256(&zip).map_err(|e| e.to_string())?;
-        if actual != expected {
-            return Err(format!("{} is not what the release says (SHA256 {actual}, expected {expected}); nothing was changed", asset.name));
-        }
+    progress(d, "Checking its SHA256");
+    let actual = sha256(&zip).map_err(|e| e.to_string())?;
+    if actual != expected {
+        return Err(format!("{} is not what the release says (SHA256 {actual}, expected {expected}); nothing was changed", asset.name));
     }
     Ok(zip)
+}
+
+/// macOS' `codesign`, or `CRAFTCREW_CODESIGN` (tests).
+fn codesign() -> PathBuf {
+    std::env::var_os("CRAFTCREW_CODESIGN").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/usr/bin/codesign"), Into::into)
+}
+
+/// The Team ID in what `codesign -dv --verbose=2` prints (`TeamIdentifier=39KMKDXSBT`). `None`
+/// when there is no such line or it says `not set` (signed ad hoc, without a Developer ID).
+pub(crate) fn team_id_in(output: &str) -> Option<String> {
+    let team = output.lines().find_map(|l| l.trim().strip_prefix("TeamIdentifier="))?.trim();
+    (!team.is_empty() && team != "not set").then(|| team.to_owned())
+}
+
+/// Who signed the app at `app`: its Team ID. `None`: it is not signed, signed ad hoc, or
+/// `codesign` could not be run.
+fn team_id(codesign: &Path, app: &Path) -> Option<String> {
+    let out = craftcrew_proto::process::command(codesign).args(["-dv", "--verbose=2"]).arg(app).stdin(std::process::Stdio::null()).output().ok()?;
+    // codesign describes on stderr.
+    out.status.success().then(|| team_id_in(&format!("{}\n{}", String::from_utf8_lossy(&out.stderr), String::from_utf8_lossy(&out.stdout)))).flatten()
+}
+
+/// The app at `new_app` (from the package `asset`) may take the place of `installed`: its
+/// signature verifies and it is signed by the same team. An installed app without a Team ID (a
+/// build of one's own, never a release) has nobody to compare with: nothing is checked, the log
+/// says so.
+fn check_signature(codesign: &Path, installed: &Path, new_app: &Path, asset: &str) -> Result<(), String> {
+    let Some(ours) = team_id(codesign, installed) else {
+        log::warn!(
+            "update: {} is not signed with a Developer ID (a build of your own), so who signed the new app is not checked",
+            installed.display()
+        );
+        return Ok(());
+    };
+    let verified = craftcrew_proto::process::command(codesign)
+        .args(["--verify", "--deep", "--strict"])
+        .arg(new_app)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run {} to check the new app's signature ({e}); nothing was changed", codesign.display()))?;
+    if !verified.status.success() {
+        let said = String::from_utf8_lossy(&verified.stderr);
+        let said = said.lines().last().unwrap_or_default().trim();
+        return Err(format!("the app in {asset} is not signed as a release is (codesign: {said}); nothing was changed"));
+    }
+    match team_id(codesign, new_app) {
+        Some(theirs) if theirs == ours => Ok(()),
+        Some(theirs) => Err(format!("the app in {asset} is signed by team {theirs}, not by {ours} as this CraftCrew is; nothing was changed")),
+        None => Err(format!("the app in {asset} is not signed with a Developer ID, as this CraftCrew is (team {ours}); nothing was changed")),
+    }
+}
+
+/// `new_app` in place of `target`: `target` goes to `aside` first and comes back if `new_app`
+/// cannot be moved in; `aside` is gone at the end.
+pub(crate) fn replace_app(target: &Path, new_app: &Path, aside: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(aside);
+    std::fs::rename(target, aside).map_err(|e| format!("{} could not be replaced ({e}); nothing was changed", target.display()))?;
+    if let Err(e) = std::fs::rename(new_app, target) {
+        return match std::fs::rename(aside, target) {
+            Ok(()) => Err(format!("the new app could not be put at {} ({e}); the old one is back", target.display())),
+            Err(back) => Err(format!(
+                "the new app could not be put at {} ({e}), and the old one could not be put back ({back}): it is at {}",
+                target.display(),
+                aside.display()
+            )),
+        };
+    }
+    let _ = std::fs::remove_dir_all(aside);
+    Ok(())
 }
 
 /// The new CraftCrew.app from `zip` in place of the installed one.
@@ -294,19 +425,16 @@ fn update_mac(d: &Daemon, latest: &Latest, asset: &ReleaseAsset, tools: &Tools, 
         let _ = std::fs::remove_dir_all(&staged);
         return Err(format!("{} holds CraftCrew {version}, not {}; nothing was changed", asset.name, latest.version));
     }
+    progress(d, "Checking who signed it");
+    if let Err(e) = check_signature(&codesign(), &target, &new_app, &asset.name) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(e);
+    }
     // In place: the old one aside, the new one in, the old one gone; back if the move fails.
     progress(d, &format!("Installing CraftCrew {version}"));
-    let aside = parent.join(".CraftCrew-old.app");
-    let _ = std::fs::remove_dir_all(&aside);
-    std::fs::rename(&target, &aside).map_err(|e| format!("{} could not be replaced ({e}); nothing was changed", target.display()))?;
-    if let Err(e) = std::fs::rename(&new_app, &target) {
-        let _ = std::fs::rename(&aside, &target);
-        let _ = std::fs::remove_dir_all(&staged);
-        return Err(format!("the new app could not be put at {} ({e}); the old one is back", target.display()));
-    }
-    let _ = std::fs::remove_dir_all(&aside);
+    let placed = replace_app(&target, &new_app, &parent.join(".CraftCrew-old.app"));
     let _ = std::fs::remove_dir_all(&staged);
-    Ok(target)
+    placed.map(|()| target)
 }
 
 /// The new programs from `zip` in place of those in the folder this daemon runs from (`CRAFTCREW_APP`
@@ -483,7 +611,7 @@ mod tests {
         let all = ["CraftCrew-macos-universal.zip", WINDOWS_ZIP, "CraftCrew-windows-x64-setup.exe", "CraftCrew-linux-x64.tar.gz"];
         let windows = parse(&release(&all), &[WINDOWS_ZIP.to_owned()]).unwrap();
         assert_eq!(windows.asset.map(|a| a.name), Some(WINDOWS_ZIP.into()));
-        assert_eq!(parse(&release(&all), &[]).unwrap().asset, None, "Linux: from its source");
+        assert_eq!(parse(&release(&all), &[]).unwrap().asset, None, "Linux: by hand");
         assert!(parse(&json!({"message": "Not Found"}), &mac("arm64")).unwrap_err().contains("tag_name"));
     }
 
@@ -526,6 +654,80 @@ mod tests {
             source_command("v0.2.0"),
             "curl -fsSL https://raw.githubusercontent.com/mmuminovic/craftcrew/v0.2.0/install.sh | sh -s -- --ref v0.2.0"
         );
+    }
+
+    /// What a release without a built app for this computer offers: a command only where one works.
+    #[test]
+    fn without_a_built_app_each_system_says_what_to_do() {
+        let page = Some("https://github.com/mmuminovic/craftcrew/releases/tag/v0.2.0");
+        let (command, why) = without_a_built_app(System::Mac, "v0.2.0", page);
+        assert_eq!(command.as_deref(), Some(source_command("v0.2.0").as_str()));
+        assert!(why.contains("update from its source: curl -fsSL "), "{why}");
+
+        // Linux: the repository's install.sh exits there ("the Mac app"), so it is never offered.
+        let (command, why) = without_a_built_app(System::Linux, "v0.2.0", page);
+        assert_eq!(command, None);
+        assert_eq!(
+            why,
+            "on Linux CraftCrew is updated by hand: download CraftCrew-linux-x64.tar.gz from the release page \
+             (https://github.com/mmuminovic/craftcrew/releases/tag/v0.2.0), unpack it and run ./CraftCrew/install.sh"
+        );
+        assert!(!why.contains("curl") && !why.contains("raw.githubusercontent.com"), "{why}");
+
+        let (command, why) = without_a_built_app(System::Windows, "v0.2.0", None);
+        assert_eq!((command, why.as_str()), (None, "this release has no CraftCrew-windows-x64.zip; download CraftCrew from the release page"));
+        assert!(matches!(System::here(), System::Mac | System::Windows | System::Linux));
+    }
+
+    #[test]
+    fn a_release_without_sums_says_why_it_is_refused() {
+        let why = unverifiable("CraftCrew-macos-universal.zip", Some("https://example.com/v0.2.0"));
+        assert!(why.starts_with("this release has no SHA256SUMS.txt, so CraftCrew-macos-universal.zip cannot be verified"), "{why}");
+        assert!(why.contains("nothing was changed") && why.ends_with("its release page (https://example.com/v0.2.0)"), "{why}");
+        assert!(unverifiable("x.zip", None).ends_with("its release page"));
+    }
+
+    #[test]
+    fn the_team_that_signed_an_app() {
+        // As `codesign -dv --verbose=2` prints for a release.
+        let signed = "Executable=/Applications/CraftCrew.app/Contents/MacOS/craftcrew-app\nIdentifier=com.craftcrew.app\n\
+                      Authority=Developer ID Application: Someone (39KMKDXSBT)\nTeamIdentifier=39KMKDXSBT\nSealed Resources version=2";
+        assert_eq!(team_id_in(signed).as_deref(), Some("39KMKDXSBT"));
+        // Signed ad hoc (`codesign -s -`), and not signed at all.
+        assert_eq!(team_id_in("Signature=adhoc\nTeamIdentifier=not set\n"), None);
+        assert_eq!(team_id_in("/x/CraftCrew.app: code object is not signed at all\n"), None);
+        assert_eq!(team_id_in("TeamIdentifier=\n"), None);
+    }
+
+    #[test]
+    fn a_new_app_that_cannot_be_moved_in_brings_the_old_one_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = |name: &str, marker: &str| {
+            let app = dir.path().join(name);
+            std::fs::create_dir_all(app.join("Contents")).unwrap();
+            std::fs::write(app.join("Contents/marker"), marker).unwrap();
+            app
+        };
+        let marker = |app: &Path| std::fs::read_to_string(app.join("Contents/marker")).unwrap();
+        let (target, aside) = (app("CraftCrew.app", "old"), dir.path().join(".CraftCrew-old.app"));
+
+        // The new app is not there (the move in fails): the old one is back, nothing is left aside.
+        let err = replace_app(&target, &dir.path().join("staged/CraftCrew.app"), &aside).unwrap_err();
+        assert!(err.contains("the new app could not be put at") && err.ends_with("the old one is back"), "{err}");
+        assert_eq!(marker(&target), "old");
+        assert!(!aside.exists());
+
+        // The installed app is not there (the move aside fails): nothing was changed.
+        let new = app("new/CraftCrew.app", "new");
+        let err = replace_app(&dir.path().join("Applications/CraftCrew.app"), &new, &aside).unwrap_err();
+        assert!(err.contains("could not be replaced") && err.ends_with("nothing was changed"), "{err}");
+        assert_eq!(marker(&new), "new");
+
+        // And when it works: the new one in place, an older leftover aside gone with the old one.
+        std::fs::create_dir_all(aside.join("Contents")).unwrap();
+        replace_app(&target, &new, &aside).unwrap();
+        assert_eq!(marker(&target), "new");
+        assert!(!aside.exists() && !new.exists());
     }
 
     #[test]

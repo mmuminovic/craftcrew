@@ -684,10 +684,25 @@ mod tests {
     const VERSION: &str = "143.0.3650.75";
 
     fn client(fake: &FakeEdge) -> Edge {
-        Edge::new(CURL_FOR_TESTS, &fake.url(), &fake.voices_url(), VERSION)
+        Edge::new(curl_for_tests(), &fake.url(), &fake.voices_url(), VERSION)
     }
 
-    const CURL_FOR_TESTS: &str = "/usr/bin/curl";
+    thread_local! {
+        /// The test kit's stand-in for `curl`, one per test (each runs on its own thread; the
+        /// folder goes with it).
+        static CURL: (tempfile::TempDir, PathBuf) = {
+            let dir = tempfile::tempdir().unwrap();
+            let curl = craftcrew_testkit::fake_curl(dir.path()).unwrap();
+            (dir, curl)
+        };
+    }
+
+    /// The system `curl` behind the test kit's stand-in: it asks no proxy the person running the
+    /// tests has set (a proxy answers for a service that is not there, and the test of a lost
+    /// connection sees an HTTP error instead), and it reaches only this machine.
+    fn curl_for_tests() -> PathBuf {
+        CURL.with(|(_, curl)| curl.clone())
+    }
 
     /// `muid=` and 32 upper-case hex characters, then `;`.
     fn is_muid(cookie: &str) -> bool {
@@ -825,7 +840,7 @@ mod tests {
 
         // A service that is not there is asked twice, then the error is the network's.
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let edge = Edge::new(CURL_FOR_TESTS, &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
+        let edge = Edge::new(curl_for_tests(), &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
         let started = Instant::now();
         assert!(matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(e) if e.is_network()));
         assert!(started.elapsed() >= crate::RETRY_PAUSE, "the second try waits");
@@ -941,12 +956,12 @@ mod tests {
     #[test]
     fn connection_failures() {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
-        let edge = Edge::new(CURL_FOR_TESTS, &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
+        let edge = Edge::new(curl_for_tests(), &format!("ws://{closed}/edge/v1"), "http://127.0.0.1:1/voices/list", VERSION);
         assert!(matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(TtsError::Network(m)) if m.contains("no connection")));
         assert!(matches!(edge.voices(), Err(TtsError::Network(m)) if m.contains("no connection to Edge TTS")));
 
         for url in ["https://speech.platform.bing.com/edge/v1", "wss://", "ws://host:port/x"] {
-            let edge = Edge::new(CURL_FOR_TESTS, url, "", VERSION);
+            let edge = Edge::new(curl_for_tests(), url, "", VERSION);
             assert!(
                 matches!(edge.synthesize("Hi", "en-US-AriaNeural", "+0%", "+0Hz"), Err(TtsError::Refused(m)) if m.contains("narration.edge.url")),
                 "{url}"

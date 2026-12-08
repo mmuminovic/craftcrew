@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
 use craftcrew_proto::ipc::PROTOCOL_VERSION;
@@ -21,6 +21,9 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
+
+mod common;
+use common::until;
 
 /// The categories a daemon lists after wave 2, in its order.
 const CATEGORIES: [&str; 17] = [
@@ -108,19 +111,6 @@ impl Handler for StartDaemon {
             "sessions.send" => Err("not in this test".into()),
             _ => Err(format!("unknown method {method}")),
         }
-    }
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state.prompt);
-        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

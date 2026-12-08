@@ -163,12 +163,43 @@ pub fn fake_launchctl(dir: &Path) -> Result<PathBuf, TestkitError> {
 }
 
 /// A `curl` in `dir` that appends its arguments to `dir/curl.log` and runs `/usr/bin/curl`: tests
-/// see how often CraftCrew asked (with `file://` URLs, never the network).
+/// see how often CraftCrew asked. It never reaches the network: a URL whose host is not this
+/// machine (`127.0.0.1`, `localhost`, `[::1]`) and that is not `file://` is refused with exit code
+/// [`FAKE_CURL_REFUSED`] and a line on stderr, and written to `dir/curl.refused`; the proxy
+/// variables are cleared, so a proxy of the person running the tests is never asked for a
+/// loopback URL either.
 pub fn fake_curl(dir: &Path) -> Result<PathBuf, TestkitError> {
-    let log = dir.join("curl.log");
-    let script = format!("#!/bin/sh\necho \"$*\" >> {}\nexec /usr/bin/curl \"$@\"\n", sh_quote(&log.to_string_lossy()));
+    let quoted = |name: &str| sh_quote(&dir.join(name).to_string_lossy());
+    let (log, refused) = (quoted("curl.log"), quoted("curl.refused"));
+    let script = format!(
+        r#"#!/bin/sh
+echo "$*" >> {log}
+for arg; do
+  scheme=${{arg%%://*}}
+  # No "://", or text before it that is no scheme (a header, a format): not a URL.
+  [ "$scheme" = "$arg" ] && continue
+  case "$scheme" in '' | *[!A-Za-z0-9+.-]*) continue ;; esac
+  case "$scheme" in file | FILE) continue ;; esac
+  host=${{arg#*://}}
+  host=${{host%%[/?#]*}}
+  host=${{host##*@}}
+  case "$host" in
+    127.0.0.1 | 127.0.0.1:* | localhost | localhost:* | '[::1]' | '[::1]':*) continue ;;
+  esac
+  echo "$arg" >> {refused}
+  echo "fake-curl: $arg is not on this machine: a test reaches only loopback and file:// URLs" >&2
+  exit {code}
+done
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+exec /usr/bin/curl "$@"
+"#,
+        code = FAKE_CURL_REFUSED
+    );
     write_script(&dir.join("fake-curl"), &script)
 }
+
+/// The exit code of [`fake_curl`] for a URL it refuses (no code of the real `curl`).
+pub const FAKE_CURL_REFUSED: i32 = 97;
 
 /// An `afconvert` in `dir` that appends its arguments to `dir/afconvert.log` and copies its input
 /// to its output (`afconvert -f WAVE -d LEI16 <in> <out>`): no real conversion, tests compare bytes.
@@ -186,103 +217,54 @@ pub fn fake_afplay(dir: &Path) -> Result<PathBuf, TestkitError> {
     write_script(&dir.join("fake-afplay"), &script)
 }
 
-/// A stand-in for `ffmpeg` in `dir` (`dir/ffmpeg`), so a test of media work needs no ffmpeg:
+/// A stand-in for macOS' `codesign` in `dir` (`dir/fake-codesign`), for CraftCrew's own update
+/// (`CRAFTCREW_CODESIGN`): an app is "signed" by the team named in its
+/// `Contents/_CodeSignature/team` ([`sign_fake_app`]). It appends its arguments to
+/// `dir/codesign.log` and answers the two calls the update makes, as the real one does:
 ///
-/// - every run appends its arguments to `dir/ffmpeg.log`, one line for each run, a tab after each
-///   argument ([`crate::media::media_calls`] reads it);
-/// - `-version` answers with a version line;
-/// - the last argument is the output: a fixture of its kind is copied there (`.png`, `.jpg` /
-///   `.jpeg`, `.webp`: the picture; `.wav`: the tone; `.mp4` / `.mov` / `.m4v`: the clip, see
-///   [`crate::media`]); another extension gets an empty file; `-` or an option: nothing is written;
-/// - as the real one, it fails (exit 1) when an input after `-i` is not there, when the output's
-///   folder is not there, and when the output exists and `-y` was not given;
-/// - `dir/ffmpeg.fail` ([`crate::media::fail_next`]) makes the next run fail with that text.
-///
-/// It does not look at filters, codecs or times: the output is always the whole fixture.
-pub fn fake_ffmpeg(dir: &Path) -> Result<PathBuf, TestkitError> {
+/// - `-dv --verbose=2 <app>`: `TeamIdentifier=<team>` on stderr; without the file, "code object is
+///   not signed at all" and exit 1;
+/// - `--verify --deep --strict <app>`: exit 0 for a signed app; exit 1 for one that is not signed,
+///   or whose `Contents/_CodeSignature/broken` exists (a signature that no longer matches).
+pub fn fake_codesign(dir: &Path) -> Result<PathBuf, TestkitError> {
     let script = format!(
         r#"#!/bin/sh
-# Stand-in ffmpeg (craftcrew-testkit): records its arguments, copies a fixture to its output.
-dir={dir}
-fixtures={fixtures}
-{{ for a in "$@"; do printf '%s\t' "$a"; done; printf '\n'; }} >> "$dir/ffmpeg.log"
-case "$1" in -version|--version) echo "ffmpeg version 7.1-craftcrew-fake Copyright (c) the FFmpeg developers"; exit 0 ;; esac
-if [ -f "$dir/ffmpeg.fail" ]; then cat "$dir/ffmpeg.fail" >&2; echo >&2; rm -f "$dir/ffmpeg.fail"; exit 1; fi
-out=""; yes=0; prev=""; lavfi=0
-for a in "$@"; do [ "$a" = "lavfi" ] && lavfi=1; done
-for a in "$@"; do
-  [ "$a" = "-y" ] && yes=1
-  if [ "$prev" = "-i" ] && [ "$lavfi" -eq 0 ] && [ ! -e "$a" ]; then
-    echo "Error opening input file $a: No such file or directory" >&2; exit 1
-  fi
-  prev="$a"; out="$a"
-done
-case "$out" in -*|"") exit 0 ;; esac
-if [ -e "$out" ] && [ "$yes" -eq 0 ]; then echo "File '$out' already exists. Exiting." >&2; exit 1; fi
-case "$out" in
-  *.png) src=image.png ;;
-  *.jpg|*.jpeg) src=image.jpg ;;
-  *.webp) src=image.webp ;;
-  *.wav) src=tone.wav ;;
-  *.mp4|*.mov|*.m4v) src=clip.mp4 ;;
-  *) src="" ;;
+# Stand-in codesign (craftcrew-testkit): an app's team is the text of Contents/_CodeSignature/team.
+echo "$*" >> {log}
+app=""
+for a in "$@"; do app="$a"; done
+sig="$app/Contents/_CodeSignature"
+if [ ! -f "$sig/team" ]; then echo "$app: code object is not signed at all" >&2; exit 1; fi
+case "$1" in
+  --verify)
+    if [ -e "$sig/broken" ]; then echo "$app: invalid signature (code or signature have been modified)" >&2; exit 1; fi
+    exit 0 ;;
+  *)
+    echo "Executable=$app/Contents/MacOS/craftcrew-app" >&2
+    echo "Identifier=com.craftcrew.app" >&2
+    echo "TeamIdentifier=$(cat "$sig/team")" >&2
+    exit 0 ;;
 esac
-if [ -z "$src" ]; then
-  ( : > "$out" ) 2>/dev/null || {{ echo "Error opening output file $out: No such file or directory" >&2; exit 1; }}
-  exit 0
-fi
-/bin/cp -f "$fixtures/$src" "$out" 2>/dev/null || {{ echo "Error opening output file $out: No such file or directory" >&2; exit 1; }}
-exit 0
 "#,
-        dir = sh_quote(&dir.to_string_lossy()),
-        fixtures = sh_quote(&crate::media::media_fixtures_dir().to_string_lossy()),
+        log = sh_quote(&dir.join("codesign.log").to_string_lossy()),
     );
-    write_script(&dir.join("ffmpeg"), &script)
+    write_script(&dir.join("fake-codesign"), &script)
 }
 
-/// A stand-in for `ffprobe` in `dir` (`dir/ffprobe`):
-///
-/// - every run appends its arguments to `dir/ffprobe.log`, like [`fake_ffmpeg`];
-/// - `-version` answers with a version line;
-/// - the last argument is the file asked about. It must be there; the answer is what the real
-///   `ffprobe -print_format json -show_format -show_streams` says about the fixture of that kind
-///   (`fixtures/media/probe/`), with the file's own path as `format.filename`. It always answers
-///   in that JSON, whatever format was asked for, and never reads the file itself;
-/// - `dir/ffprobe.out`, when there, is printed instead (an answer of the test's own; it stays);
-/// - `dir/ffprobe.fail` ([`crate::media::fail_next`]) makes the next run fail with that text.
-pub fn fake_ffprobe(dir: &Path) -> Result<PathBuf, TestkitError> {
-    let script = format!(
-        r#"#!/bin/sh
-# Stand-in ffprobe (craftcrew-testkit): records its arguments, answers with a fixture's data.
-dir={dir}
-fixtures={fixtures}
-{{ for a in "$@"; do printf '%s\t' "$a"; done; printf '\n'; }} >> "$dir/ffprobe.log"
-case "$1" in -version|--version) echo "ffprobe version 7.1-craftcrew-fake Copyright (c) the FFmpeg developers"; exit 0 ;; esac
-if [ -f "$dir/ffprobe.fail" ]; then cat "$dir/ffprobe.fail" >&2; echo >&2; rm -f "$dir/ffprobe.fail"; exit 1; fi
-if [ -f "$dir/ffprobe.out" ]; then cat "$dir/ffprobe.out"; exit 0; fi
-in=""
-for a in "$@"; do in="$a"; done
-if [ ! -e "$in" ]; then echo "$in: No such file or directory" >&2; exit 1; fi
-case "$in" in
-  *.png) src=image.png ;;
-  *.jpg|*.jpeg) src=image.jpg ;;
-  *.webp) src=image.webp ;;
-  *.wav) src=tone.wav ;;
-  *.mp4|*.mov|*.m4v) src=clip.mp4 ;;
-  *) echo "$in: Invalid data found when processing input" >&2; exit 1 ;;
-esac
-while IFS= read -r line; do
-  case "$line" in
-    *@FILE@*) printf '%s%s%s\n' "${{line%%@FILE@*}}" "$in" "${{line#*@FILE@}}" ;;
-    *) printf '%s\n' "$line" ;;
-  esac
-done < "$fixtures/probe/$src.json"
-exit 0
-"#,
-        dir = sh_quote(&dir.to_string_lossy()),
-        fixtures = sh_quote(&crate::media::media_fixtures_dir().to_string_lossy()),
-    );
-    write_script(&dir.join("ffprobe"), &script)
+/// The app at `app` is "signed" by `team` for [`fake_codesign`] (`broken`: its signature no longer
+/// verifies).
+pub fn sign_fake_app(app: &Path, team: &str, broken: bool) -> Result<(), TestkitError> {
+    let sig = app.join("Contents/_CodeSignature");
+    let io = |path: &Path| {
+        let path = path.to_owned();
+        move |source| TestkitError::Io { path, source }
+    };
+    std::fs::create_dir_all(&sig).map_err(io(&sig))?;
+    std::fs::write(sig.join("team"), team).map_err(io(&sig.join("team")))?;
+    if broken {
+        std::fs::write(sig.join("broken"), "").map_err(io(&sig.join("broken")))?;
+    }
+    Ok(())
 }
 
 fn write_script(path: &Path, text: &str) -> Result<PathBuf, TestkitError> {
@@ -342,6 +324,64 @@ mod tests {
     fn escaping() {
         assert_eq!(xml_escape("1.0<rc&1>"), "1.0&lt;rc&amp;1&gt;");
         assert_eq!(sh_quote("/a b/it's"), r"'/a b/it'\''s'");
+    }
+
+    /// One HTTP answer from a listener on this machine, on its own thread.
+    #[cfg(unix)]
+    fn one_answer(body: &'static str) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}/hello", listener.local_addr().unwrap().port());
+        let thread = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 2048];
+            let _ = stream.read(&mut request);
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        (url, thread)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn fake_curl_reaches_only_this_machine_and_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let curl = fake_curl(tmp.path()).unwrap();
+        let file = tmp.path().join("a.json");
+        std::fs::write(&file, "from a file").unwrap();
+        // A proxy nobody listens on: asked, it would fail the call.
+        let dead_proxy = "http://127.0.0.1:1";
+        let run = |args: &[&str]| {
+            let mut command = std::process::Command::new(&curl);
+            for name in ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+                command.env(name, dead_proxy);
+            }
+            command.args(["-sS", "--max-time", "5"]).args(args).output().unwrap()
+        };
+
+        let out = run(&[&format!("file://{}", file.display())]);
+        assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()), (Some(0), "from a file"), "{out:?}");
+        // This machine is asked directly, not through the proxy; a URL inside a header is no URL to fetch.
+        let (url, server) = one_answer("from this machine");
+        let out = run(&["-H", "Referer: https://example.invalid/page", &url]);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "from this machine", "{out:?}");
+        server.join().unwrap();
+
+        // Any other host is refused before `curl` runs.
+        let outside = [
+            "https://api.example.invalid/v1/voices",
+            "http://example.invalid",
+            "HTTPS://Example.invalid:443/x?u=file://y",
+            "http://127.0.0.1@example.invalid/",
+            "http://localhost.example.invalid/",
+        ];
+        for url in outside {
+            let out = run(&["-o", "/dev/null", url]);
+            assert_eq!(out.status.code(), Some(FAKE_CURL_REFUSED), "{url}: {out:?}");
+            assert!(String::from_utf8_lossy(&out.stderr).contains(&format!("fake-curl: {url} is not on this machine")), "{out:?}");
+        }
+        assert_eq!(std::fs::read_to_string(tmp.path().join("curl.refused")).unwrap().lines().collect::<Vec<_>>(), outside);
+        // Every call is in the log, the refused ones too.
+        assert_eq!(std::fs::read_to_string(tmp.path().join("curl.log")).unwrap().lines().count(), 2 + outside.len());
     }
 
     #[test]

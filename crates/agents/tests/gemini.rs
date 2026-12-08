@@ -236,14 +236,13 @@ fn the_bin_is_agy_by_default() {
 }
 
 /// The installed `agy` answers an empty prompt as the tested versions do, with everything a
-/// task gets, in every permission mode (`craftcrew_agents::drift::probe`). Skipped without
-/// `agy`, and when it is not signed in: asking then would start its sign-in in the browser. No
+/// task gets, in every permission mode (`craftcrew_agents::drift::probe`). Only with
+/// `CRAFTCREW_TEST_REAL_CLI=1`; skipped without `agy`, and when it is not signed in: asking then would start its sign-in in the browser. No
 /// prompt is sent; the empty conversations `agy` opens for the four starts are deleted again by
 /// the probe (`agy conversations clean --yes <id>…`).
 #[test]
 fn the_installed_agy_takes_a_tasks_arguments() {
-    let Some(agy) = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("agy")).find(|p| p.is_file())) else {
-        eprintln!("agy is not on PATH: test skipped");
+    let Some(agy) = craftcrew_testkit::real_cli("agy") else {
         return;
     };
     let status = craftcrew_agents::auth::check_at(AgentKind::Gemini, Some(&agy), &[]);

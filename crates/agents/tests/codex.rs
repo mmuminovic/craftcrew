@@ -1,6 +1,6 @@
 //! The Codex adapter end to end with `fake-agent` as `codex`: fixtures through the runner, what
-//! the process gets, the step limit; and the installed `codex` accepting every combination of
-//! flags the adapter makes.
+//! the process gets, the step limit; and, only with `CRAFTCREW_TEST_REAL_CLI=1`, the installed
+//! `codex` accepting every combination of flags the adapter makes.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -353,17 +353,12 @@ fn too_many_steps_stop_the_process() {
     assert!(result.signal.is_some() || result.exit_code != Some(0), "{result:?}");
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
-}
-
 /// Every combination the adapter makes (4 modes × new/resumed, model, output schema) passes the
 /// installed `codex`'s argument parser: with an empty prompt it stops at "No prompt provided",
 /// before asking the model.
 #[test]
 fn the_installed_codex_accepts_every_combination() {
-    let Some(codex) = on_path("codex") else {
-        eprintln!("codex is not on PATH: test skipped");
+    let Some(codex) = craftcrew_testkit::real_cli("codex") else {
         return;
     };
     let lab = Lab::new();
@@ -414,8 +409,7 @@ fn users_own() -> (Vec<PathBuf>, Vec<String>) {
 /// renders the prompt as it would be sent and sends nothing.
 #[test]
 fn the_installed_codex_lists_only_its_own_and_the_folders_skills() {
-    let Some(codex) = on_path("codex") else {
-        eprintln!("codex is not on PATH: test skipped");
+    let Some(codex) = craftcrew_testkit::real_cli("codex") else {
         return;
     };
     let Some(home) = std::env::home_dir() else { return };
@@ -510,8 +504,7 @@ fn the_deadline_for_the_hubs_answers_is_among_the_hubs_settings() {
 /// is asked of a model.
 #[test]
 fn the_installed_codex_reads_the_hubs_tool_timeout() {
-    let Some(codex) = on_path("codex") else {
-        eprintln!("codex is not on PATH: test skipped");
+    let Some(codex) = craftcrew_testkit::real_cli("codex") else {
         return;
     };
     let lab = Lab::new();
@@ -635,8 +628,7 @@ fn ask_codex(codex: &Path, args: &[String], cwd: &Path) -> (bool, String, String
 /// `approval_policy`, `sandbox_mode`).
 #[test]
 fn the_installed_codex_keeps_the_secrets_out_of_reach() {
-    let Some(codex) = on_path("codex") else {
-        eprintln!("codex is not on PATH: test skipped");
+    let Some(codex) = craftcrew_testkit::real_cli("codex") else {
         return;
     };
     let lab = Lab::new();

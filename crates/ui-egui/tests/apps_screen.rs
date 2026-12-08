@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
 use craftcrew_proto::ipc::{AppState, PROTOCOL_VERSION, Push};
@@ -19,6 +19,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     Harness::builder().with_size(egui::vec2(1440.0, 1400.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
@@ -30,19 +33,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
 }
 
 /// Frames until `done` holds (the link answers on its own threads).
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.step();
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:#?}", h.state().state);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 #[test]
 fn the_demo_shows_every_app_like_the_sketch() {
     let mut h = harness(CraftCrewApp::demo());

@@ -193,7 +193,7 @@ fn metadata() -> Result<serde_json::Value, String> {
 fn cmd_layers() -> Result<(), String> {
     let graph = layers::from_metadata(&metadata()?)?;
     println!("Layers (docs/ARCHITECTURE.md › Repo structure and layers)\n");
-    println!("{:<20} workspace dependencies", "crate");
+    println!("{:<20} {:<6} workspace dependencies", "crate", "layer");
     let members = graph.member_names();
     for name in &members {
         let Some(id) = graph.member_id(name) else {
@@ -214,7 +214,8 @@ fn cmd_layers() -> Result<(), String> {
                 if marks.is_empty() || marks.len() < kinds.len() { dep.to_owned() } else { format!("{dep} ({})", marks.join(", ")) }
             })
             .collect();
-        println!("{name:<20} {}", if deps.is_empty() { "-".to_owned() } else { deps.join(", ") });
+        let layer = layers::layer_of(name).map_or_else(|| "?".to_owned(), |l| l.to_string());
+        println!("{name:<20} {layer:<6} {}", if deps.is_empty() { "-".to_owned() } else { deps.join(", ") });
     }
     let violations = layers::check(&graph);
     println!();
@@ -234,6 +235,7 @@ fn cmd_no_api() -> Result<(), String> {
     let meta = metadata()?;
     let packages = no_api::packages_from_metadata(&meta)?;
     let mut violations = no_api::package_violations(packages.iter().copied());
+    violations.extend(no_api::http_client_violations(packages.iter().copied()));
     let root = root()?;
     let files = no_api::code_files(&root)?;
     for rel in &files {

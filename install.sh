@@ -60,7 +60,12 @@ USAGE
 	esac
 done
 
-[ "$(uname -s)" = "Darwin" ] || die "CraftCrew runs on macOS (the ArtCraft apps are Mac apps)."
+# This script builds the Mac app. Linux and Windows have built packages with their own installer.
+case "$(uname -s)" in
+Darwin) ;;
+Linux) die "this installer builds the Mac app. On Linux, download CraftCrew-linux-x64.tar.gz from https://github.com/mmuminovic/craftcrew/releases/latest, unpack it and run ./CraftCrew/install.sh (the same to update)." ;;
+*) die "this installer builds the Mac app. On Windows, download CraftCrew-windows-x64-setup.exe from https://github.com/mmuminovic/craftcrew/releases/latest." ;;
+esac
 
 if [ -z "$APP_DIR" ]; then
 	if [ -w /Applications ]; then APP_DIR="/Applications"; else APP_DIR="${HOME}/Applications"; fi

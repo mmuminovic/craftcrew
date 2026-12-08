@@ -30,7 +30,8 @@ pub(crate) struct Net<'a> {
     pub curl: &'a Path,
     pub resolve: &'a Resolve,
     /// Tests: every connection goes to this address instead (curl's `--connect-to`), so a server
-    /// on this computer can stand in for public hosts. The checks stay the same.
+    /// on this computer can stand in for public hosts, and never through a proxy the test run was
+    /// started with (`--noproxy`). The checks stay the same.
     #[cfg(test)]
     pub connect_to: Option<std::net::SocketAddr>,
 }
@@ -111,7 +112,7 @@ fn request(net: &Net, url: &str, to: &Target, ips: &[IpAddr], part: &Path) -> Re
     }
     #[cfg(test)]
     if let Some(addr) = net.connect_to {
-        cmd.args(["--connect-to", &format!("::{}:{}", addr.ip(), addr.port())]);
+        cmd.args(["--connect-to", &format!("::{}:{}", addr.ip(), addr.port()), "--noproxy", "*"]);
     }
     let out = cmd.arg("-o").arg(part).arg(url).output().map_err(|e| format!("cannot run {}: {e}", net.curl.display()))?;
     if !out.status.success() {

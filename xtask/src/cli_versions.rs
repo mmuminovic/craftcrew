@@ -8,7 +8,7 @@
 //! CLI is outside its range or does not take the arguments. Not part of `ci`: it depends on
 //! what is installed here and on the accounts.
 //!
-//! To move a range: run the real-CLI tests (`cargo test -p craftcrew-agents the_installed`),
+//! To move a range: run the real-CLI tests (`CRAFTCREW_TEST_REAL_CLI=1 cargo test -p craftcrew-agents the_installed`),
 //! then set `to` in `crates/agents/src/drift.rs` and the row in `docs/ARCHITECTURE.md` › CLI
 //! versions (a test holds the two together).
 
@@ -71,7 +71,7 @@ pub fn cmd(args: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "outside the tested versions or not taking the arguments: {}. Run `cargo test -p craftcrew-agents the_installed`, then move the range in crates/agents/src/drift.rs and docs/ARCHITECTURE.md › CLI versions.",
+            "outside the tested versions or not taking the arguments: {}. Run `CRAFTCREW_TEST_REAL_CLI=1 cargo test -p craftcrew-agents the_installed`, then move the range in crates/agents/src/drift.rs and docs/ARCHITECTURE.md › CLI versions.",
             off.join(", ")
         ))
     }

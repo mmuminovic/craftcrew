@@ -7,7 +7,8 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
 
 - `cargo xtask ci` — fmt, layers, check that there are no API dependencies, clippy
   `-D warnings` (incl. the panic ban), tests. Every step runs even after a failure; the end lists
-  each step's time and the failed tests. Must pass before a task is done.
+  each step's time and the failed tests, each with where it failed and what it said. Must pass
+  before a task is done.
   `cargo xtask ci -p <crate>` runs clippy and the tests of that crate only.
 - `cargo xtask check-windows` — clippy `-D warnings` for `x86_64-pc-windows-gnu` (needs
   `rustup target add x86_64-pc-windows-gnu`): the workspace still builds for Windows. Not part
@@ -17,6 +18,21 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
   `cargo-zigbuild`, glibc 2.31) into `target/<os>/CraftCrew/` (`--dist`:
   `dist/CraftCrew-windows-x64.zip`, `dist/CraftCrew-linux-x64.tar.gz`);
   `scripts/build-windows-linux.sh` checks the tools and does both.
+- `cargo xtask smoke [--generate codex|gemini]` — by hand only, never part of `ci`: both forms
+  use the real CLIs on the subscription and append their result to `docs/SMOKE.md`. Without an
+  option: the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex in a temporary
+  folder (both apps must not be running). `--generate codex|gemini`: one prompt to the real
+  `codex` or `agy` asking its own image tool for one picture; it spends a little of the plan's
+  image allowance.
+- `cargo xtask cli-versions [--probe]` — by hand, not part of `ci`: the version of each installed
+  agent CLI against the versions CraftCrew was tested with (`craftcrew_agents::drift::tested`);
+  `--probe` also starts each CLI with a task's arguments and an empty prompt. It fails when a CLI
+  is outside its range or does not take the arguments.
+- `cargo test` variables: `CRAFTCREW_TEST_REAL_CLI=1` also runs the checks that start the
+  installed `claude`, `codex` and `agy` (their `--help`, their option parsers, a start with an
+  empty prompt; no prompt is sent; without it no test starts them);
+  `CRAFTCREW_TEST_TIMEOUT_SCALE=<n>` makes the waits of the UI tests and of
+  `craftcrew_testkit::wait_until` n times longer.
 - `cargo run -p craftcrew -- <arguments>` — CLI.
 - `cargo run -p craftcrew-app -- --demo --control <port>` — desktop app with the control channel,
   on sample data and without a daemon. Without `--demo` the app stops the daemon of its
@@ -65,4 +81,5 @@ plan is run by StepNotch (`.stepnotch/`, format in `.stepnotch/CLAUDE.md`).
   `crates/core/src/skills.rs`, `crates/core/src/config.rs`, `apps/craftcrew/src/lib.rs`,
   `Cargo.toml`, `docs/*.md`) and the next migration number (`crates/core/src/db.rs`) get one
   owner each before the work starts; the others only add where their task says.
-- Remove a worktree and its `target` once its branch is merged.
+- Remove a worktree and its `target` once its branch is merged: one `target` is about 12 GB
+  after a whole test run (measured on 2026-12-08), so thirteen of them fill a disk.

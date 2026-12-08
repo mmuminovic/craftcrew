@@ -1,6 +1,7 @@
 //! The empty-prompt check of an agent CLI (`craftcrew_agents::drift::probe`): with `fake-agent`
-//! as each CLI, and with the installed `claude` and `codex` when they are on PATH (`agy`'s is in
-//! `gemini.rs`). No prompt is sent, so nothing is asked of a model.
+//! as each CLI, and with the installed `claude` and `codex` when `CRAFTCREW_TEST_REAL_CLI=1` says
+//! so and they are on PATH (`craftcrew_testkit::real_cli`; `agy`'s is in `gemini.rs`). No prompt is
+//! sent, so nothing is asked of a model.
 
 // Integration tests: unwrapping and panicking on failure is fine here, unlike in shipped code (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -104,18 +105,13 @@ fn the_document_names_the_tested_versions() {
     }
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
-}
-
 /// The installed `claude` and `codex` answer an empty prompt as the tested versions do, with
 /// everything a task gets, in every permission mode. A newer version than the tested ones is
 /// said, not failed: the check is what tells whether it still fits.
 #[test]
 fn the_installed_claude_and_codex_take_a_tasks_arguments() {
     for agent in [AgentKind::Claude, AgentKind::Codex] {
-        let Some(bin) = on_path(bin_name(agent)) else {
-            eprintln!("{} is not on PATH: not checked", bin_name(agent));
+        let Some(bin) = craftcrew_testkit::real_cli(bin_name(agent)) else {
             continue;
         };
         let work = tempfile::tempdir().unwrap();

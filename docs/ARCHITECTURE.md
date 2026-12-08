@@ -24,7 +24,12 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `claude` (`claude.ai` login — Pro/Max), `codex` ("ChatGPT" login — Plus/Pro) and `agy`
    (Google's Antigravity CLI, signed in with a Google account on Google AI Pro/Ultra; the
    older `gemini` CLI works only with an API key since 18 June 2026 and is not used). Crates
-   for the Anthropic/OpenAI/Gemini APIs and any HTTP call to their APIs are forbidden. Every agent
+   for the Anthropic/OpenAI/Gemini APIs and any HTTP call to their APIs are forbidden. The same
+   holds for services that make pictures, video or speech: generating goes through the apps and
+   the agents' own subscriptions, never a service's API (the narrator's ElevenLabs, with the
+   user's own key, and Edge TTS are the one exception). `cargo xtask no-api` checks it: no API
+   client and no HTTP client crate in the dependency graph, and none of the hosts in
+   `xtask/src/no_api.rs` in any code file, tests included. Every agent
    process gets an environment **without** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
    `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`,
    `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `CODEX_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`,
@@ -59,7 +64,11 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    `ask_before_restart_in_dangerous = true` brings the question back (§ Permission modes).
 5. **Tests don't use the subscription and don't touch the real apps.** They use `fake-agent`
    (fake `claude`/`codex`/`agy`) and `fake-craft` (a fake ArtCraft app with a control channel) from
-   `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`.
+   `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`. A test's `craftcrew`
+   gets a closed environment (the sandbox passes on only listed variables, with its own home,
+   workspace and `PATH`), the stand-in `curl` reaches only this machine and `file://` URLs, and
+   the checks that start an installed `claude`, `codex` or `agy` (its help, its option parsers,
+   a start with an empty prompt; none sends a prompt) run only with `CRAFTCREW_TEST_REAL_CLI=1`.
 6. **Never panic in shipped code** (as in the ArtCraft repos): workspace lints forbid
    `unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!` outside tests;
    `unsafe_code = "deny"`.
@@ -217,14 +226,20 @@ You → craftcrew (window) / craftcrew (terminal)
 after an error), kept in the daemon's memory. Nothing is updated by itself: the window shows
 **Update to <version>** in the top bar only when a newer one is out, and its dialog asks.
 `updates.self_apply` then takes the release's built app for this Mac (`CraftCrew-macos-universal.zip`,
-else `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): download,
-SHA256 against `SHA256SUMS.txt`, `ditto -x -k` next to the installed app, its
-`CFBundleShortVersionString` must be the release's, then the installed CraftCrew.app (the bundle the
+else `CraftCrew-macos-<arm64|x86_64>.zip`, as `cargo xtask bundle --dist` names them): the
+release's `SHA256SUMS.txt` first (a release without it, or whose list does not name the package, is
+refused and nothing is downloaded), download, SHA256 against it, `ditto -x -k` next to the installed
+app, its `CFBundleShortVersionString` must be the release's, and when the installed app is signed
+with a Developer ID the new one must pass `codesign --verify --deep --strict` with the same Team ID
+(an unsigned build of one's own has no team to compare with: the log says the signer was not
+checked). Then the installed CraftCrew.app (the bundle the
 daemon runs from; `CRAFTCREW_APP` in tests) is moved aside, the new one moved in, the old one
 removed — and put back if the move fails. `updates.self` reports how far it is meanwhile
 (`progress`). When it is `ready`, the window opens the new app two seconds later (`open -n`, so the
 daemon this window stops on closing is not the new one's) and closes. A release without a built app
-gets `command`: `install.sh --ref <tag>` from that tag, which builds from source (Linux always).
+gets `command`: `install.sh --ref <tag>` from that tag, which builds from source (macOS only: that
+script builds the Mac app). Linux is updated by hand: no command, and `updates.self_apply` answers
+with what to do (`CraftCrew-linux-x64.tar.gz` from the release page, then its own `install.sh`).
 
 On Windows it takes `CraftCrew-windows-x64.zip`: download and SHA256 the same, `tar.exe -x` into
 `.CraftCrew-update\` next to the running program, `craftcrew.exe --version` must say the release's
@@ -239,8 +254,8 @@ release without the zip names no command: the release page has the installer.
 
 | Mode | Agent (Claude / Codex) | Gemini (`agy`) | Apps (CraftCrew MCP hub) |
 |---|---|---|---|
-| `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
-| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
+| `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `-c sandbox_mode="read-only"` with the profile that keeps CraftCrew's secrets out (below; `--sandbox read-only` when there are none to name) | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
+| `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `-c sandbox_mode="workspace-write"` with the same profile (`--sandbox workspace-write` when there are none to name) | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
 | `auto` — Auto | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
 | `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked: not before the restart of an app open without the control channel either (below) |
 
@@ -417,7 +432,8 @@ against it:
 The check tells whether the arguments are taken, not whether the CLI's output still has the shape
 the parsers read; a version newer than the range stays a warning for that reason. `cargo xtask
 cli-versions [--probe]` shows the same for the CLIs of this machine and fails outside the range;
-`cargo test -p craftcrew-agents the_installed` runs every real-CLI check (none sends a prompt).
+`CRAFTCREW_TEST_REAL_CLI=1 cargo test -p craftcrew-agents the_installed` runs every real-CLI check
+(none sends a prompt; without the variable no test starts an installed CLI).
 
 ## Models and effort
 
@@ -941,8 +957,10 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   installed one) in a `per_app` session. Its tasks share `batch_id` = the coordinator's task id
   (`TaskSummary.crew_role` / `.crew_step`).
   1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, effort
-     `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
-     `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
+     `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only
+     the tools that need no app: `apps_list`, `workspace_info`, `transcribe`, `image_info`, `images_batch`,
+     `media_tools`, `media_run` and `media_job` (`hub::tool_definitions(&[])`; no `narrate` either; in `read` a
+     call that would write a file is refused), and the scheduler counts no app window for
      it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, a step's
      budget — the turns each step gets, the message's `max_turns` —, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
@@ -1769,7 +1787,8 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     `$CODEX_HOME/generated_images`, outside the task, with no log and no count.
   - **One run per picture** (`craftcrew_agents::codex::image_command`): `codex -c
     forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check -C <scratch>
-    --sandbox workspace-write [-c mcp_servers.<name>.enabled=false]… -c features.plugins=false
+    -c sandbox_mode="workspace-write" <the profile that keeps CraftCrew's secrets out, as for a
+    task> [-c mcp_servers.<name>.enabled=false]… -c features.plugins=false
     [-c skills.config=[…]] -c features.image_generation=true -`, the prompt on stdin
     (`generate::generator_prompt`: make exactly one picture with your own image tool, no other
     work, answer with the file's path or `CANNOT: <why>`). It is a task's own command without the
@@ -2230,8 +2249,9 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   It shows a change made around CraftCrew by someone who drops the triggers; it has no secret,
   so whoever rewrites every hash and `audit_head` afterwards is not caught.
 - **Migration numbers** are given out to work merged one branch at a time (021 to 025 in this
-  round), so one can arrive after a later one: `Db::migrate` runs every migration the database
-  has not run (by its row in `schema_migrations`), in order, not only those past its newest.
+  round, of which 021, 022 and 024 are used), so one can arrive after a later one: `Db::migrate`
+  runs every migration the database has not run (by its row in `schema_migrations`), in order,
+  not only those past its newest.
 - `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches 10 MB
   (`craftcrew_daemon::rotate_log`, `LOG_MAX_BYTES`): when the daemon or the CLI that starts it
   opens the log, and between two records while the daemon runs. What the daemon process prints
@@ -2263,7 +2283,8 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `egui_kittest`; the CraftCrew app's own control channel `--control <port>` with
   `ui.screenshot`, modeled on the Craft apps.
 - Quality check: `cargo xtask ci` = fmt + `layers` + `no-api` + clippy `-D warnings` + tests
-  (`--no-fail-fast`); every step runs, and the end lists each step's time and the failed tests.
+  (`--no-fail-fast`); every step runs, and the end lists each step's time and the failed tests,
+  each with the place of its panic, the first lines of what it said and how to run it again.
   `-p <crate>` narrows clippy and tests to that crate. Two whole runs on one machine wait for
   each other (`/tmp/craftcrew-ci.lock`).
 - The window's control channel (`crates/ui-egui/src/control.rs`, served on 127.0.0.1 by
@@ -2303,8 +2324,6 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `crates/ui-egui/src/platform.rs` only): N a new session, K the search (↑/↓ move through the
   results, Enter opens one), 1–8 the screens in the sidebar's order, `,` the settings, `.` stops
   the open session's running message after asking, Enter sends the message.
-- Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
-  `no-api`.
 
 ## The local protocol's version
 
@@ -2422,17 +2441,21 @@ crates/
   recipes/   craftcrew-recipes  L3  TOML recipes, DAG execution
   daemon/    craftcrew-daemon   L4  craftcrew daemon: holds all app connections and the runner
   ui-egui/   craftcrew-ui-egui  L5  screens and controls; depends ONLY on proto + ipc
-  testkit/   craftcrew-testkit      fake-agent, fake-craft, fixtures
+  testkit/   craftcrew-testkit  test  fake-agent, fake-craft, fixtures; only ever a dev-dependency
 apps/
-  craftcrew/       CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`); the commands are its library `craftcrew_cli`
-  craftcrew-app/   desktop app `craftcrew-app` (eframe); carries `craftcrew_cli`: `craftcrew-app <command>` is `craftcrew <command>`
-xtask/       ci, layers, no-api, record-fixtures, smoke, bundle
+  craftcrew/       craftcrew      L6  CLI `craftcrew` (incl. `craftcrew daemon`, `craftcrew mcp`); the commands are its library `craftcrew_cli`
+  craftcrew-app/   craftcrew-app  L7  desktop app `craftcrew-app` (eframe); carries `craftcrew_cli`: `craftcrew-app <command>` is `craftcrew <command>`
+xtask/       xtask  tool  ci, layers, no-api, record-fixtures, smoke, bundle; nothing depends on it
 recipes/     built-in recipes (*.toml)
 ```
 
 `cargo xtask layers`: nothing except `craftcrew-ui-egui` and `apps/craftcrew-app` depends on
 egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the workspace
-crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
+crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Every workspace crate has a line in
+the table `LAYERS` (`xtask/src/layers.rs`, the layers above): a crate that is not there fails the
+check, so a new one gets its layer when it is added. A shipped crate depends (normal and build
+dependencies) only on crates of a lower layer; `craftcrew-testkit` is only ever a dev-dependency;
+nothing depends on `xtask`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
 The daemon is shared by the window, `craftcrew` in a terminal and `craftcrew mcp`, so the desktop
@@ -2449,6 +2472,17 @@ It does that through its own program: `craftcrew-app` carries the whole CLI (`cr
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
 the window's build. The window itself still reaches the daemon only through the socket.
+
+**Which build this is.** `craftcrew --version` and `craftcrew-app --version` print the version with
+the commit the program was built from: `craftcrew 0.9.0 (1a2b3c4)`, with `, dirty` when the
+program's sources differed from that commit, and the version alone when it was not built in a git
+checkout (`apps/craftcrew/build.rs` → `craftcrew_cli::VERSION_LONG`). "The program's sources" are
+`src/`, `Cargo.toml` and `build.rs` of the two programs and of the crates under `crates/` but the
+test kit, the built-in `skills/`, `templates/`, `recipes/`, `assets/`, and the workspace's
+`Cargo.toml` and `Cargo.lock`; a change to the docs or to a test alone is not "dirty". The version
+is still the second word, which CraftCrew's own update reads on Windows. (The daemon's build id in
+`hello` is a hash of its sources, `crates/daemon/build.rs`: it tells two builds apart, this says
+where a build comes from.)
 
 **Apps CraftCrew started.** The daemon records in the table `started_apps` (`app`, `pid`, `port`,
 `started_at`; migration 13) every app process it started itself (`apps.start` that did not just

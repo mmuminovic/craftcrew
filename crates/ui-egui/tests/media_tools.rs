@@ -7,7 +7,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use craftcrew_ipc::{Ctx, Handler, Server, ServerHandle};
 use craftcrew_proto::deps::{DepId, DepInstallDone, DepInstalled, DepPlan, DepProgress, DepState, DepStatus};
@@ -23,6 +23,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
+mod common;
+use common::until;
+
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     // Taller than the group, not than the Settings screen: the tests bring the group into view
     // (`shown`) and wait for the scrolling to end (`settle`) before they press anything.
@@ -33,19 +36,6 @@ fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
         },
         app,
     )
-}
-
-fn until(h: &mut Harness<'static, CraftCrewApp>, what: &str, done: impl Fn(&CraftCrewApp) -> bool) {
-    let started = Instant::now();
-    loop {
-        h.step();
-        if done(h.state()) {
-            h.run_steps(2);
-            return;
-        }
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", h.state().state.media_tools);
-        std::thread::sleep(Duration::from_millis(10));
-    }
 }
 
 /// Frames until the group stands still: pressing Install brings the group into view, and a
