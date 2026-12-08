@@ -427,7 +427,7 @@ pub const APPS: &[(&str, &[CraftApp])] = &[
     ("motion-direction", &[CraftApp::EffectCraft, CraftApp::FilmCraft]),
     ("music-for-video", &[CraftApp::SoundCraft]),
     ("pdf-delivery", &[CraftApp::PdfCraft]),
-    ("photo-batch", &[CraftApp::LightCraft]),
+    ("photo-batch", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("photo-edit", &[CraftApp::LightCraft, CraftApp::PhotoCraft]),
     ("photo-slideshow", &[CraftApp::FilmCraft]),
     ("pitch-deck", &[CraftApp::DeckCraft]),

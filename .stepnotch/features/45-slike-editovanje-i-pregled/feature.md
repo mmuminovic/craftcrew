@@ -4,7 +4,7 @@ id: f8100b01-d3eb-44e9-ac9d-8af147e288c7
 slug: slike-editovanje-i-pregled
 title: 'Slike: editovanje, provjera, serijska obrada i pregled'
 order: 45
-status: in_progress
+status: done
 plan: 15-audit-i-kompletan-medijski-studio
 ---
 

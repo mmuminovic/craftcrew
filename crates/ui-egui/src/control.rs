@@ -18,6 +18,8 @@
 //!   elsewhere), `ctrl`, `shift`, `alt`
 //! - `ui.text {text}`: text typed into whatever has the keyboard
 //! - `ui.notify {tone?, text, details?}`: a notice as the window shows them (`ok`, `info`, `error`)
+//! - `ui.view {paths: [..], index?, compare?: side|slider}`: the picture viewer on those files (an
+//!   empty list closes it); `compare` puts the version or picture before it beside the shown one
 //! - `ui.resize {width, height}`, `ui.focus`
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -99,6 +101,36 @@ pub fn handle(app: &mut CraftCrewApp, ctx: &egui::Context, req: &ControlRequest)
             }
             ctx.request_repaint();
             ok(state(app, ctx)["notices"].clone())
+        }
+        // The picture viewer on `paths` (`index`: which one, 0 by default; `compare`: `side` or
+        // `slider`, with the version or picture before it), to look at pictures large and at
+        // two of them together. An empty list closes it.
+        "ui.view" => {
+            let paths: Vec<&str> = p.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let index = p.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let mode = match s("compare") {
+                None => None,
+                Some("side") => Some(crate::viewer::CompareMode::Side),
+                Some("slider") => Some(crate::viewer::CompareMode::Slider),
+                Some(other) => return err(format!("unknown compare `{other}` (side or slider)")),
+            };
+            if !paths.is_empty() && index >= paths.len() {
+                return err(format!("`index` {index} is outside the {} paths", paths.len()));
+            }
+            let before = app.state.viewer.take();
+            crate::viewer::open(&mut app.state, &paths, index);
+            if let (Some(mode), Some(v)) = (mode, app.state.viewer.as_mut()) {
+                let Some(with) = v.partner() else {
+                    app.state.viewer = before;
+                    return err("there is no other picture to compare with");
+                };
+                v.compare_with(&with);
+                if let Some(c) = &mut v.compare {
+                    c.mode = mode;
+                }
+            }
+            ctx.request_repaint();
+            ok(state(app, ctx)["viewer"].clone())
         }
         "ui.prompt" => {
             if let Some(text) = s("text") {
@@ -274,6 +306,27 @@ mod tests {
             Outcome::Done(v) => v,
             Outcome::Screenshot { .. } => panic!("not done"),
         }
+    }
+
+    #[test]
+    fn the_viewer_is_opened_compared_and_closed() {
+        let mut app = CraftCrewApp::new(UiState::unavailable("none"));
+        assert_eq!(run(&mut app, "ui.state", json!({}))["result"]["viewer"], Value::Null);
+        let paths = json!(["/s/logo-v1.png", "/s/logo-v2.png", "/s/notes.md"]);
+        let r = run(&mut app, "ui.view", json!({"paths": paths, "index": 1}));
+        assert_eq!(r["result"], json!({"path": "/s/logo-v2.png", "index": 1, "count": 2, "compare": null}));
+        let r = run(&mut app, "ui.view", json!({"paths": paths, "index": 1, "compare": "slider"}));
+        assert_eq!(r["result"]["compare"], json!({"with": "/s/logo-v1.png", "mode": "slider"}));
+        assert_eq!(run(&mut app, "ui.state", json!({}))["result"]["viewer"]["path"], "/s/logo-v2.png");
+        // What cannot be done says so and leaves the viewer as it was.
+        for bad in
+            [json!({"paths": paths, "index": 3}), json!({"paths": paths, "compare": "over"}), json!({"paths": ["/s/one.png"], "compare": "side"})]
+        {
+            assert_eq!(run(&mut app, "ui.view", bad.clone())["ok"], false, "{bad}");
+        }
+        assert_eq!(app.state.viewer.as_ref().and_then(|v| v.current()), Some("/s/logo-v2.png"));
+        assert_eq!(run(&mut app, "ui.view", json!({"paths": []}))["result"], Value::Null);
+        assert_eq!(app.state.viewer, None);
     }
 
     #[test]
