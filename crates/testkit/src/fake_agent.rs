@@ -5,7 +5,8 @@
 //! made by [`crate::fake_bin_dir`]); called as `fake-agent`, by `FAKE_AGENT_AS`. It answers like
 //! the real CLIs (Claude Code 2.1, codex-cli 0.162; `agy` as its docs describe it):
 //!
-//! - `--version`: `<v> (Claude Code)` / `codex-cli <v>` (`FAKE_AGENT_VERSION`, default
+//! - `--version`: `<v> (Claude Code)` / `codex-cli <v>` (`FAKE_AGENT_VERSION`, or
+//!   `FAKE_AGENT_VERSION_CODEX`, … for one agent; default
 //!   [`CLAUDE_VERSION`] / [`CODEX_VERSION`]).
 //! - `claude auth status [--json]`: JSON on stdout. `FAKE_AUTH=subscription` →
 //!   `loggedIn: true, authMethod: "claude.ai"`; `api` → `authMethod: "api_key"`; `none` →
@@ -42,9 +43,11 @@ use std::process::ExitCode;
 
 use serde_json::json;
 
-pub const CLAUDE_VERSION: &str = "2.1.0";
-pub const CODEX_VERSION: &str = "0.162.0";
-pub const GEMINI_VERSION: &str = "1.2.4";
+// Each within the versions CraftCrew was tested with (`craftcrew_agents::drift::tested`), so
+// `doctor` has nothing to say about them; `FAKE_AGENT_VERSION` gives another.
+pub const CLAUDE_VERSION: &str = "2.1.300";
+pub const CODEX_VERSION: &str = "0.163.0";
+pub const GEMINI_VERSION: &str = "1.4.3";
 
 /// `codex debug models` of codex-cli 0.163.0, cut down.
 pub const CODEX_MODELS: &str = include_str!("../fixtures/models/codex-debug-models.json");
@@ -238,6 +241,8 @@ fn gemini(call: &Call, args: &[&str]) -> Reply {
         }
         // Like the real one (Go's flag package): on stderr.
         ["--help" | "-h"] => Reply::err(AGY_HELP.to_owned(), 0),
+        // agy 1.5.25: what the empty-prompt check deletes again, by id.
+        ["conversations", "clean", "--yes", ids @ ..] => Reply::out(format!("Deleted {} conversation(s), reclaimed 0 B.\n", ids.len()), 0),
         ["usage", rest @ ..] if rest.iter().all(|a| *a == "--json") => match call.auth {
             Auth::None => Reply::err(format!("{GEMINI_USAGE_SIGNED_OUT}\n"), 1),
             Auth::Subscription | Auth::Api => Reply::out(GEMINI_USAGE.to_owned(), 0),
@@ -295,13 +300,14 @@ pub fn main() -> ExitCode {
     if crate::fake_agent_run::is_run(&agent, &args) {
         return crate::fake_agent_run::main(&agent, &args);
     }
+    let version = env(&format!("FAKE_AGENT_VERSION_{}", agent.to_ascii_uppercase())).or_else(|| env("FAKE_AGENT_VERSION"));
     let models = env(&format!("FAKE_MODELS_{}", agent.to_ascii_uppercase()))
         .or_else(|| env("FAKE_MODELS"))
         .map(|v| if v == "fail" { v } else { std::fs::read_to_string(&v).unwrap_or_default() });
     let features = env(&format!("FAKE_FEATURES_{}", agent.to_ascii_uppercase()))
         .or_else(|| env("FAKE_FEATURES"))
         .map(|v| if v == "fail" || v == "off" { v } else { std::fs::read_to_string(&v).unwrap_or_default() });
-    let call = Call { agent, args, auth, version: env("FAKE_AGENT_VERSION"), anthropic_key: env("ANTHROPIC_API_KEY").is_some(), models, features };
+    let call = Call { agent, args, auth, version, anthropic_key: env("ANTHROPIC_API_KEY").is_some(), models, features };
     let r = reply(&call);
     let _ = std::io::stdout().write_all(r.stdout.as_bytes());
     let _ = std::io::stderr().write_all(r.stderr.as_bytes());
@@ -333,7 +339,7 @@ mod tests {
         let none = call("claude", &["auth", "status", "--json"], Auth::None);
         assert_eq!(none.code, 1);
         assert!(none.stdout.contains(r#""loggedIn": false"#));
-        assert_eq!(call("claude", &["--version"], Auth::None).stdout, "2.1.0 (Claude Code)\n");
+        assert_eq!(call("claude", &["--version"], Auth::None).stdout, "2.1.300 (Claude Code)\n");
         assert_eq!(call("claude", &["-p", "hello"], Auth::Subscription).code, 2);
     }
 
@@ -380,7 +386,7 @@ mod tests {
 
     #[test]
     fn gemini_versions() {
-        assert_eq!(call("gemini", &["--version"], Auth::None).stdout, "agy 1.2.4\n");
+        assert_eq!(call("gemini", &["--version"], Auth::None).stdout, "agy 1.4.3\n");
         assert_eq!(call("gemini", &["status"], Auth::Subscription).code, 2);
     }
 
@@ -410,7 +416,7 @@ mod tests {
         assert_eq!(call("codex", &forced, Auth::Api), Reply::err("Not logged in\n".into(), 1));
         assert_eq!(call("codex", &["login", "status"], Auth::Api).stderr, "Logged in using an API key - sk-fake-***12345\n");
         assert_eq!(call("codex", &forced, Auth::None).code, 1);
-        assert_eq!(call("codex", &["-c", "x=1", "--version"], Auth::None).stdout, "codex-cli 0.162.0\n");
+        assert_eq!(call("codex", &["-c", "x=1", "--version"], Auth::None).stdout, "codex-cli 0.163.0\n");
         assert_eq!(call("cursor", &["--version"], Auth::None).code, 2);
     }
 }

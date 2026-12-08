@@ -11,6 +11,8 @@ description = "CraftCrew's side of the agent CLIs (claude, codex): subscription-
 workspace = true
 
 [dependencies]
+# Pictures sent with a prompt go to Claude Code as base64 blocks of its stream-json input.
+base64 = { workspace = true }
 jiff = { workspace = true }
 craftcrew-proto = { workspace = true }
 serde_json = { workspace = true }

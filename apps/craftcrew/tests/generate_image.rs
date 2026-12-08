@@ -209,7 +209,16 @@ fn claudes_call_gives_a_picture_in_the_sessions_assets_with_its_log_audit_row_an
     for flag in ["exec", "--json", "--skip-git-repo-check", "forced_login_method=\"chatgpt\"", "features.plugins=false"] {
         assert!(args.contains(&flag), "{flag}: {args:?}");
     }
-    assert!(args.windows(2).any(|w| w == ["--sandbox", "workspace-write"]), "{args:?}");
+    // The workspace sandbox, with CraftCrew's tokens and settings out of its reach as for a
+    // task's own agent (Codex's permission profile, which does not go with `--sandbox`).
+    assert!(args.windows(2).any(|w| w == ["-c", "sandbox_mode=\"workspace-write\""]) && !args.contains(&"--sandbox"), "{args:?}");
+    let home = lab.s.home().display().to_string();
+    let profile: Vec<&&str> = args.iter().filter(|a| a.starts_with("permissions.craftcrew={extends=\":workspace\"")).collect();
+    assert_eq!(profile.len(), 1, "{args:?}");
+    for secret in ["tokens", "config.toml"] {
+        assert!(profile[0].contains(&format!("\"{home}/{secret}\"=\"deny\"")), "{secret}: {profile:?}");
+    }
+    assert!(!profile[0].contains("\"write\"") && args.contains(&"default_permissions=\"craftcrew\""), "{args:?}");
     for never in ["--ephemeral", "--ignore-user-config", "--ignore-rules", "--add-dir", "features.image_generation=false"] {
         assert!(!args.contains(&never), "{never}: {args:?}");
     }

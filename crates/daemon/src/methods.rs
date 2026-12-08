@@ -156,6 +156,10 @@ struct EnqueueParams {
     /// Files and folders with the material to work from.
     #[serde(default)]
     folders: Vec<std::path::PathBuf>,
+    /// Pictures to show the agent with the prompt (PNG, JPEG, WebP): checked, then material like
+    /// any attached file (`crate::attachments`).
+    #[serde(default)]
+    images: Vec<std::path::PathBuf>,
 }
 
 /// `agents.install` / `agents.sign_in`: one agent.
@@ -702,8 +706,24 @@ pub fn builtin() -> Registry {
         to_value(restart(d, app, confirmed, force)?)
     });
     r.add("tasks.enqueue", |d, _, p| {
-        let EnqueueParams { mode, apps, agent, prompt, permission, max_turns, model, effort, batch_id, parent, both, headless, input, folders } =
-            params("tasks.enqueue", p)?;
+        let EnqueueParams {
+            mode,
+            apps,
+            agent,
+            prompt,
+            permission,
+            max_turns,
+            model,
+            effort,
+            batch_id,
+            parent,
+            both,
+            headless,
+            input,
+            mut folders,
+            images,
+        } = params("tasks.enqueue", p)?;
+        crate::attachments::into_material(&images, &mut folders)?;
         let config = config::load_config(&d.paths).map_err(|e| e.to_string())?;
         let spec = craftcrew_core::runner::TaskSpec {
             mode: mode.unwrap_or(config.default_mode),

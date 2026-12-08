@@ -25,6 +25,7 @@ pub mod auth;
 pub mod capabilities;
 pub mod claude;
 pub mod codex;
+pub mod drift;
 pub mod env;
 pub mod gemini;
 pub mod install;

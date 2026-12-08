@@ -362,6 +362,20 @@ pub fn state() -> UiState {
         vc.previous = Some("0.8.2".into());
     }
     s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT"), agent(AgentKind::Gemini, "Google account")];
+    // What `doctor` found for the CLIs: all within the tested versions; `agy` said that this
+    // account has no Auto mode.
+    s.cli_checks = vec![craftcrew_proto::drift::CliCheck {
+        agent: AgentKind::Gemini,
+        version: Some("1.4.3".into()),
+        tested_from: "1.4.3".into(),
+        tested_to: "1.5.25".into(),
+        standing: craftcrew_proto::drift::CliStanding::Tested,
+        probe: craftcrew_proto::drift::CliProbe {
+            state: craftcrew_proto::drift::ProbeState::Ok,
+            detail: None,
+            notes: vec!["in the \"Auto\" mode: --mode auto is not available for this account; continuing in the default mode.".into()],
+        },
+    }];
     // What Settings › Health shows: all well but an API key in the shell and the user's own MCP
     // servers in Antigravity.
     s.health = crate::health::Health {

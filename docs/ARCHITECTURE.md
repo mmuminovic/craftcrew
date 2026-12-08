@@ -176,6 +176,25 @@ You → craftcrew (window) / craftcrew (terminal)
   `AgentEvent::Progress {text, done?, total?}` at each look. A job is followed for `[hub]`
   `job_minutes` = 60; past that the answer says how to go on, and `app_wait {app, job?, path?,
   timeout_s?}` follows work that already runs (`docs/APPS.md` › Long jobs).
+- **The agent's CLI waits that long too.** Each CLI gives up on an MCP tool call on its own, far
+  sooner than an export takes: Codex after 60 s, `agy` after 3 minutes, Claude Code when a stdio
+  server has said nothing for 30 minutes. A task therefore gets a deadline for the hub's answers
+  a little over the longest the hub takes over one (`craftcrew_agents::adapter::tool_deadline`
+  of the daemon's `longest_hub_answer`): the wait for the user's approval (`approval_timeout_s`,
+  300 s), then the longest work one call waits for — `[hub] job_minutes` for a followed export,
+  an `app_wait` or a `transcribe`, never less than the 10 minutes one `media_run` or one wait of
+  `media_job` may take (a background media job may run for `[media] job_minutes`, but no single
+  call waits for it longer) — plus 5 minutes: 70 minutes as installed. So the hub's own "still
+  running" answer arrives before the CLI's timeout does:
+
+  | CLI | Where the deadline goes |
+  |---|---|
+  | Codex | `-c mcp_servers.craftcrew.tool_timeout_sec=4200`, on `exec` and `exec resume` |
+  | Claude Code | `"timeout": 4200000` in the hub's entry of `--mcp-config`, and `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` (milliseconds) in its environment, over a value of the user's own |
+  | Gemini (`agy`) | `"timeoutSeconds": 4200` in the hub's entry of the task's `.agents/mcp_config.json` (the same value is its limit for connecting to the server) |
+
+  `generate_image` makes one picture at a time (5 minutes at most each), so a call behind
+  several others waits for them too; that stays under the deadline for up to a dozen.
 - **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
   (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
   characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and
@@ -238,7 +257,7 @@ release without the zip names no command: the release page has the installer.
   | | Material (`--folder`) | `~/.craftcrew/tokens/**`, `config.toml` |
   |---|---|---|
   | Claude (`read`, `standard`, `auto`) | `--add-dir <folder>` and, in `--disallowedTools`, `Edit(//<folder>/**) Write(//<folder>/**)` | in `--disallowedTools`: `Read(…) Edit(…) Write(…)` for `//<home>/.craftcrew/tokens/**` and for `//<home>/.craftcrew/config.toml` (Claude applies `Read` rules to `Grep` and `Glob` too) |
-  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | nothing: its sandbox cannot write there, but **can read** it (Codex has no path rule in these flags) |
+  | Codex (`read`, `standard`, `auto`) | nothing: its sandbox reads everywhere and writes only in its working folder and `--add-dir`s, and the material is never one | a permission profile of its own, for a new and a resumed run and for the run that makes a picture (`generate_image`): `-c permissions.craftcrew={extends=":workspace",filesystem={"<tokens>"="deny","<config.toml>"="deny","<exchange>"="write"}} -c default_permissions="craftcrew"` (`:read-only` and no folder to write in for `read`), and `-c sandbox_mode="…"` in place of `--sandbox …` (below) |
   | Gemini (`read`, `standard`, `auto`) | `--add-dir <folder>` and `write_file(<folder>)` under `deny` in the task's `.agents/settings.json` | `read_file(<path>)` and `write_file(<path>)` under `deny` there |
   | any agent, `dangerous` | Claude and Gemini: `--add-dir <folder>`; **no rule** | **no rule** |
 
@@ -246,6 +265,21 @@ release without the zip names no command: the release page has the installer.
   (or the exchange folder) is in gets no rule, for the rule would refuse the task's own files; the
   daemon log says so. In `auto` Claude may still run a shell command its classifier lets through;
   path rules do not reach into a shell.
+
+  Codex's profile (`craftcrew_agents::permissions::codex_profile_args`) is its sandbox itself, so
+  it does reach into the shell, which is how Codex reads a file at all: `"deny"` is "neither read
+  nor written, with everything under it", and the model is told the entry cannot be asked away
+  (`escalatable="false"`), so the Auto mode's automatic review does not lift it. A profile does
+  not go with `--sandbox` (with the flag Codex takes its older sandbox settings and drops the
+  profile without a word), so a run with secrets to keep gets `-c sandbox_mode="…"` instead:
+  `default_permissions` among the `-c` settings wins over every `sandbox_mode` that is not the
+  flag, the user's own in `~/.codex/config.toml` included, and a Codex from before profiles
+  ignores the keys it does not know and keeps its sandbox. `--approve-for-me` stays (it is three
+  `-c` settings of Codex's own). Read in Codex's source for 0.162.1 and 0.171.0 and seen on the
+  installed 0.171.0 without a prompt: `codex <the settings> debug prompt-input` lists both paths
+  as `deny`, and under `codex <the settings> sandbox -- cat <token>` the read fails with
+  "Operation not permitted" while the task's folder and the exchange folder are still written
+  (`crates/agents/tests/codex.rs`). Not yet seen in a real task (`cargo xtask smoke`).
 - **The web, in every mode:** Claude has `WebSearch` and `WebFetch` (read only), Codex gets `-c
   web_search="live"` (on `exec` and `exec resume`; `--search` is not taken by `resume`), `agy` its own
   search. An agent finds a reference, a template, a mock-up, stock, a sound or a font there; files are
@@ -345,6 +379,45 @@ release without the zip names no command: the release page has the installer.
   mode) — the hub enforces the apps' permissions itself.
   That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
   (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
+
+## CLI versions
+
+The three CLIs update themselves, and an adapter is only as right as the version it was checked
+against. `craftcrew_agents::drift::tested` holds the oldest and the newest version each adapter's
+arguments, fixtures and real-CLI tests were checked with (a test keeps this table equal to it):
+
+| CLI | Oldest tested | Newest tested |
+|---|---|---|
+| `claude` | 2.1.296 | 2.1.339 |
+| `codex` | 0.162.1 | 0.171.0 |
+| `agy` | 1.4.3 | 1.5.25 |
+
+`doctor` (`DoctorReport::cli_checks`, `craftcrew_proto::drift::CliCheck`) holds each installed CLI
+against it:
+
+- **The version** against the range: `tested`, `older`, `newer`. Outside the range is a warning
+  with what the second check found.
+- **The arguments**, with an empty prompt (`drift::probe`): the CLI is started with exactly what
+  `build_command` gives a task (the hub, the instructions, a turn limit, material, the secrets'
+  deny rules), once per permission mode, with nothing on stdin. Nothing is sent to a model, and a
+  tested version answers in a known way: `claude -p` "Input must be provided…" (exit 1), `codex
+  exec` "No prompt provided via stdin." (exit 1), `agy --input-format stream-json` its `init` event
+  (exit 0). A CLI that dropped or renamed a flag names it instead ("unknown option",
+  "unexpected argument", "flags provided but not defined"), and `doctor` passes that on: "Codex
+  0.180.0 does not answer CraftCrew's arguments as the tested versions do: …". What a CLI warns
+  about on the way is shown too (`agy`: "--mode auto is not available for this account;
+  continuing in the default mode").
+- `agy` is asked only when it is signed in (without a sign-in it would open its OAuth flow). It
+  opens an empty conversation for each start; the check deletes exactly those again (`agy
+  conversations clean --yes <id>…`).
+- The result is kept per CLI, version and sign-in in `~/.craftcrew/cache/agents/<agent>-cli-check.json`
+  (a week; a failed one an hour; a skipped one not at all), so `doctor` starts the CLIs once per
+  version, not each time.
+
+The check tells whether the arguments are taken, not whether the CLI's output still has the shape
+the parsers read; a version newer than the range stays a warning for that reason. `cargo xtask
+cli-versions [--probe]` shows the same for the CLIs of this machine and fails outside the range;
+`cargo test -p craftcrew-agents the_installed` runs every real-CLI check (none sends a prompt).
 
 ## Models and effort
 
@@ -1342,6 +1415,28 @@ dangerous mode no agent gets a deny rule, § Permission modes) and a listing of 
 (`## Material`, at most 80 files per folder; a file with its size), with the rule to save results in the task folder. The
 apps open files from them in place; overwriting an existing file outside `~/CraftCrew` still needs an
 approval. A headless task gets copies in `<task folder>/material/`.
+
+**Pictures with the prompt** (`craftcrew_daemon::attachments`, `AgentRunOptions::images`). The
+picture files among a message's material (a file the user attached, not what is inside a folder)
+are shown to the agent with the prompt, so "edit this photo" needs no tool call to see it: PNG,
+JPEG and WebP, the first 4, each at most 1568 px on the longer side and 3.5 MB — a larger one goes
+as a smaller copy in `<working folder>/.craftcrew/attachments/` (turned as its EXIF orientation
+says; JPEG, or PNG when it has transparency), and the agent is told the user's file, never the
+copy. `tasks.enqueue` and `sessions.send` take `images: [path]` (`craftcrew run --image FILE`,
+`craftcrew session send --image FILE`): each must be such a picture, or the request is refused with
+the reason; then it is material like any attached file, first in the list.
+
+| Agent | How it gets them |
+|---|---|
+| Codex | `--image <file>` for each, on `exec` and `exec resume`; the prompt ends with which file each is |
+| Claude Code | the prompt becomes one message of `--input-format stream-json` on stdin: `Picture 1: <file>`, the image as base64, …, then the prompt |
+| Gemini (`agy`) | not at all: its stream-json input takes text only and it has no flag for a file, so the prompt names the files and asks it to open each itself |
+
+What is not sent is said in the task's stream in one line (`AgentEvent::Error`: "Not shown to the
+agent with this message …: scan.tiff (is not a PNG, JPEG or WebP picture)"): a picture of another
+kind, one over 40 MB or 100 megapixels, one that cannot be read, every picture after the fourth.
+Pictures go with the message's own prompt only: not again when a task goes on after a limit or a
+restart, nor with `craftcrew continue`, whose conversation has them.
 
 ## Narration
 
@@ -2413,6 +2508,22 @@ pub enum AgentEvent {
 ```
 
 Time is stored as unix milliseconds (`i64`).
+
+**What an agent does outside the hub** is in the same stream (`craftcrew_agents`' parsers), so the
+window and `craftcrew run` show it and the session knows its files:
+
+| | Becomes |
+|---|---|
+| Claude Code's own tools (`Read`, `Write`, `Bash`, …) | `ToolCall` / `ToolResult`; a finished `Write`, `Edit`, `MultiEdit` or `NotebookEdit` also `FileWritten` |
+| Codex `command_execution` | `ToolCall shell {command}` and `ToolResult` (`ok` for exit code 0, the summary is what it printed) |
+| Codex `file_change` | `ToolCall apply_patch {path, changes}`, `ToolResult`, `FileWritten` for every file added or updated |
+| Codex `web_search` | `ToolCall web_search {query}` and `ToolResult` |
+| agy's tool steps | `ToolCall` / `ToolResult`; a finished `write_to_file`, `replace_file_content` or `multi_replace_file_content` also `FileWritten` |
+| Refused tools: Claude's `result.permission_denials`, a Codex command with `status: "declined"`, agy's `result.denied_actions` | one `Error` before `Usage` and `Done`: "3 tool calls were refused by the permission mode: Bash (2), Write". `Done.ok` stays what the CLI said |
+
+A file a shell command wrote gives no `FileWritten` (nothing names it); the session's results find
+it by its time (`craftcrew_core::results::scan`). `craftcrew_proto::text::tool_line` writes each
+call on one line of at most 120 characters.
 
 **Usage.** What the agent CLI reported at the end of a run, never an amount of money (on a
 subscription there is none). `input_tokens` is everything read, cached or not (for Claude

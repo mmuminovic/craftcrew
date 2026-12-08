@@ -165,7 +165,7 @@ enum Command {
     /// Run an agent: one prompt in one or more apps
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [PERMISSION MODE] [--max-turns <N>] [--model [AGENT=]<M>]... [--effort [AGENT=]<E>]... [--detach] [-f <FILE>]",
+        override_usage = "craftcrew run \"<PROMPT>\" [--apps <A,B> | --all] [--mode per_app|single] [--agent claude|codex|gemini|both] [--input <FILE>] [--folder <DIR>]... [--image <FILE>]... [PERMISSION MODE] [--max-turns <N>] [--model [AGENT=]<M>]... [--effort [AGENT=]<E>]... [--detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = RUN_HELP
@@ -195,6 +195,9 @@ enum Command {
         /// A folder or file with the material to work from (repeatable): the agent reads it, the apps open files from it, results go to the task folder
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
+        /// A picture the agent sees with the prompt (repeatable; PNG, JPEG or WebP, the first 4 are shown): it is material too, so the apps can open it
+        #[arg(long = "image", value_name = "FILE")]
+        images: Vec<std::path::PathBuf>,
         #[command(flatten)]
         permission: permission_args::PermissionArgs,
         /// Maximum agent turns
@@ -1381,7 +1384,7 @@ enum SessionCommand {
     /// Send a message to a session (without --id: a new session); follows it like `craftcrew run`
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--template <ID>] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
+        override_usage = "craftcrew session send [--id <SESSION>] \"<PROMPT>\" [--apps <A,B> | --app <APP>] [--agent claude|codex|gemini] [--model <M>] [--effort <E>] [--per-app | --single] [--template <ID>] [--skills <A,B>] [--narrator edge|elevenlabs [--voice <ID>] [--language <CODE>]] [--folder <DIR>]... [--image <FILE>]... [PERMISSION MODE] [--fresh] [--plan-first [--auto-accept] [--auto-next]] [--wait | --detach] [-f <FILE>]",
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = SESSION_HELP
@@ -1411,6 +1414,9 @@ enum SessionCommand {
         /// A folder or file with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
+        /// A picture the agent sees with the prompt (repeatable; PNG, JPEG or WebP, the first 4 are shown): it is material too, so the apps can open it
+        #[arg(long = "image", value_name = "FILE")]
+        images: Vec<std::path::PathBuf>,
         /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list [--all]`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
@@ -2026,8 +2032,8 @@ where
         }
     };
     let result = match cli.command {
-        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, permission, max_turns, model, effort, detach, .. }) => {
-            cmd_run(prompt, file, apps, all, mode, agent, input, folders, &permission, max_turns, &model, &effort, detach)
+        Some(Command::Run { prompt, file, apps, all, mode, agent, input, folders, images, permission, max_turns, model, effort, detach, .. }) => {
+            cmd_run(prompt, file, apps, all, mode, agent, input, folders, images, &permission, max_turns, &model, &effort, detach)
         }
         Some(Command::Transfer { from, to, format, as_, name, with_agent, agent, permission, detach, .. }) => {
             cmd_transfer(&from, &to, format, &as_, name, with_agent, agent, &permission, detach)
@@ -2916,6 +2922,18 @@ fn describe_doctor(r: &DoctorReport) -> String {
     text.push_str("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
         text.push_str(&describe_agent(a));
+        // The CLI against the versions CraftCrew was tested with.
+        if let Some(check) = r.cli_checks.iter().find(|c| c.agent == a.agent && c.version.is_some()) {
+            let state = match check.probe.state {
+                craftcrew_proto::drift::ProbeState::Ok => "takes CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Failed => "does not take CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Skipped => "arguments not checked",
+            };
+            text.push_str(&format!("               · tested with {}; {state}\n", check.range()));
+            for warning in check.warnings() {
+                text.push_str(&format!("               ⚠ {warning}\n"));
+            }
+        }
     }
     if !r.gemini_user_mcp_servers.is_empty() {
         text.push_str(&format!(
@@ -3007,10 +3025,19 @@ const RUN_HELP: &str = "Examples:\n  craftcrew run \"Draw a logo and export a PN
                         craftcrew run \"Retouch every photo and lay them out on an A4 page\" --apps photocraft --folder ~/Pictures/Concert\n\n\
                         --folder DIR (repeatable): the material to work from. The agent gets the list of its files and reads\n\
                         them; the apps open files from it; nothing in it is changed, results go to the task folder.\n\n\
+                        --image FILE (repeatable): a picture the agent sees with the prompt, not only a path to open. PNG, JPEG\n\
+                        or WebP; the first 4 are shown, a large one as a smaller copy (1568 px). A picture attached with\n\
+                        --folder FILE is shown the same way. Claude Code and Codex get the picture itself; Gemini (agy) takes\n\
+                        none and is told to open the file.\n\n\
                         --agent both: Claude and Codex do the same task at the same time, each in a headless session of the\n\
                         official <app>-cli (no window), on its own copy of the input file. Needs <app>-cli installed.\n\
                         The output is live; approval questions are asked in the terminal (y/n/a). Ctrl+C cancels the batch.\n\
                         Results, screenshots and the summary are in ~/CraftCrew/tasks/<id>/.";
+
+/// `--image` files by their real paths (the daemon checks that each is a picture it can send).
+fn real_images(images: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>, String> {
+    images.iter().map(|f| std::fs::canonicalize(f).map_err(|e| format!("--image {}: {e}", f.display()))).collect()
+}
 
 #[allow(clippy::too_many_arguments)]
 fn cmd_run(
@@ -3022,6 +3049,7 @@ fn cmd_run(
     agent: Option<String>,
     input: Option<std::path::PathBuf>,
     folders: Vec<std::path::PathBuf>,
+    images: Vec<std::path::PathBuf>,
     permission: &permission_args::PermissionArgs,
     max_turns: Option<u32>,
     model: &[String],
@@ -3041,12 +3069,27 @@ fn cmd_run(
     };
     let folders =
         folders.iter().map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display()))).collect::<Result<Vec<_>, _>>()?;
+    let images = real_images(&images)?;
     let mode =
         mode.map(|m| m.trim().to_ascii_lowercase().replace('-', "_").parse::<craftcrew_proto::RunMode>().map_err(|e| e.to_string())).transpose()?;
     let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
     let prompt = run::read_prompt(prompt, file.as_deref())?;
-    let req =
-        run::RunRequest { prompt, apps, all, mode, agent, both, input, folders, permission: permission.explicit(), max_turns, model, effort, detach };
+    let req = run::RunRequest {
+        prompt,
+        apps,
+        all,
+        mode,
+        agent,
+        both,
+        input,
+        folders,
+        images,
+        permission: permission.explicit(),
+        max_turns,
+        model,
+        effort,
+        detach,
+    };
     run::run(&daemon()?.with_timeout(APP_REQUEST_TIMEOUT), &req)
 }
 
@@ -3072,6 +3115,7 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
             model,
             effort,
             folders,
+            images,
             skills,
             template,
             no_template,
@@ -3108,11 +3152,12 @@ fn cmd_session(action: SessionCommand) -> Result<(), String> {
                 .iter()
                 .map(|f| std::fs::canonicalize(f).map_err(|e| format!("--folder {}: {e}", f.display())))
                 .collect::<Result<Vec<_>, _>>()?;
+            let images = real_images(&images)?;
             let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>()?;
             let prompt = run::read_prompt(prompt, file.as_deref())?;
             // What is left out stays as the session's messages were sent (`null`: the session's).
             let mut params = serde_json::json!({"id": id, "prompt": prompt, "agent": agent, "model": model, "effort": effort,
-                "permission": permission.explicit(), "folders": folders, "fresh": fresh});
+                "permission": permission.explicit(), "folders": folders, "images": images, "fresh": fresh});
             if !apps.is_empty() {
                 params["apps"] = serde_json::json!(apps);
             }

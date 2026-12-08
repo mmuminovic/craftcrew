@@ -86,6 +86,10 @@ pub struct SendParams {
     pub max_turns: Option<u32>,
     #[serde(default)]
     pub folders: Vec<PathBuf>,
+    /// Pictures to show the agent with the prompt (PNG, JPEG, WebP): checked, then material like
+    /// any attached file (`crate::attachments`).
+    #[serde(default)]
+    pub images: Vec<PathBuf>,
     /// The skills the session's agent gets from this message on (`sessions.set_skills`).
     #[serde(default)]
     pub skills: Option<Vec<String>>,
@@ -544,10 +548,11 @@ pub(crate) fn busy(state: TaskState) -> bool {
 /// Everything is checked before a new session is made, so a message that is refused leaves none.
 /// One sender at a time per session ([`Daemon::session_lock`]): of two messages sent to it at
 /// once, the second finds the first one's task and is refused.
-pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
+pub fn send(d: &Daemon, mut p: SendParams) -> Result<SessionSent, String> {
     if p.prompt.trim().is_empty() {
         return Err("the prompt is empty".into());
     }
+    crate::attachments::into_material(&p.images, &mut p.folders)?;
     let lock = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
         Some(id) => Some(d.session_lock(&session(d, id)?.id)),
         None => None,
