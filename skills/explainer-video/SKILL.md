@@ -44,7 +44,7 @@ Into `script.md` in the session's folder.
    |---|---|---|---|---|---|
 
 4. **Shape**: most lines that can be explained are one of a few, and each has its picture:
-   - a number that lands, large, with what it counts;
+   - a number that lands, large, with what it counts (charts and counters: skill `data-video`);
    - a wrong idea struck through and the right one set over it;
    - before and after, side by side or one becoming the other;
    - many things gathering into a few groups; one chosen out of many;
