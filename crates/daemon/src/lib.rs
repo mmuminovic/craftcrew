@@ -18,6 +18,7 @@ pub mod deps;
 mod doctor;
 mod fetch;
 mod hub;
+mod images;
 mod install;
 mod media;
 mod media_info;

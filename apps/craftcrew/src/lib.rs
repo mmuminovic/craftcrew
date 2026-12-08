@@ -91,6 +91,7 @@ mod approval_prompt;
 mod daemon_client;
 mod deps_cmd;
 mod exit;
+mod images_cmd;
 mod mcp_bridge;
 mod mcp_control;
 mod permission_args;
@@ -789,6 +790,25 @@ enum Command {
 
         #[command(subcommand)]
         action: Option<DepsCommand>,
+    },
+    /// Batch work on image files without AI: convert, resize, develop, or play an action list
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew images <convert|resize|develop|actions> <INPUT…> [OPTIONS]",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        after_help = images_cmd::HELP
+    )]
+    Images {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: images_cmd::ImagesCommand,
     },
     /// Skills: how-tos agents get in their working folder (.claude/skills)
     #[command(
@@ -1894,6 +1914,7 @@ where
         Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
             daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
         }
+        Some(Command::Images { action, .. }) => daemon().and_then(|c| images_cmd::run(c, action)),
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),
         Some(Command::Attach { what, .. }) => daemon().and_then(|c| tasks_cmd::attach(&c.with_timeout(APP_REQUEST_TIMEOUT), &what)),

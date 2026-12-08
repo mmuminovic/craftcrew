@@ -99,6 +99,7 @@ fn every_tool_against_a_fake_app() {
             "captions_merge",
             "fetch_file",
             "image_info",
+            "images_batch",
             "transfer",
             "media_tools",
             "media_run"

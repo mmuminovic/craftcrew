@@ -421,6 +421,14 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   `headless` (in headless sessions of the official `<app>-cli`, on copies in the task folder) and
   `input` (a file copied into the task folder, so the agent works on the copy); app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
+- `kind = "images"` (no AI) is a batch on image files (§ Batch work on image files): `command` is the
+  operation (`convert`, `resize`, `develop`, `actions`) and `params` the batch's other fields
+  (`inputs` and the operation's own; a key that is none of them is an error when the recipe is
+  read). The step is one task (`kind = app_command`, the app whose program does it, no agent) with
+  the step's permission mode; its files are `{{steps.<id>.files}}` and its table
+  `{{steps.<id>.output}}`. A variable left empty is a parameter not given, a number or `true` written
+  as text is taken as what it says, and `inputs` may be the files of an earlier step
+  (`"{{steps.<id>.files}}"`, a file per line). Built in: `convert-folder`, `resize-folder`.
 - `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
@@ -1243,7 +1251,75 @@ order, subfolders included, hidden names and links left out), at most 500 files 
 must be, after links and `..` are resolved, inside the workspace or one of the task's material folders
 (`HubBackend::material_folders`), otherwise the call is refused and nothing is read. A file that is not
 an image is an entry with `error`. It changes nothing, so it is allowed in every permission mode,
-`read` too, starts no app and asks no approval; like every hub tool it is offered to a task with apps.
+`read` too, starts no app and asks no approval; it needs no app, so a task without apps (a session's
+coordinator) has it too.
+
+## Batch work on image files
+
+One operation on many image files without an agent per file (`craftcrew_proto::images`,
+`craftcrew_daemon::images`): the daemon runs the installed official command line program of an app
+over a list of files and writes new files into the task's folder. It has three doors, all with the
+same parameters (`ImagesBatch`): the hub tool **`images_batch`** (offered to a task without apps
+too, like `image_info`), the IPC method **`images.batch {batch, permission?}`** → `ImagesBatchDone`
+behind `craftcrew images convert|resize|develop|actions <INPUT…>`, and the recipe step
+**`kind = "images"`** (recipes `convert-folder`, `resize-folder`). `magick`, `sips` and other
+programs are not used.
+
+| `op` | program, once per input | its parameters |
+|---|---|---|
+| `convert` | `photocraft-cli convert [--format EXT] [--quality N] <IN> <OUT>` | `format` (needed), `quality` |
+| `resize` | `photocraft-cli run <IN> --cmd <ID> --params <JSON> --out <OUT>` | `long_edge`, or `width` and/or `height` with `fit` (`fit` \| `fill`); `enlarge`; `format`, `quality` |
+| `develop` | `lightcraft-cli render <IN> -o <OUT> [--preset ID] [--settings FILE] [--size N] [--quality N]` | `preset` or `settings`; `long_edge`; `format` (default `jpg`), `quality` |
+| `actions` | once for all: `photocraft-cli batch --actions <FILE> --in <DIR> --out <DIR> --error-log <FILE>` | `actions` (needed), `action`; `format`, `quality` |
+
+Every batch also has `inputs` (files, or folders: the images of a folder itself, hidden names and
+links left out; at most 2000 files) and `out`, a plain folder name. A parameter of another
+operation, an unknown one, or two ways to say one thing are errors (`ImagesBatch::check`), so a
+mistaken call does nothing instead of something else.
+
+- **Resize** is PhotoCraft's Fit Image (`file.automate.fitImage {width, height, dontEnlarge}`): a
+  longer side is a square frame, one side given is a frame whose other side is 30 000 px. `fill` is
+  `image.crop {x, y, width, height, targetWidth, targetHeight}`: the largest area of the frame's
+  proportions, from the middle, worked out from the picture's own size (`image_info`), resampled to
+  the frame. Without `enlarge` nothing is enlarged: a picture smaller than a `fill` frame keeps the
+  frame's proportions at the size it has.
+- **Nothing starts before everything is known** (`images::plan`): the parameters, every input (it
+  exists and, after links and `..` are resolved, is inside the workspace or the task's material
+  folders), the settings or actions file, and the program. The program is the one of the app's
+  installed version (`official::cli`, as for the official MCP servers); without it the error names
+  `craftcrew install-cli <app>` and nothing runs. The user's own batch and a recipe step make no task
+  either while the parameters are wrong or the program is missing.
+- **Where it writes.** Only `<results>/<out>/` of the task (`HubTask::results`: the task folder, in a
+  session the message's results folder). The program writes into a working folder there
+  (`.work-…`, removed afterwards); a finished file is then given its name, `<stem>_<w>x<h>.<ext>` with
+  the size read from the written file (`<stem>.<ext>` when its header does not say it). The name is
+  taken with a new empty file first (`create_new`) and then filled by a rename, so two results never
+  share a name and nothing is replaced: a taken name gets `-2`, `-3`, …
+- **Failures.** An input that fails is a row of the result with the program's last words and a line
+  of `errors.txt` in the results' folder; the others go on. A batch that wrote nothing is an error
+  for the agent and a failed task for the user's own. For `actions` the inputs are linked (or
+  copied) under numbered names into a folder of their own, since the program works on a folder and
+  two inputs may share a name; each result goes back under its input's name, and the program's own
+  error log gives the reasons.
+- **Permissions** (`Hub::images_batch`, decided like a media tool that writes, `Policy::media`):
+  refused in `read`; `convert`, `resize` and `develop` write new files in the task's own folder and
+  pass in `standard` and `auto`; `actions` can run any command of the app, so it asks in `standard`
+  (an approval for PhotoCraft, action `images_batch.actions`), is refused in `auto` and passes in
+  `dangerous`, which also reads outside the task's folders (the results stay in the task's folder in
+  every mode). The user's own batch and a recipe step are tasks with a mode of their own and go
+  the same way.
+- **While it runs.** A few inputs at a time (half the processors, four at most). Each written file
+  is a `FileWritten` event; `AgentEvent::Progress {text: "images resize: 12 of 40 files", done,
+  total}` at most once a second; cancelling the task stops the programs that run and keeps what was
+  written. One audit record per batch (`images_batch`: the operation, the counts, the folder, the
+  program, the time). No app window is started.
+- **The user's own batch** is a task (`kind = app_command`, the app whose program does it, no
+  agent) that ends `done` when a file was written (its text is the table), `failed` otherwise.
+  `craftcrew images` waits for it, prints a row per file, and ends with exit code 5 when a file
+  failed or the batch was cancelled.
+- The argument forms come from the programs' own `--help` and command lists (PhotoCraft 0.23.1,
+  LightCraft 0.21.1). In the tests `fake-craft` stands in for both programs
+  (`craftcrew_testkit::fake_craft::images`).
 
 ## Media tools: the dependency registry
 
@@ -1429,6 +1505,9 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   modifiers `command` (⌘ on a Mac, Ctrl elsewhere), `ctrl`, `shift`, `alt`, as a list or joined
   with `+`) and `ui.text {text}` (typed into whatever has the keyboard; line breaks are dropped,
   Enter is a key); `ui.notify {tone?, text, details?}` shows a notice (`ok`, `info`, `error`).
+  `ui.view {paths, index?, compare?}` opens the picture viewer on those files (`compare`: `side`
+  or `slider`, with the version or picture before the shown one; an empty list closes it), and
+  `ui.state` has `viewer` (`path`, `index`, `count`, `compare`) while it is open.
   `ui.screenshot` is answered once a frame is presented; a window that draws none (hidden,
   minimized, the screen locked) is answered by the server's own thread with an error after 8 s,
   every other request after 60 s.

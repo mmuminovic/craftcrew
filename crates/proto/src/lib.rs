@@ -98,6 +98,7 @@ pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice
 
 pub mod capabilities;
 pub mod handoff;
+pub mod images;
 
 named_enum! {
     /// Which coding agent runs a task (a local CLI on the user's subscription, never an API).
