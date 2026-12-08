@@ -2,11 +2,10 @@
 schema_version: 1
 iteration: 1
 intent: initial
-summary: "Signs of a generated look and a nine-pass polish (from unslop, CC BY 4.0), a tone read from the brand's real texts, a brand voice check by severity, and a ready-to-publish check with publish.md; commit 132b8fe"
-created_at: 2026-12-08T02:01:01Z
-criteria_met: [1, 2, 4]
+summary: "Signs of a generated look and a nine-pass polish (from unslop, CC BY 4.0), a tone read from the brand's real texts, a brand voice check by severity, and a ready-to-publish check with publish.md; commits 132b8fe and a7635a4"
+created_at: 2026-12-08T02:12:34Z
+criteria_met: [1, 2, 3, 4]
 follow_ups:
-  - "After ffmpeg-deps is merged: make the test strict (drop the two contract names `media_tools` and `media_run` from the allowed list in `the_polish_pass_the_voice_and_the_publishing_check_are_in_their_skills`) and confirm criterion 3 against the hub's real tool list."
   - "skills-engine: `ux-review` and `ui-screens` now name each other in backticks, so each is a text companion of the other; `social-formats` names `copywriting`, `youtube-package` and `web-images`."
   - "The text limits in `skills/social-formats/publishing.md` come from two sources that disagree for TikTok (2,200 and 4,000 characters); 4,000 is used and the file says the upload form is the truth. Worth one look at the platforms' own pages before a release."
 ---
@@ -51,8 +50,12 @@ In the worktree, with `CARGO_BUILD_JOBS=3 CRAFTCREW_STOP_TIMEOUT_MS=1500`:
 - The `brand.json` example in `brand-kit/reference.md` parses as JSON.
 - The names `probe` and `check`, their arguments (`inputs`, `input`, `platform`, `max_duration`, `max_mb`, `content`) and the platform names were read from the user's copy of the tool pack (read only, nothing run) and from `docs/ARCHITECTURE.md` on the branch `crew/ffmpeg-deps`.
 
+## Added after the first filing
+
+When this unit was first filed (commit 132b8fe), `media_tools` and `media_run` were not in this tree, and criterion 3 was not claimed. After `media-studio` got the ffmpeg-deps work I merged it into the branch (bbd12ae) and, in commit a7635a4, made the test strict: every `media_…` and `image_…` name in `publishing.md` must be in `hub::tool_definitions`, and it is (`image_info`, `media_run`, `media_tools`). The fake tool pack of the testkit and the user's copy both have the tools `probe` and `check`, and `inputs` and `input` are arguments the hub reads as paths (`media::INPUT_KEYS`). `publishing.md` now also says what to do when a call answers that a media program is missing. Checks after the merge: `cargo test -p craftcrew-core` 245 passed, `cargo test -p craftcrew --test skills --test templates` 5 and 2 passed, clippy, fmt, layers and no-api clean.
+
 ## Not done
 
-- **Criterion 3 is not claimed.** `image_info` is a hub tool in this tree and the test checks it. `media_tools` and `media_run` are on the branch `crew/ffmpeg-deps`, which was not merged into `media-studio` when this unit was committed, so in this tree the test accepts those two names by the contract instead of by the hub's list. No call to either tool was made.
+- No call to `media_tools`, `media_run` or `image_info` was made by an agent: the test checks the names against the hub's tool list, and the tools `probe` and `check` against the text of the tool pack, not a run of them.
 - No agent was run with the new skills (that would spend the subscription); the texts were checked by the tests and by reading.
 - The platform text limits were not looked up on the web again; they are the sources' numbers, dated 2026-12 in the file.

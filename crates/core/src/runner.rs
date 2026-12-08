@@ -649,29 +649,36 @@ pub const APP_NOTES: &[(CraftApp, &str)] = &[
     (
         CraftApp::FilmCraft,
         "In FilmCraft an export, a render, proxies, scene detection and a model download are jobs: never send `wait: true`. \
-     `file.exportMedia` (also `export.quick`, and `export.queue.add` with `export.queue.start`) answers at once with `{job, path}`; \
-     CraftCrew follows the job, and `app_wait` with `app: \"filmcraft\"` and the `job` (or the `path`) waits for it. Progress is \
-     in `jobs.list` (`progress`, `etaSeconds`, `finished`, `result`); `export.queue.list` shows only the export queue. When the \
-     wait ends before the job does, the job is still running: call `app_wait` again and never start the same export a second \
-     time; `jobs.cancel` with the `job` stops it. A file that exists is not finished until its job is. An image sequence is \
+     CraftCrew starts and follows `file.exportMedia`, `export.quick`, `export.queue.add`, `media.createProxies`, \
+     `clip.sceneEditDetection` and `tts.render` itself: `app_execute` answers when the job has ended, with its result and the \
+     finished file, for up to an hour. Any other job (`export.queue.start`, a model download), and one you start with \
+     `wait: false` to work on meanwhile, answers at once with `{job, path}`: `app_wait` with `app: \"filmcraft\"` and the `job` \
+     (or the `path`) waits for it. Progress is in `jobs.list` (`progress`, `etaSeconds`, `finished`, `result`); \
+     `export.queue.list` shows only the export queue. When an answer says the job is still running (the hour, or the \
+     `timeout_s` you gave `app_wait`, ended first), call `app_wait` again and never start the same export a second time; \
+     `jobs.cancel` with the `job` stops it. A file that exists is not finished until its job is. An image sequence is \
      written as numbered files (`a000.png`, …): take `path` from the job's result.",
     ),
     (
         CraftApp::EffectCraft,
-        "In EffectCraft `renderQueue.render` waits by default and a request to the app ends after 60 seconds: send it with \
-     `wait: false`, never with `wait: true`. It answers with the ids being rendered; CraftCrew follows the render, and \
-     `app_wait` with `app: \"effectcraft\"` and the output `path` waits for the file. Progress is in `renderQueue.list` (each \
-     item's status); tracking, stabilizing, Roto Brush and the footage check are in `jobs.list` and in `track.status`, \
-     `warp.status`, `camera.solveStatus`, `roto.status` and `objectMatte.status`. While a render runs a second one is refused, \
-     and edits made meanwhile are not in it. When the wait ends before the render does, it is still running: call `app_wait` \
+        "In EffectCraft `renderQueue.render` waits by default and a request to the app ends after 60 seconds, so CraftCrew \
+     sends it with `wait: false` itself and follows the queue (never send `wait: true`): `app_execute` answers when nothing \
+     renders any more, with the queue as it ended and every file complete, for up to an hour. With your own `wait: false` the \
+     answer comes at once with the ids being rendered, and `app_wait` with `app: \"effectcraft\"` (and the output `path`) \
+     waits for the render. Progress is in `renderQueue.list` (each item's status); tracking, stabilizing, Roto Brush and the \
+     footage check are in `jobs.list` and in `track.status`, `warp.status`, `camera.solveStatus`, `roto.status` and \
+     `objectMatte.status`. While a render runs a second one is refused, and edits made meanwhile are not in it. When an answer \
+     says the render is still running (the hour, or the `timeout_s` you gave `app_wait`, ended first), call `app_wait` \
      again; `renderQueue.stop` stops it.",
     ),
     (
         CraftApp::SoundCraft,
-        "SoundCraft has no jobs and no `wait`: `file.bounce_mix` and `file.bounce_stems` answer only when the files are written, \
-     with the peak and the loudness in LUFS. A long bounce can outlast the request (the app answers within 90 seconds) and come \
-     back as a timeout while it still runs: do not bounce again; `app_wait` with `app: \"soundcraft\"` and the `path` waits \
-     for the file. Bounce the exact range (`start`, `end`) the video needs, and a new mix to a new file name.",
+        "SoundCraft has no jobs and no `wait`: `file.bounce_mix`, `file.bounce_stems` and `track.bounce` answer only when the \
+     files are written, with the peak and the loudness in LUFS. A long bounce can outlast the app's reply limit (90 seconds): \
+     CraftCrew then follows the file named in `path` until it stops growing and answers with its path and size, without the \
+     peak and the loudness. When an answer is a timeout instead, the bounce is still running: do not bounce again; \
+     `app_wait` with `app: \"soundcraft\"` and the `path` waits for the file. Bounce the exact range (`start`, `end`) the \
+     video needs, and a new mix to a new file name.",
     ),
 ];
 

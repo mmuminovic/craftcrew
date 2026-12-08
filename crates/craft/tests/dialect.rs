@@ -52,4 +52,9 @@ fn only_engine_methods_are_renamed() {
     assert_eq!(wire(Dialect::CommandRun, "engine.commands", &json!({"filter": "x"})), ("command.list", None));
     assert_eq!(wire(Dialect::CommandRun, "ui.menu.invoke", &json!({"id": "ui.quit"})), ("ui.menu.invoke", None));
     assert_eq!(wire(Dialect::Engine, "engine.execute", &json!({})), ("engine.execute", None));
+    // A menu choice named by `command` also carries `id`, the key these apps document.
+    for dialect in [Dialect::CommandRun, Dialect::Engine] {
+        let (m, p) = wire(dialect, "ui.menu.invoke", &json!({"command": "file.new", "wait": false}));
+        assert_eq!((m, p), ("ui.menu.invoke", Some(json!({"command": "file.new", "id": "file.new", "wait": false}))));
+    }
 }

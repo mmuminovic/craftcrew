@@ -4,7 +4,7 @@ id: d621dfe1-9a97-483b-9356-c878e8717abd
 slug: media-viewer
 title: 'Preglednik slika: kretanje, zoom, poređenje, verzije'
 order: 7
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

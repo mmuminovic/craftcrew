@@ -377,14 +377,11 @@ fn workers(inputs: usize) -> usize {
     (cores / 2).clamp(1, 4).min(inputs.max(1))
 }
 
-/// Tell the task how far the batch is.
+/// Tell the task how far the batch is: an event of the task, so its row shows it.
 fn progress(d: &Daemon, task_id: &str, op: BatchOp, done: usize, total: usize) {
-    // Follow-up (apps-core): `AgentEvent::Progress {text, done, total}` is not in this branch;
-    // `official::report_progress` is where the task's progress goes until it is (a log line now,
-    // the event afterwards), so nothing changes here then.
-    let progress =
-        craftcrew_mcp::Progress { progress: done as f64, total: Some(total as f64), message: Some(format!("{op}: {done} of {total} files")) };
-    crate::official::report_progress(d, task_id, "images_batch", &progress);
+    let count = |n: usize| u64::try_from(n).ok();
+    let event = AgentEvent::Progress { text: format!("images {op}: {done} of {total} files"), done: count(done), total: count(total) };
+    crate::app_calls::record_event(d, task_id, event);
 }
 
 /// `convert`, `resize` and `develop`: one program run per input, a few at a time.

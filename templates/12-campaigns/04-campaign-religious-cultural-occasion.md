@@ -54,7 +54,7 @@ Plan and make the `{{OCCASION}}` campaign for `{{BRAND}}` in two waves — the s
 9. The greeting: `{{SLUG}}_greeting_<6|15>s_<w>x<h>_<audio>.mp4` in 9:16 and 1:1 and a static greeting at 1080×1350.
 10. `review-<file>.md` per final and `review.md` with the results of **Checks** and the sensitivity check.
 11. The pack: `deliverables/<wave>/<channel>/`, `source/`, `contact-sheet.pdf`, `README.md` as the publishing schedule with every audio option named.
-12. `handoff.md` — what only the user does: confirm every date with `{{DATE_SOURCE}}` before publishing; generate the shots in their own AI tool from `prompts.md` and put the takes in `takes/<shot>/` (the cut that uses them is a later job); fill the daily stories; choose the audio option per audience; publish; set up tracking; publish the real donation result afterwards, if there is one.
+12. `handoff.md` — what only the user does: confirm every date with `{{DATE_SOURCE}}` before publishing; generate the shots in their own AI tool from `prompts.md` and put the takes in `assets/takes/<shot>/` (the cut that uses them is a later job); fill the daily stories; choose the audio option per audience; publish; set up tracking; publish the real donation result afterwards, if there is one.
 
 ## Phases
 

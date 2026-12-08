@@ -4,7 +4,7 @@ id: d4b13033-5e8a-4adf-9607-8c4ad037b40a
 slug: ad-creative-refresh
 title: Osvježavanje `ad-creative` i provjera novih skillova
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

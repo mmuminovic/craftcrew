@@ -4,7 +4,7 @@ id: 904b9234-f3c3-4904-9bb3-55884bd5dad9
 slug: generate-image-tool
 title: Hub alat `generate_image` s Codex generatorom
 order: 5
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36

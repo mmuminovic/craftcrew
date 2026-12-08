@@ -54,14 +54,20 @@ The sizes and platform conventions are as of 2026-10; say which ones you used, a
    font, size or weight set on the layer; a role the system lacks is added there first. Real content: names, numbers and copy that fit the product (no lorem
    ipsum where you can avoid it); headlines, buttons, empty states and errors are written with the
    skill `copywriting`.
-6. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
+6. **The polish pass**, before the states and sizes multiply the screens: audit them for the signs
+   of a generated look and fix them as [polish.md](polish.md) says: how much to change (heavy,
+   light or nothing: never change a good screen to make it different), a direction in five lines,
+   then nine passes in order (spacing, color, icons, copy, type, layout, details, pictures,
+   motion). It is also the method when the user asks to polish, clean up or redesign a screen that
+   looks generated.
+7. **Every state:** for the screens that have them — empty (first use), loading (skeletons), error
    (what happened, how to fix it), success, long content, no permission, offline (mobile).
-7. **Sizes:** the breakpoints or devices of the product type; re-lay out, do not just scale.
-8. **Prototype:** connect the screens of each main flow (`proto.interaction.add` from the tapped
+8. **Sizes:** the breakpoints or devices of the product type; re-lay out, do not just scale.
+9. **Prototype:** connect the screens of each main flow (`proto.interaction.add` from the tapped
    element to the next frame; one `proto.flow.add` per flow) and look at it with `proto.preview`.
-9. **Hand-off:** mark the finished frames ready for development (`node.set` with
-   `devStatus: "readyForDev"`), annotate what is not obvious (behavior, limits, edge cases).
-10. **Look and export:** `app_screenshot` of every screen at real size (zoomed to the device
+10. **Hand-off:** mark the finished frames ready for development (`node.set` with
+    `devStatus: "readyForDev"`), annotate what is not obvious (behavior, limits, edge cases).
+11. **Look and export:** `app_screenshot` of every screen at real size (zoomed to the device
     width); `file.export` each frame as PNG, and one overview of each flow (`flows.png`). Save the
     file (`file.saveAs`, `<product>.figcraft`). Then the fonts: `text.missingFonts {}` lists
     nothing, and the exported screens, zoomed in on the text, show the system's fonts, not Inter
@@ -76,7 +82,7 @@ When the session works in phases, the plan takes its phases from this table: eac
 |---|---|---|---|
 | `brief` | `brief.md` and `screens.md`: the main tasks, their flows and the list of screens; no work in the apps | the flows and the screen list | every main task has a flow; no screen that could go |
 | `wireframes` | grey wireframes of every screen at its main size, the design system ready (skill `ui-design-system`) | a PNG of each wireframe, in flow order | every flow works end to end |
-| `screens` | high fidelity at the main size from the system's components and text styles | a PNG of each screen at real size | nothing outside the design system |
+| `screens` | high fidelity at the main size from the system's components and text styles, after the polish pass | a PNG of each screen at real size | nothing outside the design system; no sign of a generated look |
 | `states-sizes` | every state (empty, loading, error…) and the other sizes, re-laid out | the PNGs of the states and sizes | every state where it can happen; every size re-laid out, not scaled |
 | `finals` | the prototype, the dev hand-off, PNGs, `flows.png`, the `.figcraft` file | `flows.png` and the prototype | the checklist passes; no fallback font |
 
@@ -95,6 +101,8 @@ Frames and files: `<product>_<flow>_<nn>-<screen>_<w>x<h>`, e.g.
 - [ ] Contrast WCAG AA; touch targets 44 pt / 48 dp on mobile; visible focus on web and desktop.
 - [ ] The product type's rules (the reference file you read) are met.
 - [ ] Copy is short, specific and in the brand's tone; buttons say what they do.
+- [ ] The polish pass is done and its level stated: no sign of a generated look left, one rich
+      moment a screen and quiet chrome around it (polish.md › Checks).
 
 ## At the end
 

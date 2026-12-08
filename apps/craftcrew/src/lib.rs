@@ -1928,7 +1928,7 @@ where
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
         Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| {
-            let timeout = bridge_timeout(approval_timeout_s(&c));
+            let timeout = bridge_timeout(approval_timeout_s(&c), job_request_timeout());
             mcp_bridge::serve(c.with_timeout(timeout), &task)
         }),
         Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
@@ -2090,12 +2090,20 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
 /// job up to 10 minutes.
 const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
 
+/// How long a request that may follow a long job of a video or audio app waits for the daemon
+/// (a hub call, `craftcrew app call`): as long as the daemon follows one (`[hub] job_minutes`)
+/// and a little more, so the daemon's answer, not this deadline, ends it.
+fn job_request_timeout() -> Duration {
+    let job = Paths::from_env().ok().and_then(|paths| craftcrew_core::config::load_config(&paths).ok()).map(|config| config.hub.job_limit());
+    job.map_or(APP_REQUEST_TIMEOUT, |job| APP_REQUEST_TIMEOUT.max(job + Duration::from_secs(120)))
+}
+
 /// How long a task's bridge waits for one tool call: the daemon may first wait for the user's
-/// approval (`approval_timeout_s`) and then for the app, so the bridge waits for both. With a
-/// fixed wait, an approval timeout set above it would end the call here while the daemon still
-/// waits for the user.
-fn bridge_timeout(approval_timeout_s: u64) -> Duration {
-    APP_REQUEST_TIMEOUT.saturating_add(Duration::from_secs(approval_timeout_s))
+/// approval (`approval_timeout_s`) and then for the app (a long job as long as the daemon
+/// follows one), so the bridge waits for both. With a fixed wait, an approval timeout set above
+/// it would end the call here while the daemon still waits for the user.
+fn bridge_timeout(approval_timeout_s: u64, app: Duration) -> Duration {
+    app.saturating_add(Duration::from_secs(approval_timeout_s))
 }
 
 /// `approval_timeout_s` as the daemon reads it now (its default when it cannot be asked).
@@ -2107,7 +2115,9 @@ fn approval_timeout_s(client: &Client) -> u64 {
 
 fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
     let app = parse_app(app)?;
-    let client = daemon()?.with_timeout(APP_REQUEST_TIMEOUT);
+    // A call may start a long export or render, which the daemon follows to its end.
+    let long = matches!(action, AppCommand::Call { .. });
+    let client = daemon()?.with_timeout(if long { job_request_timeout() } else { APP_REQUEST_TIMEOUT });
     match action {
         AppCommand::Call { method, params, read, .. } => {
             let params: Value = match params {
@@ -3343,10 +3353,12 @@ mod tests {
 
     #[test]
     fn a_bridge_waits_for_the_approval_and_the_app() {
-        // The default: 5 minutes for the user and 11 for the app.
-        assert_eq!(bridge_timeout(300), Duration::from_secs(16 * 60));
+        // 5 minutes for the user and 11 for the app.
+        assert_eq!(bridge_timeout(300, APP_REQUEST_TIMEOUT), Duration::from_secs(16 * 60));
         // An approval timeout above the old fixed wait (660 s) no longer ends the call first.
-        assert!(bridge_timeout(3600) > Duration::from_secs(3600) + Duration::from_secs(600));
-        assert!(bridge_timeout(u64::MAX) >= Duration::from_secs(u64::MAX));
+        assert!(bridge_timeout(3600, APP_REQUEST_TIMEOUT) > Duration::from_secs(3600) + Duration::from_secs(600));
+        assert!(bridge_timeout(u64::MAX, APP_REQUEST_TIMEOUT) >= Duration::from_secs(u64::MAX));
+        // A long job the daemon follows (an hour by default) is waited for too.
+        assert_eq!(bridge_timeout(300, Duration::from_secs(62 * 60)), Duration::from_secs(67 * 60));
     }
 }

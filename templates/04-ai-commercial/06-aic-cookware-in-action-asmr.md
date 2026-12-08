@@ -42,7 +42,7 @@ Make a 30 s in-action AI commercial and a 6 s bumper for `{{PRODUCT}}` by `{{BRA
 ## Phases
 
 1. **Concept** — `commercial.md` (every field filled, ASSUMPTION for each choice, MISSING for each gap) with the signature shot's source decided (real footage, or the non-proof version), and `storyboard.md`; without the product photos the phase stops there and lists them; review: the concept, the board, the supers and the sources.
-2. **Still prompts** — one key-frame prompt per generated shot in `prompts.md`, the takes and their names in `handoff.md` (`takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
+2. **Still prompts** — one key-frame prompt per generated shot in `prompts.md`, the takes and their names in `handoff.md` (`assets/takes/stills/shotNN_a.png`, …); review: the prompts, then the user generates the takes.
 3. **Stills** — the best take per shot judged zoomed in against the photos, any visible logo composited from the packshot in PhotoCraft, the stills and contact sheet, the motion prompts (each naming the sounds of its action) and the clips in `handoff.md`; review: the contact sheet, then the user generates the clips.
 4. **Edit preview** — the chosen clips with the rejected takes and why, the real footage graded to match, the packshot animated in EffectCraft, the 30 s assembled in FilmCraft with every effect on its frame and a rough music bed, `{{SLUG}}_commercial_30s_preview_540x960.mp4`; review: the preview with sound and a frame per shot.
 5. **Finals** — the music in SoundCraft under the effects, the 6 s cut new, every cut composed per format and exported, posters, projects, `review.md`, `handoff.md` with the AI-content labels; review: the posters, one frame per format and `review.md`.
