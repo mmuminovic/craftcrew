@@ -303,6 +303,16 @@ folder elsewhere (an external disk) is refused with a hint: add it under Setting
   stops under the same one a second time it is marked as interrupted, and **Continue** (or
   `craftcrew resume <id>`) goes on. A task outside a session is marked as interrupted the first
   time.
+- **A message that looks stuck:** a part of a session whose agent gives no sign of life for
+  `sessions.stall_minutes` (20) — no text, no tool call, no progress of an export — is marked as
+  **stalled**, with the tool call it made last. It is not stopped: a slow model or a long script
+  may still be working, and the mark goes away with its next sign; cancel it if it hangs. An
+  export or render CraftCrew follows reports its progress and may be quiet for `job_minutes`
+  (60). `craftcrew session list` shows how far a working message is ("2 of 3 done") and, for a
+  part that has not started, what it waits for (its app, the steps it needs, the agent's usage
+  limit). To stop any run after a fixed time, set `sessions.max_minutes`
+  (`craftcrew config set sessions.max_minutes 120`): the part fails as timed out, what it made
+  stays, and **Continue** goes on.
 - **Continue on a step or a phase:** a crew's step that failed or was cancelled goes on, the steps
   that were skipped for it run, and the message gets a new answer (the old one stays in the
   history). A phase's task takes its phase back to work and its report is written again. What has
@@ -1069,6 +1079,8 @@ The most useful ones:
 | `sessions.auto_next` | `false` | work in phases, for new projects: after an approval the next phase starts by itself (section 6.7) |
 | `sessions.max_turns` | `80` | turns per run of a message, a step or a phase of a session (section 6.5) |
 | `sessions.auto_continue` | `2` | how many times a part of a session that ran out of turns goes on by itself before it fails; `0`: never (section 6.5) |
+| `sessions.stall_minutes` | `20` | a running part of a session whose agent gives no sign of life for this long is marked as stalled (not stopped); `0`: never (section 6.5) |
+| `sessions.max_minutes` | `0` | stop a part of a session whose run takes longer than this many minutes (it fails as timed out and can be continued); `0`: no limit (section 6.5) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
 | `narration.edge.voice` / `language` | `en-US-AriaNeural` / `en-US` | Edge TTS's voice and language (`craftcrew tts voices --provider edge`) |

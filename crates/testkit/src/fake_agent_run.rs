@@ -26,6 +26,10 @@
 //!   of its own. `FAKE_WAIT_AFTER` (a number): the run prints that many lines of its answer first
 //!   and waits then — with 1, an agent that has said which session it is and is in the middle of
 //!   its work (what a test stops the daemon under).
+//! - `FAKE_IDLE_MS` (a number): the run says nothing for that long, once, at the same place (after
+//!   the `FAKE_WAIT_AFTER` lines, once its `FAKE_WAIT_FILE` is there): an agent that hangs in the
+//!   middle of its work — after a tool call, with `FAKE_WAIT_AFTER` up to that line — and then
+//!   goes on.
 //! - `FAKE_WRITE_FILES` (a JSON object `{"<path>": "<source>"}`): before it answers, the run
 //!   "generates" those files, as an agent that made a picture or a clip would. A path is taken
 //!   from the folder the run started in (the task's folder) unless it is absolute; folders on the
@@ -650,6 +654,9 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     {
         eprintln!("fake-agent: {e}");
         return ExitCode::from(3);
+    }
+    if let Some(idle) = env("FAKE_IDLE_MS").and_then(|v| v.parse::<u64>().ok()) {
+        std::thread::sleep(Duration::from_millis(idle));
     }
     if let Some(files) = env("FAKE_WRITE_FILES")
         && let Err(e) = write_files(&files, Path::new(&cwd), &run_number)

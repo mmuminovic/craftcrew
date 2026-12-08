@@ -296,6 +296,26 @@ pub struct Sessions {
     /// How many times a part of a session that ran out of its turns goes on by itself, in the
     /// same conversation, before it fails; `0`: it fails the first time.
     pub auto_continue: u32,
+    /// A running part of a session whose agent gave no sign for this many minutes is marked as
+    /// stalled (it is not stopped); a job the hub follows may be silent for `hub.job_minutes`.
+    /// `0`: nothing is marked.
+    pub stall_minutes: u32,
+    /// A part of a session whose run takes longer than this many minutes is stopped (its end
+    /// reason: `timed_out`); the time it waits for the user's approval is not counted. `0`: no
+    /// limit.
+    pub max_minutes: u32,
+}
+
+impl Sessions {
+    /// How long a running part may be silent before it is marked as stalled; `None`: never.
+    pub fn stall_after(&self) -> Option<std::time::Duration> {
+        (self.stall_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.stall_minutes) * 60))
+    }
+
+    /// How long one run of a part may take; `None`: as long as it does.
+    pub fn run_limit(&self) -> Option<std::time::Duration> {
+        (self.max_minutes > 0).then(|| std::time::Duration::from_secs(u64::from(self.max_minutes) * 60))
+    }
 }
 
 impl Default for Sessions {
@@ -311,6 +331,8 @@ impl Default for Sessions {
             auto_next: false,
             max_turns: 80,
             auto_continue: 2,
+            stall_minutes: 20,
+            max_minutes: 0,
         }
     }
 }
@@ -624,6 +646,13 @@ max_turns = 80
 # A part of a session that runs out of its turns is not a failure yet: it goes on by itself in the
 # same conversation, at most this many times. 0: it fails the first time, and you press Continue.
 auto_continue = 2
+# A part of a session whose agent gives no sign of life for this many minutes (no text, no tool
+# call, no progress of a job) is marked as stalled, so you see that it may hang; it is not stopped.
+# A job CraftCrew follows (an export, a render) may be silent for job_minutes of [hub]. 0: never.
+stall_minutes = 20
+# Stop a part of a session whose run takes longer than this many minutes (waiting for your
+# approval is not counted); what it made stays and Continue goes on. 0: no limit.
+max_minutes = 0
 
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
@@ -782,6 +811,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.auto_next", Kind::Bool),
     ("sessions.max_turns", COUNT),
     ("sessions.auto_continue", Kind::Int { min: 0, max: 20 }),
+    ("sessions.stall_minutes", Kind::Int { min: 0, max: 1440 }),
+    ("sessions.max_minutes", Kind::Int { min: 0, max: 10_080 }),
     ("narration.provider", Kind::Choice(TtsProvider::NAMES)),
     ("narration.max_chars", Kind::Int { min: 1, max: 100_000 }),
     ("narration.edge.language", Kind::Text),

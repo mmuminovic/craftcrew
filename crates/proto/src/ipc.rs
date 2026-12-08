@@ -330,6 +330,11 @@ pub struct SessionSummary {
     /// What its messages are sent with until a message changes it (`sessions.send`).
     #[serde(default, skip_serializing_if = "SessionSettings::is_empty")]
     pub settings: SessionSettings,
+    /// How far its last message is, while that one works (`sessions.answer` has it for any
+    /// message): parts done, and what each of the others does or waits for. The seconds in it
+    /// are as of when this was sent: ask `sessions.answer` for them now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What a session's messages are sent with: the choices of its last message. A message that
@@ -495,6 +500,10 @@ pub struct MessageAnswer {
     /// Every task of the message, oldest first.
     #[serde(default)]
     pub tasks: Vec<TaskSummary>,
+    /// How far it is: the parts done and, while it is open, what each of the others does or
+    /// waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<crate::progress::MessageProgress>,
 }
 
 /// What `sessions.send` made: the session (new, when none was named) and the message's task.
@@ -2137,6 +2146,7 @@ mod tests {
                 narrator: Some(Narrator { provider: TtsProvider::Edge, voice: Some("bs-BA-VesnaNeural".into()), language: None }),
                 project: None,
                 settings: SessionSettings::default(),
+                progress: None,
             }),
             Push::SessionDeleted { id: "s1".into() },
             Push::App(AppStatus {

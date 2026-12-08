@@ -37,6 +37,7 @@ use craftcrew_core::repo::{
     NewTask, Session, Task, TaskFilter, TaskOutcome, finish_task, finish_task_from, get_session, get_task, insert_task, list_tasks, session_tasks,
     set_task_crew, set_task_crew_session,
 };
+use craftcrew_proto::progress::{MessageProgress, PartProgress, Waits};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, PermissionSource, RunMode, TaskKind, TaskState};
 use serde::{Deserialize, Serialize};
 
@@ -580,6 +581,52 @@ fn step_task_within<'a>(tasks: &'a [Task], id: &str, depth: usize) -> Option<&'a
     let Some(needed) = skipped_for(latest).filter(|needed| *needed != id && depth > 0) else { return Some(latest) };
     let still_failed = step_task_within(tasks, needed, depth - 1).is_some_and(|t| !busy(t.state) && t.state != TaskState::Done);
     still_failed.then_some(latest)
+}
+
+/// How far the crew's message `tasks` (oldest first) is ([`MessageProgress`]): its steps done of
+/// those the plan has, and the parts that have not ended — the plan while it is made, each step
+/// that works or waits (one that was not started yet says what for: the steps it needs, or its
+/// app, where another step works), the answer while it is written. `part`: a task as a part.
+pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgress) -> MessageProgress {
+    let coordinators: Vec<&Task> = tasks.iter().filter(|t| role(t) == Some(COORDINATOR)).collect();
+    let brief: Option<Brief> = coordinators.first().and_then(|c| serde_json::from_str(c.crew_json.as_deref()?).ok());
+    let plan = coordinators.last().filter(|c| c.state == TaskState::Done && !asks(c));
+    let steps = plan.zip(brief).and_then(|(c, brief)| parse_plan(c.final_text.as_deref().unwrap_or_default(), &brief.apps).ok()).unwrap_or_default();
+    let mut progress = MessageProgress { done: 0, total: u32::try_from(steps.len()).unwrap_or(u32::MAX), parts: Vec::new() };
+    progress.parts.extend(coordinators.iter().filter(|c| busy(c.state)).map(|c| part(c, "plan".to_owned())));
+    for step in &steps {
+        let name = format!("step {}", step.id);
+        match step_task(tasks, &step.id) {
+            Some(t) if busy(t.state) => progress.parts.push(part(t, name)),
+            // Ended: done, or failed or skipped — those are not done and not to come.
+            Some(t) => progress.done += u32::from(t.state == TaskState::Done),
+            None => {
+                let unmet: Vec<String> =
+                    step.needs.iter().filter(|n| !step_task(tasks, n).is_some_and(|t| t.state == TaskState::Done)).cloned().collect();
+                // One step of an app at a time (`advance_batch`).
+                let in_app = || tasks.iter().find(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state));
+                let waits = if unmet.is_empty() {
+                    in_app().map(|t| Waits::App { app: step.app, by: Some(t.id.clone()) })
+                } else {
+                    Some(Waits::Steps { ids: unmet })
+                };
+                progress.parts.push(PartProgress {
+                    task: None,
+                    name,
+                    app: Some(step.app),
+                    agent: plan.and_then(|c| c.agent),
+                    state: TaskState::Queued,
+                    tool: None,
+                    in_call: false,
+                    idle_s: None,
+                    stalled: false,
+                    waits,
+                });
+            }
+        }
+    }
+    progress.parts.extend(tasks.iter().filter(|t| role(t) == Some(MERGE) && busy(t.state)).map(|t| part(t, "answer".to_owned())));
+    progress
 }
 
 /// The characters of the user's message every step is shown.

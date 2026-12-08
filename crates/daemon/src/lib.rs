@@ -38,6 +38,7 @@ mod started;
 mod templates;
 mod transfer;
 mod updates;
+mod watch;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};

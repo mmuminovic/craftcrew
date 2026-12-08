@@ -99,6 +99,7 @@ pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice
 pub mod capabilities;
 pub mod ending;
 pub mod handoff;
+pub mod progress;
 
 named_enum! {
     /// Which coding agent runs a task (a local CLI on the user's subscription, never an API).

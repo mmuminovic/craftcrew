@@ -551,7 +551,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   message again with what it was sent with: a crew's with its message's apps and permission (not
   its coordinator's own: no app, `read`), any with its template.
 - **A message as one thing:** `sessions.answer {id, task?}` → `MessageAnswer {open, state, task,
-  text, error, tasks}`: whether the message has answered and its answer, whoever did it (one
+  text, error, tasks, progress}`: whether the message has answered and its answer, whoever did it (one
   agent, or a crew: its answer, or its coordinator's words). `craftcrew session send` follows a
   message to it (every task the daemon adds to the message), and MCP's `session_send` /
   `session_message` return it with what to do next (`questions`, `proposed`).
@@ -593,7 +593,41 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   it fails as before, with `end_reason = out_of_turns` and an error that says how often it went
   on and what to raise. `tasks.resume` starts the count again. What a task used
   (`usage_json`) is the sum over its runs; `context_tokens` is the last request's. A task outside
-  a session fails the first time, with `max_turns` (40).
+  a session fails the first time, with `max_turns` (40). A part that goes on by itself says so in
+  its own events (an `AgentEvent::Progress`: "Out of turns: it goes on by itself … (1 of 2)"; after
+  a restart: "CraftCrew stopped while this was working: it goes on from where it was").
+- **Progress, a stalled part, a run that takes too long** (`craftcrew_proto::progress`,
+  `daemon::watch`). `MessageProgress {done, total, parts}` says how far a message is: the parts
+  done of those it has (a crew's steps — "2 of 3"; a message one agent does: 1; a crew whose plan
+  is not made yet: 0) and a `PartProgress` for every part that has not ended — its `task` (none: a
+  step of the plan that is not made yet), `name` ("message", "plan", "step logo", "answer", "phase
+  2"), `app`, `agent`, `state`, the `tool` call its agent is in or made last (`in_call`), `idle_s`
+  (seconds since its last sign of life), `stalled`, and `waits`: why it has not started — `app`
+  (busy, and `by` which task: `concurrency.per_app`, or another step of the crew in that app),
+  `limit` (the agent's usage limit, `until`), `agent` (`concurrency.<agent>`), `queue`
+  (`concurrency.global`), `steps` (the ones it needs). `sessions::progress` builds it —
+  `crew::progress` from the plan and the message's tasks, `runner::why_waits` /
+  `core::runner::held_by` by the scheduler's own rules — for `MessageAnswer.progress` (always) and
+  `SessionSummary.progress` (while the last message is open; so `Push::Session`, sent whenever a
+  task of the session changes state, carries the count: 1/3, 2/3, 3/3). The seconds are as of
+  when it was built: `sessions.answer` gives them now, and tool calls come live as the task's
+  events. `MessageProgress::lines` words it for the window and the terminal (`craftcrew session
+  list` prints the lines under a session that works).
+  A sign of life is any event of the task (`app_calls::record_event` → `Runner::sign` →
+  `watch::Watch`): the agent's own and the hub's for it, so a job the hub follows, which reports
+  as `AgentEvent::Progress`, is not silence. On every round the scheduler looks at the running
+  parts of sessions (`runner::watch`): one silent for `sessions.stall_minutes` (20; `0`: never) is
+  marked `stalled` — the log, one `Progress` event of the task ("Stalled: no sign of life from the
+  agent for 21 min. Its last tool call: …", stored with `store_event` so that it is no sign
+  itself), a push of the task and the session — and is **not** stopped; its next event takes the
+  mark off. While its last sign is a progress report, or it is in a call that only waits
+  (`app_wait`, `media_job`), the limit is `hub.job_minutes` when that is more. The mark lives in
+  the runner, not in the database: a daemon that restarts runs the part anew. With
+  `sessions.max_minutes` (`0`: no limit) a run that takes longer is stopped the way a cancel
+  stops it and ends `failed` with `end_reason = timed_out` and how to go on (`tasks.resume` goes
+  on in its conversation). Waiting for the user's approval is counted in neither limit. Tests
+  shorten the two with `CRAFTCREW_STALL_MS` and `CRAFTCREW_MAX_RUN_MS`; `fake-agent`'s
+  `FAKE_IDLE_MS` is an agent that goes silent in the middle of its work.
 - **A restart keeps the message.** A daemon that stops takes its agents with it and writes no end
   for their tasks (`runner::run_task`: the task's thread saves what it used and returns), so a
   stop cancels nothing and moves no crew and no phase: the tasks stay `running`. The next start

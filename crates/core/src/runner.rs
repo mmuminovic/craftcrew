@@ -222,6 +222,32 @@ pub fn pick(waiting: &[&Task], active: &[&Task], limits: Limits, limited: &dyn F
     picked
 }
 
+/// Why the waiting task `t` is not started now, by the rules of [`pick`], against the tasks that
+/// run (`active`) — the tasks that wait before it are not counted, so `None` means nothing holds
+/// it: it starts with the scheduler's next look, or right after the ones before it. `limited`:
+/// when an agent's usage limit resets, if it is over it.
+pub fn held_by(t: &Task, active: &[&Task], limits: Limits, limited: &dyn Fn(AgentKind) -> Option<i64>) -> Option<craftcrew_proto::progress::Waits> {
+    use craftcrew_proto::progress::Waits;
+    let agent = t.agent?;
+    if let Some(until) = limited(agent) {
+        return Some(Waits::Limit { agent, until: Some(until) });
+    }
+    if t.state == TaskState::Limited {
+        return Some(Waits::Limit { agent, until: None });
+    }
+    // The app first: it says more than "the queue is full" when both hold.
+    let has = |app: &CraftApp| active.iter().filter(|a| !a.headless && a.apps.contains(app)).collect::<Vec<_>>();
+    if !t.headless
+        && let Some((app, by)) = t.apps.iter().map(|app| (*app, has(app))).find(|(_, by)| by.len() as u64 >= u64::from(limits.per_app))
+    {
+        return Some(Waits::App { app, by: by.first().map(|a| a.id.clone()) });
+    }
+    if active.iter().filter(|a| a.agent == Some(agent)).count() as u64 >= u64::from(limits.agent(agent)) {
+        return Some(Waits::Agent { agent });
+    }
+    (active.len() as u64 >= u64::from(limits.global)).then_some(Waits::Queue)
+}
+
 /// `~/CraftCrew/tasks/<id>/`.
 pub fn task_dir(task: &Task, workspace: &Path) -> PathBuf {
     task.workdir.clone().unwrap_or_else(|| workspace.join("tasks").join(&task.id))
@@ -1242,6 +1268,36 @@ mod tests {
         let a = task("a", Claude, &[VectorCraft], 1);
         let b = task("b", Codex, &[PhotoCraft], 2);
         assert_eq!(pick(&[&a, &b], &[], LIMITS, &|agent| agent == Claude), ["b"]);
+    }
+
+    #[test]
+    fn a_waiting_task_says_what_holds_it() {
+        use craftcrew_proto::progress::Waits;
+        let free = |_: AgentKind| None;
+        let a = task("a", Claude, &[VectorCraft], 1);
+        let b = task("b", Codex, &[VectorCraft, PhotoCraft], 2);
+        // Nothing runs: nothing holds it.
+        assert_eq!(held_by(&b, &[], LIMITS, &free), None);
+        // Its app is busy: which one, and with which task.
+        assert_eq!(held_by(&b, &[&a], LIMITS, &free), Some(Waits::App { app: VectorCraft, by: Some("a".into()) }));
+        // A headless task takes no window, and waits for none.
+        let mut copy = task("h", Claude, &[VectorCraft], 0);
+        copy.headless = true;
+        assert_eq!(held_by(&b, &[&copy], LIMITS, &free), None);
+        assert_eq!(held_by(&copy, &[&a], LIMITS, &free), None);
+        // Its agent runs as many as it may; then the queue as a whole.
+        let c = task("c", Claude, &[PhotoCraft], 3);
+        let d = task("d", Claude, &[CraftApp::LightCraft], 4);
+        let e = task("e", Claude, &[CraftApp::DesignCraft], 5);
+        assert_eq!(held_by(&e, &[&a, &c], LIMITS, &free), Some(Waits::Agent { agent: Claude }));
+        let other = task("o", Codex, &[CraftApp::FilmCraft], 6);
+        assert_eq!(held_by(&other, &[&a, &c, &d], Limits { claude: 9, ..LIMITS }, &free), Some(Waits::Queue));
+        // The agent's limit comes before all: nothing of it starts until it resets.
+        let limited = |agent: AgentKind| (agent == Claude).then_some(1_700_000_000_000);
+        assert_eq!(held_by(&e, &[&a], LIMITS, &limited), Some(Waits::Limit { agent: Claude, until: Some(1_700_000_000_000) }));
+        let mut waiting = task("l", Codex, &[PhotoCraft], 7);
+        waiting.state = TaskState::Limited;
+        assert_eq!(held_by(&waiting, &[], LIMITS, &limited), Some(Waits::Limit { agent: Codex, until: None }));
     }
 
     #[test]

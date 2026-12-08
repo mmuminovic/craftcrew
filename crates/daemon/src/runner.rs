@@ -41,13 +41,14 @@ use craftcrew_core::repo::{
     list_events, list_tasks, mark_cancelling, requeue_interrupted, requeue_task, resolve_task_id, session_tasks, set_task_folders, set_task_options,
     set_task_session, set_task_usage,
 };
-use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
+use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, held_by, instructions, is_active, pick, task_dir};
 use craftcrew_proto::ending::EndReason;
 use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TaskUsage, TransferRequest};
 use craftcrew_proto::{AgentEvent, AgentKind, TaskKind, TaskState};
 use serde_json::{Value, json};
 
 use crate::Daemon;
+use crate::watch::{Activity, Watch};
 
 /// How often the scheduler looks again without being woken (a limit resetting, a task finishing
 /// in another process).
@@ -85,6 +86,8 @@ pub enum Job {
 struct Running {
     canceller: Option<Canceller>,
     cancel: Arc<AtomicBool>,
+    /// Its signs of life and how long it runs (`crate::watch`).
+    watch: Watch,
 }
 
 impl Runner {
@@ -96,6 +99,19 @@ impl Runner {
     /// How long nothing has run, counted from `since` (the daemon's start) when nothing ran yet.
     pub(crate) fn idle_for(&self, since: std::time::Instant) -> Duration {
         self.last_busy.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(since).elapsed()
+    }
+
+    /// An event of `task`: a sign of life of its run, if it runs here. `true`: it had been marked
+    /// as stalled and is not any more.
+    pub(crate) fn sign(&self, task: &str, event: &AgentEvent) -> bool {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        running.get_mut(task).is_some_and(|r| r.watch.sign(event, std::time::Instant::now()))
+    }
+
+    /// What the task `task` does now, if it runs here: its last tool call, how long it has been
+    /// silent, whether it is marked as stalled.
+    pub(crate) fn activity(&self, task: &str) -> Option<Activity> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner).get(task).map(|r| r.watch.activity(std::time::Instant::now()))
     }
 
     /// An agent task or a job (transfer, recipe) runs in this daemon.
@@ -316,6 +332,8 @@ pub fn recover(d: &Daemon) {
             match d.db.with(|c| requeue_interrupted(c, &t.id)) {
                 Ok(true) => {
                     log::warn!("task {} was running when the daemon stopped: back in the queue, it goes on", t.id);
+                    let text = "CraftCrew stopped while this was working: it goes on from where it was.".to_owned();
+                    crate::app_calls::record_event(d, &t.id, AgentEvent::Progress { text, done: None, total: None });
                     continue;
                 }
                 // Sent on once already: it fails now.
@@ -392,6 +410,16 @@ fn agent_tasks(d: &Daemon, state: TaskState) -> Vec<Task> {
     tasks
 }
 
+/// Why the waiting task `t` has not started: what the scheduler would say of it now
+/// ([`held_by`]); `None`: nothing holds it but its turn.
+pub(crate) fn why_waits(d: &Daemon, t: &Task) -> Option<craftcrew_proto::progress::Waits> {
+    let config = load_config(&d.paths).ok()?;
+    let mut active = agent_tasks(d, TaskState::Running);
+    active.extend(agent_tasks(d, TaskState::WaitingApproval));
+    let active: Vec<&Task> = active.iter().collect();
+    held_by(t, &active, Limits::from(&config.concurrency), &|agent| d.runner.limits.limited_until(agent))
+}
+
 /// Run the transfer task `id` (made `Running`) on a thread of its own.
 pub fn start_job(d: &Daemon, job: Job) {
     d.runner.jobs.lock().unwrap_or_else(PoisonError::into_inner).push(job);
@@ -429,6 +457,7 @@ fn schedule(d: &Arc<Daemon>) {
     let mut active = agent_tasks(d, TaskState::Running);
     active.extend(agent_tasks(d, TaskState::WaitingApproval));
     let active: Vec<&Task> = active.iter().filter(|t| is_active(t.state)).collect();
+    watch(d, &active, &config);
     let waiting: Vec<&Task> = waiting.iter().collect();
     let limited = |agent: AgentKind| d.runner.limits.is_limited(agent);
     for id in pick(&waiting, &active, Limits::from(&config.concurrency), &limited) {
@@ -459,6 +488,62 @@ fn schedule(d: &Arc<Daemon>) {
         if let Err(e) = spawned {
             finish(d, &id, TaskState::Failed, None, Some(format!("task thread was not started: {e}")), None, None);
         }
+    }
+}
+
+/// A limit in milliseconds from the environment, for tests: the settings count in minutes.
+fn test_limit(name: &str) -> Option<Duration> {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).map(Duration::from_millis)
+}
+
+/// How long a running part of a session may be silent and may run, from the settings.
+/// `CRAFTCREW_STALL_MS` and `CRAFTCREW_MAX_RUN_MS` stand for `sessions.stall_minutes` and
+/// `sessions.max_minutes` in tests.
+fn watch_limits(config: &craftcrew_core::config::Config) -> crate::watch::Limits {
+    static TEST: std::sync::OnceLock<(Option<Duration>, Option<Duration>)> = std::sync::OnceLock::new();
+    let (stall, run) = *TEST.get_or_init(|| (test_limit("CRAFTCREW_STALL_MS"), test_limit("CRAFTCREW_MAX_RUN_MS")));
+    crate::watch::Limits { stall: stall.or(config.sessions.stall_after()), job: config.hub.job_limit(), run: run.or(config.sessions.run_limit()) }
+}
+
+/// The scheduler's look at the parts of sessions that run (`crate::watch`): one that has been
+/// silent for too long is marked as stalled and told so (an event, the log, the session's
+/// progress); one whose run takes longer than `sessions.max_minutes` is stopped, and its thread
+/// ends it as timed out.
+fn watch(d: &Daemon, active: &[&Task], config: &craftcrew_core::config::Config) {
+    let limits = watch_limits(config);
+    if limits.stall.is_none() && limits.run.is_none() {
+        return;
+    }
+    let now = std::time::Instant::now();
+    let mut stalled = Vec::new();
+    let mut over = Vec::new();
+    {
+        let mut running = d.runner.running.lock().unwrap_or_else(PoisonError::into_inner);
+        for t in active.iter().filter(|t| t.crew_session.is_some()) {
+            let Some(r) = running.get_mut(&t.id) else { continue };
+            let look = r.watch.look(t.state == TaskState::WaitingApproval, &limits, now);
+            if let Some(idle) = look.stalled {
+                stalled.push((t.id.clone(), idle, r.watch.activity(now).tool));
+            }
+            if look.over {
+                // As a cancel stops it; its thread sees why (`Watch::timed_out`).
+                r.cancel.store(true, Ordering::SeqCst);
+                if let Some(c) = &r.canceller {
+                    c.cancel();
+                }
+                over.push(t.id.clone());
+            }
+        }
+    }
+    for (id, idle, tool) in stalled {
+        let text = crate::watch::stalled_text(idle, tool.as_deref());
+        log::warn!("task {id}: {text}");
+        // Told to the task without being a sign of life itself.
+        crate::app_calls::store_event(d, &id, AgentEvent::Progress { text, done: None, total: None });
+        push_task(d, &id);
+    }
+    for id in over {
+        log::warn!("task {id}: its run took longer than `sessions.max_minutes`; stopping it");
     }
 }
 
@@ -548,6 +633,11 @@ pub(crate) fn cancelled(d: &Daemon, id: &str) -> bool {
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).get(id).is_some_and(|r| r.cancel.load(Ordering::SeqCst))
 }
 
+/// The run of task `id` was stopped for taking longer than `sessions.max_minutes` (`watch`).
+fn timed_out(d: &Daemon, id: &str) -> bool {
+    d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).get(id).is_some_and(|r| r.watch.timed_out())
+}
+
 fn run_task(d: &Daemon, id: &str) {
     let task = match d.db.with(|c| get_task(c, id)) {
         Ok(Some(t)) => t,
@@ -599,6 +689,12 @@ fn run_task(d: &Daemon, id: &str) {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
         Ended::Limited(raw, usage) => (TaskState::Limited, None, Some(raw), usage),
+        // Stopped for running too long: nobody cancelled it, and it can go on where it was.
+        Ended::Cancelled(usage) if timed_out(d, id) => {
+            reason = Some(EndReason::TimedOut);
+            let limit = load_config(&d.paths).ok().and_then(|c| watch_limits(&c).run).unwrap_or_default();
+            (TaskState::Failed, None, Some(crate::watch::timed_out_text(id, limit)), usage)
+        }
         Ended::Cancelled(usage) => (TaskState::Cancelled, None, Some("cancelled".into()), usage),
         // It does not go on by itself (any more): it fails, and says how to go on.
         Ended::OutOfTurns { max, usage } => {
@@ -656,6 +752,9 @@ fn go_on(d: &Daemon, task: &Task, usage: Option<&Value>) -> GoOn {
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&task.id);
     drop(claim);
     log::info!("task {}: out of turns, going on by itself ({} of {allowed})", task.id, times + 1);
+    // Said in the task's own events, so whoever reads them sees why a second run follows.
+    let text = format!("Out of turns: it goes on by itself in the same conversation ({} of {allowed}).", times + 1);
+    crate::app_calls::record_event(d, &task.id, AgentEvent::Progress { text, done: None, total: None });
     // Whoever asked for an approval was the run that ended.
     crate::approvals::deny_for_ended(d, &task.id, "the agent's run ended");
     push_task(d, &task.id);
