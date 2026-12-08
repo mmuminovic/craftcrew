@@ -97,6 +97,7 @@ fn every_tool_against_a_fake_app() {
             "narrate",
             "narration_voices",
             "captions_merge",
+            "transcribe",
             "fetch_file",
             "image_info",
             "transfer",

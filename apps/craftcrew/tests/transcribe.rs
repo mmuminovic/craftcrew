@@ -171,6 +171,13 @@ fn speech_becomes_three_files_beside_older_ones_and_an_audit_record() {
     );
     assert!(record.details["source"].as_str().unwrap().ends_with("talk.mp4"));
     assert!(lab.events("error").is_empty());
+    // How far whisper-cli is shows on the task's row.
+    let progress: Vec<String> = lab.events("progress").iter().filter_map(|e| e["text"].as_str().map(str::to_owned)).collect();
+    assert!(
+        progress.contains(&"transcribe: 0% (talk.mp4)".to_owned()) && progress.contains(&"transcribe: 100% (talk.mp4)".to_owned()),
+        "{progress:?}"
+    );
+    assert!(progress.iter().all(|p| p.starts_with("transcribe: ")), "{progress:?}");
 }
 
 /// The log of my stand-in `ffmpeg`: one line of arguments for each run.
@@ -225,7 +232,7 @@ fn a_missing_program_says_how_to_install_it() {
 fn read_only_and_files_of_others_are_refused() {
     let lab_read = lab(true, true, PermissionMode::Read);
     let r = lab_read.mcp().call_tool("transcribe", json!({"path": "talk.mp4"})).unwrap();
-    assert!(r.is_error && text(&r).contains("transcribe writes files; this task is read only"), "{}", text(&r));
+    assert!(r.is_error && text(&r).contains("media tool `transcribe` writes a file, and the Read only mode allows only reading"), "{}", text(&r));
     assert_eq!(lab_read.files(), ["talk.mp4"]);
     assert!(!lab_read.tools.join("whisper.log").exists());
 

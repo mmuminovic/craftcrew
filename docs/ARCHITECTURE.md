@@ -1130,12 +1130,15 @@ language?, name?}` (rules in `craftcrew_core::transcript`, the work in
 computer: the speech model is whisper.cpp's, run by `whisper-cli`.
 
 - **Who has it:** every task, also one without apps (a session's coordinator, a talk-only
-  message), like the media tools. It is decided by the strictest mode of the task's apps (without
-  apps: the task's own): refused in `read`, since it writes files; otherwise it runs without
-  asking, because it only writes new files into the task's assets folder.
-- **Which file:** `path` is absolute or relative to the task folder, then the assets folder; after
-  following links it must be inside what the media tools may read (the task's folders, its
-  material, the workspace). In the Dangerous mode any file is read. `language` is two or three
+  message), like the media tools, and it is decided as they are (`Policy::media`, the strictest
+  mode of the task's apps; without apps the task's own): it is a media tool that writes new files
+  into the task's own folders (`MediaEffect::Write`), so it is refused in `read` and runs without
+  asking in `standard` and `auto`; a recording outside what the media tools may read (the task's
+  folders, its material, the workspace) is `MediaEffect::Fenced`, refused in every mode but
+  Dangerous ("Not allowed in mode … media tool `transcribe`: … is outside this task's folders
+  and its material").
+- **Which file:** `path` is absolute or relative to the task folder, then the assets folder; links
+  are followed before the fence is asked. `language` is two or three
   letters (`en-US` → `en`; left out or `auto`: the model finds out); `name` is letters, digits,
   `-`, `_` (default: the recording's own name).
 - **The work** (`transcribe::transcribe`): `ffmpeg -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le`
@@ -1143,10 +1146,11 @@ computer: the speech model is whisper.cpp's, run by `whisper-cli`.
   one left by a daemon that died goes after an hour), then `whisper-cli -m <model> -f <wav> -l
   <language|auto> -ml 1 -sow -oj -pp` writes one JSON entry a word. Notes of what is no speech
   (`[BLANK_AUDIO]`, `(music)`, `*laughs*`, `♪`) are left out and a mark standing alone joins the
-  word before it. Both programs together get ten minutes (`CRAFTCREW_TRANSCRIBE_TIMEOUT_MS`), a
-  minute less than the hub's bridge waits; they are stopped when the task is cancelled.
-  `whisper-cli`'s percent is passed on through `official::report_progress` (at most every 3 s),
-  the place the task's progress events come from.
+  word before it. Both programs together get as long as the hub follows a long job of an app
+  (`[hub] job_minutes`, an hour; `CRAFTCREW_TRANSCRIBE_TIMEOUT_MS` for tests), which the task's
+  bridge outwaits; they are stopped when the task is cancelled. `whisper-cli`'s percent becomes
+  `AgentEvent::Progress` of the task through `official::report_progress`, at most every 3 s
+  ("transcribe: 40% (talk.mp4)").
 - **The files**, beside each other in the assets folder under the first name none of the three
   has (`talk`, `talk-2`, …), never over a file: `<name>.srt` (`craftcrew_tts::srt`, as the
   narrator's), `<name>.words.json` (`craftcrew_proto::captions::Words`, the form the narrator

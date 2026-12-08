@@ -204,7 +204,11 @@ fn talk_only_starts_nothing_and_a_reply_goes_to_who_asked() {
     assert_eq!((talk.task.apps.len(), talk.task.permission, talk.task.intent.as_deref()), (0, PermissionMode::Read, Some("talk")));
     let hub: Value = c.call("hub.list", &json!({"task_id": talk.task.id})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"], "and the media tools, which need no app");
+    assert_eq!(
+        names,
+        ["apps_list", "workspace_info", "transcribe", "media_tools", "media_run"],
+        "and speech to text and the media tools, which need no app"
+    );
     done(&c, &talk.task.id);
     let told = runs_of(&s, "What can PhotoCraft export?");
     let stdin = told["stdin"].as_str().unwrap();

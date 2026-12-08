@@ -1088,14 +1088,24 @@ impl Hub {
                 Ok(json_text(&answer))
             }
             HubCall::Transcribe { path, language, name } => {
-                // It needs no app: decided like the media tools, and it reads what they may read.
+                // It needs no app: decided like a media tool that writes new files into the task's
+                // folders, and it reads what the media tools may read.
                 let (mode, folders) = self.media_scope(backend);
-                if mode == PermissionMode::Read {
-                    return Err("transcribe writes files; this task is read only (permission mode \"Read only\"). Tell the user.".into());
-                }
                 let task = &self.task;
-                let roots = (mode != PermissionMode::Dangerous).then_some(folders.readable.as_slice());
-                let args = crate::transcript::args(&path, language.as_deref(), name.as_deref(), &[&task.workdir, &task.assets], roots)?;
+                let args = crate::transcript::args(&path, language.as_deref(), name.as_deref(), &[&task.workdir, &task.assets])?;
+                let effect = if crate::transcript::inside(&args.source, &folders.readable) {
+                    crate::policy::MediaEffect::Write
+                } else {
+                    crate::policy::MediaEffect::Fenced {
+                        why: format!("{} is outside this task's folders and its material (see workspace_info)", args.source.display()),
+                    }
+                };
+                match self.policy.media(mode, crate::transcript::TOOL, &effect) {
+                    Decision::Allow => {}
+                    Decision::Deny { reason } | Decision::NeedsApproval { reason, .. } => {
+                        return Err(format!("Not allowed in mode \"{}\": {reason}. Nothing was transcribed; tell the user.", mode.label()));
+                    }
+                }
                 let made = backend.transcribe(&args, &task.assets)?;
                 for file in [&made.srt, &made.words, &made.text] {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
@@ -3661,7 +3671,9 @@ mod tests {
         assert_eq!((backend.asked[0].0.name.as_str(), backend.asked[0].0.language.as_deref()), ("interview-1", None));
         let outside = root.join("elsewhere/private.mp4");
         let r = hub.call(&mut backend, "transcribe", &json!({"path": outside}));
-        assert!(r.is_error && text_of(&r).contains("outside this task's folders and its material"), "{}", text_of(&r));
+        let said = text_of(&r);
+        assert!(r.is_error && said.starts_with("Not allowed in mode \"Standard\": media tool `transcribe`:"), "{said}");
+        assert!(said.contains("private.mp4 is outside this task's folders and its material"), "{said}");
         let r = hub.call(&mut backend, "transcribe", &json!({}));
         assert!(r.is_error && text_of(&r).contains("`transcribe` needs `path`"), "{}", text_of(&r));
         assert_eq!(backend.asked.len(), 1, "nothing was listened to for either");
@@ -3678,7 +3690,8 @@ mod tests {
         let (_tmp, root, hub) = transcribe_lab(&[CraftApp::FilmCraft]);
         let mut read = Transcribing::new(PermissionMode::Read);
         let r = hub.call(&mut read, "transcribe", &json!({"path": "talk.mp4"}));
-        assert!(r.is_error && text_of(&r).contains("transcribe writes files; this task is read only"), "{}", text_of(&r));
+        let said = text_of(&r);
+        assert!(r.is_error && said.contains("media tool `transcribe` writes a file, and the Read only mode allows only reading"), "{said}");
         assert!(read.asked.is_empty());
         // Dangerous: any file of the computer.
         let mut dangerous = Transcribing::new(PermissionMode::Dangerous);

@@ -1,5 +1,6 @@
 //! The rules of the hub's `transcribe` (speech of a recording as an `.srt`, a `.words.json` and a
-//! `.txt`; the daemon runs `ffmpeg` and `whisper-cli` for it), and of handing such words to
+//! `.txt`; the daemon runs `ffmpeg` and `whisper-cli` for it; whether a call may run is decided
+//! like a media tool's, by `Policy::media`), and of handing such words to
 //! FilmCraft: `transcript.set` whose `transcript` names a `.words.json` is sent with the words
 //! themselves, in FilmCraft's ticks ([`craftcrew_proto::transcript::film_transcript`]).
 
@@ -57,14 +58,13 @@ fn file(given: &str, bases: &[&Path], roots: Option<&[PathBuf]>, what: &str) -> 
     if !real.is_file() {
         return Err(format!("{} is not a file.", path.display()));
     }
-    if let Some(roots) = roots {
-        let inside = roots.iter().filter_map(|root| root.canonicalize().ok()).any(|root| real.starts_with(&root));
-        if !inside {
-            return Err(format!(
-                "{} is outside this task's folders and its material: only files there are read (see workspace_info). Tell the user, or ask for the file as material.",
-                path.display()
-            ));
-        }
+    if let Some(roots) = roots
+        && !inside(&real, roots)
+    {
+        return Err(format!(
+            "{} is outside this task's folders and its material: only files there are read (see workspace_info). Tell the user, or ask for the file as material.",
+            path.display()
+        ));
     }
     Ok(real)
 }
@@ -104,17 +104,17 @@ fn name(given: Option<&str>, source: &Path) -> Result<String, String> {
     Ok(if name.is_empty() { "transcript".to_owned() } else { name })
 }
 
-/// The call's arguments checked: `path` relative to the first of `bases` that has it, inside
-/// `roots` (`None`: anywhere).
-pub fn args(
-    path: &str,
-    given_language: Option<&str>,
-    given_name: Option<&str>,
-    bases: &[&Path],
-    roots: Option<&[PathBuf]>,
-) -> Result<TranscribeArgs, String> {
-    let source = file(path, bases, roots, "the video or sound file to transcribe")?;
+/// The call's arguments checked: `path` absolute, or relative to the first of `bases` that has
+/// it. Where the recording may be is not decided here: [`inside`] says whether it is in the
+/// folders the task may read, and the policy (`Policy::media`) what follows from it.
+pub fn args(path: &str, given_language: Option<&str>, given_name: Option<&str>, bases: &[&Path]) -> Result<TranscribeArgs, String> {
+    let source = file(path, bases, None, "the video or sound file to transcribe")?;
     Ok(TranscribeArgs { language: language(given_language)?, name: name(given_name, &source)?, source })
+}
+
+/// Whether `real` (a real path, links already followed) is inside one of `roots`.
+pub fn inside(real: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().filter_map(|root| root.canonicalize().ok()).any(|root| real.starts_with(&root))
 }
 
 /// Whether `command params` is FilmCraft's `transcript.set` with a file named as its
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_recording_is_a_file_of_the_task() {
+    fn the_recording_is_a_file_named_from_the_tasks_folders() {
         let tmp = tempfile::tempdir().unwrap();
         let (task, assets, elsewhere) = (tmp.path().join("task"), tmp.path().join("assets"), tmp.path().join("elsewhere"));
         for dir in [&task, &assets, &elsewhere] {
@@ -167,32 +167,33 @@ mod tests {
         let bases = [task.as_path(), assets.as_path()];
         let roots = vec![task.clone(), assets.clone()];
 
-        let a = args("My talk (final).mp4", Some("en-US"), None, &bases, Some(&roots)).unwrap();
+        let a = args("My talk (final).mp4", Some("en-US"), None, &bases).unwrap();
         assert_eq!(a.source, task.join("My talk (final).mp4").canonicalize().unwrap());
         assert_eq!((a.language.as_deref(), a.name.as_str()), (Some("en"), "My-talk-final"));
+        assert!(inside(&a.source, &roots));
         // Relative to the assets folder too, and by its whole path.
-        let a = args("voice.wav", None, Some("interview_1"), &bases, Some(&roots)).unwrap();
+        let a = args("voice.wav", None, Some("interview_1"), &bases).unwrap();
         assert_eq!((a.source.file_name().unwrap().to_str(), a.language, a.name.as_str()), (Some("voice.wav"), None, "interview_1"));
-        assert!(args(assets.join("voice.wav").to_str().unwrap(), Some("auto"), None, &bases, Some(&roots)).unwrap().language.is_none());
+        assert!(args(assets.join("voice.wav").to_str().unwrap(), Some("auto"), None, &bases).unwrap().language.is_none());
 
+        // A file elsewhere is named all the same; it is the policy that refuses it, by `inside`.
         let outside = elsewhere.join("secret.mp4");
-        let e = args(outside.to_str().unwrap(), None, None, &bases, Some(&roots)).unwrap_err();
-        assert!(e.contains("outside this task's folders"), "{e}");
-        // Without the fence (the Dangerous mode) any file is read.
-        assert!(args(outside.to_str().unwrap(), None, None, &bases, None).is_ok());
+        let a = args(outside.to_str().unwrap(), None, None, &bases).unwrap();
+        assert!(!inside(&a.source, &roots));
         #[cfg(unix)]
         {
+            // A link out of the task's folders is where it leads.
             std::os::unix::fs::symlink(&outside, task.join("link.mp4")).unwrap();
-            assert!(args("link.mp4", None, None, &bases, Some(&roots)).unwrap_err().contains("outside this task's folders"));
+            assert!(!inside(&args("link.mp4", None, None, &bases).unwrap().source, &roots));
         }
 
         for (path, why) in [("", "No file is named"), ("nothing.mp4", "does not exist"), ("https://example.com/a.mp4", "is an address")] {
-            let e = args(path, None, None, &bases, Some(&roots)).unwrap_err();
+            let e = args(path, None, None, &bases).unwrap_err();
             assert!(e.contains(why), "{path}: {e}");
         }
-        assert!(args(task.to_str().unwrap(), None, None, &bases, Some(&roots)).unwrap_err().contains("is not a file"));
-        assert!(args("voice.wav", Some("english please"), None, &bases, Some(&roots)).unwrap_err().contains("is not a language code"));
-        assert!(args("voice.wav", None, Some("../up"), &bases, Some(&roots)).unwrap_err().contains("may hold only letters"));
+        assert!(args(task.to_str().unwrap(), None, None, &bases).unwrap_err().contains("is not a file"));
+        assert!(args("voice.wav", Some("english please"), None, &bases).unwrap_err().contains("is not a language code"));
+        assert!(args("voice.wav", None, Some("../up"), &bases).unwrap_err().contains("may hold only letters"));
     }
 
     #[test]

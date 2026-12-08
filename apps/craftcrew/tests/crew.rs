@@ -151,7 +151,11 @@ fn a_plan_whose_steps_need_each_other() {
     // It has no app's tools.
     let hub: Value = c.call("hub.list", &json!({"task_id": coordinator})).unwrap();
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-    assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"], "and the media tools, which need no app");
+    assert_eq!(
+        names,
+        ["apps_list", "workspace_info", "transcribe", "media_tools", "media_run"],
+        "and speech to text and the media tools, which need no app"
+    );
     // While the message goes on, the session is busy.
     let busy = c.call::<_, SessionSent>("sessions.send", &json!({"id": sent.session.id, "prompt": "Too soon", "apps": ["vectorcraft"]})).unwrap_err();
     assert!(busy.to_string().contains("still working on the previous message"), "{busy}");

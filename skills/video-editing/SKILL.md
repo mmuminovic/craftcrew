@@ -188,9 +188,10 @@ Rhythm (pacing, the beat grid, speed changes): [reference.md](reference.md) › 
 - **The finals:** one `file.exportMedia` per delivery with `path`, `format`, and what its row in
   [reference.md](reference.md) › Platforms says (`width`, `height`, `fps`, `bitrateKbps`,
   `loudnessLufs`). Several at once: `export.queue.add` for each, then `export.queue.start`.
-- **Never send `wait: true`.** An export is a job: CraftCrew follows it and answers when the file
-  is written, or tells you it is still running and how to ask again. A file that exists is not
-  yet a finished file.
+- **Send no `wait`** (never send `wait: true`). CraftCrew follows the export: the answer comes
+  when the file is complete, for up to an hour. When the answer says the export is still running,
+  wait for it with `app_wait` (`app: "filmcraft"` and the `job` or the `path` of the answer) and
+  never start the same export a second time. A file that exists is not yet a finished file.
 - **Check every finished file with the media tools**, and put the readings in the summary:
   `probe` (frame size, rate, length, codecs: do they match the row?), `check` (loudness and true
   peak against the target, black or silent stretches, the length against the cut), `look` (a

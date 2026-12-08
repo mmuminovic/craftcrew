@@ -599,6 +599,7 @@ pub(crate) fn plain_step(line: &str) -> Step {
         "narrate" => step("Recorded a narration".into(), first, code(args)),
         "narration_voices" => step("Looked up the narrator's voices".into(), first, StepDetail::None),
         "captions_merge" => step("Merged the clips' subtitles".into(), first, code(args)),
+        "transcribe" => step("Wrote down what is said in a recording".into(), first, code(args)),
         "apps_list" => step("Listed the apps".into(), first, StepDetail::None),
         "workspace_info" => step("Read the workspace's folders".into(), first, StepDetail::None),
         "Bash" => step("Ran a command".into(), first, StepDetail::Code(format!("$ {args}"))),

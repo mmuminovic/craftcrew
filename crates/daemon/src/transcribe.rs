@@ -6,8 +6,9 @@
 //! - Both programs and the speech model come from the dependency registry (`crate::deps`). One
 //!   missing is a sentence for the agent that says how the user installs it and, once per task,
 //!   an `Error` event of the task for the user.
-//! - The work is given up when the task is cancelled or [`TIMEOUT`] passes, and `whisper-cli`'s
-//!   progress is passed on as the task's progress.
+//! - The work is given up when the task is cancelled or the hub's time for a long job passes
+//!   (`[hub] job_minutes`), and `whisper-cli`'s percent becomes `AgentEvent::Progress` of the
+//!   task ("transcribe: 40% (talk.mp4)").
 //! - Three files are written beside each other, never over a file: `<name>.srt`,
 //!   `<name>.words.json` (the form the narrator writes) and `<name>.txt`; then the audit.
 
@@ -32,10 +33,11 @@ use serde_json::{Value, json};
 
 use crate::{Daemon, deps};
 
-/// How long one transcription may take, both programs together. The hub's bridge waits a minute
-/// longer; a recording that needs more is transcribed in parts.
-pub const TIMEOUT: Duration = Duration::from_secs(10 * 60);
-/// [`TIMEOUT`] in milliseconds, for tests.
+/// How long one transcription may take, both programs together, when the settings cannot be
+/// read. Otherwise it is as long as the hub follows a long job of an app (`[hub] job_minutes`,
+/// an hour unless changed): the task's bridge waits that long and a little more.
+pub const TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// The time limit in milliseconds instead, for tests.
 pub const TIMEOUT_VAR: &str = "CRAFTCREW_TRANSCRIBE_TIMEOUT_MS";
 /// A scratch folder older than this was left by a daemon that died.
 const STALE: Duration = Duration::from_secs(3600);
@@ -114,9 +116,12 @@ fn tools(d: &Daemon, task_id: &str) -> Result<Tools, String> {
     ))
 }
 
-/// [`TIMEOUT`], or [`TIMEOUT_VAR`]'s.
-fn time_limit() -> Duration {
-    std::env::var(TIMEOUT_VAR).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|ms| *ms > 0).map_or(TIMEOUT, Duration::from_millis)
+/// [`TIMEOUT_VAR`]'s, else `[hub] job_minutes`, else [`TIMEOUT`].
+fn time_limit(d: &Daemon) -> Duration {
+    if let Some(ms) = std::env::var(TIMEOUT_VAR).ok().and_then(|v| v.trim().parse::<u64>().ok()).filter(|ms| *ms > 0) {
+        return Duration::from_millis(ms);
+    }
+    craftcrew_core::config::load_config(&d.paths).map_or(TIMEOUT, |config| config.hub.job_limit())
 }
 
 /// Remove scratch folders a daemon that died left behind.
@@ -146,12 +151,12 @@ pub(crate) fn for_task(d: &Daemon, task_id: &str, req: &TranscribeArgs, out_dir:
         let due = last.is_none_or(|(at, shown)| percent > shown && (at.elapsed() >= PROGRESS_EVERY || percent == 100));
         if due {
             last = Some((Instant::now(), percent));
-            let step = Progress { progress: f64::from(percent), total: Some(100.0), message: Some(format!("Transcribing {file}")) };
+            let step = Progress { progress: f64::from(percent), total: Some(100.0), message: Some(file.clone()) };
             crate::official::report_progress(d, task_id, "transcribe", &step);
         }
     };
     let started = Instant::now();
-    let made = transcribe(&tools, req, out_dir, &scratch, time_limit(), &cancelled, &mut progress);
+    let made = transcribe(&tools, req, out_dir, &scratch, time_limit(d), &cancelled, &mut progress);
     let _ = std::fs::remove_dir_all(&scratch);
     let made = made?;
     log::info!(
