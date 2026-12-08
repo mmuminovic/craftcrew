@@ -873,7 +873,7 @@ pub fn file_tile(ui: &mut Ui, name: &str, dir: bool, size: f32) -> Response {
     let ext = if dir { String::new() } else { name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default() };
     let (col, label) = match ext.as_str() {
         _ if dir => (Color32::from_rgb(0x9a, 0x8f, 0xff), String::new()),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "tif" | "tiff" | "bmp" => (Color32::from_rgb(0x2d, 0xd4, 0xbf), ext.to_uppercase()),
+        e if crate::thumbs::is_image_extension(e) => (Color32::from_rgb(0x2d, 0xd4, 0xbf), ext.to_uppercase()),
         "svg" | "vectorcraft" | "pdf" | "eps" => {
             (Color32::from_rgb(0xfb, 0x92, 0x3c), if ext == "vectorcraft" { "VC".into() } else { ext.to_uppercase() })
         }

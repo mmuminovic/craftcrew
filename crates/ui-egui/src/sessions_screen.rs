@@ -28,7 +28,7 @@ use crate::state::{Screen, StreamLine, UiState, agent_name, stream_lines};
 use crate::task_detail::{FileEntry, event_app, list_files, size_text};
 use crate::tasks_screen::{SHOT_SIZE, approval_card, duration, short_tokens};
 use crate::theme::{RADIUS, TOKENS, font, mix};
-use crate::thumbs::Thumbnails;
+use crate::thumbs::{Preview, Thumbnails};
 
 /// The session list (left) and the files (right) of the three columns.
 const LIST_WIDTH: f32 = 280.0;
@@ -2008,17 +2008,24 @@ pub(crate) fn shot(ui: &mut egui::Ui, state: &mut UiState, thumbs: &mut Thumbnai
         Stroke::new(1.0, if response.hovered() { t.accent } else { t.line }),
         egui::StrokeKind::Inside,
     );
-    match thumbs.get(ui.ctx(), path) {
-        Some(texture) => {
+    let failed = match thumbs.preview(ui.ctx(), path, crate::thumbs::MAX_WIDTH) {
+        Preview::Ready(texture) => {
             let inner = rect.shrink(1.0);
             let uv = crate::apps_screen::cover_uv(texture.size_vec2(), inner.size());
             egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
+            false
         }
-        None => {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "…", font::small(), t.muted);
+        Preview::Loading => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, false);
+            false
         }
-    }
-    if response.on_hover_text(format!("{name} — click to enlarge")).clicked() {
+        Preview::Failed => {
+            crate::thumbs::paint_placeholder(ui.painter(), rect, true);
+            true
+        }
+    };
+    let hint = if failed { format!("{name} — cannot be previewed here") } else { format!("{name} — click to enlarge") };
+    if response.on_hover_text(hint).clicked() {
         state.zoom = Some(path.to_owned());
     }
 }

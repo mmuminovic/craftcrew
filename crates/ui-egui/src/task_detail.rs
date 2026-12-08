@@ -34,7 +34,7 @@ pub struct TaskDetail {
     pub approvals: Vec<ApprovalInfo>,
     /// In the task folder, by name (screenshots apart).
     pub files: Vec<FileEntry>,
-    /// `screenshots/*.png`, in order.
+    /// The pictures in `screenshots/` (every format a thumbnail can be made of), in order.
     pub shots: Vec<String>,
     /// The prompt of "Continue".
     pub continue_text: String,
@@ -156,12 +156,8 @@ pub(crate) fn list_files(dir: &Path) -> Vec<FileEntry> {
 
 fn list_shots(dir: &Path) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut shots: Vec<String> = read
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")))
-        .map(|p| p.display().to_string())
-        .collect();
+    let mut shots: Vec<String> =
+        read.filter_map(Result::ok).map(|e| e.path()).map(|p| p.display().to_string()).filter(|p| crate::thumbs::is_image(p)).collect();
     shots.sort();
     shots
 }
@@ -236,11 +232,18 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("screenshots")).unwrap();
         std::fs::write(dir.path().join("screenshots/02-vectorcraft.png"), "x").unwrap();
         std::fs::write(dir.path().join("screenshots/01-vectorcraft.png"), "x").unwrap();
+        std::fs::write(dir.path().join("screenshots/03-photocraft.JPG"), "x").unwrap();
+        std::fs::write(dir.path().join("screenshots/04-photocraft.webp"), "x").unwrap();
+        std::fs::write(dir.path().join("screenshots/notes.txt"), "x").unwrap();
         std::fs::write(dir.path().join("logo.svg"), "<svg/>").unwrap();
         std::fs::write(dir.path().join(".DS_Store"), "").unwrap();
         assert_eq!(list_files(dir.path()).iter().map(|f| (f.name.as_str(), f.size)).collect::<Vec<_>>(), [("logo.svg", 6)]);
         let shots = list_shots(&dir.path().join("screenshots"));
         assert!(shots[0].ends_with("01-vectorcraft.png") && shots[1].ends_with("02-vectorcraft.png"));
+        assert!(
+            shots[2].ends_with("03-photocraft.JPG") && shots[3].ends_with("04-photocraft.webp") && shots.len() == 4,
+            "every picture format: {shots:?}"
+        );
         assert_eq!((size_text(512), size_text(2_400), size_text(2_400_000)), ("512 B".into(), "2 kB".into(), "2.4 MB".into()));
         assert_eq!(
             (duration_text(12_400), duration_text(125_000), duration_text(7_500_000)),

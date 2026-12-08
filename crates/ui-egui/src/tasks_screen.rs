@@ -863,9 +863,7 @@ fn side(ui: &mut egui::Ui, state: &mut UiState, d: &TaskDetail, thumbs: &mut Thu
                     let uv = cover_uv(texture.size_vec2(), inner.size());
                     egui::Image::new((texture.id(), inner.size())).uv(uv).corner_radius(CornerRadius::same(RADIUS - 1)).paint_at(ui, inner);
                 }
-                None => {
-                    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(18.0)), Icon::Image, t.faint, 1.6);
-                }
+                None => crate::thumbs::paint_placeholder(ui.painter(), rect, thumbs.failed(path)),
             }
             ui.painter().rect_stroke(
                 rect,
