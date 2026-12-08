@@ -237,6 +237,45 @@ release without the zip names no command: the release page has the installer.
   That `agy` reads permission rules from a workspace's `.agents/settings.json` is not confirmed
   (its docs show them only in `~/.gemini/antigravity-cli/settings.json`).
 
+## CLI versions
+
+The three CLIs update themselves, and an adapter is only as right as the version it was checked
+against. `craftcrew_agents::drift::tested` holds the oldest and the newest version each adapter's
+arguments, fixtures and real-CLI tests were checked with (a test keeps this table equal to it):
+
+| CLI | Oldest tested | Newest tested |
+|---|---|---|
+| `claude` | 2.1.296 | 2.1.339 |
+| `codex` | 0.162.1 | 0.171.0 |
+| `agy` | 1.4.3 | 1.5.25 |
+
+`doctor` (`DoctorReport::cli_checks`, `craftcrew_proto::drift::CliCheck`) holds each installed CLI
+against it:
+
+- **The version** against the range: `tested`, `older`, `newer`. Outside the range is a warning
+  with what the second check found.
+- **The arguments**, with an empty prompt (`drift::probe`): the CLI is started with exactly what
+  `build_command` gives a task (the hub, the instructions, a turn limit, material, the secrets'
+  deny rules), once per permission mode, with nothing on stdin. Nothing is sent to a model, and a
+  tested version answers in a known way: `claude -p` "Input must be provided…" (exit 1), `codex
+  exec` "No prompt provided via stdin." (exit 1), `agy --input-format stream-json` its `init` event
+  (exit 0). A CLI that dropped or renamed a flag names it instead ("unknown option",
+  "unexpected argument", "flags provided but not defined"), and `doctor` passes that on: "Codex
+  0.180.0 does not answer CraftCrew's arguments as the tested versions do: …". What a CLI warns
+  about on the way is shown too (`agy`: "--mode auto is not available for this account;
+  continuing in the default mode").
+- `agy` is asked only when it is signed in (without a sign-in it would open its OAuth flow). It
+  opens an empty conversation for each start; the check deletes exactly those again (`agy
+  conversations clean --yes <id>…`).
+- The result is kept per CLI, version and sign-in in `~/.craftcrew/cache/agents/<agent>-cli-check.json`
+  (a week; a failed one an hour; a skipped one not at all), so `doctor` starts the CLIs once per
+  version, not each time.
+
+The check tells whether the arguments are taken, not whether the CLI's output still has the shape
+the parsers read; a version newer than the range stays a warning for that reason. `cargo xtask
+cli-versions [--probe]` shows the same for the CLIs of this machine and fails outside the range;
+`cargo test -p craftcrew-agents the_installed` runs every real-CLI check (none sends a prompt).
+
 ## Models and effort
 
 Which models and efforts each agent offers is read from its CLI, never kept by hand

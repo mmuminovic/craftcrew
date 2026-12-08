@@ -233,3 +233,26 @@ fn the_bin_is_agy_by_default() {
     let spec = craftcrew_agents::adapter::AgentAdapter::build_command(&GeminiAdapter, &opts);
     assert_eq!(spec.bin, PathBuf::from("agy"));
 }
+
+/// The installed `agy` answers an empty prompt as the tested versions do, with everything a
+/// task gets, in every permission mode (`craftcrew_agents::drift::probe`). Skipped without
+/// `agy`, and when it is not signed in: asking then would start its sign-in in the browser. No
+/// prompt is sent; the empty conversations `agy` opens for the four starts are deleted again by
+/// the probe (`agy conversations clean --yes <id>…`).
+#[test]
+fn the_installed_agy_takes_a_tasks_arguments() {
+    let Some(agy) = std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join("agy")).find(|p| p.is_file())) else {
+        eprintln!("agy is not on PATH: test skipped");
+        return;
+    };
+    let status = craftcrew_agents::auth::check_at(AgentKind::Gemini, Some(&agy), &[]);
+    if !status.ok() {
+        eprintln!("agy is not signed in ({:?}): test skipped, asking would start its sign-in", status.login);
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let got = craftcrew_agents::drift::probe(AgentKind::Gemini, &agy, true, work.path(), &[]);
+    assert_eq!(got.state, craftcrew_proto::drift::ProbeState::Ok, "{got:?}");
+    let stands = craftcrew_agents::drift::standing(AgentKind::Gemini, status.version.as_deref());
+    eprintln!("agy {:?}: {stands:?} against {:?}; notes: {:?}", status.version, craftcrew_agents::drift::tested(AgentKind::Gemini), got.notes);
+}

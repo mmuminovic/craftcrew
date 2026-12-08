@@ -2626,6 +2626,18 @@ fn describe_doctor(r: &DoctorReport) -> String {
     text.push_str("Agents (subscription only, no API keys)\n");
     for a in &r.agents {
         text.push_str(&describe_agent(a));
+        // The CLI against the versions CraftCrew was tested with.
+        if let Some(check) = r.cli_checks.iter().find(|c| c.agent == a.agent && c.version.is_some()) {
+            let state = match check.probe.state {
+                craftcrew_proto::drift::ProbeState::Ok => "takes CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Failed => "does not take CraftCrew's arguments",
+                craftcrew_proto::drift::ProbeState::Skipped => "arguments not checked",
+            };
+            text.push_str(&format!("               · tested with {}; {state}\n", check.range()));
+            for warning in check.warnings() {
+                text.push_str(&format!("               ⚠ {warning}\n"));
+            }
+        }
     }
     if !r.gemini_user_mcp_servers.is_empty() {
         text.push_str(&format!(

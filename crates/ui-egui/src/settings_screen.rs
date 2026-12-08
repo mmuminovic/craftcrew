@@ -660,6 +660,14 @@ fn subscriptions(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Actio
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
                 agent_row(ui, &mut state.settings, *kind, status, actions);
+                // The CLI against the versions CraftCrew was tested with: said only when it is
+                // outside them, refuses an argument or warned about one.
+                if let Some(check) = state.cli_checks.iter().find(|c| c.agent == *kind) {
+                    let color = if check.broken() { TOKENS.danger } else { TOKENS.warn_text };
+                    for warning in check.warnings() {
+                        ui.add(egui::Label::new(kit::text(warning, font::small(), color)).wrap());
+                    }
+                }
                 agent_setup(ui, state.agent_jobs.get(kind), *kind, status, actions);
                 // A CLI known to be missing has no models to choose from yet.
                 if !status.is_some_and(|a| a.path.is_none()) {

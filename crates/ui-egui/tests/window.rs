@@ -75,6 +75,7 @@ fn connected_with_badges_and_running_tasks() {
         narration: Default::default(),
         gemini_user_mcp_servers: vec![],
         codex_user: Default::default(),
+        cli_checks: vec![],
         capabilities: vec![],
         settings: Default::default(),
     }));

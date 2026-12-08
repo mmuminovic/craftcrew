@@ -34,6 +34,10 @@
 //!   file to copy, or `text:<content>` for a text file. A file that cannot be written fails the
 //!   run (exit 4).
 //! - Then writes `FAKE_STDERR` to stderr and exits with `FAKE_EXIT` (default 0).
+//! - With nothing on stdin it is no run ([`empty_prompt`]): it answers as the real CLI does to an
+//!   empty prompt, which is how `doctor` checks that a CLI still takes CraftCrew's arguments.
+//!   `FAKE_EMPTY_PROMPT=<words>` makes it refuse an argument in those words instead (exit 2), and
+//!   `FAKE_EMPTY_PROMPT=auto-unavailable` makes `agy` warn that the account has no Auto mode.
 //!
 //! Each `FAKE_*` of a run may be given for one agent: `FAKE_FIXTURE_CLAUDE`, `FAKE_EXIT_CODEX`,
 //! `FAKE_FIXTURE_GEMINI` (`agy` is the `gemini` agent), …
@@ -84,6 +88,38 @@ pub fn is_run(agent: &str, args: &[String]) -> bool {
         "gemini" => args.iter().any(|a| matches!(a.as_str(), "-p" | "--print" | "--prompt" | "--input-format")),
         _ => false,
     }
+}
+
+/// What the real CLI answers when it is started for a task with nothing on stdin (stdout,
+/// stderr, exit code), as Claude Code 2.1.339, codex-cli 0.171.0 and agy 1.5.25 do; `None`: the
+/// prompt is among the arguments (`agy -p "<prompt>"`), so this is a run. `refusal`
+/// (`FAKE_EMPTY_PROMPT`): the CLI refuses an argument instead, in these words and with exit 2;
+/// `auto-unavailable` makes `agy` warn that the account has no Auto mode, as it does.
+pub fn empty_prompt(agent: &str, args: &[String], refusal: Option<&str>) -> Option<(String, String, u8)> {
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    if agent == "gemini" && (has("-p") || has("--print") || has("--prompt")) {
+        return None;
+    }
+    let agy_warning = "warning: --mode auto is not available for this account; continuing in the default mode.\n";
+    match refusal {
+        Some("auto-unavailable") if agent == "gemini" && !args.windows(2).any(|w| w[0] == "--mode" && w[1] == "auto") => {}
+        Some("auto-unavailable") if agent != "gemini" => {}
+        Some("auto-unavailable") => return Some((format!("{}\n", gemini_init()), agy_warning.to_owned(), 0)),
+        Some(refusal) => return Some((String::new(), format!("{refusal}\n"), 2)),
+        None => {}
+    }
+    Some(match agent {
+        // With `--input-format stream-json` the end of stdin ends the run, quietly.
+        "claude" if args.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json") => (String::new(), String::new(), 0),
+        "claude" => (String::new(), "Error: Input must be provided either through stdin or as a prompt argument when using --print\n".to_owned(), 1),
+        "codex" => (String::new(), "Reading prompt from stdin...\nNo prompt provided via stdin.\n".to_owned(), 1),
+        _ => (format!("{}\n", gemini_init()), String::new(), 0),
+    })
+}
+
+/// `agy`'s first event: the conversation it opened.
+fn gemini_init() -> Value {
+    json!({"event": "init", "conversation_id": FAKE_SESSION_ID, "init": {"cwd": std::env::current_dir().unwrap_or_default(), "tools": [], "permission_mode": "request-review"}})
 }
 
 /// Codex's arguments after the global `-c key=value` options.
@@ -615,6 +651,15 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     let _ = std::io::stdin().read_to_end(&mut stdin);
     let stdin = String::from_utf8_lossy(&stdin).into_owned();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
+
+    // No prompt: no run. The answer of the real CLI (what `doctor` checks the arguments with).
+    if stdin.trim().is_empty()
+        && let Some((out, err, code)) = empty_prompt(agent, args, env("FAKE_EMPTY_PROMPT").as_deref())
+    {
+        print!("{out}");
+        eprint!("{err}");
+        return ExitCode::from(code);
+    }
 
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =

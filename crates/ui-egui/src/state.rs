@@ -876,6 +876,8 @@ pub struct UiState {
     pub connection: Connection,
     /// From `doctor`; empty until it answers.
     pub agents: Vec<AgentStatus>,
+    /// From `doctor`: each agent CLI against the versions CraftCrew was tested with.
+    pub cli_checks: Vec<craftcrew_proto::drift::CliCheck>,
     pub apps: Vec<AppStatus>,
     /// Newest first.
     pub tasks: Vec<TaskSummary>,
@@ -1033,6 +1035,7 @@ impl UiState {
             LinkEvent::Unavailable(why) => self.connection = Connection::Unavailable(why),
             LinkEvent::Doctor(report) => {
                 self.agents = report.agents;
+                self.cli_checks = report.cli_checks;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
                 // since then are newer.
                 if self.apps.is_empty() {
@@ -2031,6 +2034,7 @@ mod tests {
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
             codex_user: Default::default(),
+            cli_checks: vec![],
             capabilities: vec![],
             settings: Default::default(),
         };
@@ -2051,6 +2055,7 @@ mod tests {
             narration: Default::default(),
             gemini_user_mcp_servers: vec![],
             codex_user: Default::default(),
+            cli_checks: vec![],
             capabilities: vec![],
             settings: Default::default(),
         };

@@ -7,6 +7,7 @@ mod bundle;
 #[cfg(unix)]
 mod check_windows;
 mod ci;
+mod cli_versions;
 mod generate;
 mod layers;
 mod no_api;
@@ -39,6 +40,11 @@ commands:
   check-windows
            cargo clippy -D warnings for x86_64-pc-windows-gnu (rustup target add …): the workspace
            builds for Windows; checked from macOS/Linux, not run (not part of ci)
+  cli-versions [--probe]
+           the installed claude, codex and agy against the versions CraftCrew was tested with;
+           --probe also starts each with a task's arguments and an empty prompt, as `craftcrew
+           doctor` does (nothing is sent to a model). Fails when one is outside its range or
+           refuses an argument (by hand, not part of ci)
   layers   check the layers: egui/eframe only in craftcrew-ui-egui and craftcrew-app, and
            craftcrew-ui-egui only with craftcrew-proto and craftcrew-ipc (docs/ARCHITECTURE.md)
   smoke    the whole chain with the real VectorCraft, PhotoCraft, Claude and Codex (spends a little
@@ -129,6 +135,7 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         Some("check-windows") => root().and_then(|r| check_windows::cmd(&r)),
         Some("no-api") => cmd_no_api(),
+        Some("cli-versions") => cli_versions::cmd(args.get(1..).unwrap_or_default()),
         Some("smoke") => cmd_smoke(args.get(1..).unwrap_or_default()),
         Some("record-fixtures") => root().and_then(|r| record::cmd(&r)),
         Some("recipe-schema") => root().and_then(|r| cmd_recipe_schema(&r)),
