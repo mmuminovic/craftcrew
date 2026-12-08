@@ -1,0 +1,28 @@
+#:schema ./schema.json
+# A folder of images in another format, without AI: PhotoCraft's command line program converts
+# every image of the folder (not of its subfolders). The results are new files in the step's task
+# folder, in `converted/`, named <name>_<width>x<height>.<format>; nothing is written over and the
+# originals are not touched. An image that fails does not stop the others: the step's output is a
+# table with a row per file. Needs photocraft-cli (`craftcrew install-cli photocraft`).
+#
+#   craftcrew recipe run convert-folder --var folder=/Users/name/CraftCrew/shoot --var format=webp --var quality=82
+
+name = "Convert a folder"
+description = "Every image of a folder in another format (png, jpg, webp, tif…), without AI; new files in the task folder, the originals untouched."
+
+[vars.folder]
+description = "The folder with the images, inside ~/CraftCrew (absolute path); a single file works too"
+
+[vars.format]
+description = "The format to write: png, jpg, webp, tif, …"
+default = "jpg"
+
+[vars.quality]
+description = "JPEG or WebP quality, 1-100 (a WebP without one is lossless)"
+default = "85"
+
+[[steps]]
+id = "convert"
+kind = "images"
+command = "convert"
+params = { inputs = ["{{vars.folder}}"], format = "{{vars.format}}", quality = "{{vars.quality}}" }

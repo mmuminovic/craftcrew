@@ -19,6 +19,7 @@ mod doctor;
 mod fetch;
 mod generate;
 mod hub;
+mod images;
 mod install;
 mod media;
 mod media_info;

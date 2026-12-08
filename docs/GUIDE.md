@@ -219,6 +219,28 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. |
 | **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
 
+### Looking at pictures
+
+A click on a picture (a screenshot in a message or a task, a preview of a phase) opens the
+**viewer** over the window:
+
+- its name, which one it is of how many, its pixels and its size on disk;
+- **←** and **→** (or the round buttons at the sides) go through the pictures of that message,
+  task or phase; **Esc** closes;
+- **Fit** and **100%** (the keys **0** and **1**), the wheel zooms where the pointer is, a drag
+  moves the picture, a double click goes between the two; a transparent picture lies on a
+  checkerboard;
+- **Compare** puts a second picture beside it (**Side by side**, moved and zoomed together) or
+  under a line you drag (**Slider**): the version before it, else the picture before it, or any
+  other one from the **with …** menu;
+- pictures that are versions of one another — `logo-v1.png` and `logo-v2.png`, or the same name
+  in `vectorcraft/v1/` and `vectorcraft/v2/` — are one tile with their count in the strip at the
+  bottom, with a chip per version and **Compare last two**;
+- **Show in Finder**, **Transfer to…** (the Transfer screen with this file), **Use as material**
+  (the picture joins the next message's material; the button then reads **In the material** and
+  takes it out again) and **Change this…** (the composer gets the picture and the start of the
+  request, "Change logo.png: ").
+
 ## 5. A first task, step by step
 
 1. Open VectorCraft from CraftCrew (Apps → Start) or let the task start it.
@@ -874,6 +896,31 @@ craftcrew run "Make a poster for Sarajevo Jazz: logo in VectorCraft, photo in Ph
 craftcrew run "Export every open document as PDF and take a screenshot" --all --mode per_app
 ```
 
+**A folder of photos without AI**
+
+When only the files change (another format, another size, one ready look), no agent is needed:
+the installed command line program of PhotoCraft or LightCraft does the whole folder.
+
+```sh
+craftcrew images convert ~/CraftCrew/shoot --format webp --quality 82
+craftcrew images resize  ~/CraftCrew/shoot --long-edge 1600                       # proportions kept, never enlarged
+craftcrew images resize  ~/CraftCrew/shoot --width 1080 --height 1350 --fit fill  # exactly 1080 × 1350, cut from the middle
+craftcrew images develop ~/CraftCrew/raw --preset <preset id> --long-edge 2048    # LightCraft, RAW files too
+craftcrew images actions ~/CraftCrew/shoot --actions ~/CraftCrew/border.json      # a recorded PhotoCraft action list
+craftcrew recipe run resize-folder --var folder=$HOME/CraftCrew/shoot --var long_edge=1600
+```
+
+Each run is a task of its own (`craftcrew tasks`, `craftcrew cancel <id>`), and the results are new
+files in its folder, `~/CraftCrew/tasks/<id>/<converted|resized|developed|actions>/`, named
+`<name>_<width>x<height>.<format>`. A name that is taken gets `-2`: nothing is ever written over, and
+the folder you gave is not touched. The command prints a row per file; one that fails does not stop
+the others, is listed with the program's reason (also in `errors.txt` beside the results), and makes
+the exit code 5. The files are read only inside `~/CraftCrew`. `convert`, `resize` and `actions` need
+`photocraft-cli`, `develop` needs `lightcraft-cli`: without the program nothing runs and the message
+says how to install it (`craftcrew install-cli photocraft`). An action list can run any PhotoCraft
+command, so `actions` asks for your approval in the standard mode. Agents have the same batch as the
+tool `images_batch`, and its results then go into their task's or session's folder.
+
 **Work from a folder of material**
 
 ```sh
@@ -945,6 +992,8 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
 | `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
 | `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
+| `convert-folder` | Every image of a folder in another format (`--var format=webp --var quality=82`), in the task's folder. Without AI; needs `photocraft-cli`. |
+| `resize-folder` | Every image of a folder at a longer side you give (`--var long_edge=1600`), proportions kept, never enlarged, in the task's folder. Without AI; needs `photocraft-cli`. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
 
 ```sh
@@ -973,7 +1022,7 @@ default = "Sarajevo Jazz"
 
 [[steps]]
 id = "logo"
-kind = "agent"                 # agent | app (one command) | transfer | summary
+kind = "agent"                 # agent | app (one command) | transfer | summary | images (a batch on files)
 apps = ["vectorcraft"]
 prompt = "Draw a logo for {{vars.title}} and export it as PNG."
 
@@ -1000,7 +1049,10 @@ Steps without `needs` between them run at the same time; `foreach` repeats a ste
 `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on, and `{{workspace}}` is the
 workspace folder as a whole path. An agent step may name its `agent` (`claude`, `codex` or
 `gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
-`input` file to work on a copy of; any step may carry a `fail_message` for the user.
+`input` file to work on a copy of; any step may carry a `fail_message` for the user. A step of
+`kind = "images"` is a batch on image files without AI (see "A folder of photos without AI" in
+§ 7): `command` is `convert`, `resize`, `develop` or `actions`, and `params` holds `inputs` and the
+operation's own values, as in `params = { inputs = ["{{vars.folder}}"], long_edge = 1600 }`.
 `recipes/schema.json` gives completion in editors.
 
 ## 9. Using CraftCrew from your own Claude (MCP)
