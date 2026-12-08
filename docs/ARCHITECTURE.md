@@ -995,10 +995,16 @@ egui/eframe; `craftcrew-ui-egui` does not depend on `craftcrew-core`, and of the
 crates it reaches only `craftcrew-proto` and `craftcrew-ipc`. Crates are added to the
 workspace when some task first needs them. The CLI has been a daemon client from day one
 (`craftcrew` starts it itself if it isn't running), because the daemon holds the app connections.
-The desktop app owns the daemon's life while its window is open: it stops a running daemon when it
-opens (one left from an older build would not know newer methods), starts its own, and stops it
-when it quits (`craftcrew daemon --stop`; `apps/craftcrew-app/src/daemon_start.rs`). It does that
-through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
+The daemon is shared by the window, `craftcrew` in a terminal and `craftcrew mcp`, so the desktop
+app does not end other clients' work: when it opens it stops a running daemon only if that one is
+another build (`craftcrew daemon --stop --other-build`, by the build id in `hello`; one left from an
+older build would not know newer methods) and starts its own when none runs; when it quits it stops
+the daemon only if nothing works (`craftcrew daemon --stop --if-idle` → `shutdown {if_idle: true}`,
+which answers `{stopping: false, running: [tasks], recipes: [ids]}` and stays while a task is queued,
+running or waiting for an approval or a recipe runs; `apps/craftcrew-app/src/daemon_start.rs`). A task
+that was running when a daemon did stop is failed as "interrupted" at the next start and names
+`craftcrew resume <id>` (`tasks.resume`), which puts it back into the queue with its agent session.
+It does that through its own program: `craftcrew-app` carries the whole CLI (`craftcrew_cli::main_from`), so
 `craftcrew-app daemon` is `craftcrew daemon`, and the agents' MCP command is `craftcrew-app mcp
 --task <id>` (the daemon names its own program). One program is enough, and the daemon is always of
 the window's build. The window itself still reaches the daemon only through the socket.
@@ -1010,8 +1016,8 @@ writes `app_stop` to `audit`. A row holds while its pid still runs the app's exe
 otherwise; `AppStatus.started_by_craftcrew` carries it to the CLI and the window
 (`crates/daemon/src/started.rs`; `docs/APPS.md` › Apps CraftCrew started).
 `[apps_lifecycle]` decides when the daemon does it by itself: `quit_on_daemon_stop` (default `true`)
-when it stops, after the scheduler has stopped the tasks (so closing the desktop app, which runs
-`craftcrew daemon --stop`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
+when it stops, after the scheduler has stopped the tasks (so closing the desktop app with nothing
+working, which runs `craftcrew daemon --stop --if-idle`, does it too; a daemon left running quits nothing); `idle_quit_minutes`
 (default `0`, never) from the scheduler's tick, once no task is queued, running or waiting for an
 approval, no job runs, and nothing started an app for that long; the next task starts them again
 through the hub. They are asked at once and given `STOP_TIMEOUT` (30 s) together; one still asking

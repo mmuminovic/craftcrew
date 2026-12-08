@@ -1,5 +1,5 @@
-//! `craftcrew tasks`, `craftcrew show`, `craftcrew attach`, `craftcrew continue`, `craftcrew cancel`, `craftcrew open`: looking at
-//! tasks, going on with the same agent session, stopping them. Everything goes through the
+//! `craftcrew tasks`, `craftcrew show`, `craftcrew attach`, `craftcrew continue`, `craftcrew resume`, `craftcrew cancel`,
+//! `craftcrew open`: looking at tasks, going on with the same agent session, stopping them. Everything goes through the
 //! daemon; a task id may be cut to a unique prefix.
 
 use std::path::Path;
@@ -147,6 +147,20 @@ pub fn continue_task(client: &Client, id: &str, prompt: &str, model: Option<Stri
             Ok(())
         }
         Some(pushes) => follow(client, &pushes, std::slice::from_ref(&child)),
+    }
+}
+
+/// `craftcrew resume <id> [--detach]`: an interrupted, cancelled or limited task goes back into the
+/// queue and its agent resumes the session it had.
+pub fn resume(client: &Client, id: &str, detach: bool) -> Result<(), String> {
+    let pushes = if detach { None } else { Some(client.subscribe().map_err(|e| e.to_string())?) };
+    let task: TaskSummary = client.call("tasks.resume", &json!({"id": id})).map_err(|e| e.to_string())?;
+    match pushes {
+        None => {
+            println!("{} resumed: task {} is {}", prefix(&task), task.id, state_label(task.state));
+            Ok(())
+        }
+        Some(pushes) => follow(client, &pushes, std::slice::from_ref(&task)),
     }
 }
 

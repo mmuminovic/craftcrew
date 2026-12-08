@@ -105,7 +105,7 @@ scripts/build-windows-linux.sh --linux     # only one of them (--windows / --lin
    `%LOCALAPPDATA%\Programs\CraftCrew`, adds it to the Start menu and the desktop, and puts the
    folder on your PATH, so `craftcrew` works in a new Command Prompt. Settings › Apps uninstalls
    it (your data in `%USERPROFILE%\.craftcrew` stays). Or unzip `CraftCrew-windows-x64.zip` and
-   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and stops it when it
+   open `craftcrew-app.exe`. Either way the window starts its daemon by itself and, unless tasks are still working, stops it when it
    closes. The installer is built with makensis (`brew install makensis`). With a code signing
    certificate (`CRAFTCREW_WINDOWS_CERT=<.pfx>`, `CRAFTCREW_WINDOWS_CERT_PASSWORD`, and
    `brew install osslsigncode`) the programs, the installer and its uninstaller are signed, so

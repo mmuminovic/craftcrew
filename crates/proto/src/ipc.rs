@@ -1464,6 +1464,43 @@ pub struct AlwaysOn {
     pub vars: Vec<(String, String)>,
 }
 
+/// `shutdown` params. Without them (as every older client sends it) the daemon stops.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShutdownParams {
+    /// Stop only when nothing works: no task is queued, running or waiting for an approval and
+    /// no recipe runs. Otherwise the daemon stays and answers what works ([`ShutdownReply`]).
+    #[serde(default)]
+    pub if_idle: bool,
+}
+
+/// `shutdown` result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ShutdownReply {
+    /// Whether the daemon stops now. `false` only for `if_idle` with work going on.
+    pub stopping: bool,
+    /// With `if_idle`, when it stays: the tasks that are queued, running or waiting for an approval.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<TaskSummary>,
+    /// With `if_idle`, when it stays: the ids of the recipe runs that work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recipes: Vec<String>,
+}
+
+impl ShutdownReply {
+    /// What keeps the daemon running, for people: "2 tasks (ab12cd, ef34ab) and 1 recipe run (r1)".
+    pub fn working(&self) -> String {
+        let count = |n: usize, one: &str, many: &str, ids: Vec<&str>| format!("{n} {} ({})", if n == 1 { one } else { many }, ids.join(", "));
+        let mut parts = Vec::new();
+        if !self.running.is_empty() {
+            parts.push(count(self.running.len(), "task", "tasks", self.running.iter().map(|t| t.id.as_str()).collect()));
+        }
+        if !self.recipes.is_empty() {
+            parts.push(count(self.recipes.len(), "recipe run", "recipe runs", self.recipes.iter().map(String::as_str).collect()));
+        }
+        parts.join(" and ")
+    }
+}
+
 /// `status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonStatus {
@@ -1933,6 +1970,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn shutdown_says_what_works() {
+        let idle = ShutdownReply { stopping: true, ..Default::default() };
+        assert_eq!(serde_json::to_value(&idle).unwrap(), serde_json::json!({"stopping": true}));
+        assert_eq!(serde_json::from_value::<ShutdownReply>(serde_json::json!({"stopping": true})).unwrap(), idle);
+        assert_eq!(serde_json::from_value::<ShutdownParams>(serde_json::json!({})).unwrap(), ShutdownParams { if_idle: false });
+        let busy = ShutdownReply { stopping: false, running: vec![], recipes: vec!["r1".into(), "r2".into()] };
+        assert_eq!(busy.working(), "2 recipe runs (r1, r2)");
+    }
 
     #[test]
     fn a_model_catalog_on_the_wire() {

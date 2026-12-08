@@ -899,10 +899,19 @@ pub fn builtin() -> Registry {
         to_value(crate::narration::preview(d, provider, voice, language, text)?)
     });
     r.add("tts.preview_stop", |d, _, _| Ok(json!({"stopped": crate::narration::stop_preview(d)})));
-    r.add("shutdown", |_, ctx, _| {
+    r.add("shutdown", |d, ctx, p| {
+        // Any client of any version may send it without params: then the daemon stops.
+        let asked: craftcrew_proto::ipc::ShutdownParams = if p.is_object() { params("shutdown", p)? } else { Default::default() };
+        if asked.if_idle {
+            let reply = crate::runner::working(d);
+            if !reply.stopping {
+                log::info!("asked to stop if idle (connection {}): staying, still working: {}", ctx.connection, reply.working());
+                return to_value(reply);
+            }
+        }
         log::info!("stopping on request (connection {})", ctx.connection);
         ctx.stop_after_reply();
-        Ok(json!({"stopping": true}))
+        to_value(craftcrew_proto::ipc::ShutdownReply { stopping: true, ..Default::default() })
     });
     r
 }

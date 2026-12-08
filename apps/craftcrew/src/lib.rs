@@ -355,6 +355,28 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Go on with a task that was interrupted, cancelled or stopped by a usage limit
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew resume <ID> [--detach]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "The same task goes back into the queue and its agent resumes the session it had (Claude with --resume,\n\
+                      Codex with exec resume, Gemini with --conversation). A task is interrupted when the daemon stops while\n\
+                      it runs; `craftcrew show <ID>` says so. To say something new instead, use `craftcrew continue`.\n\
+                      A unique prefix of the ID is enough."
+    )]
+    Resume {
+        /// ID of the task to resume (a unique prefix is enough)
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        id: String,
+        /// Just put it back into the queue and print its state
+        #[arg(long)]
+        detach: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// Cancel a task (or all with --all); a running agent is stopped
     #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew cancel <ID> | --all", disable_help_flag = true, next_help_heading = "Options", after_help = TASK_ID_HELP)]
     Cancel {
@@ -381,10 +403,13 @@ enum Command {
     /// The background process that holds the connections to the apps (starts by itself when needed)
     #[command(
         help_template = HELP_TEMPLATE,
-        override_usage = "craftcrew daemon [--foreground | --stop | --status]",
+        override_usage = "craftcrew daemon [--foreground | --stop [--if-idle] [--other-build] | --status]",
         disable_help_flag = true,
         next_help_heading = "Options",
-        after_help = "Without options it starts the daemon in the background if it is not running."
+        after_help = "Without options it starts the daemon in the background if it is not running.\n\
+                      Tasks that run when the daemon stops are interrupted; `craftcrew resume <ID>` goes on with one.\n\
+                      The CraftCrew window uses `--stop --other-build` when it opens and `--stop --if-idle` when it closes,\n\
+                      so work started here or by an MCP client goes on while the window comes and goes."
     )]
     Daemon {
         /// Run in this terminal (log to stderr too)
@@ -394,6 +419,14 @@ enum Command {
         /// Stop the daemon
         #[arg(long, conflicts_with = "status")]
         stop: bool,
+
+        /// With --stop: only when no task or recipe is working; otherwise it stays and they are listed
+        #[arg(long, requires = "stop")]
+        if_idle: bool,
+
+        /// With --stop: only when it is another build of CraftCrew than this program
+        #[arg(long, requires = "stop")]
+        other_build: bool,
 
         /// Whether the daemon is running, and with which data
         #[arg(long)]
@@ -1713,7 +1746,7 @@ where
         Some(Command::Exchange { action: ExchangeCommand::Clean { older_than, yes, json, .. }, .. }) => {
             transfer_cmd::parse_days(&older_than).and_then(|days| daemon().and_then(|c| transfer_cmd::clean(&c, days, yes, json)))
         }
-        Some(Command::Daemon { foreground, stop, status, .. }) => cmd_daemon(foreground, stop, status),
+        Some(Command::Daemon { foreground, stop, status, if_idle, other_build, .. }) => cmd_daemon(foreground, stop, status, if_idle, other_build),
         Some(Command::Apps { json, action: None, .. }) => cmd_apps(json),
         Some(Command::Apps { action: Some(action), .. }) => cmd_apps_action(action),
         Some(Command::App { app, action, .. }) => cmd_app(&app, action),
@@ -1731,6 +1764,7 @@ where
         Some(Command::Continue { id, prompt, file, model, effort, detach, .. }) => run::read_prompt(prompt, file.as_deref()).and_then(|prompt| {
             daemon().and_then(|c| tasks_cmd::continue_task(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, &prompt, model, effort, detach))
         }),
+        Some(Command::Resume { id, detach, .. }) => daemon().and_then(|c| tasks_cmd::resume(&c.with_timeout(APP_REQUEST_TIMEOUT), &id, detach)),
         Some(Command::Cancel { id, .. }) => daemon().and_then(|c| tasks_cmd::cancel(&c, id.as_deref())),
         Some(Command::Open { id, .. }) => daemon().and_then(|c| tasks_cmd::open(&c, &id)),
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
@@ -2959,7 +2993,7 @@ fn cmd_config(action: ConfigCommand) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> {
+fn cmd_daemon(foreground: bool, stop: bool, status: bool, if_idle: bool, other_build: bool) -> Result<(), String> {
     let paths = Paths::from_env().map_err(|e| e.to_string())?;
     if foreground {
         craftcrew_daemon::init_logging(&paths).map_err(|e| e.to_string())?;
@@ -2972,7 +3006,7 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> 
         return daemon_status(&paths);
     }
     if stop {
-        return daemon_stop(&paths);
+        return daemon_stop(&paths, if_idle, other_build);
     }
     let (_, hello, started) = daemon_client::connect_or_start(&paths)?;
     if started {
@@ -3021,13 +3055,22 @@ fn daemon_status(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-fn daemon_stop(paths: &Paths) -> Result<(), String> {
+/// `craftcrew daemon --stop [--if-idle] [--other-build]`. `other_build`: a daemon of this
+/// program's build stays (the window's way in: it replaces only a daemon it cannot rely on).
+/// `if_idle`: a daemon with work going on stays, and the work is listed (the window's way out).
+fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), String> {
     // `shutdown` is answered whatever version the daemon is.
-    let (client, pid) = match daemon_client::find(paths)? {
-        Some(daemon_client::Found::Ours(client, hello)) => (client, Some(hello.pid)),
+    let (client, pid, ours) = match daemon_client::find(paths)? {
+        Some(daemon_client::Found::Ours(client, hello)) => {
+            if other_build && hello.build == craftcrew_daemon::build_id() {
+                outln!("daemon is this build (pid {}): left running", hello.pid);
+                return Ok(());
+            }
+            (client, Some(hello.pid), true)
+        }
         Some(daemon_client::Found::Other { client, .. }) => {
             let pid = request(&client, "status", Value::Null).ok().and_then(|s| s["pid"].as_u64());
-            (client, pid.and_then(|p| u32::try_from(p).ok()))
+            (client, pid.and_then(|p| u32::try_from(p).ok()), false)
         }
         None => {
             if let LockState::Held { pid } = lock_state(paths) {
@@ -3044,8 +3087,16 @@ fn daemon_stop(paths: &Paths) -> Result<(), String> {
         }
     };
     let which = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
-    request(&client, "shutdown", Value::Null)?;
+    // A daemon of another version is asked the way every version understands (it stops).
+    let params = if if_idle && ours { json!({"if_idle": true}) } else { Value::Null };
+    let reply: craftcrew_proto::ipc::ShutdownReply =
+        serde_json::from_value(request(&client, "shutdown", params)?).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
     drop(client);
+    if !reply.stopping {
+        outln!("daemon left running{which}, still working: {}", reply.working());
+        outln!("  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (they can be resumed)");
+        return Ok(());
+    }
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it
     // started (`[apps_lifecycle]`), each given at most `STOP_TIMEOUT` to ask about unsaved work.
     let wait = daemon_client::HELLO_TIMEOUT + craftcrew_daemon::APPS_QUIT_TIMEOUT;
