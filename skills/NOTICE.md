@@ -365,9 +365,20 @@ out. Copyright line:
 Copyright (c) 2026 Daniel Agrici
 ```
 
+The video part of `creative-review` (reference › Video: never ship, and the gates) adapts the
+same two sources as `motion-direction`: the list of things never shipped and the numbers checked
+on the render from **motionmaxxing** (Apache License 2.0, Tejas Makwana; its NOTICE is quoted
+above), and the first frame, the reading time of a line and the length of the closing lockup from
+**cinetic** (MIT License, Copyright (c) 2026 Leonxlnx). Rewritten as review criteria; their
+programs are left out.
+
 Timing numbers and ideas in `motion-direction` that are common motion-design practice (durations
 by the size of a move, the stagger cap, motion characters, parallax speeds by depth), and the
 method of `talking-head-edit` for treatments (speaker, overlay, cover) and for timing a graphic
 to a word, were written from scratch; no text was copied from any source without a license. The same holds
 for `youtube-package`, which states well-known platform rules (where titles are cut, the chapter
-rules, the end screen) in its own words.
+rules, the end screen) in its own words, and for the additions to `social-formats`,
+`delivery-handoff`, `broll-cutaways`, `brand-kit`, `promo-video`, `spec-ad`, `pitch-deck`,
+`product-3d` and `music-for-video` (delivery rows and checks, the motion block, the price move,
+the loop seam, the motif, the narrated deck, model sizes, the cue map and the licence table):
+facts and methods restated, nothing copied.

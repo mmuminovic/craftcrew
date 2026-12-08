@@ -31,7 +31,10 @@ Do not change the original while you review it.
      - *the hook score:* name the hook's type and score it with the table of the skill
        `promo-video` (its hooks.md › Scoring); write it in the Hook row;
      - in the rest: a re-hook at least every 5 s, every shot moving (a camera move, kinetic text,
-       footage), no title card between parts, no still that only fades, sound hits on the cuts.
+       footage), no title card between parts, no still that only fades, sound hits on the cuts;
+     - *never ship, and the gates:* run the list and measure the gates of
+       [reference.md](reference.md) › Video: never ship, and the gates (the end hold, the last
+       shot's share, every line's reading time), and write the numbers into the review.
    - **Deck, document, spreadsheet, drawing, 3D render:** look at every slide or page (DeckCraft
      `file.render`, WordCraft `file.exportPng {page}`, PdfCraft `page_render`, GridCraft and
      CADCraft `app_screenshot`), the renders side by side; use the criteria D1–D9 of the reference
@@ -62,4 +65,6 @@ Do not change the original while you review it.
 The overall score, the top three changes in one line each, and the path of the review.
 
 Parts adapted from marketingskills by Corey Haines (MIT) and from Anthropic's `frontend-design`
-skill and Impeccable by Paul Bakaus (Apache 2.0); the licenses are in NOTICE.md next to this file.
+skill and Impeccable by Paul Bakaus (Apache 2.0); the video never-ship list and gates from
+motionmaxxing by Tejas Makwana (Apache 2.0) and cinetic by Leonxlnx (MIT). The licenses are in
+NOTICE.md next to this file.

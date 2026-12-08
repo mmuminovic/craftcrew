@@ -19,6 +19,52 @@
 Overall score: the average of the 13 criteria (leave out the ones marked "(video)" for an image
 and "(image, end card)" for a video without an end card, and say so), rounded to one decimal.
 
+## Video: never ship, and the gates
+
+For a video, run these two lists on the frames before you score. They are what makes a film
+read as generated or unfinished, whatever its idea. How each is avoided while building: skill
+`motion-direction`.
+
+**Never ship.** Any one of these caps the named criterion at 2, and taking it out is among the
+first changes:
+
+| # | In the film | Criterion |
+|---|---|---|
+| 1 | page furniture over a shot: a name or a label in a corner, a scene number or counter ("02 / SPEAK"), a timecode, a progress bar, header or footer bars, corner brackets | Pacing |
+| 2 | a slide layout: a headline block held on the left with a picture on the right, a small label above every headline, a title followed by its content | Pacing |
+| 3 | generic interface cards with invented names and numbers where the real product has real ones | Message |
+| 4 | invented proof: a statistic, a customer logo, a quote or a result that is not in the user's material; a wall of numbers | Copy |
+| 5 | slogan copy: three one-word sentences, "Not just X. It's Y.", "Unlock…", "Meet X", "the future of…" | Copy |
+| 6 | the first thing the name suggests as the idea (stars for a star name, a rocket for a launch) | Message |
+| 7 | an empty, black or still first frame; a logo or a title card first | Hook |
+| 8 | the same transition on every seam; a cross-fade, a color wipe or an empty frame between scenes | Pacing |
+| 9 | a small card alone on an empty ground; one object pinned at the same place through three or more shots | Pacing |
+| 10 | a headline typed letter by letter with a caret outside the product's own input field; a screen shake or flash; text that fades while it rises; wide-spaced letters pulling together | Typography |
+| 11 | a move used more than twice; a beat too fast to follow; a held frame with nothing to read | Pacing |
+| 12 | a website-footer ending (logo, tagline, button and address at once), a still logo card, a fade to nothing | Call to action |
+
+**Gates.** Measure each on the exported file and write the number into the review: a gate is
+passed or failed, never "about right". The times come from the frames you exported (step 2),
+from the cut points of a CraftCrew project (FilmCraft `sequence.inspect`) or from the plan's cue
+sheet; say which.
+
+| Gate | Passes when | Measure |
+|---|---|---|
+| the render | it plays, is not black, the picture moves, the length is the planned one, sound is there when planned | the export's reply and the frame series |
+| first frame | frame 0.0 is not empty and differs from the frame at 0.5 s | those two frames |
+| no hole | at no seam more than 3 empty or flat frames in a row | the frames 2 before and 2 after each seam |
+| reading time | every line stays on screen at least **words ÷ 3 + 0.5 s** (and at least 1.5 s when no voice says it), still while it is read | the time it appears and the time it leaves |
+| end hold | at the end, a picture in which nothing changes lasts **at most 1.4 s**; the end card as a whole 1.5–2.5 s (2 s or more when it carries the CTA) | frames at 1.4 s, 0.7 s and 0 s before the end |
+| last shot | from the last cut to the end is **at most a quarter of the film**; claim and end card together about a fifth | the time of the last cut and the length |
+| one hero | two panels in one frame only if one has at least twice the other's area, or the camera moves between them | the frame series |
+| the proof is readable | interface text at least 4 % of the frame height; the fragment shown at least 55 % of the frame width | a frame of each product shot |
+| statements | contrast at least 7:1; no word under the smallest size of the skill `typography` (reference › Hierarchy for video) | frames with text, zoomed in |
+| flashing | nothing flashes more than three times a second | the frames around every hit |
+
+A failed gate goes into "What to change first" with its number and the fix ("the end card is
+frozen for 3.2 s: cut it to 2 s and keep the light drifting"). For a still image or a deck
+these two lists do not apply.
+
 ## Decks, documents, spreadsheets, drawings and 3D
 
 For these the 13 criteria above do not fit (hook, pacing and safe zones are about feeds). Score
@@ -69,6 +115,16 @@ One row per criterion, all 13 in the order above (n/a with the reason for a crit
 not apply).
 
 **Overall: 3.4 / 5**
+
+## Gates (video)
+| Gate | Measured | Result |
+|---|---|---|
+| End hold | 0.9 s without change; the end card 2.1 s | pass |
+| Last shot | 3.0 s of 15.0 s (20 %) | pass |
+| Reading time | "Never miss a prayer" (4 words) on screen 1.2 s; needs 1.8 s | fail |
+| … | | |
+
+Never-ship items found: <number and where, or "none">.
 
 ## What to change first
 1. **<what>** — at <time/area>: <how>. Why: <effect>.

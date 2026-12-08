@@ -12,7 +12,8 @@ spec, theirs wins).
 ## Steps
 
 1. **Which formats.** The platforms the user named, else ask yourself what the campaign needs and
-   say what you chose. One file per format; do not stretch one into another.
+   say what you chose. One file per format; do not stretch one into another. TV, a screen in a
+   public place or a website's hero video: reference › Broadcast, public screens and web heroes.
 2. **Brand and concept.** If `brand.json` is in the session's folder (skill `brand-kit`), use its
    colors, fonts and logo. What the visual says and which layout it follows come from the skill
    `ad-creative` (`concepts.md`); how it is laid out, sized and checked from the skill

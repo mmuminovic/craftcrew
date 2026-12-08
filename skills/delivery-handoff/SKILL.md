@@ -42,6 +42,7 @@ asking. Nothing new is made here: this skill sorts, names, checks and explains.
 - [ ] The contact sheet shows every visual file with its name.
 - [ ] The README says what is what and what is open.
 - [ ] Every file opened once; nothing written over; originals kept.
+- [ ] Video: every file passes [reference.md](reference.md) › Video: check before hand-over.
 
 ## At the end
 

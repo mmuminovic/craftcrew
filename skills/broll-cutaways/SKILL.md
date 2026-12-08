@@ -58,7 +58,8 @@ are examples; they change between versions), and run them with `app_execute`.
    at a word's start).
 3. **The cut plan, `cutaways.md`, shown to the user before anything is placed.** One row per
    cutaway: number, start, end, length, **the words it covers, quoted from the transcript**, the
-   shot, the source (file, stock with license, a generated clip to make). A cutaway whose words
+   shot, the source (file, stock with license, a generated clip to make), and whether it is a
+   full-frame cutaway or a panel. A cutaway whose words
    you cannot quote is a guess: drop it. Rules in › Where to cut away.
 4. **Gather the b-roll** for every row (› Material) and check each clip is at least as long as
    its window from the in-point you want; a clip too short gets a shorter window or another clip,
@@ -84,9 +85,19 @@ are examples; they change between versions), and run them with `app_execute`.
 
 ## Where to cut away
 
+- **Cutaway, panel or nothing: decide per line and write why.** A **full-frame cutaway** when
+  the frame is all speaker and the line names something to see (the product, a process, a
+  comparison, a number). A **panel** when the base already leaves room beside the speaker (a
+  picture-in-picture box, a split, an empty wall): the clip or graphic sits in that room, scaled
+  and placed with the motion effect, clear of the speaker at every moment, and may stay far
+  longer than a cutaway (15 s and more) because the face never leaves. **Nothing** when the
+  line is about the speaker (an opinion, a feeling, their own story) or another cutaway is too
+  close.
 - **On the noun being named.** The cutaway starts at the start of the word it shows ("the
   **serum**", "my **commute**"), or up to 3–4 frames before it so the picture leads the word; it
-  ends at a word's end or in a pause. **Never mid-word**: both cuts fall between words.
+  ends at a word's end or in a pause. **Never mid-word**: both cuts fall between words. A
+  graphic that has to build first (a chart's axes, a card) may lead by about six frames, so
+  that its key part lands on the word.
 - **It shows what is being said now.** The product named → the product; a problem described → the
   problem. A shot that illustrates nothing in the sentence is filler: leave the face on.
 - **The hook stays on the face.** The first sentence (at least the first 2–3 s), the face making
@@ -123,7 +134,8 @@ When the session works in phases, the plan takes its phases from this table: eac
 - [ ] The hook, the claims and the last beat are on the face; the face returns between
       cutaways.
 - [ ] Lengths and count inside the range above, or the reason said.
-- [ ] Every cutaway fills the frame, matches the base's color, nothing stretched or looped.
+- [ ] Every full-frame cutaway fills the frame (a panel stays in its room, clear of the
+      speaker), matches the base's color, nothing stretched or looped.
 - [ ] People in cutaways are the base's person or nobody; stock has its license in `SOURCES.md`.
 - [ ] Captions (if any) above the cutaways, matching the words, in the planned font.
 

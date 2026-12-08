@@ -59,7 +59,8 @@ over 100 px: −1% to −2%.
 | 1080 × 1080 | 90–130 | 56–80 | 44–56 | 40 |
 
 - At most about 7 words on screen at once.
-- On screen at least 1.5 s plus about 0.3 s per word (7 words ≈ 3.6 s), longer for numbers.
+- On screen for its reading time, words ÷ 3 + 0.5 s (7 words ≈ 2.8 s), and at least 1.5 s when
+  no voice says the line; longer for numbers (skill `motion-direction` › Reading time and holds).
 - In and out: a short fade or slide (0.2–0.4 s), the same for every piece of text; nothing that
   makes it hard to read while it moves.
 - Weight over footage: Regular or Medium and up, never Light, Thin or hairline serifs.

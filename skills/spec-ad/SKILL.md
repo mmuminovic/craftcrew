@@ -62,12 +62,15 @@ Everything in this section goes into `spot.md` in the session's folder before an
    mandatories (legal line, CTA wording, URL). Mark every line that is your guess `ASSUMPTION`.
 2. **Stations.** Write the spot as 4–7 stations: hook, tension, turn or reveal, proof, end card.
    One idea and 3–7 words of copy each (a 15 s spot carries about 20 words). Each station names
-   its near, mid and far content. A station without depth is a slide; go back and add it.
+   its near, mid and far content. A station without depth is a slide; go back and add it. A
+   shape from the brand's own mark can carry the path from station to station
+   ([reference.md](reference.md) › The mark as the motif).
 3. **The beat grid.** Pick a tempo that gives whole frames per beat (the table is in the skill
    `motion-direction` › Beat grid; 120 BPM is 15 frames at 30 fps). Give each station a length in
    beats; frames are **computed** (start frame = beats before it × frames per beat), never typed
    by eye. Check that
-   the beats add up to the length exactly.
+   the beats add up to the length exactly. With a voice-over, record it first and fit the grid
+   to it (reference › With a voice-over: the voice first).
 4. **The world.** Give each station a position, so the transits mean something: a sideways move
    for "meanwhile", a push into depth for "inside, deeper", a pull back for "the bigger picture".
    Station spacing and camera speeds: [reference.md](reference.md) › Camera grammar.

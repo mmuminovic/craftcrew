@@ -139,6 +139,8 @@ the summary what material would make the next cut better. Never fake the product
 | one speed | a speed ramp into the key moment (fast, then slowed at the reveal), a freeze frame with a word on it |
 | silence on the cuts | a whoosh on whips and fast moves, an impact on the reveal and the first frame, a riser into the CTA; the music's beat drives the cut points |
 | the logo first | the logo at the end card, the brand shown in use earlier (the product, the app's colors) |
+| a new price that simply appears | the price move: the old price struck through first, then the new one lands ([hooks.md](hooks.md) › The price move) |
+| an ending that just stops, where the video plays again by itself | a loop seam: the last frame leads into the first ([hooks.md](hooks.md) › The loop seam) |
 
 Keep it in the brand's tone: the motion character from `motion-direction` (a calm brand gets
 slower moves and softer hits), but still motion on every shot and a hook in the first second. Overdoing it (a transition on every cut, shaking text)

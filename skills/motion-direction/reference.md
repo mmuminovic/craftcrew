@@ -64,7 +64,8 @@ move the camera instead of scaling the layer.
 ## Reading time and holds
 
 - **Reading time = words ÷ 3 + 0.5 s** (about 0.3 s a word plus half a second). Four words: 1.8 s;
-  seven words: 2.8 s. A one- or two-word chapter line may stay 0.4–0.6 s when a voice says it.
+  seven words: 2.8 s. A one- or two-word chapter line may stay 0.4–0.6 s when a voice says it; a
+  line no voice says stays at least 1.5 s.
 - The last line of the film: at least 2 s. The end card: 1.5–2.5 s in all; within it, a picture
   where nothing at all changes lasts at most 1.4 s (a slow drift, a light or the music's tail
   keeps it alive).

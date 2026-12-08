@@ -47,8 +47,9 @@ Check every command and its parameters with `app_commands` for SoundCraft first 
    on every whip, zoom or fast move, a **riser** (noise or a pitch sweep, 1–2 bars) into the
    reveal or the CTA, a short **pop or click** on kinetic words if the edit is busy with text.
    Place each on its cut time from the video (markers). They stay under the voice; the music
-   ducks for half a second around a big hit so the hit lands. Recipes: [reference.md](reference.md)
-   › Sound effects.
+   ducks for half a second around a big hit so the hit lands. Recipes, which sound fits which
+   moment and the licences of downloaded sounds: [reference.md](reference.md)
+   › Sound effects, › Cue map, › Downloaded sounds and their licences.
 5. **Notes:** `midi.new_clip` per part and section (`track`, `start`, `end`), then `midi.note_add`
    (`clip`, `pitch`, `start_ticks`, `length_ticks`, `velocity`) — chords, bass line and drum
    pattern from the reference. Use `batch` for many notes. Check with `midi.notes`.
@@ -103,6 +104,8 @@ finishes the edit.
 - [ ] Under a voice, the music stays clearly below it.
 - [ ] A reference voice-over from `narrate` is muted (not in the bounce).
 - [ ] No microphone used: never arm a track, turn on input monitoring or record.
+- [ ] Every downloaded sound is in `SOURCES.md` with its source and licence, checked for where
+      this video will run.
 
 ## At the end
 

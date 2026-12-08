@@ -557,7 +557,8 @@ through CraftCrew's tools in the apps.
     feed, thumbnails, covers) and how to make every format from one master;
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
-    changes that matter most, in `review-<file>.md`;
+    changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
+    measured gates (the end hold, the last shot's share, each line's reading time);
   - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
     product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
     framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
@@ -646,7 +647,7 @@ through CraftCrew's tools in the apps.
   `spec-ad` the method of marketing-videos by Sub Level and product-launch-video by Every
   (MIT); `broll-cutaways` agent-skills by NOVO SpA (MIT); `motion-direction` motionmaxxing by
   Tejas Makwana and HyperFrames by HeyGen (Apache 2.0), cinetic by Leonxlnx and bang-motion by
-  Bang Tutorial (MIT); `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
+  Bang Tutorial (MIT), which the video gates of `creative-review` adapt too; `talking-head-edit` ghost-editor by kurbaitaev (MIT) and `captions` the
   caption reference of HyperFrames (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici
   (MIT). The licenses and sources are in
   `skills/NOTICE.md`.

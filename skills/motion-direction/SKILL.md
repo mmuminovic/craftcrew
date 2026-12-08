@@ -21,7 +21,8 @@ one of those defaults with a decision.
 1. **One motion character for the whole piece**, chosen from the brand's tone before anything
    moves: calm and premium, clear and corporate, playful, or energetic (reference › Motion
    characters). It fixes the range of durations, whether anything may overshoot, the rhythm of
-   the cuts and how loud the sound hits are. Write it into the piece's plan file (`script.md`,
+   the cuts and how loud the sound hits are. A `brand.json` with a `motion` block (skill
+   `brand-kit`) already names it: use that. Write it into the piece's plan file (`script.md`,
    `spot.md`…) with the entrance and the exit of each text role, and keep them: the same role
    enters and leaves the same way in every shot. Fonts and sizes come from the skill
    `typography`.

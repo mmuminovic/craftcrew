@@ -790,6 +790,35 @@ mod tests {
         }
     }
 
+    /// A video review has the never-ship list and gates that are measured, with the same numbers the
+    /// video skills build to; the sound reference has the cue map and the licences of downloaded sounds.
+    #[test]
+    fn the_video_review_has_its_list_and_gates() {
+        let all = builtin();
+        let file = |skill: &str, file: &str| {
+            all.iter()
+                .find(|s| s.name == skill)
+                .and_then(|s| s.files.iter().find(|(name, _)| name.as_str() == file))
+                .map(|(_, text)| text.clone())
+                .unwrap_or_default()
+        };
+        let reference = file("creative-review", "reference.md");
+        let section =
+            reference.split("\n## Video: never ship, and the gates\n").nth(1).and_then(|rest| rest.split("\n## ").next()).unwrap_or_default();
+        assert!(section.contains("**Never ship.**") && section.contains("**Gates.**"), "{section}");
+        for gate in ["**at most 1.4 s**", "**at most a quarter of the film**", "**words ÷ 3 + 0.5 s**"] {
+            assert!(section.contains(gate), "{gate}");
+        }
+        assert!(file("creative-review", "SKILL.md").contains("› Video: never ship, and the gates"));
+        let motion = file("motion-direction", "reference.md");
+        assert!(motion.contains("words ÷ 3 + 0.5 s") && motion.contains("at most 1.4 s") && motion.contains("at most a quarter of the film"));
+        assert!(file("typography", "reference.md").contains("words ÷ 3 + 0.5 s"));
+        let sound = file("music-for-video", "reference.md");
+        for part in ["\n## Cue map", "voice > effects > music", "\n## Downloaded sounds and their licences", "No sound files come with CraftCrew"] {
+            assert!(sound.contains(part), "{part}");
+        }
+    }
+
     /// The skills for a bigger result: each has a `## Phases` table.
     const WITH_PHASES: &[&str] = &[
         "spec-ad",

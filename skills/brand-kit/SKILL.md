@@ -70,7 +70,9 @@ format of a campaign use the same colors, fonts and logo.
 5. **Tone.** From the guide or earlier copy: a few words for the voice, words to use, words never
    to use, how CTAs are written.
 6. **Rules.** Clear space around the logo, smallest logo size, what never to do (stretch, recolor,
-   put on busy photos).
+   put on busy photos). **Motion**, when the campaign has video or animation: the brand's
+   motion guide if there is one, else the character read from the tone
+   ([reference.md](reference.md) › Motion).
 7. **Write `brand.json`** in the session's folder, as in [reference.md](reference.md). Mark
    everything you assumed in `assumptions`.
 8. **Check.** A small brand sheet: one frame with every color (name and HEX), every font in its
@@ -103,6 +105,9 @@ When the session works in phases, the plan takes its phases from this table: eac
 - The logo from `logo` (the version for the background you use), never smaller than
   `rules.min_logo_px`, with `rules.clearspace` around it.
 - Copy in the brand's `tone`; none of `tone.avoid`.
+- Motion from `motion`: its character, its durations and what the logo may do (skill
+  `motion-direction`, step 1). When it is `null` or missing, choose a character there and
+  write it back.
 
 ## At the end
 

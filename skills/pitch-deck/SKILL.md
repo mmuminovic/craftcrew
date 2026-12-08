@@ -47,7 +47,8 @@ over it. One message per slide, stated in the title.
    `layout: "handouts", perPage: 3`); PNGs of every slide with `{format: "png", all: true}` when
    they go to social media or a doc. Never save to `.pdf` with `file.save`: that moves the deck's
    own path. A final PDF that combines the deck with other documents goes through skill
-   `pdf-delivery`.
+   `pdf-delivery`. A deck that should play by itself as a video with a voice:
+   [reference.md](reference.md) › The deck as a narrated video.
 
 ## Phases
 
