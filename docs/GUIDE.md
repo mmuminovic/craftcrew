@@ -463,9 +463,9 @@ coordinator: talk it answers itself, with no plan and no app started.
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
   (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
-  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
-  them for this session; the choice counts from the next message, and **Default skills** goes back
-  to the ones on in Settings › Skills. Add your own (section 6.8).
+  list): the ones that fit each message (**Skills · auto**). **Skills** in the session's settings (or above a new session) shows
+  which those are and chooses them for this session (**Skills · N**); the choice counts from the next message, and **Auto** goes back
+  to the ones that fit. Add your own, or use the ones you keep for Claude Code (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
   the hook of a video, the format) or your own material would make the result far better (a photo
   of the real product, your logo, footage), the agent may answer with a short quiz instead of
@@ -628,12 +628,13 @@ through CraftCrew's tools in the apps.
   in phases, the agent builds its plan from it.
 - **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
   it is given before it opens one, so a long list hides the right one. A session that chose none
-  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  (**Skills · auto**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
   the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
-  for decks or drawings) and the ones its words fit ("a content calendar" brings
-  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  for decks or drawings), first the ones its words fit ("a content calendar" brings
+  `campaign-plan`), then each app's everyday ones (the ad and the edit before the logo sting,
+  also when the message is not in English) — and the few skills those point to (`typography`, `social-formats`…): at
   most eleven built-in ones. A template brings exactly the skills it names, and what they point
-  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  to. Choose them yourself under **Skills** when you want another set: your choice is given
   whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
   (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
@@ -853,9 +854,45 @@ through CraftCrew's tools in the apps.
   skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
   description, a name that is not the folder's, a link that leaves the skill).
 - **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
-  agents may get it by default; off: only a session or a template that names it); per
-  session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
-  (`none` for none). `craftcrew skills list` shows them all.
+  an agent may be given it for a message it fits; off: only a session or a template that names
+  it). `craftcrew skills list` shows them all.
+- **Per session:** the Sessions screen says **Skills · auto** until you choose: for every
+  message the agent gets the skills that fit it, and the open panel shows which those are for
+  the message you are writing, each with why (always, fits the message, with another, the
+  template's, yours). Tick or untick one and the session has a choice, **Skills · N**: exactly
+  those for every message, until **Auto**. From the command line: `craftcrew session send
+  --skills <a>,<b>` (`none` for none), and `craftcrew skills preview --prompt "…" --apps
+  filmcraft` to see what a message would be given without sending it.
+- **Your Claude skills:** if you keep skills for Claude Code or other agents, CraftCrew can
+  offer them to a session. Settings › Skills › **Look in my skill folders** (or `craftcrew
+  config set skills.sources ~/.claude/skills,~/.agents/skills`; any folder of skills works)
+  lists them with a search; `craftcrew skills list --all` does the same. The folders are only
+  read, and none of these skills is given to an agent unless a session chooses it.
+  - **text** skills (only `.md`, `.json`, `.csv` and `.txt` files) can be chosen: tick
+    `claude:<name>` under Skills › Show all, or `--skills claude:<name>`. The agent gets a copy
+    in the session's folder without the skill's `allowed-tools` and `hooks`: a skill is text to
+    read and grants nothing. One named like a CraftCrew skill is given as `claude-<name>`, so
+    both are there. Take the tick off and the copy is gone with the next message.
+  - **needs programs** (scripts, a `package.json`, `allowed-tools: Bash`, anything that is not
+    text) are listed with the reason and cannot be chosen: agents work only through the
+    CraftCrew tools.
+  - Marks say what a skill's text asks for: **names an API key** (CraftCrew gives agents no
+    keys, so that part will not work), **asks to sign in**, **sends usage data**.
+  - `craftcrew skills import claude:<name> [--as <new-name>]` copies a text skill into
+    `~/.craftcrew/skills`, where it is yours like any other and no longer follows the original.
+- **Do the commands still exist?** Apps rename commands between versions, and a skill goes on
+  naming the old one. `craftcrew skills check` reads every skill, template and recipe (built-in
+  and yours; `craftcrew skills check <name>` only that one) and holds each app command it names
+  against the command lists of the versions you have installed:
+
+  ```
+  skill badge-maker
+    ~/.craftcrew/skills/badge-maker/SKILL.md:8: `shape.rectangel` is not a command of any installed app (VectorCraft has `shape.rectangle`)
+  ```
+
+  It ends with 1 when it finds one. `--notes` also lists what it could not decide (an app the
+  text names has no whole command list here); an app whose list was never read is named with
+  the command that reads it. No app is started.
 - A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
   touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
@@ -1034,6 +1071,9 @@ A recipe is a saved combination of steps across apps, in TOML. Built-in ones:
 | `report-pack` | Data (`--var data=…`) to a checked GridCraft workbook, a DeckCraft deck with charts of the same numbers, and one combined PDF in PdfCraft. |
 | `proposal-pdf` | A proposal written and laid out in WordCraft (`.docx`, `.pdf`), finished in PdfCraft. |
 | `product-render` | A product modelled in SolidCraft, its material in MaterialCraft, labelled in TextureCraft, renders finished in PhotoCraft. |
+| `captions-and-loudness` | Every video of a folder (`--var folder=…`) gets captions written from its speech and burned in, then its loudness set (`--var lufs=-14`). No app and no AI: the media tools do it. Needs a speech-to-text program (`craftcrew deps`). |
+| `folder-to-contact-sheet` | A sheet of frames (`--var tiles=4x3`) for every video of a folder, then the list of the sheets with their sizes. No app and no AI. |
+| `video-to-shorts` | Vertical shorts from one long video (`--var video=…`): the media tools find the scenes, an agent in FilmCraft (read-only) chooses the moments, and the media tools cut, crop and export each for `--var platform=shorts` (or `reels`, `tiktok`), with `--var captions=yes` burned in. |
 | `convert-folder` | Every image of a folder in another format (`--var format=webp --var quality=82`), in the task's folder. Without AI; needs `photocraft-cli`. |
 | `resize-folder` | Every image of a folder at a longer side you give (`--var long_edge=1600`), proportions kept, never enlarged, in the task's folder. Without AI; needs `photocraft-cli`. |
 | `creative-audit` | A marketing audit of an image or video in the app you name (`--var app=…`, FilmCraft by default): scores per criterion and the three most important changes in `review-<file>.md`. Follows the `creative-review` skill; the original stays as it is. |
@@ -1045,6 +1085,8 @@ craftcrew recipe run raw-to-pdf --var raw=~/Pictures/IMG_0042.CR3 --var out=~/De
 craftcrew recipe run raw-to-pdf --var raw=… --var out=…
 craftcrew recipe run resize-for-platforms --var source=~/Desktop/poster.png --var campaign=spring
 craftcrew recipe run creative-audit --var file=~/CraftCrew/sessions/b3lq5m/promo-v2.mp4 --var placement="Instagram Reels, installs"
+craftcrew recipe run captions-and-loudness --var folder=~/Movies/interviews --dry-run   # the command for each file
+craftcrew recipe run video-to-shorts --var video=~/Movies/talk.mp4 --var platform=reels --var captions=yes
 craftcrew recipe runs
 craftcrew recipe resume <run-id>          # run the failed/cancelled steps again
 ```
@@ -1096,6 +1138,50 @@ workspace folder as a whole path. An agent step may name its `agent` (`claude`, 
 § 7): `command` is `convert`, `resize`, `develop` or `actions`, and `params` holds `inputs` and the
 operation's own values, as in `params = { inputs = ["{{vars.folder}}"], long_edge = 1600 }`.
 `recipes/schema.json` gives completion in editors.
+
+**Work on files without AI.** A step of `kind = "tool"` runs one of the media tools itself: no
+app is started and no agent runs, so it costs nothing of your subscription. With `foreach =
+{ files = "…" }` it runs once for each file of a folder:
+
+```toml
+[vars.folder]
+type = "folder"                # file | folder | choice | text; the window gives a file or a folder "Browse…"
+description = "The folder with the videos"
+
+[vars.captions]
+type = "choice"
+choices = ["no", "yes"]
+default = "no"
+
+[[steps]]
+id = "sheets"
+kind = "tool"
+tool = "media_run"             # or "image_info" with arguments = { paths = [...] }
+run = "look"                   # the media tool: caption, cut, export, fit, look, loudness, scenes…
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", tiles = "4x3", output = "{{item.stem}}_sheet.png" }
+
+[[steps]]
+id = "captions"
+kind = "tool"
+tool = "media_run"
+run = "caption"
+needs = ["sheets"]
+when = "{{vars.captions}} == 'yes'"      # otherwise skipped, and what needs it with it
+foreach = { files = "{{vars.folder}}/*.{mp4,mov}" }
+arguments = { input = "{{item}}", transcribe = true, output = "{{item.stem}}_captioned.mp4" }
+```
+
+`{{item}}` is the file's whole path (a name with spaces stays one file), `{{item.name}}` and
+`{{item.stem}}` its name with and without the extension, `{{index}}` its number. The results go
+to the step's own folder in the workspace (`{{steps.<id>.folder}}`, `{{steps.<id>.files}}` for
+the next step); your folder is read, never written in. `--dry-run` prints the exact command for
+each file. An empty argument is left out, so an optional variable with `default = ""` can be
+passed straight through.
+
+An agent step may choose more than its app: `skills = ["shorts-cutdowns"]` (instead of the ones
+picked from the prompt), `template = "…"`, `model`, `effort` and `folders = ["{{vars.video}}"]`
+(material it may read).
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 
@@ -1176,7 +1262,8 @@ The most useful ones:
 | `apps_lifecycle.quit_on_daemon_stop` | `true` | quit the apps CraftCrew started (not yours) when the daemon stops |
 | `apps_lifecycle.idle_quit_minutes` | `0` | quit them after this many minutes with no task running; `0`: never; the next task starts them again |
 | `ui.notifications` | `false` | macOS notifications (done, failed, approval, limit, new release) |
-| `skills.disabled` | `[]` | skills agents do not get (section 6.8) |
+| `skills.disabled` | `[]` | skills agents are not given unless a session or a template names them (section 6.8) |
+| `skills.sources` | `[]` | folders of your own skills a session may choose from, e.g. `~/.claude/skills`, `~/.agents/skills`; only read (section 6.8) |
 | `sessions.default_mode` | `per_app` | how a new session works: `per_app` (an agent per app, several apps through a coordinator) or `single` (one agent for every app) (section 6.7) |
 | `sessions.fresh_after_tokens` | `150000` | a session's next message starts a fresh agent conversation when the last one's context is bigger; `0`: never (section 6.7) |
 | `sessions.coordinator_model` | `""` | the model of the coordinator of a crew's message (section 6.7); empty: the message's own |

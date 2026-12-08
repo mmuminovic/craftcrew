@@ -1,6 +1,7 @@
 //! `craftcrew-recipes` (L3): recipes, the "combinations" across apps. A recipe is a TOML file of
-//! steps (an agent in one or more apps, one command of an app without AI, a transfer), their
-//! dependencies (`needs`) and what they pass on (templates), with a permission mode per step,
+//! steps (an agent in one or more apps, one command of an app without AI, a transfer, one call
+//! of a media tool on files), their dependencies (`needs`), conditions (`when`) and what they
+//! pass on (templates), with a permission mode per step,
 //! "Dangerously skip permissions" included. Built-in recipes are in `recipes/`, the user's in
 //! `~/.craftcrew/recipes/`; the daemon runs them (later).
 //!
@@ -31,20 +32,23 @@
 //! - [`edit`]: the apps a recipe needs, modes written into its steps;
 //! - [`catalog`]: the built-in recipes and the user's, by name;
 //! - [`model`]: the serde structures (and their JSON Schema, [`schema_json`]);
-//! - [`template`]: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`;
+//! - [`template`]: `{{vars.x}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`,
+//!   `{{item}}`;
 //! - [`plan`]: the order of a run, what is ready and what is skipped;
-//! - [`resolve`]: variables, `foreach` instances and filled-in texts of a step;
+//! - [`files`]: the files a `foreach = { files = "…" }` names;
+//! - [`resolve`]: variables, `foreach` instances, `when` and filled-in texts of a step;
 //! - [`validate`]: errors and warnings with line and column ([`check`], [`load`]).
 
 pub mod catalog;
 pub mod edit;
+pub mod files;
 pub mod model;
 pub mod plan;
 pub mod resolve;
 pub mod template;
 pub mod validate;
 
-pub use model::{Foreach, OnFail, Recipe, Step, StepKind, Var};
+pub use model::{FilesOf, Foreach, OnFail, Recipe, STEP_TOOLS, Step, StepKind, Var, VarKind};
 pub use validate::{Checked, Problem, Skip, check, foreach_apps, load, skips};
 
 /// The JSON Schema of a recipe, as `recipes/schema.json` holds it (`cargo xtask recipe-schema`

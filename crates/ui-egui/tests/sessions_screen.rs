@@ -142,6 +142,18 @@ impl Handler for FakeDaemon {
                 {"id": "campaign-app-launch", "name": "Mobile app launch", "category": "Full campaigns",
                     "description": "A whole launch campaign, phase by phase.", "plan_first": true}
             ])),
+            // What a message is given with no choice of the session: the ones that fit it.
+            "skills.preview" => Ok(json!({"skills": [
+                {"name": "craftcrew-basics", "description": "How to work through CraftCrew.", "why": "core"},
+                {"name": "brand-kit", "description": "The brand in brand.json.", "why": "fits"}
+            ], "chars": 54, "budget": 6000, "of": 3})),
+            "skills.discover" => Ok(json!({"sources": [{"id": "claude", "path": "~/.claude/skills", "found": true, "skills": 2}], "skills": [
+                {"id": "claude:poster-rules", "name": "poster-rules", "description": "Our poster rules.", "source": "claude",
+                    "path": "~/.claude/skills/poster-rules", "files": 1, "kind": "text", "installed_as": "poster-rules"},
+                {"id": "claude:render-kit", "name": "render-kit", "description": "Renders things.", "source": "claude",
+                    "path": "~/.claude/skills/render-kit", "files": 3, "kind": "needs_programs",
+                    "reason": "it has files that are not text: scripts/render.py", "installed_as": "render-kit"}
+            ]})),
             "sessions.set_skills" => {
                 let mut s = summary("s1", "Fox poster", 1, "done");
                 s["skills"] = params["skills"].clone();
@@ -497,16 +509,27 @@ fn each_session_chooses_its_skills() {
     let mut h = harness(CraftCrewApp::new(state).with_link(link));
     until(&mut h, "the list and the skills", |a| a.state.sessions.list.is_some() && a.state.sessions.skills.is_some() && a.state.prompt.seeded);
 
-    // A new session: the default skills (the ones on in Settings), or a choice sent with the first message.
-    h.get_by_role_and_label(Role::Button, "Skills · 2").click();
+    // A new session: auto (the skills that fit each message, not "all that are on"), or a
+    // choice sent with the first message.
+    h.get_by_role_and_label(Role::Button, "Skills · auto").click();
+    until(&mut h, "what a message would be given", |a| a.state.skills_view.preview.is_some() && a.state.skills_view.library.is_some());
+    h.get_by_label(craftcrew_ui_egui::skills_view::AUTO_NOTE);
+    h.get_by_label("With no message yet: 2 of 3 skills.");
+    assert_eq!(daemon.calls("skills.preview")[0]["default"], json!(true));
+    // The ones the message would get, each with why; every one after "Show all": also the text
+    // skills of the user's own library, never one that needs programs.
+    h.get_by_role_and_label(Role::CheckBox, "craftcrew-basics");
+    h.get_by_label("always");
+    h.get_by_label("fits the message");
+    assert!(h.query_by_label("promo-video").is_none() && h.query_by_label("claude:poster-rules").is_none());
+    h.get_by_role_and_label(Role::Button, "Show all 4").click();
     h.run_steps(2);
-    h.get_by_label("The default skills (Settings › Skills).");
-    // Only the skills in use at first; every one after "Show all".
-    assert!(h.query_by_label("promo-video").is_none());
-    h.get_by_role_and_label(Role::Button, "Show all 3").click();
-    h.run_steps(2);
+    h.get_by_role_and_label(Role::CheckBox, "claude:poster-rules");
+    assert!(h.query_by_label("claude:render-kit").is_none());
+    h.get_by_label("1 of your skills need programs and cannot be chosen (Settings › Skills says why).");
     h.get_by_role_and_label(Role::CheckBox, "promo-video").click();
     h.run_steps(2);
+    h.get_by_label(craftcrew_ui_egui::skills_view::CHOSEN_NOTE);
     assert_eq!(
         h.state().state.sessions.new_skills.as_deref(),
         Some(&["craftcrew-basics".to_owned(), "brand-kit".to_owned(), "promo-video".to_owned()][..])
@@ -523,7 +546,8 @@ fn each_session_chooses_its_skills() {
     // An open session: a change goes to the daemon at once, for its next message.
     h.state_mut().state.sessions.open = Some("s1".into());
     until(&mut h, "s1", |a| a.state.sessions.view.as_ref().is_some_and(|v| v.id() == "s1"));
-    h.get_by_label("The default skills (Settings › Skills).");
+    until(&mut h, "the preview for s1", |a| a.state.skills_view.preview.as_ref().is_some_and(|(key, _)| key.contains("\"s1\"")));
+    h.get_by_label(craftcrew_ui_egui::skills_view::AUTO_NOTE);
     h.get_by_role_and_label(Role::CheckBox, "brand-kit").click();
     until(&mut h, "set", |_| !daemon.calls("sessions.set_skills").is_empty());
     assert_eq!(daemon.calls("sessions.set_skills")[0], json!({"id": "s1", "skills": ["craftcrew-basics"]}));

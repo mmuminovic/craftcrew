@@ -98,6 +98,7 @@ mod permission_args;
 mod recipe_cmd;
 mod run;
 mod session_cmd;
+mod skills_cmd;
 mod tasks_cmd;
 mod transfer_cmd;
 mod tts_cmd;
@@ -1185,9 +1186,86 @@ enum AgentsCommand {
 
 #[derive(Debug, Subcommand)]
 enum SkillsCommand {
-    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents get it
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Every skill, built-in and yours (~/.craftcrew/skills), and whether agents may get it
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills list [<SEARCH>] [--all] [--json]", disable_help_flag = true, next_help_heading = "Options")]
     List {
+        /// Only skills whose name or description contain these words
+        #[arg(value_name = "SEARCH", help_heading = "Arguments")]
+        search: Vec<String>,
+        /// Also the skills in your own libraries (skills.sources: ~/.claude/skills, ~/.agents/skills), with what each is made of
+        #[arg(long)]
+        all: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Copy a text skill of your libraries to ~/.craftcrew/skills (its frontmatter becomes name and description only)
+    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew skills import <ID>... [--as <NAME>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    Import {
+        /// The skill's id (`craftcrew skills list --all`), e.g. claude:poster-rules
+        #[arg(value_name = "ID", required = true, help_heading = "Arguments")]
+        id: Vec<String>,
+        /// The copy's name, when a skill of that name exists already
+        #[arg(long = "as", value_name = "NAME")]
+        as_name: Option<String>,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// Check every app command the skills, templates and recipes name against the installed apps' command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills check [<NAME>...] [--notes] [--json]",
+        after_help = "Ends with 1 when a name is not a command. The lists are the ones CraftCrew stored for the installed versions; no app is started.",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Check {
+        /// Only these: names of skills, ids of templates, names of recipes
+        #[arg(value_name = "NAME", help_heading = "Arguments")]
+        names: Vec<String>,
+        /// Also what could not be decided (an app the text names has no whole list here)
+        #[arg(long)]
+        notes: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+    /// The skills a message would be given, each with why
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills preview [\"<PROMPT>\"] [--apps <A,B>] [--template <ID>] [--session <ID>] [--skills <A,B> | --default] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Preview {
+        /// The message
+        #[arg(value_name = "PROMPT", help_heading = "Arguments")]
+        prompt: Option<String>,
+        /// The apps it may use, separated by commas
+        #[arg(long, alias = "app", value_name = "A,B", value_delimiter = ',')]
+        apps: Vec<String>,
+        /// Its template (`craftcrew templates list`)
+        #[arg(long, value_name = "ID")]
+        template: Option<String>,
+        /// A session: its choice of skills and its narrator count
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+        /// A choice to try instead, separated by commas (\"none\" for none)
+        #[arg(long, value_name = "A,B", value_delimiter = ',', conflicts_with = "default")]
+        skills: Option<Vec<String>>,
+        /// The default choice, whatever the session chose
+        #[arg(long)]
+        default: bool,
         /// As JSON
         #[arg(long)]
         json: bool,
@@ -1272,7 +1350,7 @@ enum SessionCommand {
         /// A folder or file with the material to work from (repeatable)
         #[arg(long = "folder", value_name = "DIR")]
         folders: Vec<std::path::PathBuf>,
-        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list`; \"none\" for none)
+        /// The skills the session's agent gets from this message on, separated by commas (`craftcrew skills list [--all]`; \"none\" for none)
         #[arg(long, value_name = "A,B", value_delimiter = ',')]
         skills: Option<Vec<String>>,
         /// A prompt template (`craftcrew templates list`): the message says what you want, the agent shapes it into the template's brief and gets its skills; the session's work goes with it until --no-template or another one
@@ -1486,7 +1564,9 @@ const SESSION_HELP: &str = "Every message of a session works in ~/CraftCrew/sess
                             A new session has an agent per app (sessions.default_mode; --single for one agent): a message for one app\n\
                             (--app) resumes only that app's own conversation, one for several apps goes through a coordinator; the journal\n\
                             is what the agents share (`craftcrew session agents <SESSION>`).\n\n\
-                            Without --skills a session's agent gets every enabled skill (`craftcrew skills list`).\n\n\
+                            Without --skills a session's agent gets the skills that fit each message: the ones for its apps and its words, at most 11\n\
+                            built-in ones (`craftcrew skills preview`). --skills gives exactly the named ones, also a text skill of your own\n\
+                            libraries by its id (claude:<NAME>, `craftcrew skills list --all`).\n\n\
                             Examples:\n  craftcrew session send \"Draw a fox logo\"\n  craftcrew session send --id k3x9q2 \"Make it red and export a PNG\"\n  \
                             craftcrew session send --skills brand-kit,promo-video \"A 15 s promo for the app\"";
 
@@ -1935,7 +2015,26 @@ where
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
         Some(Command::Session { action, .. }) => cmd_session(action),
-        Some(Command::Skills { action: SkillsCommand::List { json, .. }, .. }) => daemon().and_then(|c| session_cmd::skills(&c, json)),
+        Some(Command::Skills { action: SkillsCommand::List { search, all, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::list(&c, &search, all, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Import { id, as_name, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::import(&c, &id, as_name.as_deref(), json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Check { names, notes, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::check(&c, &names, notes, json))
+        }
+        Some(Command::Skills { action: SkillsCommand::Preview { prompt, apps, template, session, skills, default, json, .. }, .. }) => {
+            let skills: Option<Vec<String>> =
+                skills.map(|list| list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect());
+            let apps = apps.iter().filter(|a| !a.trim().is_empty()).map(|a| parse_app(a)).collect::<Result<Vec<_>, _>>();
+            apps.and_then(|apps| {
+                let params = serde_json::json!({
+                    "prompt": prompt.unwrap_or_default(), "apps": apps, "template": template, "session": session, "skills": skills, "default": default,
+                });
+                daemon().and_then(|c| skills_cmd::preview(&c, &params, json))
+            })
+        }
         Some(Command::Templates { action: TemplatesCommand::List { search, json, .. }, .. }) => {
             daemon().and_then(|c| session_cmd::templates(&c, &search, json))
         }
@@ -1969,7 +2068,8 @@ where
         Err(e) => {
             let exit = exit::of(&e);
             // Work that stopped for the user is no error: the command has said where it stands.
-            if exit != exit::Exit::Waits || !e.is_empty() {
+            // So has one that ends with no message (a check that printed its findings).
+            if !e.is_empty() {
                 if as_json {
                     outln!("{}", exit::json(&e, exit));
                 } else {

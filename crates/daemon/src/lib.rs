@@ -36,6 +36,7 @@ mod self_update;
 mod sessions;
 mod settings;
 mod shrink;
+mod skills;
 mod started;
 mod templates;
 mod transcribe;

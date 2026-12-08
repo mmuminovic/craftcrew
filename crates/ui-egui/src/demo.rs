@@ -322,6 +322,7 @@ pub fn state() -> UiState {
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},
         "ui": {"control_port": 7990},
+        "skills": {"disabled": [], "sources": ["~/.claude/skills", "~/.agents/skills"]},
         "narration": {
             "provider": "edge", "max_chars": 5000,
             "edge": {"language": "bs-BA", "voice": "bs-BA-VesnaNeural", "rate": "+0%", "pitch": "+0Hz"},
@@ -430,6 +431,13 @@ pub fn state() -> UiState {
         name: name.into(),
         description: Some(description.into()),
         default: default.map(str::to_owned),
+        kind: String::new(),
+        choices: Vec::new(),
+    };
+    let typed = |var: craftcrew_proto::ipc::RecipeVarInfo, kind: &str, choices: &[&str]| craftcrew_proto::ipc::RecipeVarInfo {
+        kind: kind.into(),
+        choices: choices.iter().map(|c| (*c).to_owned()).collect(),
+        ..var
     };
     let recipe = |key: &str, name: &str, description: &str, apps: Vec<CraftApp>, vars, steps| {
         let missing = apps.iter().copied().filter(|a| !matches!(a, VectorCraft | PhotoCraft)).collect();
@@ -496,6 +504,27 @@ pub fn state() -> UiState {
                 step("a", "agent", &["{{vars.app}}"], &[], None),
                 step("b", "agent", &["{{vars.app}}"], &[], None),
                 step("judge", "agent", &["{{vars.app}}"], &["a", "b"], Some(PermissionMode::Read)),
+            ],
+        ),
+        // Work on files: the variables say what they are (a file to browse for, one of a few values).
+        recipe(
+            "video-to-shorts",
+            "Video to shorts",
+            "Vertical shorts from one long video: the media tools find its scenes, an agent chooses the moments, and the media tools cut \
+each one, crop it to 9:16 and export it for the platform.",
+            vec![FilmCraft],
+            vec![
+                typed(var("video", "The long video", None), "file", &[]),
+                var("count", "How many shorts", Some("3")),
+                typed(var("platform", "Where the shorts go", Some("shorts")), "choice", &["shorts", "reels", "tiktok"]),
+                typed(var("captions", "Burn captions written from the speech into each short", Some("no")), "choice", &["no", "yes"]),
+            ],
+            vec![
+                step("scenes", "tool", &[], &[], None),
+                step("choose", "agent", &["filmcraft"], &["scenes"], Some(PermissionMode::Read)),
+                step("cut", "tool", &[], &["choose"], None),
+                step("export", "tool", &[], &["cut"], None),
+                step("captions", "tool", &[], &["export"], None),
             ],
         ),
     ]);
@@ -708,6 +737,7 @@ fn sessions(s: &mut UiState) {
         skill("brand-kit", "The brand's colors, fonts and logo in brand.json, for every file of a campaign.", true),
         skill("promo-video", "A short promo video for social media, from structure to export.", false),
     ]);
+    s.settings.skills = s.sessions.skills.clone().unwrap_or_default();
     let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
         generator: false,
         generator_note: None,

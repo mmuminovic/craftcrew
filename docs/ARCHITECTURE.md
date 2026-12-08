@@ -433,6 +433,37 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
   screenshot, final text). Instances of one `foreach` step run at the same time, and one that
   fails doesn't stop the others.
+- `kind = "tool"` (no AI, no app) calls one of the hub's tools for files, `STEP_TOOLS`: `tool = "media_run"` with
+  `run` (the media tool: `caption`, `cut`, `export`, `look`…) and `arguments` (that tool's own, as its reference
+  names them), or `tool = "image_info"` with `arguments = { paths = [...] }`. A step is one task (`AppCommand`, no
+  apps, no agent) in the run's mode; the instances of its `foreach` are called one after another through that
+  task's hub (`hub::for_task`), so the mode, the folders and the audit are the ones an agent's call would get, and
+  one media server serves them all. The task reads its own folder, the workspace, the run's `file` and `folder`
+  variables and the step's `folders`; it writes only in its own folder, so an `output` that is a bare name lands
+  there and the user's files are never changed. An argument that is one template and fills to nothing is left
+  out (`language = "{{vars.language}}"` with an empty variable), and one that fills to a number is sent as a
+  number. A call that fails does not stop the others: the step fails with `<file>: <reason>` for each, and its
+  folder and files are still passed on (`on_fail = "continue"`). A call that would need an approval is refused,
+  as there is no agent to wait for it.
+- `when = "{{…}} == 'text'"` (or `!=`) on any step: two texts compared after the templates are filled, quotes
+  optional. When it does not hold the step ends as skipped ("`when` does not hold (…)"), and the steps that need
+  it are skipped with it, as after any skipped step. It may read `vars` and the steps in `needs`; not `{{item}}`.
+- `foreach = { files = "<folder>/<pattern>" }`: one instance for each file, `{{item}}` its whole path,
+  `{{item.name}}` and `{{item.stem}}` its name with and without the extension, `{{index}}` its number from 1
+  (`craftcrew_recipes::files`: `*`, `?` and `{a,b}` in the file's name only, letter case ignored, hidden files
+  left out, not into subfolders, in the order a person counts: `clip 2` before `clip 10`). A folder alone is all
+  its files. No file: the step is skipped. A `foreach` text that reads what a step passed on
+  (`{{steps.<id>.files}}`, `{{steps.<id>.output}}`) is cut into lines only, so `My clip 1.mp4` stays one value; a
+  list the recipe or a variable writes is cut at commas and spaces as before.
+- Variables have a `type`: `text` (the default), `file`, `folder` (a whole path that must be there, checked
+  before the run starts and in the dry run: `resolve::path_vars`; the CLI makes a relative one whole) or `choice`
+  with `choices` (the value must be one of them). `recipes.list` gives `kind` and `choices` with each variable
+  (`RecipeVarInfo`), and the window offers "Browse…" or the choices by them.
+- An agent step may also name `skills` (given as a session's choice is: `recipes::step_skills`, read by the
+  runner's `selected_skills` through the run), `template` (stored as the task's template, so its note and skills
+  come with it), `model`, `effort` and `folders` (material it may read). A skill or template that does not exist
+  is said before the run starts. These go to the queue through `runner::submit_for` and
+  `core::runner::enqueue_for_step`, which ties the new tasks to their step in the same transaction.
 - Built-in recipes are in `recipes/` (in the binary, `catalog::BUILTIN`): `same-prompt-everywhere`, `raw-to-pdf`,
   `logo-everywhere`, `better-of-two`, `resize-for-platforms`, `creative-audit`, and for delivery `pitch-deck`
   (DeckCraft → PdfCraft), `report-pack` (GridCraft → DeckCraft → PdfCraft), `proposal-pdf` (WordCraft → PdfCraft) and
@@ -440,8 +471,11 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   agent which skill to follow, but say enough to work without it; their steps are agents, one app each, and pass files
   through `{{steps.<id>.files}}`). A step is skipped when one of its apps is not installed, so these use one app per step
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
-  earlier steps' files, and writes only in its task folder.
-- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
+  earlier steps' files, and writes only in its task folder. For media flows: `captions-and-loudness` and
+  `folder-to-contact-sheet` (tool steps only) and `video-to-shorts` (tool steps around one agent step in FilmCraft,
+  read-only, which answers with the ranges to cut).
+- Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`,
+  `{{steps.<id>.folder}}` (the folder of the step's first task, where a tool step's results are)
   (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
   `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
   `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
@@ -455,7 +489,8 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   - a step starts as soon as its `needs` are done, unless one of its apps already has
     `concurrency.per_app` steps of this run;
   - an agent step goes into the task queue, an app step is the hub's `app_execute` (policy and
-    approvals), and a transfer step is a transfer;
+    approvals), a transfer step is a transfer, and a tool step is the hub's `media_run` or
+    `image_info` for a task of its own;
   - a mode chosen for the run replaces all steps, otherwise the step's or recipe's mode applies
     (the "recipe step" level), then the default;
   - a task waiting for approval holds the whole recipe in `waiting_approval`;
@@ -860,7 +895,7 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   (`narrate`'s `note` says so). A coordinator gets neither. `craftcrew session narrator <SESSION>
   edge|elevenlabs|default [--voice] [--language]`, `craftcrew session send --narrator … [--voice]
   [--language]`. `craftcrew run` and recipes use the settings' narrator. In the window, "Narrator · …"
-  beside "Skills · N" opens a panel (`sessions_screen::narrator_panel`, lists from
+  beside the Skills chip opens a panel (`sessions_screen::narrator_panel`, lists from
   `voice_picker.rs`, shared with Settings › Narrator): the default, or a provider (ElevenLabs only
   with a key), language and voice, Preview. An open session's change goes to
   `sessions.set_narrator` at once; a new session's goes with its first message. The open session's
@@ -887,12 +922,14 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
     session with a narrator; the user's own skills; and, when no template names what is needed,
     up to 7 built-in ones for the task: those that share an app with it (`skills::APPS`, the apps
     each skill's work is done in) and those for any app that two or more of the prompt's words
-    fit (words of its name and description), the closest fit first — words, then the task's apps
+    fit (words of its name and description), the closest fit first — words, then the everyday
+    skills of the apps (`skills::STAPLES`: `promo-video` and `spec-ad` before `logo-sting` when
+    the words decide nothing, as with a message that is not in English), then the task's apps
     it is for, then how few apps it is for.
   - *Companions:* the skills those name (`skills::companions`: every other skill whose name
     stands in backticks in one of its files, by how often, and the ones `skills::COMPANIONS`
     lists, first), the most named first, leaving out one for apps the task may not use: up to 11
-    built-in skills in all for a default choice, 4 more beside a session's or a template's. A
+    built-in skills in all for a default choice, 5 more beside a session's or a template's. A
     test fails when a skill names another that is not its companion, or calls something a skill
     that is none.
   - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
@@ -966,29 +1003,84 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
 - **Companions** (`skills::companions`): a skill that points to another brings it along, so a
   session that chose only `promo-video` still gets the font rules (`typography`), how things move
-  (`motion-direction`), how its lines are written (`copywriting`) and the one other it names most. `skills::COMPANIONS` lists the ones a
+  (`motion-direction`), how its lines are written (`copywriting`) and the two others it names most. `skills::COMPANIONS` lists the ones a
   skill needs whether its text names them or not, and they come before any that is only named:
   `typography` with every skill that puts text on a piece, `copywriting` with the ones that write
   the words of theirs (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
   `carousel`, `creative-review`, `delivery-handoff`, `graphic-design`, `pitch-deck`,
-  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`
-  and `ugc-video`; `ai-commercial`, whose line is full, names it in its text instead),
+  `ui-screens`, and for the script and the text on screen `promo-video`, `spec-ad`, `storyboard`,
+  `ugc-video` and `ai-commercial`),
   `motion-direction` with the video skills (`promo-video`, `spec-ad`,
   `ai-commercial`, `ugc-video`, `broll-cutaways`, `talking-head-edit`, `shorts-cutdowns`,
   `video-editing`; it is for EffectCraft and FilmCraft, so it comes only in a task that may use
-  one of them), `captions` with the editing skills. A line there holds at most four, as many as
-  come with a session's choice, so every one of a line does come (a test). The companion is
+  one of them), `captions` with the editing skills. A line there holds at most five, as many as
+  come with a session's choice (`NAMED_COMPANIONS`; the fullest line is `ai-commercial`'s), so
+  every one of a line does come (a test). The companion is
   added to what the agent gets (its folder, Gemini's `## Skills`), not to the session's choice;
   it is the user's skill of that name when there is one, nothing when there is none, and never
   one `[skills] disabled` names (the user turned it off). The runner logs "skill typography
   added for promo-video". A skill that only came along does not make a message one with a
   voice-over (› Narration).
+- **The user's skill libraries** (`craftcrew_core::skill_sources`, `craftcrew_daemon::skills`):
+  `[skills] sources` (empty by default; Settings offers `~/.claude/skills` and
+  `~/.agents/skills`) names folders of skills the user keeps for other agents. They are only
+  read. `skills.discover` lists each skill once as `<source>:<name>` (`claude:…`, `agents:…`,
+  another folder by its name; a pair that is one folder through a link is one entry with the
+  other id in `also`) with its description, licence, number of files, kind and flags:
+  - kind `text` when every file is `.md`, `.json`, `.csv` or `.txt` (or `LICENSE`, `NOTICE`,
+    `COPYING`), no `allowed-tools` asks for `Bash`, no link leaves the folder and it is within
+    64 files of 1 MiB; anything else is `needs programs` with the reason (the first files that
+    are not text). Only a text skill may be chosen or imported: a skill is something the agent
+    reads, and nothing here runs a skill's scripts.
+  - flags from the text: names an API key (the variable names are listed; CraftCrew gives
+    agents no keys), asks to sign in, sends usage data. A flag is a warning, not a refusal.
+  - A scan is kept per folder until its files change (count, size, newest change).
+
+  A session chooses one by its id (`sessions.set_skills`, `--skills claude:x`; `builtin:<name>`
+  is the built-in of that name even when the user has their own); none is ever given without
+  that choice, by default or as a companion. The agent's copy is written into the working
+  folder like any skill, with CraftCrew's own frontmatter (`name` and `description` only:
+  `allowed-tools`, `hooks` and the rest are left out, and `left_out` says so), under its own
+  name, or `<source>-<name>` when a built-in or own skill has that name, so both stay. Removing
+  the choice removes the copy with the next message; the source is never written. A chosen
+  skill that is gone or no longer text is left out with a line in the task's log, and
+  `sessions.set_skills` refuses one that cannot be given, with why. `skills.import {id, name?}`
+  copies a text skill into `~/.craftcrew/skills` (then it is the user's own and given like one);
+  a name that is taken is refused unless another is given.
 - `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
-  task gets it"); the Settings screen turns each on or off by default, the Sessions screen
-  chooses per session ("Skills · N": folded by default and when another session opens; open, it
-  lists the skills the agent gets, "Show all N" every skill, at most 200 pt tall with the rest
-  scrolled, "Hide" folds it); `craftcrew skills list`, `craftcrew session send --skills a,b`
-  (`none`: no skills).
+  task gets it") and `skills.preview {apps, prompt, template, session?, skills?, default?}`
+  (`craftcrew_proto::skills::SkillsPreview`: the skills a message with those apps, words and
+  template would be given, each with why — chosen, the template's, always, for the narrator,
+  yours, fits the message, with another — the characters of their descriptions against the
+  budget, how many there were to choose from; the same `daemon::skills::pick` the runner calls,
+  so the window cannot say something else than the agent gets). The window (`skills_view` in
+  the UI crate, the screens only call it): Settings › Skills turns each skill on or off and
+  says what on means (may be given for a message it fits, not "every task gets it"), and lists
+  "Your Claude skills" with a search and a mark for the kind and each flag; the Sessions screen
+  chooses per session: "Skills · auto" with no choice (open, it shows what the message being
+  written would get and why), "Skills · N" with one; "Show all N" lists every skill and the
+  text skills of the libraries with a search, at most 200 pt tall with the rest scrolled,
+  "Auto" goes back, "Hide" folds it. CLI: `craftcrew skills list [--all] [--search <text>]`,
+  `skills import <id>… [--as <name>]`, `skills preview [--prompt …] [--apps …] [--template …]`,
+  `craftcrew session send --skills a,claude:b` (`none`: no skills).
+- **The check of command names** (`craftcrew_core::skill_check`, `skills.check {only?}`,
+  `craftcrew skills check [<NAME>…] [--notes] [--json]`): every app command a skill, a template
+  or a recipe names, built-in and the user's, against the stored command lists of the installed
+  versions (`capabilities`; no app is asked or started, and an installed version without a list
+  is named with how to read one). A command name is the id a code span starts with
+  (`` `file.export {path}` ``: lowercase first, with a dot, not a file name, not a `ui.…` or
+  `engine.…` method of the channel, not a field of `brand.json`), and the `command` of a
+  recipe's app step. Findings, each with its file and line and the nearest commands there are:
+  a name no installed app has (while some have commands that start the same); a recipe step's
+  command its app lacks; a command of other apps than every app the skill names (the apps its
+  files name and its `skills::APPS` row); a command named right beside an app that lacks it
+  ("VectorCraft with `file.import`", "`x` in EffectCraft"). A text cannot be tied to one app
+  for certain, so where an app the skill names has no list, or only one read without its
+  window's commands (`source = "cli"` for an app agents use in its window), the finding is a
+  note (`certain: false`, shown with `--notes`) and does not fail the command; a name whose
+  first part no list has is only counted. The command ends with 1 when a finding is certain.
+  The check needs the user's installed apps, so it is run by hand (after a batch of new skills,
+  after app updates), not by `cargo xtask ci`.
 - Folders whose name starts with a dot (`.claude`) are left out of the files a task or session shows.
 - **Prompt templates** (`craftcrew_core::templates`): a ready brief a message is shaped into.
   Built-in ones are `templates/<NN-category>/<NN>-<id>.md` in the repo, compiled in by

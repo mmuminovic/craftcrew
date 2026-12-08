@@ -238,6 +238,13 @@ pub enum LinkEvent {
     Skills(Vec<craftcrew_proto::ipc::SkillInfo>),
     /// `templates.list` (for the composer).
     Templates(Vec<craftcrew_proto::ipc::TemplateInfo>),
+    /// `skills.discover` (the user's own skill libraries).
+    SkillLibrary(craftcrew_proto::skills::SkillsFound),
+    /// `skills.preview` for the request `key` (`None`: it failed).
+    SkillsPreview {
+        key: String,
+        preview: Option<craftcrew_proto::skills::SkillsPreview>,
+    },
     /// The answer to "Retry"'s `sessions.send`.
     SessionRetried(Result<craftcrew_proto::ipc::SessionSent, String>),
     /// The answer to `sessions.rename` / `sessions.delete` (the change itself comes as a push).
@@ -884,6 +891,8 @@ pub struct Badge {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiState {
+    /// The user's skill libraries and the preview of a message's skills (`skills_view`).
+    pub skills_view: crate::skills_view::SkillsView,
     pub screen: Screen,
     /// The sidebar is folded to its icons.
     pub sidebar_folded: bool,
@@ -1256,6 +1265,9 @@ impl UiState {
                 if key == "skills.disabled" {
                     self.sessions.dirty = true;
                 }
+                if key.starts_with("skills.") {
+                    self.skills_view.settings_changed();
+                }
                 let shown = match result {
                     Ok(text) => (true, text),
                     Err(e) => (false, e),
@@ -1364,6 +1376,8 @@ impl UiState {
             }
             LinkEvent::Skills(list) => self.sessions.skills = Some(list),
             LinkEvent::Templates(list) => self.sessions.templates = Some(list),
+            LinkEvent::SkillLibrary(found) => self.skills_view.found(found),
+            LinkEvent::SkillsPreview { key, preview } => self.skills_view.previewed(key, preview),
             LinkEvent::SessionChanged(result) => {
                 if let Err(e) = result {
                     self.sessions.message = Some((false, e));

@@ -25,6 +25,8 @@ pub mod render;
 pub mod repo;
 pub mod results;
 pub mod runner;
+pub mod skill_check;
+pub mod skill_sources;
 pub mod skills;
 pub mod templates;
 pub mod time;

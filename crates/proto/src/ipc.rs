@@ -1825,6 +1825,13 @@ pub struct RecipeVarInfo {
     /// `None`: it must be given.
     #[serde(default)]
     pub default: Option<String>,
+    /// What its value is, as the recipe says (`type`): `text`, `file`, `folder` or `choice`.
+    /// Empty from a daemon that does not say (the window then reads the name and description).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// The values of a `choice`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// A step as the recipe writes it.

@@ -271,6 +271,32 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     }
 }
 
+/// Every template as its file is written, for a check of the text itself: `(id, file, text)`.
+/// The built-in ones are `templates/<path>` (left out when the user has one of that id), the
+/// user's their paths.
+pub fn sources(user_dir: &Path) -> Vec<(String, String, String)> {
+    let mut files = Vec::new();
+    collect(user_dir, &mut files, 0);
+    files.sort();
+    let own: Vec<(String, String, String)> = files
+        .into_iter()
+        .take(MAX_USER_TEMPLATES)
+        .filter_map(|path| {
+            let id = id_of(&path)?;
+            let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE_BYTES);
+            let text = small.then(|| std::fs::read_to_string(&path).ok()).flatten()?;
+            Some((id, path.display().to_string(), text))
+        })
+        .collect();
+    let mut out: Vec<(String, String, String)> = BUILTIN
+        .iter()
+        .filter_map(|(path, text)| Some((id_of(Path::new(path))?, format!("templates/{path}"), (*text).to_owned())))
+        .filter(|(id, _, _)| !own.iter().any(|(theirs, _, _)| theirs == id))
+        .collect();
+    out.extend(own);
+    out
+}
+
 fn read_user_template(path: &Path) -> Result<Template, String> {
     let id = id_of(path).ok_or("the file name is not text")?;
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);

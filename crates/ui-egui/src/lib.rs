@@ -32,6 +32,7 @@ pub mod recipes_screen;
 pub mod sessions_screen;
 pub mod settings_screen;
 pub mod shell;
+pub mod skills_view;
 pub mod state;
 pub mod task_detail;
 pub mod tasks_screen;
@@ -331,6 +332,7 @@ impl CraftCrewApp {
         self.collect_screenshots(&ctx);
         self.load_open_task();
         self.load_sessions();
+        skills_view::load(&mut self.state, self.link.as_ref());
         // Dragging files or folders over the window: say what dropping does.
         if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
             let rect = ctx.content_rect();
