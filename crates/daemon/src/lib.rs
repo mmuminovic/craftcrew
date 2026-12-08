@@ -139,6 +139,14 @@ pub struct Daemon {
     crew_lock: Mutex<()>,
     /// Work in phases goes one move at a time (`phases::advance`, the user's decisions).
     phases_lock: Mutex<()>,
+    /// One sender at a time per session ([`Daemon::session_lock`]).
+    session_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// One writer at a time of a message's results manifest (`sessions::journal`): a crew's steps
+    /// end at once and share one.
+    results_lock: Mutex<()>,
+    /// The crew messages that were cancelled (their coordinators' ids): nothing more of them
+    /// starts, whatever ends afterwards (`crew::cancel_message`).
+    crew_cancelled: Mutex<std::collections::HashSet<String>>,
     /// CraftCrew's own newest release and an update the user asked for (`self_update`).
     self_update: Mutex<self_update::State>,
     /// One control-channel connection per running app; requests to one app go one at a time.
@@ -160,6 +168,14 @@ impl Daemon {
     /// The methods the daemon answers, sorted.
     pub fn methods(&self) -> &[String] {
         &self.methods
+    }
+
+    /// The lock of session `id`: whoever adds a message to a session (`sessions.send`, a task
+    /// resumed, a decision on its work in phases) holds it from the check that the session is free
+    /// to the new task, so two clients at once cannot both find it free. The server answers each
+    /// connection on a thread of its own.
+    pub(crate) fn session_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        Arc::clone(self.session_locks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default())
     }
 }
 
@@ -238,6 +254,9 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         apps_lock: Mutex::new(()),
         crew_lock: Mutex::new(()),
         phases_lock: Mutex::new(()),
+        session_locks: Mutex::new(HashMap::new()),
+        results_lock: Mutex::new(()),
+        crew_cancelled: Mutex::new(std::collections::HashSet::new()),
         self_update: Mutex::new(self_update::State::default()),
         clients: Mutex::new(HashMap::new()),
         approvals: (Mutex::new(()), std::sync::Condvar::new()),

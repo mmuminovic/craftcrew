@@ -219,6 +219,8 @@ fn a_plan_then_its_phases_one_by_one() {
     assert!(plan_md.starts_with("Here is the plan in 2 phases.") && plan_md.contains("```craftcrew-plan"), "{plan_md}");
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
+    // It is told how much fits in a phase: the turns each phase gets.
+    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 40 turns") && !planner.contains("{max_turns}"), "{planner}");
     // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
     // The plan's task carries what it is, so nothing has to read it off its prompt.
@@ -712,6 +714,85 @@ fn the_plan_may_ask_first_and_be_improved() {
     assert!(!system.contains("## Questions before you start") && system.contains("## Auto-accept"), "{system}");
     // The earlier project's plan went aside.
     assert!(std::fs::read_dir(&folder).unwrap().filter_map(Result::ok).any(|e| e.file_name().to_string_lossy().starts_with("plan-")));
+}
+
+/// What the user answers the planner, and attaches with the answer, is the phases' request and
+/// material too: it is stored with the project, not only shown to the planner.
+#[test]
+fn the_answer_to_the_planner_and_its_material_reach_the_phases() {
+    let quiz = "One question first.\n\n```craftcrew-questions\n{\"questions\": [{\"id\": \"look\", \"question\": \"Which look?\", \"options\": [\"Calm\", \"Bold\"]}]}\n```";
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", quiz, true),
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            claude("work-1", &report("The brief is in assets/brief.md.", &[]), true),
+        ],
+        20,
+    );
+    let material = s.tmp.path().join("Material");
+    std::fs::create_dir_all(&material).unwrap();
+    std::fs::write(material.join("logo.svg"), "<svg/>").unwrap();
+    let material = material.canonicalize().unwrap();
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the questions", |p| p.asking);
+    let answered: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Bold, with our logo from the folder", "folders": [material]})).unwrap();
+    assert_eq!(answered.task.phase.as_ref().map(|part| part.kind), Some(PhasePartKind::Plan));
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    // The phase is asked for what the user said both times…
+    let run = run_with(&runs(&s), "This is phase 1 of 1");
+    let prompt = run["stdin"].as_str().unwrap();
+    assert!(prompt.contains("> A fox logo and a poster with it\n"), "{prompt}");
+    assert!(prompt.contains("The user then said (to the plan's questions):") && prompt.contains("Bold, with our logo from the folder"), "{prompt}");
+    // …and works from what they attached with the answer.
+    let phase1 = task(&c, p.phases.first().and_then(|ph| ph.task.as_deref()).unwrap());
+    assert_eq!(phase1.folders, [material.display().to_string()]);
+    assert!(prompt.contains(&material.display().to_string()), "its note names the material: {prompt}");
+}
+
+/// What a phase's report calls a result and a preview is that in the message's results manifest,
+/// with the phase and the run that made it.
+#[test]
+fn a_phases_report_names_its_results_and_previews_in_the_manifest() {
+    let said = "The brief is written.";
+    let answer = format!(
+        "{said}\n\n```craftcrew-phase\n{}\n```",
+        json!({"summary": said, "done": ["It is there"], "not_done": [], "files": ["assets/brief.md"], "previews": ["work/brief.png"], "notes": []})
+    );
+    let (_s, c) = phases_daemon(&[claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true), claude("work-1", &answer, true)], 300);
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    let folder = PathBuf::from(&sent.session.workdir);
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    // While the phase's agent works (a file from before its task started is not its own).
+    let p = wait(&c, &sid, "phase 1 to start", |p| p.phases.first().is_some_and(|ph| ph.task.is_some()));
+    let running = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let started = Instant::now();
+    while task(&c, &running).summary.state == TaskState::Queued {
+        assert!(started.elapsed() < Duration::from_secs(30), "the phase never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(20));
+    write_when_there(&folder, "assets", "brief.md");
+    write_when_there(&folder, "work", "brief.png");
+    write_when_there(&folder, "work", "notes.txt");
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let task_id = p.phases.first().and_then(|ph| ph.task.clone()).unwrap();
+    let results: craftcrew_proto::results::SessionResults = c.call("sessions.results", &json!({"id": sid, "message": task_id})).unwrap();
+    let files = &results.manifests[0].files;
+    let of =
+        |path: &str| files.iter().find(|f| f.path == path).map(|f| (f.role, f.named, f.phase, f.run, f.task.as_deref() == Some(task_id.as_str())));
+    use craftcrew_proto::results::FileRole;
+    assert_eq!(of("assets/brief.md"), Some((FileRole::Result, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/brief.png"), Some((FileRole::Preview, true, Some(1), Some(1), true)), "{files:#?}");
+    assert_eq!(of("work/notes.txt"), Some((FileRole::Work, false, Some(1), Some(1), true)), "{files:#?}");
+    // The journal names what the report named first.
+    let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
+    assert!(journal.contains("**Files:** `assets/brief.md`, `work/brief.png`, `work/notes.txt`\n"), "{journal}");
 }
 
 /// `ids` in a straight line: each builds on the one before.

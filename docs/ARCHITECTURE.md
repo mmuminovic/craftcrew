@@ -452,7 +452,10 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   instructions when it starts and take no new ones when it is resumed (Claude Code's system
   prompt snapshot; Codex and Gemini get them at the start of the first prompt). So the
   instructions of a session's conversation hold only what is true for all its messages: the
-  rules (`prompts/agent.md`), how the folder is sorted (`layout::instructions`), the lane's role,
+  rules (`prompts/agent.md`; its `## Long work` says how minutes of export fit in `max_turns`
+  turns: the hub waits for exports and renders — never `wait: true`, `app_wait` instead —, the
+  file is checked when the job has ended, many files are made in few calls, and the work is saved
+  before the turns run out), how the folder is sorted (`layout::instructions`), the lane's role,
   the journal from before it, how talk is told from work and how a quiz is asked — for every kind
   of message the conversation may get (the user's own words today, a step of a crew's plan or a
   phase tomorrow). What holds for one message goes under its prompt, for a new conversation and a
@@ -493,6 +496,23 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   made, named after the prompt's first line. Every message is "one agent for all" (no per-app, no
   "Both"); `apps` empty means every installed app (they start only when used, above). While the
   last message is not finished (or is `Limited`), the next is refused.
+- **One sender per session, and a task's end written once.** The server answers each connection
+  on a thread of its own, so whatever adds a task to a session holds the session's lock
+  (`Daemon::session_lock`) from the check that it is free to the new task: `sessions.send` (with
+  the start of work in phases and a message about it), `phases.decide`, `phases.start_next` and
+  `tasks.resume` (refused while another message of the session works). Task states change through
+  guarded statements (`repo::tasks`): the scheduler starts only a task it took with `claim_task`
+  (`queued` | `limited` → `running`), `finish_task` writes how a task ended only while it has not
+  ended (a cancelled task is not done afterwards; `finish_task_from` names the state for the one
+  exception, a crew's finished plan cancelled with its message), an approval moves the task to
+  `waiting_approval` only from `running` and back only from `waiting_approval`, and `requeue_task`
+  takes only a failed, cancelled or limited task. `runner::cancel_one` and the scheduler's claim
+  share one lock, so a task cancelled in the queue never starts. `tasks.cancel_all` cancels a
+  crew's message through its coordinator (`crew::cancel_message`, which marks the message
+  cancelled first so nothing of it starts afterwards) and goes on past a task it cannot cancel.
+  No approval waits for a task that ended: an ended task asks nobody, a task that ends has its
+  waiting requests refused (`approvals::deny_for_ended`), and so have, at the daemon's start,
+  those of the tasks it stopped under (`approvals::deny_unowned`).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
@@ -525,7 +545,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   1. **The coordinator**: the message's agent (model `sessions.coordinator_model`, effort
      `sessions.coordinator_effort`, each empty: the message's), permission `read`, `apps = []` — the hub then offers only `apps_list` and
      `workspace_info` (`hub::tool_definitions(&[])`; no `narrate` either), and the scheduler counts no app window for
-     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, the exact
+     it. Its instructions are `core/src/prompts/coordinator.md` (role, the apps, rules, a step's
+     budget — the turns each step gets, the message's `max_turns` —, the exact
      answer: one ```json block `{"steps": [{"id", "app", "prompt", "needs"}], "note"}`), the
      journal entries its conversation does not remember and the files of the session folder; no
      skills. Its conversation goes on from message to message (the last coordinator or answer of
@@ -572,19 +593,46 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   waiting and one interrupted when the daemon stopped), the daemon appends one entry
   (`sessions::journal`, called before the end is stored, so the next message finds it): a marker
   `<!-- craftcrew task <id> -->`, then `## Message <n> · <local time> · <agent> · <apps> · <state>`,
-  `**Asked:**` (≤ 300 characters), `**Result:**` (the final text, ≤ 1200, or "did not finish:
-  <error>") and `**Files:**` — the files of the folder changed since the task started, relative,
-  sorted, without folders starting with a dot, `screenshots/` and `crew.md`, at most 30 ("… and N
-  more"). A new journal starts with a `# Session journal` header. The daemon is its only writer and
+  `**Asked:**` (≤ 600 characters), `**Result:**` (the final text, its beginning and its end,
+  ≤ 1600, or "did not finish: <error>") and `**Files:**` — the task's own files in its message's
+  results manifest (below; `results::files_line`): the results by name first (at most 30), then
+  the rest by folder, named where a folder has up to four and counted otherwise ("300 files in
+  `assets/`"), so no result is lost behind a long list. A new journal starts with a
+  `# Session journal` header. The daemon is its only writer and
   only appends: a note the user writes between entries stays (an entry ends with its `**Files:**`
   line; what follows up to the next marker belongs to no entry). A journal that cannot be written
   is logged; the task does not fail for it.
 - What an agent is told of the journal: `session_context` gets its text and the tasks the agent
   remembers (this one, and the earlier messages with the same agent `session_id`), and adds
   `## Session journal` with the newest entries of the others (`journal::tail`, at most
-  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). The question/answer recap above is
+  `TAIL_MAX` = 6000 characters, "(N older entries left out)"). A task that ended more than once
+  (stopped by a limit and gone on, resumed) is told once, as it ended last; the decisions on it
+  (work in phases) all stay. The question/answer recap above is
   kept only for earlier messages the journal has no entry for, so a session from before the
   journal works as it did.
+- **What a message made, as data** (`craftcrew_core::results`, types in
+  `craftcrew_proto::results`). When a task of a session ends, `sessions::journal` writes its files
+  into the manifest of its message, `.craftcrew/results/<n>.json` in the session folder (`n`: the
+  message's number; a crew's plan, steps and answer share one; written whole and renamed, one
+  writer at a time, `Daemon::results_lock`): `ResultsManifest {schema, session, message, tasks,
+  updated_at, files}`, each file a `ResultFile {path, kind, bytes, mtime, app, version, role,
+  named, task, phase, run}`. `kind` is the extension's (`image` | `video` | `audio` | `document` |
+  `project` | `other`; `FileKind::of`); `app`, `version` and `role` come from the place
+  (`layout::place`: `result` in `<app>/v<K>/`, `asset` in `assets/`, `work` in `work/`, else
+  `other`), and a phase report's `files` and `previews` make what they name a `result` or a
+  `preview` (`named: true`), wherever it is and whenever it was made. A task's files are the ones
+  changed since it started (`results::scan`: no dot folders, no `screenshots/`, not `crew.md`) —
+  but in an app's folder only when the task works in that app, so two steps of a crew working at
+  once never list each other's version folders, and a file another task of the message recorded
+  and nobody changed since stays that task's. Files gone since (an empty version removed, a
+  declined one moved) leave the manifest at the next write. What is in a file (dimensions,
+  duration) is not read here: `image_info` and `media.info` do that.
+  `sessions.results {id, message?}` → `SessionResults {session, manifests}`: the manifest of the
+  message named (its number, or the id of one of its tasks), or of every message that has one,
+  oldest first, each with only the files that are still there, as they are on disk now. Messages
+  from before the manifests have none. A crew's step is shown the files of the steps it needs
+  from the manifest (each step's own), and the coordinator's `## Files in the session folder` is
+  `results::overview`: the newest results by name (at most 60), everything else by folder.
 - **The session folder is sorted** (`craftcrew_core::layout`), so the user finds every app's
   files: `<app>/v<K>/` the results made in that app, one version per message that made something
   in it (`photocraft/v1/`, `photocraft/v2/`, `filmcraft/v1/`; the highest `v` is the app's latest
@@ -826,7 +874,11 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   project is; a second project in one session keeps its own cards.
 - **The plan** is written by the planner (`prompts/planner.md`; no app, `read`, lane `plan`): its
   answer ends with a ```craftcrew-plan block, 1 to 12 phases; `apps: []` means no app (a phase
-  that only writes). The last block that parses is the plan. A block that is not valid is sent
+  that only writes). The planner is told a phase's budget (the turns each phase gets, the
+  message's `max_turns`) and what a preview is, as a phase is (`prompts/phase.md`): a picture, a
+  clip with its poster frame (a PNG beside it, `preview.mp4` and `preview-poster.png`), a sound or
+  a document; results go in the app's version folder, text in `work/`, and `plan.md` and
+  `phases/` are CraftCrew's. The last block that parses is the plan. A block that is not valid is sent
   back once, a second fails the project. An answer with no block is the planner talking (a quiz,
   or words): `ProjectInfo.asking`, and the session's next message goes on with it.
 - **A phase's run** (`phases::run_phase`) is a message of the session: in no app or with one

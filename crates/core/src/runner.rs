@@ -1217,6 +1217,79 @@ mod tests {
         assert!(text.contains("Use only the apps this task needs"), "{text}");
     }
 
+    /// `text` with every run of white space as one space: a prompt is wrapped, a rule is not.
+    fn flat(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Minutes of export and a few dozen turns: every agent is told how long work is done, and
+    /// whoever sizes the work (the coordinator's steps, the planner's phases) how much fits.
+    #[test]
+    fn the_prompts_teach_long_work_and_the_budget() {
+        let t = task("abc123", Claude, &[CraftApp::FilmCraft], 0);
+        let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
+        let long = text.split("## Long work").nth(1).and_then(|rest| rest.split("\n## ").next()).map(flat);
+        let long = long.unwrap_or_else(|| panic!("no Long work: {text}"));
+        assert!(long.contains("You have at most 40 turns"), "{long}");
+        // The hub follows the job; the file is checked; many files in few calls; saved in time.
+        for rule in [
+            "**CraftCrew's hub follows exports and renders.**",
+            "never pass `wait: true` to an app's command",
+            "wait for it with `app_wait`",
+            "**Check the file when the job has ended.**",
+            "**Many files in few calls.**",
+            "**Save before the turns run out.**",
+        ] {
+            assert!(long.contains(rule), "{rule}: {long}");
+        }
+        // Where things go: text is a file too, and the reports are CraftCrew's.
+        let text = flat(&text);
+        assert!(text.contains("save it (in a session, in `work/`)"), "{text}");
+        assert!(text.contains("the plan and the phase reports of a session are CraftCrew's"), "{text}");
+
+        for (prompt, budget) in [(COORDINATOR_PROMPT, "**A step has a budget.**"), (PLANNER_PROMPT, "**A phase has a budget.**")] {
+            let rule = prompt.split(budget).nth(1).map(flat).unwrap_or_else(|| panic!("{budget}: {prompt}"));
+            assert!(rule.contains("at most {max_turns} turns") && rule.contains("room to spare"), "{rule}");
+            assert!(rule.contains("CraftCrew's hub waits for it"), "{rule}");
+        }
+        let coordinator = flat(COORDINATOR_PROMPT);
+        assert!(coordinator.contains("at most {max_steps}") && coordinator.contains("(a script, a shot list, captions, a test render) in `work/`"));
+    }
+
+    /// The examples the planner and a phase are shown read as what they teach, and they agree on
+    /// what a preview is: a picture, a clip (with its poster frame), a sound or a document.
+    #[test]
+    fn the_plan_and_the_report_examples_parse_and_agree_on_the_preview() {
+        use craftcrew_proto::phases::{parse_plan, parse_report, validate_plan};
+        let t = task("abc123", Claude, &[CraftApp::FilmCraft], 0);
+        let planner =
+            planner_instructions(&t, Path::new("/Users/ana/CraftCrew"), &[CraftApp::FilmCraft], Path::new("/Users/ana/CraftCrew/sessions/s1"));
+        let plan = parse_plan(&planner).unwrap_or_else(|e| panic!("the example must parse ({e}): {planner}"));
+        validate_plan(&plan, &[CraftApp::FilmCraft]).unwrap();
+        let previews: Vec<&str> = plan.phases.iter().map(|p| p.preview.as_str()).collect();
+        assert_eq!(previews, ["script.md", "preview.mp4"]);
+        assert!(plan.phases.iter().any(|p| p.deliverable.contains("preview-poster.png")), "{plan:?}");
+        for placeholder in ["{apps}", "{app_ids}", "{folder}", "{min_phases}", "{max_phases}"] {
+            assert!(!planner.contains(placeholder), "{placeholder} filled: {planner}");
+        }
+
+        let phase = fill(PHASE_PROMPT, &[("nn", "02".to_owned())]);
+        let report = parse_report(&phase).unwrap_or_else(|e| panic!("the example must parse ({e}): {phase}"));
+        // A clip, and its poster frame beside it.
+        assert_eq!(report.previews, ["work/previews/phase-02/preview.mp4", "work/previews/phase-02/preview-poster.png"]);
+        assert!(!report.summary.is_empty() && !report.files.is_empty(), "{report:?}");
+
+        for prompt in [PLANNER_PROMPT, PHASE_PROMPT].map(flat) {
+            assert!(prompt.contains("a picture, a clip") && prompt.contains("a sound"), "{prompt}");
+            assert!(prompt.contains("A clip comes with a poster frame") && prompt.contains("(`preview.mp4` and `preview-poster.png`)"), "{prompt}");
+            assert!(!prompt.contains("(PNG) or the document"), "a preview is not only a PNG: {prompt}");
+        }
+        // Where a phase puts things.
+        let phase = flat(PHASE_PROMPT);
+        assert!(phase.contains("made in no app (a brief, a script, captions, prompts) in `work/`"), "{phase}");
+        assert!(phase.contains("The plan (`plan.md`) and the reports (`phases/`) are CraftCrew's"), "{phase}");
+    }
+
     #[test]
     fn a_session_works_in_one_folder() {
         let workspace = Path::new("/Users/ana/CraftCrew");
@@ -1265,7 +1338,8 @@ mod tests {
         let mut journal = String::from("# Session journal\n");
         for (n, t) in [(2, &m2), (3, &m3)] {
             journal.push('\n');
-            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &["logo.svg".to_owned()]));
+            let files = [craftcrew_proto::results::ResultFile { path: "logo.svg".into(), ..Default::default() }];
+            journal.push_str(&crate::journal::entry(n, t, "16.10. 20:00", &files));
         }
         let earlier = [m1, m2, m3];
 

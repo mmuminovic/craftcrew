@@ -128,6 +128,7 @@ fn hello_status_and_permissions() {
             "sessions.handoff",
             "sessions.list",
             "sessions.rename",
+            "sessions.results",
             "sessions.send",
             "sessions.set_mode",
             "sessions.set_narrator",

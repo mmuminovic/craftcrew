@@ -26,6 +26,9 @@
 //! - A message names the apps it may use (none: every installed app); the agent starts only those
 //!   it needs, when it first uses them.
 //! - Deleting a session takes it off the list; its tasks and files stay.
+//! - What each message made is kept as data in the session folder, `.craftcrew/results/<n>.json`
+//!   (`craftcrew_core::results`), written when each of its tasks ends; `sessions.results` reads it,
+//!   and the journal's `**Files:**` line is made of it.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -40,6 +43,7 @@ use craftcrew_core::repo::{
 };
 use craftcrew_core::runner::TaskSpec;
 use craftcrew_proto::ipc::{MessageAnswer, Push, SessionAgent, SessionInfo, SessionMessage, SessionSent, SessionSettings, SessionSummary};
+use craftcrew_proto::results::{ResultFile, SessionResults};
 use craftcrew_proto::{AgentKind, CraftApp, Narrator, PermissionMode, PermissionSource, RunMode, SessionMode, TaskKind, TaskState};
 use serde::Deserialize;
 use serde_json::Value;
@@ -471,10 +475,22 @@ pub(crate) fn busy(state: TaskState) -> bool {
 /// an agent per app, a message for one app goes to that app's lane; one for several apps (or none
 /// named: every installed one) is done by a crew ([`crate::crew`]): this makes its coordinator.
 /// Everything is checked before a new session is made, so a message that is refused leaves none.
+/// One sender at a time per session ([`Daemon::session_lock`]): of two messages sent to it at
+/// once, the second finds the first one's task and is refused.
 pub fn send(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     if p.prompt.trim().is_empty() {
         return Err("the prompt is empty".into());
     }
+    let lock = match p.id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+        Some(id) => Some(d.session_lock(&session(d, id)?.id)),
+        None => None,
+    };
+    let _guard = lock.as_ref().map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    send_locked(d, p)
+}
+
+/// [`send`], with the session's lock held (a new session has none yet: nobody else knows it).
+fn send_locked(d: &Daemon, p: SendParams) -> Result<SessionSent, String> {
     let config = load_config(&d.paths).map_err(|e| e.to_string())?;
     let skills = p.skills.clone().map(|list| check_skills(d, list)).transpose()?;
     let narrator = p.narrator.clone().map(|n| crate::narration::check_narrator(d, n)).transpose()?;
@@ -1036,9 +1052,10 @@ pub fn set_mode(d: &Daemon, id: &str, mode: SessionMode) -> Result<SessionSummar
 }
 
 /// A message of a session ended (`outcome`, not yet stored): its entry in the session's journal,
-/// and the version folders of its apps that stayed empty removed (`<app>/v<K>/`). Written before
-/// the task is marked ended, so the next message already finds it. A journal that cannot be
-/// written is only logged: the task does not fail for it.
+/// what it made in its message's results manifest ([`record_results`]), and the version folders
+/// of its apps that stayed empty removed (`<app>/v<K>/`). Written before the task is marked
+/// ended, so the next message already finds it. A journal that cannot be written is only logged:
+/// the task does not fail for it.
 pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
     let Ok(Some(mut task)) = d.db.with(|c| get_task(c, id)) else { return };
     let Some(session_id) = task.crew_session.clone() else { return };
@@ -1065,7 +1082,7 @@ pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
     {
         task.prompt.clone_from(&coordinator.prompt);
     }
-    let files = task.started_at.map(|since| craftcrew_core::journal::changed_files(&s.workdir, since)).unwrap_or_default();
+    let files = record_results(d, &s, n, &task);
     let when = crate::methods::local_time(task.created_at);
     // Work in phases: its plan or its phase, by name.
     let entry = match crate::phases::journal_label(d, &task) {
@@ -1076,6 +1093,73 @@ pub(crate) fn journal(d: &Daemon, id: &str, outcome: &TaskOutcome) {
         Ok(()) => log::info!("session {session_id}: message {n} ({}) in {}", task.state, craftcrew_core::journal::FILE),
         Err(e) => log::warn!("session {session_id}: {}: {e}", s.workdir.join(craftcrew_core::journal::FILE).display()),
     }
+}
+
+/// What `task` (ended as it is given here: its state and answer are the outcome's) made goes into
+/// the results manifest of its message, `n` ([`craftcrew_core::results`]); returned are the files
+/// that are its own, for its journal entry. A phase's report names what is a result and what a
+/// preview. One writer at a time: the steps of a crew end at once and share the manifest.
+fn record_results(d: &Daemon, s: &Session, n: usize, task: &Task) -> Vec<ResultFile> {
+    let part = crate::phases::part_of(task).filter(|p| p.kind == craftcrew_proto::ipc::PhasePartKind::Phase);
+    let report = part
+        .as_ref()
+        .filter(|_| task.state == TaskState::Done)
+        .and_then(|_| craftcrew_proto::phases::parse_report(task.final_text.as_deref().unwrap_or_default()).ok())
+        .unwrap_or_default();
+    let made = craftcrew_core::results::Made {
+        session: &s.id,
+        message: n,
+        task: &task.id,
+        apps: &task.apps,
+        since_ms: task.started_at,
+        phase: part.as_ref().map(|p| (p.n, p.run)),
+        named_files: &report.files,
+        named_previews: &report.previews,
+    };
+    let _guard = d.results_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    craftcrew_core::results::record(&s.workdir, &made).unwrap_or_else(|e| {
+        // The entry still says what changed; only the manifest is missing.
+        log::warn!("session {}: the results of message {n} in {}: {e}", s.id, craftcrew_core::results::file(&s.workdir, n).display());
+        task.started_at.map(|since| craftcrew_core::results::scan(&s.workdir, since, i64::MAX)).unwrap_or_default()
+    })
+}
+
+/// `sessions.results {id, message}`: which message.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum MessageRef {
+    /// Its number in the session, from 1.
+    Number(usize),
+    /// The id of one of its tasks (a crew's: any of its parts).
+    Task(String),
+}
+
+/// `sessions.results {id, message?}`: what the session's messages made, as data — the manifest
+/// of the message named, or of every message that has one, oldest first. Only files that are
+/// still there, as they are now. A message from before the manifests has none.
+pub fn results(d: &Daemon, id: &str, message: Option<MessageRef>) -> Result<SessionResults, String> {
+    let s = session(d, id)?;
+    let n = match message {
+        None => None,
+        Some(MessageRef::Number(n)) => Some(n),
+        Some(MessageRef::Task(task)) => {
+            let tasks = d.db.with(|c| session_tasks(c, &s.id)).map_err(|e| e.to_string())?;
+            let task = tasks.iter().find(|t| t.id == task.trim()).ok_or_else(|| format!("session \"{}\" has no task \"{task}\"", s.title))?;
+            Some(message_number(&tasks, task))
+        }
+    };
+    let manifests = match n {
+        Some(n) => craftcrew_core::results::read(&s.workdir, n).into_iter().collect(),
+        None => craftcrew_core::results::read_all(&s.workdir),
+    };
+    let manifests = manifests.into_iter().map(|m| craftcrew_core::results::present(&s.workdir, m)).collect();
+    Ok(SessionResults { session: s.id, manifests })
+}
+
+/// The files task `task` of message `n` made, as the message's manifest has them.
+pub(crate) fn results_of(s: &Session, n: usize, task: &str) -> Vec<ResultFile> {
+    let manifest = craftcrew_core::results::read(&s.workdir, n).unwrap_or_default();
+    manifest.files.into_iter().filter(|f| f.task.as_deref() == Some(task)).collect()
 }
 
 /// The installed apps, in the usual order.

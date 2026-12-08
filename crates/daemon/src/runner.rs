@@ -34,8 +34,8 @@ use craftcrew_core::config::load_config;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::record_dangerous_run;
 use craftcrew_core::repo::{
-    NewTask, Task, TaskFilter, TaskOutcome, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
-    set_task_folders, set_task_options, set_task_session, set_task_state,
+    NewTask, Task, TaskFilter, TaskOutcome, claim_task, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
+    session_tasks, set_task_folders, set_task_options, set_task_session,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
 use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TaskUsage, TransferRequest};
@@ -53,6 +53,10 @@ const TICK: Duration = Duration::from_millis(500);
 pub struct Runner {
     wake: (Mutex<bool>, Condvar),
     running: Mutex<HashMap<String, Running>>,
+    /// Held while a waiting task is taken to run, and while one that does not run is ended: a
+    /// task cancelled in the queue is never started, and one just started is stopped, not only
+    /// marked.
+    claim: Mutex<()>,
     limits: LimitTracker,
     /// Work made and not yet started on a thread of its own.
     jobs: Mutex<Vec<Job>>,
@@ -167,13 +171,6 @@ pub(crate) fn push_task(d: &Daemon, id: &str) {
             crate::sessions::push(d, session);
         }
     }
-}
-
-fn set_state(d: &Daemon, id: &str, state: TaskState) {
-    if let Err(e) = d.db.with(|c| set_task_state(c, id, state)) {
-        log::warn!("task {id}: {state}: {e}");
-    }
-    push_task(d, id);
 }
 
 /// `tasks.enqueue`.
@@ -299,7 +296,7 @@ pub fn recover(d: &Daemon) {
         };
         crate::sessions::journal(d, &t.id, &outcome);
         match d.db.with(|c| finish_task(c, &t.id, &outcome)) {
-            Ok(()) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
+            Ok(_) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
             Err(e) => log::warn!("task {}: {e}", t.id),
         }
         // A part of a crew's message: the steps that need it are skipped, the answer comes.
@@ -311,6 +308,8 @@ pub fn recover(d: &Daemon) {
     // (a task ended, the next was not made yet) takes that move now.
     crate::crew::reconcile(d);
     crate::phases::reconcile(d);
+    // Whoever asked for an approval is gone with the daemon that stopped: none is left waiting.
+    crate::approvals::deny_unowned(d);
     // A Limited task waits until its agent's limit resets: the time is in its last event.
     let limited = d.db.with(|c| list_tasks(c, &TaskFilter { state: Some(TaskState::Limited), ..TaskFilter::default() })).unwrap_or_default();
     for t in limited {
@@ -392,8 +391,23 @@ fn schedule(d: &Arc<Daemon>) {
         if resumed {
             log::info!("task {id}: the plan limit has passed, resuming");
         }
-        set_state(d, &id, TaskState::Running);
-        d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Running::default());
+        // Taken only while it still waits: one cancelled since the queue was read is not started.
+        let claimed = {
+            let _claim = d.runner.claim.lock().unwrap_or_else(PoisonError::into_inner);
+            let claimed = d.db.with(|c| claim_task(c, &id)).unwrap_or_else(|e| {
+                log::warn!("task {id}: {e}");
+                false
+            });
+            if claimed {
+                d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).insert(id.clone(), Running::default());
+            }
+            claimed
+        };
+        if !claimed {
+            log::info!("task {id}: no longer waiting, not started");
+            continue;
+        }
+        push_task(d, &id);
         let d2 = Arc::clone(d);
         let task_id = id.clone();
         let spawned = std::thread::Builder::new().name(format!("task-{id}")).spawn(move || run_task(&d2, &task_id));
@@ -422,13 +436,27 @@ fn usage_json(event: &AgentEvent) -> Option<Value> {
 
 fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, error: Option<String>, usage: Option<Value>) {
     let outcome = TaskOutcome { state, final_text, error, usage };
-    crate::sessions::journal(d, id, &outcome);
-    if let Err(e) = d.db.with(|c| finish_task(c, id, &outcome)) {
-        log::warn!("task {id}: finish: {e}");
+    // How a task ended is written once: one that ended meanwhile (its message was cancelled as a
+    // whole) stays as it ended, with the entry and the next move it got then.
+    let open = d.db.with(|c| get_task(c, id)).ok().flatten().is_none_or(|t| crate::sessions::busy(t.state));
+    if open {
+        crate::sessions::journal(d, id, &outcome);
     }
+    let ended = open
+        && d.db.with(|c| finish_task(c, id, &outcome)).unwrap_or_else(|e| {
+            log::warn!("task {id}: finish: {e}");
+            false
+        });
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
     crate::official::end_headless(d, id);
+    // Nothing it asked for happens later, and none of its requests is left waiting.
+    crate::approvals::deny_for_ended(d, id, "the task ended");
     push_task(d, id);
+    if !ended {
+        log::warn!("task {id}: it had ended already; \"{state}\" is not stored over that");
+        d.runner.wake();
+        return;
+    }
     log::info!("task {id}: {state}");
     // A part of a crew's message: the message goes on.
     crate::crew::advance(d, id);
@@ -445,8 +473,9 @@ fn run_task(d: &Daemon, id: &str) {
     let task = match d.db.with(|c| get_task(c, id)) {
         Ok(Some(t)) => t,
         other => {
+            // Not left `running` with nothing that runs it.
             log::warn!("task {id}: could not be read ({other:?})");
-            d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+            finish(d, id, TaskState::Failed, None, Some("the task could not be read when it was started".into()), None);
             return;
         }
     };
@@ -519,13 +548,15 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
     // Work in phases: its plan is written with no app, and only the plan may ask the user.
     let phase_role = crate::phases::role(d, task);
-    let mut text = match &phase_role {
+    let text = match &phase_role {
         _ if coordinating => crate::crew::instructions(d, task),
         Some(crate::phases::Role::Plan { apps, .. }) => {
             craftcrew_core::runner::planner_instructions(task, &workspace, apps, &task.workdir.clone().unwrap_or_else(|| dir.clone()))
         }
         _ => instructions(task, &workspace, max_turns),
     };
+    // A planner and a coordinator are told how much fits in one phase or step: the turns each gets.
+    let mut text = text.replace("{max_turns}", &max_turns.to_string());
     if !coordinating && let Some(context) = crate::sessions::context(d, task) {
         text.push_str(&context);
     }
@@ -879,23 +910,22 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
         return Err(format!("task {id} has already ended ({})", task.state));
     }
     let running = {
-        let mut map = d.runner.running.lock().unwrap_or_else(PoisonError::into_inner);
-        match map.get_mut(id) {
-            Some(r) => {
-                r.cancel.store(true, Ordering::SeqCst);
-                if let Some(c) = &r.canceller {
-                    c.cancel();
-                }
-                true
+        // With the scheduler kept from taking it meanwhile: a task that runs is stopped, one that
+        // does not is ended here and never starts.
+        let _claim = d.runner.claim.lock().unwrap_or_else(PoisonError::into_inner);
+        let flagged = flag_cancel(d, id);
+        if !flagged {
+            let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
+            crate::sessions::journal(d, id, &outcome);
+            if !d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())? {
+                let now = d.db.with(|c| get_task(c, id)).ok().flatten().map_or(task.state, |t| t.state);
+                return Err(format!("task {id} has already ended ({now})"));
             }
-            None => false,
         }
+        flagged
     };
-    crate::approvals::deny_for_cancelled(d, id);
+    crate::approvals::deny_for_ended(d, id, "the task was cancelled");
     if !running {
-        let outcome = TaskOutcome { state: TaskState::Cancelled, final_text: None, error: Some("cancelled".into()), usage: task.usage };
-        crate::sessions::journal(d, id, &outcome);
-        d.db.with(|c| finish_task(c, id, &outcome)).map_err(|e| e.to_string())?;
         push_task(d, id);
         crate::crew::advance(d, id);
         crate::phases::advance(d, id);
@@ -905,29 +935,88 @@ pub(crate) fn cancel_one(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
     Ok(summary(&now))
 }
 
-/// `tasks.cancel_all`: every task that has not ended.
+/// Tell the agent of task `id` to stop, if it runs here (its thread ends it as cancelled).
+pub(crate) fn flag_cancel(d: &Daemon, id: &str) -> bool {
+    let mut map = d.runner.running.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(r) = map.get_mut(id) else { return false };
+    r.cancel.store(true, Ordering::SeqCst);
+    if let Some(c) = &r.canceller {
+        c.cancel();
+    }
+    true
+}
+
+/// `tasks.cancel_all`: every task that has not ended. A crew's message is cancelled as a whole,
+/// through its coordinator: its steps cancelled one by one would have the crew write an answer
+/// over them. One task that cannot be cancelled does not keep the others running.
 pub fn cancel_all(d: &Daemon) -> Result<Vec<TaskSummary>, String> {
     let mut open = Vec::new();
     for state in [TaskState::Queued, TaskState::Limited, TaskState::Running, TaskState::WaitingApproval] {
         open.extend(agent_tasks(d, state));
     }
-    open.iter().map(|t| cancel(d, &t.id)).collect()
+    let mut messages = std::collections::BTreeSet::new();
+    for t in open.iter().filter(|t| t.crew_role.is_some()) {
+        let Some(batch) = t.batch_id.as_deref() else { continue };
+        if !messages.insert(batch.to_owned()) {
+            continue;
+        }
+        match d.db.with(|c| get_task(c, batch)) {
+            Ok(Some(coordinator)) => {
+                if let Err(e) = crate::crew::cancel_message(d, &coordinator) {
+                    log::warn!("cancel all: message {batch}: {e}");
+                }
+            }
+            other => log::warn!("cancel all: message {batch}: its coordinator could not be read ({other:?})"),
+        }
+    }
+    let mut out = Vec::new();
+    for t in &open {
+        let Ok(Some(now)) = d.db.with(|c| get_task(c, &t.id)) else { continue };
+        // What its message's cancelling did not end or stop already.
+        let cancelled = if crate::sessions::busy(now.state) && !cancelled(d, &t.id) { cancel(d, &t.id) } else { Ok(summary(&now)) };
+        match cancelled {
+            Ok(s) => out.push(s),
+            Err(e) => {
+                // Ended in between, most likely; it is in the answer as it is now.
+                log::info!("cancel all: task {}: {e}", t.id);
+                out.extend(d.db.with(|c| get_task(c, &t.id)).ok().flatten().map(|now| summary(&now)));
+            }
+        }
+    }
+    Ok(out)
 }
 
-/// `tasks.resume`: back in the queue, to resume its session.
+/// `tasks.resume`: back in the queue, to resume its session. A message of a session goes back
+/// only while the session works on nothing else: its conversations go one message at a time.
 pub fn resume(d: &Daemon, id: &str) -> Result<TaskSummary, String> {
-    let task = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
+    let read = || d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""));
+    let lock = read()?.crew_session.as_deref().map(|session| d.session_lock(session));
+    let _guard = lock.as_ref().map(|l| l.lock().unwrap_or_else(PoisonError::into_inner));
+    let task = read()?;
+    let refused = |state: TaskState| format!("task {id} is {state}; only an interrupted, cancelled or limited task can be resumed");
     if !matches!(task.state, TaskState::Failed | TaskState::Cancelled | TaskState::Limited) {
-        return Err(format!("task {id} is {}; only an interrupted, cancelled or limited task can be resumed", task.state));
+        return Err(refused(task.state));
     }
     if task.session_id.is_none() {
         return Err(format!("task {id} has no agent session to resume"));
     }
-    d.db.with(|c| requeue_task(c, id)).map_err(|e| e.to_string())?;
+    if let Some(session) = &task.crew_session {
+        let tasks = d.db.with(|c| session_tasks(c, session)).map_err(|e| e.to_string())?;
+        if let Some(other) = tasks.iter().find(|t| t.id != task.id && crate::sessions::busy(t.state)) {
+            return Err(format!(
+                "the session is still working on a message (task {}, {}); wait for it or cancel it, then resume task {id}",
+                other.id,
+                other.state.label()
+            ));
+        }
+    }
+    if !d.db.with(|c| requeue_task(c, id)).map_err(|e| e.to_string())? {
+        return Err(refused(read()?.state));
+    }
+    crate::crew::resumed(d, &task);
     push_task(d, id);
     d.runner.wake();
-    let now = d.db.with(|c| get_task(c, id)).map_err(|e| e.to_string())?.ok_or_else(|| format!("no task \"{id}\""))?;
-    Ok(summary(&now))
+    Ok(summary(&read()?))
 }
 
 /// The daemon is stopping: its agents stop too (the tasks are marked at the next start).
