@@ -16,8 +16,9 @@
 //! | `app_ui` | `ui.click`, `ui.key`, `ui.menu.invoke` |
 //! | `workspace_info` | the task's folders and modes |
 //! | `transfer` | the active document of one app into another, without AI ([`crate::transfer`]) |
-//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`) in the assets folder (a session's `assets/`) |
+//! | `narrate` | speak a text with the task's narrator into `<name>.wav` (and `.srt`, `.words.json`) in the assets folder (a session's `assets/`) |
 //! | `narration_voices` | the narrator's voices, optionally of one language (at most 60) |
+//! | `captions_merge` | the `.srt` files of several clips as one, each moved to its clip's start and numbered again ([`crate::captions`]) |
 //! | `fetch_file` | download a reference, template, mock-up, stock photo, sound or font from the web into the assets folder's `references/` ([`crate::fetch`]) |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
@@ -191,8 +192,8 @@ give file paths: files go in the task's folders (see workspace_info: results, as
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too, named <app>__<tool> (e.g. vectorcraft__doc_inspect); they go through the same permissions. \
-For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt) in the assets folder; \
-put it under the video yourself. Narrate only when the user asked for a voice-over or narration: never add one on your own. \
+For a voice-over, narrate speaks your text with the session's narrator into a WAV (and an .srt, and a .words.json of the \
+words' timings) in the assets folder; put it under the video yourself (captions_merge makes the .srt files of several clips one). Narrate only when the user asked for a voice-over or narration: never add one on your own. \
 Unless the user chose them, pick the language (the one the voice-over is in) and the voice that fits the video best \
 (narration_voices with that language) yourself, and pass both on every clip. \
 When a real reference would make the result much better (a template, a mock-up, a stock photo, a texture, a sound effect, \
@@ -235,7 +236,7 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "command": {"type": "string"}}), &["app", "action"])}),
         json!({"name": "workspace_info", "description": "This task's folders (task folder, where its results go (in a session: one folder per app, results_by_app) and the pieces made in the apps, screenshots, the exchange folder shared between apps) and the permission mode per app.",
                "inputSchema": object(json!({}), &[]), "annotations": {"readOnlyHint": true}}),
-        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing; only when the user asked for a voice-over or narration. Returns the files, the duration and the voice. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
+        json!({"name": "narrate", "description": "Speak a narration (voice-over) with the session's narrator and save it as a WAV in the assets folder (see workspace_info), with an .srt of its timing and a .words.json of when each word is heard (for word-by-word captions and cuts on words); only when the user asked for a voice-over or narration. Returns the files (audio, srt, words), the duration and the voice. For several clips in one video, captions_merge makes their .srt files one. Put the WAV under the video yourself (FilmCraft: file.import, then timeline.place with audioTrack; EffectCraft: file.import with addToComp).",
                "inputSchema": object(json!({
                    "text": {"type": "string", "description": "What to say, as it should be spoken."},
                    "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default narration. A taken name gets -2, -3, …"},
@@ -250,6 +251,15 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                    "language": {"type": "string", "description": "Only voices of this language, e.g. bs-BA or bs."},
                    "provider": {"type": "string", "enum": ["edge", "elevenlabs"]}}), &[]),
                "annotations": {"readOnlyHint": true}}),
+        json!({"name": "captions_merge", "description": "Merge the subtitle files of several clips into one .srt for the whole cut: each clip's subtitles are moved to where the clip starts in the cut (at_s), put in order of time and numbered again from 1. Saved in the assets folder as <name>.srt, never over another file; the clips' own files stay as they are. A subtitle that would still show when the next clip's first one starts ends there. Returns the file, how many subtitles it holds and when the last one ends.",
+               "inputSchema": object(json!({
+                   "clips": {"type": "array", "minItems": 1, "description": "One entry for each clip of the cut, in any order.",
+                       "items": {"type": "object", "properties": {
+                           "srt": {"type": "string", "description": "The clip's .srt file (narrate returns it): absolute, or relative to the assets folder. It must be in this task's folders."},
+                           "at_s": {"type": "number", "minimum": 0, "description": "Where the clip starts in the cut, in seconds (0 for the first)."}},
+                           "required": ["srt", "at_s"]}},
+                   "name": {"type": "string", "description": "The file name without extension (letters, digits, - and _); default captions. A taken name gets -2, -3, …"}}), &["clips"]),
+               "annotations": {"readOnlyHint": false}}),
         json!({"name": "fetch_file", "description": "Download one file you found on the web (a reference photo, a template, a mock-up, a stock image or video, a texture, a sound effect or music, a font, a PDF) into the references folder (references/ in the assets folder, see workspace_info), never over another file, and note where it came from in SOURCES.md there. Give the file's own address, not the page's (an image's src, a download link). Only images, audio, video, fonts and PDF; at most 200 MB. Prefer free-to-use sources (Unsplash, Pexels, Pixabay, Openverse, Wikimedia Commons, Freesound, Google Fonts) and pass the page and the license. Returns the saved path: open it in the app.",
                "inputSchema": object(json!({
                    "url": {"type": "string", "description": "The file's http(s) address."},
@@ -298,6 +308,8 @@ enum HubCall {
         provider: Option<TtsProvider>,
         language: Option<String>,
     },
+    /// Merge the clips' subtitle files into one in the assets folder.
+    CaptionsMerge(crate::captions::MergeArgs),
     /// Download a file from the web into the references folder.
     Fetch(FetchArgs),
 }
@@ -306,7 +318,13 @@ impl HubCall {
     fn app(&self) -> Option<CraftApp> {
         match self {
             // A transfer makes both of its apps ready itself.
-            Self::AppsList | Self::WorkspaceInfo | Self::Transfer(_) | Self::Narrate(_) | Self::NarrationVoices { .. } | Self::Fetch(_) => None,
+            Self::AppsList
+            | Self::WorkspaceInfo
+            | Self::Transfer(_)
+            | Self::Narrate(_)
+            | Self::NarrationVoices { .. }
+            | Self::CaptionsMerge(_)
+            | Self::Fetch(_) => None,
             Self::Commands { app, .. } | Self::Channel { app, .. } | Self::Screenshot { app } | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -484,11 +502,11 @@ impl Hub {
                     return Err("Narration writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
                 }
                 let said = backend.narrate(&args, &self.task.assets)?;
-                for file in std::iter::once(&said.audio).chain(said.srt.as_ref()) {
+                for file in std::iter::once(&said.audio).chain(said.srt.as_ref()).chain(said.words.as_ref()) {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
                 }
                 let mut answer = json!({
-                    "audio": said.audio, "srt": said.srt, "duration_s": (said.duration_ms as f64 / 100.0).round() / 10.0,
+                    "audio": said.audio, "srt": said.srt, "words": said.words, "duration_s": (said.duration_ms as f64 / 100.0).round() / 10.0,
                     "provider": said.provider, "voice": said.voice, "language": said.language, "chars": said.chars,
                 });
                 if let Some(note) = &said.note {
@@ -529,6 +547,31 @@ impl Hub {
                     answer["note"] = json!(format!("The first {VOICES_MAX} of {total}; pass `language` for the voices of one language."));
                 }
                 Ok(compact_text(&answer))
+            }
+            HubCall::CaptionsMerge(args) => {
+                // The strictest mode of the task's apps, as the agent itself gets.
+                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
+                if mode == PermissionMode::Read {
+                    return Err("Merging subtitles writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
+                }
+                // A clip's file may be anywhere in the task's own folders, nowhere else.
+                let task = &self.task;
+                let mut roots = vec![task.workdir.clone(), task.assets.clone(), task.results.clone(), task.exchange.clone()];
+                roots.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
+                let merged = crate::captions::merge(&args, &roots, &task.assets)?;
+                backend.event(AgentEvent::FileWritten { path: merged.path.display().to_string() });
+                let mut answer = json!({
+                    "srt": merged.path, "subtitles": merged.cues, "clips": args.clips.len(),
+                    "end_s": (merged.end_ms as f64 / 100.0).round() / 10.0,
+                });
+                if merged.shortened > 0 {
+                    answer["shortened"] = json!(merged.shortened);
+                    answer["note"] = json!(format!(
+                        "{} subtitle(s) were cut short where the next clip's first one starts; if that is not meant, check the clips' at_s.",
+                        merged.shortened
+                    ));
+                }
+                Ok(json_text(&answer))
             }
             HubCall::Screenshot { app } => {
                 let dir = self.task.workdir.join("screenshots");
@@ -598,6 +641,7 @@ impl Hub {
                 provider: text("provider").map(|p| parse_provider(&p)).transpose()?,
                 language: text("language").filter(|l| !l.trim().is_empty()),
             },
+            "captions_merge" => HubCall::CaptionsMerge(crate::captions::merge_args(args)?),
             "transfer" => {
                 let mine = |key: &str| -> Result<CraftApp, String> {
                     let given = need(key)?;
@@ -1020,12 +1064,15 @@ mod tests {
                 "workspace_info",
                 "narrate",
                 "narration_voices",
+                "captions_merge",
                 "fetch_file",
                 "transfer"
             ]
         );
-        assert_eq!(tools[10]["inputSchema"]["required"], json!(["url"]));
-        assert_eq!(tools[11]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
+        assert_eq!(tools[10]["inputSchema"]["required"], json!(["clips"]));
+        assert_eq!(tools[10]["inputSchema"]["properties"]["clips"]["items"]["required"], json!(["srt", "at_s"]));
+        assert_eq!(tools[11]["inputSchema"]["required"], json!(["url"]));
+        assert_eq!(tools[12]["inputSchema"]["properties"]["to_app"]["enum"], json!(["vectorcraft", "filmcraft"]));
         assert_eq!(tools[8]["inputSchema"]["required"], json!(["text"]));
         assert_eq!(tools[9]["annotations"]["readOnlyHint"], json!(true));
         assert_eq!(tools[2]["inputSchema"]["properties"]["app"]["enum"], json!(["vectorcraft", "filmcraft"]));
@@ -1142,6 +1189,7 @@ mod tests {
             Ok(Said {
                 audio: out_dir.join(format!("{}.wav", req.name)),
                 srt: Some(out_dir.join(format!("{}.srt", req.name))),
+                words: Some(out_dir.join(format!("{}.words.json", req.name))),
                 duration_ms: 3456,
                 provider: TtsProvider::Edge,
                 voice: "en-US-AriaNeural".into(),
@@ -1255,6 +1303,7 @@ mod tests {
         let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
         assert_eq!(answer["audio"], "/w/tasks/t/intro.wav");
         assert_eq!(answer["srt"], "/w/tasks/t/intro.srt");
+        assert_eq!(answer["words"], "/w/tasks/t/intro.words.json");
         assert_eq!(answer["duration_s"], 3.5);
         assert_eq!(
             (answer["provider"].as_str(), answer["voice"].as_str(), answer["chars"].as_u64()),
@@ -1283,7 +1332,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(written, ["/w/tasks/t/intro.wav", "/w/tasks/t/intro.srt"]);
+        assert_eq!(written, ["/w/tasks/t/intro.wav", "/w/tasks/t/intro.srt", "/w/tasks/t/intro.words.json"]);
         // Without a name: narration.
         hub.call(&mut backend, "narrate", &json!({"text": "Hi"}));
         assert_eq!(backend.asked[1].0.name, "narration");
@@ -1396,6 +1445,47 @@ mod tests {
         let r = hub.call(&mut read, "fetch_file", &json!({"url": "https://x.com/a.png"}));
         assert!(r.is_error && text_of(&r).contains("read only"), "{}", text_of(&r));
         assert!(read.asked.is_empty());
+    }
+
+    #[test]
+    fn captions_merge_makes_one_file_of_two_clips_in_the_assets_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("tasks/t");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("intro.srt"), "1\n00:00:00,100 --> 00:00:01,400\nWelcome to the show.\n\n").unwrap();
+        std::fs::write(dir.join("outro.srt"), "1\n00:00:00,000 --> 00:00:01,300\nSee you soon.\n\n2\n00:00:01,400 --> 00:00:02,400\nBye.\n\n")
+            .unwrap();
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], &dir));
+        let mut backend = Narrating::new(PermissionMode::Standard);
+        let clips = json!([{"srt": dir.join("intro.srt"), "at_s": 0}, {"srt": "outro.srt", "at_s": 8.5}]);
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": clips, "name": "cut"}));
+        assert!(!r.is_error, "{}", text_of(&r));
+        let answer: Value = serde_json::from_str(&text_of(&r)).unwrap();
+        let out = dir.join("cut.srt");
+        assert_eq!(answer, json!({"srt": out, "subtitles": 3, "clips": 2, "end_s": 10.9}));
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            "1\n00:00:00,100 --> 00:00:01,400\nWelcome to the show.\n\n\
+             2\n00:00:08,500 --> 00:00:09,800\nSee you soon.\n\n\
+             3\n00:00:09,900 --> 00:00:10,900\nBye.\n\n"
+        );
+        assert!(backend.events.contains(&AgentEvent::FileWritten { path: out.display().to_string() }));
+        assert!(backend.asked.is_empty(), "nothing is spoken");
+
+        // A file outside the task's folders is not read, and what is wrong is said.
+        let outside = tmp.path().join("other.srt");
+        std::fs::write(&outside, "1\n00:00:00,000 --> 00:00:01,000\nNo.\n\n").unwrap();
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": [{"srt": outside, "at_s": 0}]}));
+        assert!(r.is_error && text_of(&r).contains("clip 1:") && text_of(&r).contains("outside this task's folders"), "{}", text_of(&r));
+        let r = hub.call(&mut backend, "captions_merge", &json!({"clips": [{"srt": "intro.srt"}]}));
+        assert!(r.is_error && text_of(&r).contains("clip 1 needs `at_s`"), "{}", text_of(&r));
+        assert!(!dir.join("captions.srt").exists());
+
+        // Read only: nothing is written.
+        let mut read = Narrating::new(PermissionMode::Read);
+        let r = hub.call(&mut read, "captions_merge", &json!({"clips": [{"srt": "intro.srt", "at_s": 0}]}));
+        assert!(r.is_error && text_of(&r).contains("Merging subtitles writes a file; this task is read only"), "{}", text_of(&r));
+        assert!(!dir.join("captions.srt").exists());
     }
 
     #[test]

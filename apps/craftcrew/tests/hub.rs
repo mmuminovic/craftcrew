@@ -92,6 +92,7 @@ fn every_tool_against_a_fake_app() {
             "workspace_info",
             "narrate",
             "narration_voices",
+            "captions_merge",
             "fetch_file",
             "transfer"
         ]

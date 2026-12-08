@@ -6,7 +6,7 @@ description: Write and record a voice-over (narration) for a promo, explainer or
 # Voice-over
 
 CraftCrew speaks your text with the session's narrator and saves it as a WAV with an `.srt` of
-its timing in the session's folder: you write for the ear, record line by line with `narrate`, and
+its timing and a `.words.json` of when each word is heard in the session's folder: you write for the ear, record line by line with `narrate`, and
 place the clips under the picture yourself. The narrator's service and its key are CraftCrew's
 business: you never see or need a key.
 
@@ -55,7 +55,8 @@ references and quick questions). Otherwise choose as below.
    - shorten the text first (a word less is better than a faster voice);
    - otherwise a little faster: Edge `rate: "+10%"`, ElevenLabs `speed: 1.1`;
    - never faster than +20 % (`rate: "+20%"`, `speed: 1.2`): it stops sounding human.
-4. A taken `name` gets `-2`, `-3`…: the answer's `audio` is the file to use.
+4. A taken `name` gets `-2`, `-3`…: the answer's `audio` is the file to use (its `srt` and
+   `words` are the files beside it).
 5. **ElevenLabs spends the user's characters** (the answer says `provider`): record one line,
    make sure it is good, then the rest; never record the same text again without a reason. If
    `narrate` says the characters are used up or there is no key, tell the user (the message says
@@ -70,9 +71,18 @@ names below are examples), and run them with `app_execute`.
   - import the clips: `file.import` with `paths` (all the WAVs at once);
   - place each on a voice track at its line's time: `timeline.place` with `audioTrack` (e.g.
     `"A2"`) and the start;
-  - captions: `captions.import` with `path` of a clip's `.srt` — or, for the whole cut, write one
-    `.srt` in the session's folder from all of them, each moved by its clip's start (numbered
-    again from 1), and import that one;
+  - captions: `captions.import` with `path` of a clip's `.srt` — or, for the whole cut, one
+    `.srt` from all of them with the tool `captions_merge`: `clips` is a list of
+    `{srt, at_s}` (each clip's `.srt` and where the clip starts on the timeline, in seconds),
+    `name` the file's name (`<campaign>_captions_<length>s`). It moves, orders and numbers the
+    subtitles and answers the new file's path: import that one. Never move the times by hand.
+    When a clip is moved on the timeline afterwards, merge again with the new `at_s`;
+  - a subtitle stays on screen at least a second and a moment after its last word, so a short
+    line ("Yes!") can be read; when the answer of `captions_merge` has `shortened`, two clips
+    are closer than their subtitles: move the later clip or accept the cut;
+  - word-by-word captions (one word lit as it is heard) take their times from the clip's
+    `.words.json` (`words`: `text`, `start_ms`, `end_ms`, from the clip's start; add the clip's
+    start in the cut);
   - caption style: the `captions` font from `brand.json` (`fonts.captions.apps.filmcraft`), else
     the one chosen with the skill `typography`, set right after the import with
     `captions.setStyle` exactly as the skill `promo-video` does (Build › FilmCraft), the same for
@@ -108,8 +118,10 @@ When the session works in phases, the plan takes its phases from this table: eac
 
 ## Names
 
-- Clips: `<campaign>_vo_<nn>.wav` with `<campaign>_vo_<nn>.srt` beside each (from `narrate`).
-- The script: `vo-script.md`; one caption file for a cut: `<campaign>_captions_<length>s.srt`.
+- Clips: `<campaign>_vo_<nn>.wav` with `<campaign>_vo_<nn>.srt` and `<campaign>_vo_<nn>.words.json`
+  beside each (from `narrate`).
+- The script: `vo-script.md`; one caption file for a cut: `<campaign>_captions_<length>s.srt`
+  (from `captions_merge`).
 - New takes get a new name (`narrate` adds `-2`); never write over an older file.
 
 ## At the end

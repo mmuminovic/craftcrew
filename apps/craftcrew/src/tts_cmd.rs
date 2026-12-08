@@ -188,6 +188,9 @@ pub fn say(client: &Client, text: &str, opts: SayOptions, json: bool) -> Result<
     if let Some(srt) = &said.srt {
         println!("{}", srt.display());
     }
+    if let Some(words) = &said.words {
+        println!("{}", words.display());
+    }
     if let Some(note) = &said.note {
         println!("⚠ {note}");
     }

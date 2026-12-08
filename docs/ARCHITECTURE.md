@@ -756,7 +756,7 @@ approval. A headless task gets copies in `<task folder>/material/`.
 ## Narration
 
 CraftCrew can speak a text an agent wrote: the narrator (`craftcrew-tts`) turns it into a WAV with
-SRT subtitles in the task's or session's folder, and the agent puts that file on an audio track
+SRT subtitles and the words' timings in the task's or session's folder, and the agent puts that file on an audio track
 (FilmCraft `file.import` + `timeline.place` with `audioTrack`, or an EffectCraft composition) and
 turns the music down under the voice.
 
@@ -784,7 +784,10 @@ turns the music down under the voice.
   `Date` (kept for later calls), a second 403 points to `narration.edge.client_version`. Text over
   4000 escaped bytes goes in several turns, cut after a sentence or a word, and the later words
   are moved by the earlier parts (their last word's end, or the MP3's length at 48 kbit/s when
-  longer).
+  longer; `audio::MP3_BYTES_PER_MS` is the one place that knows that rate). A turn that fails with
+  a network error within 20 s (no connection, a socket dropped without a close frame) is spoken
+  once more from its start after 0.4 s (`craftcrew_tts::retry_network`); a timeout, a refusal and
+  every ElevenLabs call (paid) are not tried again.
 - **Settings:** `[narration]` in `config.toml` — `provider`, `max_chars` (most characters in one
   call), `[narration.edge]` (`language` locale, `voice` ShortName, `rate`, `pitch`, the endpoints,
   `client_version`) and `[narration.elevenlabs]` (`model`, `voice` voice_id and `voice_name`,
@@ -810,7 +813,11 @@ turns the music down under the voice.
   {provider?, voice?, language?, text?}` (an ElevenLabs voice without text plays its `preview_url`,
   no credits; otherwise a short sentence, English or Bosnian for bs/sr/hr, at most 300 characters,
   into `cache/tts/preview/`) and `tts.preview_stop`. A preview plays with `afplay` in its own
-  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. Clients are made
+  process group; a new one, `tts.preview_stop` and the daemon stopping kill it. The daemon keeps
+  the player's process itself (`PreviewSlot`, not its id) and reaps it only under that lock: a
+  player that ended is forgotten within 200 ms and never signalled afterwards, so a process id the
+  system gave to something else is never hit (`tts.preview_stop` then answers `stopped: false`).
+  Clients are made
   from `[narration]` at every call; `curl`, `afconvert` and `afplay` can be replaced with
   `CRAFTCREW_CURL`, `CRAFTCREW_AFCONVERT` and `CRAFTCREW_AFPLAY` (tests). `synthesize_to` (shared
   with the hub) picks the provider, voice and language (the request, then the settings; an Edge
@@ -829,10 +836,16 @@ turns the music down under the voice.
   `afplay` found (`DoctorReport.narration`, from what the daemon knows, nothing is asked).
 - **Hub tools** (every task with apps, headless ones too; not a session's coordinator):
   `narrate {text, name?, voice?, language?, provider?, rate?, speed?}` speaks into
-  `<task folder>/<name>.wav` (and `.srt`) through `HubBackend::narrate` → `narration::synthesize_to`,
-  never over a file, and answers `{audio, srt, duration_s, provider, voice, language, chars, note?}`;
+  `<task folder>/<name>.wav` (and `.srt`, `.words.json`) through `HubBackend::narrate` →
+  `narration::synthesize_to`, never over a file, and answers `{audio, srt, words, duration_s,
+  provider, voice, language, chars, note?}`;
   `narration_voices {language?, provider?}` lists at most 60 voices (id, name, language, gender,
-  description). Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
+  description); `captions_merge {clips: [{srt, at_s}], name?}` (`craftcrew_core::captions`) reads
+  the clips' `.srt` files (absolute or relative to the assets folder, only inside the task's own
+  folders, at most 200 files of 2 MiB), moves each by its clip's start in the cut, sorts them,
+  ends a subtitle where the next one starts, numbers them from 1 and writes a new
+  `<assets>/<name>.srt` (default `captions`, never over a file): `{srt, subtitles, clips, end_s,
+  shortened?, note?}`; refused in `read` mode like `narrate`. Choices: the call's, then the task's narrator (`HubTask.narrator`, a session's choice;
   its voice and language only for its own provider), then `[narration]`; a voice may also be named by
   its exact name. `parse` refuses an empty or too long text, a `name` that is not letters, digits,
   `-`, `_`, an unknown provider, a bad `rate` or a `speed` outside 0.7–1.2 before anything is spoken.
@@ -843,8 +856,13 @@ turns the music down under the voice.
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
   Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so) and `<name>.srt` (subtitles from the word timings,
-  at most 42 characters and 3.5 s each, broken at sentence ends).
+  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
+  word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
+  `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
+  [{text, start_ms, end_ms}]}`, the provider's own timings, for word-by-word captions and cuts on
+  words). The last two exist only when the provider told when the words are heard. SRT reading,
+  writing and merging is in `craftcrew_proto::captions` (plain text, no I/O).
 
 ## References from the web
 
