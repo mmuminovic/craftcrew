@@ -220,7 +220,7 @@ fn a_plan_then_its_phases_one_by_one() {
     let planner = system_prompt(&run_with(&runs(&s), "A fox logo and a poster with it"));
     assert!(planner.contains("you plan the work in phases") && planner.contains("The apps the phases may use: VectorCraft, PhotoCraft"), "{planner}");
     // It is told how much fits in a phase: the turns each phase gets.
-    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 40 turns") && !planner.contains("{max_turns}"), "{planner}");
+    assert!(planner.contains("**A phase has a budget.**") && planner.contains("at most 80 turns") && !planner.contains("{max_turns}"), "{planner}");
     // (A plain message now is talk about the plan: `talk_while_a_decision_waits`.)
     assert!(decide(&c, &sid, json!(1), "approve", None).unwrap_err().contains("decide on the plan first"));
     // The plan's task carries what it is, so nothing has to read it off its prompt.
@@ -793,6 +793,38 @@ fn a_phases_report_names_its_results_and_previews_in_the_manifest() {
     // The journal names what the report named first.
     let journal = std::fs::read_to_string(folder.join("crew.md")).unwrap();
     assert!(journal.contains("**Files:** `assets/brief.md`, `work/brief.png`, `work/notes.txt`\n"), "{journal}");
+}
+
+/// A phase that uses up its turns goes on by itself in its conversation and ends with its report:
+/// one run of the phase for the user, one entry in the journal.
+#[test]
+fn a_phase_out_of_turns_goes_on_and_reports_once() {
+    let (s, c) = phases_daemon(
+        &[
+            claude("plan-1", &plan(json!([phase("brief", &[], &[])])), true),
+            craftcrew_testkit::claude_out_of_turns("work-1", "Writing the brief.", 80),
+            claude("work-1", &report("The brief is written.", &[]), true),
+        ],
+        20,
+    );
+    let sent = send_plan_first(&c, "single");
+    let sid = sent.session.id.clone();
+    wait(&c, &sid, "the plan", state_is(ProjectState::PlanReview));
+    decide(&c, &sid, json!("plan"), "approve", None).unwrap();
+    let p = wait(&c, &sid, "phase 1", state_is(ProjectState::PhaseReview));
+    let ph = p.phases.first().unwrap();
+    assert_eq!((ph.state, ph.iteration), (PhaseState::Review, 1), "still its first run: {ph:#?}");
+    assert_eq!(ph.report.as_ref().map(|r| r.summary.as_str()), Some("The brief is written."));
+    let t = task(&c, ph.task.as_deref().unwrap());
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Done, None));
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 3, "{runs:#?}");
+    let again = runs.last().unwrap();
+    assert_eq!(again["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+    assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("work-1"));
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Phase 01 brief (v1) · ").count(), 1, "{journal}");
+    assert!(!journal.contains("maximum number of turns"), "{journal}");
 }
 
 /// `ids` in a straight line: each builds on the one before.

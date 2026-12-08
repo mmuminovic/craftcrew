@@ -34,10 +34,11 @@ use craftcrew_core::config::load_config;
 use craftcrew_core::paths::Dir;
 use craftcrew_core::permissions::record_dangerous_run;
 use craftcrew_core::repo::{
-    NewTask, Task, TaskFilter, TaskOutcome, claim_task, finish_task, get_task, insert_task, list_events, list_tasks, requeue_task, resolve_task_id,
-    session_tasks, set_task_folders, set_task_options, set_task_session,
+    NewTask, OPEN_STATES, Task, TaskFilter, TaskOutcome, claim_task, continue_task_later, finish_task, finish_task_as, get_task, insert_task,
+    list_events, list_tasks, requeue_task, resolve_task_id, session_tasks, set_task_folders, set_task_options, set_task_session,
 };
 use craftcrew_core::runner::{Limits, RESUME_PROMPT, TaskSpec, enqueue, instructions, is_active, pick, task_dir};
+use craftcrew_proto::ending::EndReason;
 use craftcrew_proto::ipc::{Push, TaskInfo, TaskSummary, TaskUsage, TransferRequest};
 use craftcrew_proto::{AgentEvent, AgentKind, TaskKind, TaskState};
 use serde_json::{Value, json};
@@ -140,6 +141,7 @@ pub fn summary(t: &Task) -> TaskSummary {
         intent: t.intent.clone(),
         phase: t.phase.as_deref().and_then(craftcrew_proto::ipc::PhasePart::decode),
         template: t.template.clone(),
+        end_reason: t.end_reason,
     }
 }
 
@@ -300,7 +302,7 @@ pub fn recover(d: &Daemon) {
             usage: t.usage.clone(),
         };
         crate::sessions::journal(d, &t.id, &outcome);
-        match d.db.with(|c| finish_task(c, &t.id, &outcome)) {
+        match d.db.with(|c| finish_task_as(c, &t.id, &OPEN_STATES, &outcome, Some(EndReason::Interrupted))) {
             Ok(_) => log::warn!("task {} was running when the daemon stopped: interrupted", t.id),
             Err(e) => log::warn!("task {}: {e}", t.id),
         }
@@ -376,7 +378,7 @@ fn schedule(d: &Arc<Daemon>) {
                     .name(format!("transfer-{id}"))
                     .spawn(move || crate::transfer::run_task(&d2, &task_id, &request, &origin));
                 if let Err(e) = spawned {
-                    finish(d, &id, TaskState::Failed, None, Some(format!("transfer thread was not started: {e}")), None);
+                    finish(d, &id, TaskState::Failed, None, Some(format!("transfer thread was not started: {e}")), None, None);
                 }
             }
             Job::Recipe(run_id) => {
@@ -424,7 +426,7 @@ fn schedule(d: &Arc<Daemon>) {
         let task_id = id.clone();
         let spawned = std::thread::Builder::new().name(format!("task-{id}")).spawn(move || run_task(&d2, &task_id));
         if let Err(e) = spawned {
-            finish(d, &id, TaskState::Failed, None, Some(format!("task thread was not started: {e}")), None);
+            finish(d, &id, TaskState::Failed, None, Some(format!("task thread was not started: {e}")), None, None);
         }
     }
 }
@@ -446,7 +448,40 @@ fn usage_json(event: &AgentEvent) -> Option<Value> {
     .ok()
 }
 
-fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, error: Option<String>, usage: Option<Value>) {
+/// What a task used over all its runs: one that went on (after its turns ran out, after a limit,
+/// resumed) adds what the run before used; the context is the last request's.
+fn total_usage(before: Option<&Value>, now: Option<Value>) -> Option<Value> {
+    let read = |v: &Value| serde_json::from_value::<TaskUsage>(v.clone()).ok();
+    let (Some(before), Some(now_usage)) = (before.and_then(read), now.as_ref().and_then(read)) else {
+        return now.or_else(|| before.cloned());
+    };
+    let sum = |a: Option<u64>, b: Option<u64>| match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
+    };
+    let total = TaskUsage {
+        input_tokens: sum(before.input_tokens, now_usage.input_tokens),
+        output_tokens: sum(before.output_tokens, now_usage.output_tokens),
+        turns: sum(before.turns.map(u64::from), now_usage.turns.map(u64::from)).map(|t| u32::try_from(t).unwrap_or(u32::MAX)),
+        cache_read_tokens: sum(before.cache_read_tokens, now_usage.cache_read_tokens),
+        cache_write_tokens: sum(before.cache_write_tokens, now_usage.cache_write_tokens),
+        context_tokens: now_usage.context_tokens.or(before.context_tokens),
+    };
+    serde_json::to_value(total).ok().or(now)
+}
+
+/// `reason`: why the run ended when the state does not say it all (`out_of_turns`, `interrupted`);
+/// `None`: the state's own (`error`, `cancelled`, `limit`, none for `done`).
+fn finish(
+    d: &Daemon,
+    id: &str,
+    state: TaskState,
+    final_text: Option<String>,
+    error: Option<String>,
+    usage: Option<Value>,
+    reason: Option<EndReason>,
+) {
+    let reason = reason.or(EndReason::of_state(state));
     let outcome = TaskOutcome { state, final_text, error, usage };
     // How a task ended is written once: one that ended meanwhile (its message was cancelled as a
     // whole) stays as it ended, with the entry and the next move it got then.
@@ -455,7 +490,7 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
         crate::sessions::journal(d, id, &outcome);
     }
     let ended = open
-        && d.db.with(|c| finish_task(c, id, &outcome)).unwrap_or_else(|e| {
+        && d.db.with(|c| finish_task_as(c, id, &OPEN_STATES, &outcome, reason)).unwrap_or_else(|e| {
             log::warn!("task {id}: finish: {e}");
             false
         });
@@ -487,11 +522,30 @@ fn run_task(d: &Daemon, id: &str) {
         other => {
             // Not left `running` with nothing that runs it.
             log::warn!("task {id}: could not be read ({other:?})");
-            finish(d, id, TaskState::Failed, None, Some("the task could not be read when it was started".into()), None);
+            finish(d, id, TaskState::Failed, None, Some("the task could not be read when it was started".into()), None, None);
             return;
         }
     };
-    let ended = execute(d, &task);
+    let mut ended = execute(d, &task);
+    // What the task used is counted over all its runs.
+    let usage = match &mut ended {
+        Ended::Done { usage, .. }
+        | Ended::Failed(_, usage)
+        | Ended::Limited(_, usage)
+        | Ended::Cancelled(usage)
+        | Ended::OutOfTurns { usage, .. } => usage,
+    };
+    *usage = total_usage(task.usage.as_ref(), usage.take());
+    // Out of turns is not a failure yet for a part of a session: it goes on by itself.
+    let mut went_on = 0;
+    if let Ended::OutOfTurns { usage, .. } = &ended {
+        match go_on(d, &task, usage.as_ref()) {
+            GoOn::Queued => return,
+            GoOn::Cancelled => ended = Ended::Cancelled(usage.clone()),
+            GoOn::No(times) => went_on = times,
+        }
+    }
+    let mut reason = None;
     let (mut state, final_text, mut error, usage) = match ended {
         Ended::Done { final_text, usage } => (TaskState::Done, final_text, None, usage),
         Ended::Failed(error, usage) => (TaskState::Failed, None, Some(error), usage),
@@ -500,9 +554,15 @@ fn run_task(d: &Daemon, id: &str) {
         // it ends as interrupted, the same as one found running at the next start (`recover`).
         Ended::Cancelled(usage) if d.server.is_stopping() && !cancelled(d, id) => {
             let has_session = d.db.with(|c| get_task(c, id)).ok().flatten().is_some_and(|t| t.session_id.is_some());
+            reason = Some(EndReason::Interrupted);
             (TaskState::Failed, None, Some(interrupted(id, has_session)), usage)
         }
         Ended::Cancelled(usage) => (TaskState::Cancelled, None, Some("cancelled".into()), usage),
+        // It does not go on by itself (any more): it fails, and says how to go on.
+        Ended::OutOfTurns { max, usage } => {
+            reason = Some(EndReason::OutOfTurns);
+            (TaskState::Failed, None, Some(out_of_turns(id, task.crew_session.is_some(), max, went_on)), usage)
+        }
     };
     // A coordinator's plan that is still not valid fails its message.
     crate::crew::check_plan(d, &task, &mut state, final_text.as_deref(), &mut error);
@@ -511,7 +571,73 @@ fn run_task(d: &Daemon, id: &str) {
     {
         crate::app_calls::record_event(d, id, AgentEvent::Error { message: e.clone() });
     }
-    finish(d, id, state, final_text, error, usage);
+    finish(d, id, state, final_text, error, usage, reason);
+}
+
+/// What became of a run that ended out of turns.
+enum GoOn {
+    /// Back in the queue: the scheduler starts it again, in the same conversation.
+    Queued,
+    /// The user stopped it in that moment.
+    Cancelled,
+    /// It fails; it had gone on by itself this many times.
+    No(u32),
+}
+
+/// A part of a session (a message, a step of a crew, a phase) that ran out of its turns goes back
+/// in the queue to go on by itself, in the same conversation, at most `sessions.auto_continue`
+/// times since the user last started it. Nothing is journalled and nothing moves on (its crew, its
+/// phase): the part has not ended. A task outside a session fails as it always did.
+fn go_on(d: &Daemon, task: &Task, usage: Option<&Value>) -> GoOn {
+    let times = task.auto_continued;
+    let allowed = load_config(&d.paths).map_or(0, |c| c.sessions.auto_continue);
+    // The conversation to go on with: the run that just ended wrote it.
+    let conversation = d.db.with(|c| get_task(c, &task.id)).ok().flatten().and_then(|t| t.session_id);
+    if task.crew_session.is_none() || times >= allowed || conversation.is_none() || d.server.is_stopping() {
+        return GoOn::No(times);
+    }
+    // Under the lock a cancel takes: one that came in this moment is not lost, and none comes
+    // between the check and the queue.
+    let claim = d.runner.claim.lock().unwrap_or_else(PoisonError::into_inner);
+    if cancelled(d, &task.id) {
+        return GoOn::Cancelled;
+    }
+    match d.db.with(|c| continue_task_later(c, &task.id, EndReason::OutOfTurns, usage)) {
+        Ok(true) => {}
+        // It ended meanwhile (its message was cancelled as a whole): `finish` leaves it so.
+        Ok(false) => return GoOn::Cancelled,
+        Err(e) => {
+            log::warn!("task {}: could not be sent back to go on: {e}", task.id);
+            return GoOn::No(times);
+        }
+    }
+    d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).remove(&task.id);
+    drop(claim);
+    log::info!("task {}: out of turns, going on by itself ({} of {allowed})", task.id, times + 1);
+    // Whoever asked for an approval was the run that ended.
+    crate::approvals::deny_for_ended(d, &task.id, "the agent's run ended");
+    push_task(d, &task.id);
+    d.runner.wake();
+    GoOn::Queued
+}
+
+/// Why a task that ran out of its turns failed, for the user: what is done stays, how to go on,
+/// and which setting gives it more. `times`: how often it had gone on by itself.
+fn out_of_turns(id: &str, part_of_session: bool, max: Option<u32>, times: u32) -> String {
+    if !part_of_session {
+        return craftcrew_agents::adapter::turns_exceeded(max);
+    }
+    let each = max.map(|m| format!(" ({m})")).unwrap_or_default();
+    let went_on = match times {
+        0 => String::new(),
+        1 => " CraftCrew let it go on by itself once, and it ran out again.".to_owned(),
+        n => format!(" CraftCrew let it go on by itself {n} times, and it ran out again."),
+    };
+    format!(
+        "The agent used up its maximum number of turns{each} before finishing.{went_on} What it did so far stays: \"Continue\" (or `craftcrew resume {id}`) \
+         goes on in the same conversation. For bigger work in one go, raise `sessions.max_turns` (`craftcrew config set sessions.max_turns 120`) or \
+         `sessions.auto_continue`, or ask for less in one message."
+    )
 }
 
 enum Ended {
@@ -524,6 +650,12 @@ enum Ended {
     /// With what it read so far, when the agent had started: the next message's fresh-start
     /// check goes by it.
     Cancelled(Option<Value>),
+    /// The agent used up its turns (`max`, when known): what it did stays, its conversation is
+    /// whole.
+    OutOfTurns {
+        max: Option<u32>,
+        usage: Option<Value>,
+    },
 }
 
 /// `path`, and where it really is when a link leads to it (`/var/…` is `/private/var/…` on macOS):
@@ -561,7 +693,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         Ok(p) => p,
         Err(e) => return fail(e.to_string()),
     };
-    let max_turns = task.max_turns.unwrap_or(config.max_turns);
+    // Work in a session is bigger than a single task: its parts have their own limit.
+    let max_turns = task.max_turns.unwrap_or(if task.crew_session.is_some() { config.sessions.max_turns } else { config.max_turns });
     // A crew's coordinator (and its answer) plans, with no app: instructions of its own.
     let coordinating = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE));
     // Work in phases: its plan is written with no app, and only the plan may ask the user.
@@ -775,6 +908,9 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     if result.ok {
         let final_text = result.final_text.filter(|t| !t.trim().is_empty()).or(said);
         return Ended::Done { final_text, usage };
+    }
+    if result.out_of_turns {
+        return Ended::OutOfTurns { max: Some(max_turns), usage };
     }
     let why = result
         .final_text
@@ -1088,5 +1224,33 @@ mod tests {
         );
         assert_eq!(usage_json(&usage(None, None, None)), Some(json!({"input_tokens": 25_633, "output_tokens": 56, "turns": 1})));
         assert_eq!(usage_json(&AgentEvent::Text { text: "x".into() }), None);
+    }
+
+    #[test]
+    fn what_a_task_used_is_counted_over_its_runs() {
+        let first = json!({"input_tokens": 1000, "output_tokens": 50, "turns": 80, "cache_read_tokens": 900, "context_tokens": 700});
+        let second = json!({"input_tokens": 300, "output_tokens": 20, "turns": 12, "context_tokens": 950});
+        assert_eq!(
+            total_usage(Some(&first), Some(second.clone())),
+            Some(json!({"input_tokens": 1300, "output_tokens": 70, "turns": 92, "cache_read_tokens": 900, "context_tokens": 950}))
+        );
+        // A first run, and a run that reported nothing (Codex stopped at its turns).
+        assert_eq!(total_usage(None, Some(second.clone())), Some(second));
+        assert_eq!(total_usage(Some(&first), None), Some(first));
+        assert_eq!(total_usage(None, None), None);
+    }
+
+    #[test]
+    fn out_of_turns_says_how_to_go_on() {
+        // Outside a session: the adapter's own words, as before.
+        assert_eq!(out_of_turns("abc123", false, Some(40), 0), craftcrew_agents::adapter::turns_exceeded(Some(40)));
+        let once = out_of_turns("abc123", true, Some(80), 0);
+        assert!(once.starts_with("The agent used up its maximum number of turns (80) before finishing. What it did so far stays"), "{once}");
+        assert!(
+            once.contains("`craftcrew resume abc123`") && once.contains("`sessions.max_turns`") && once.contains("`sessions.auto_continue`"),
+            "{once}"
+        );
+        assert!(out_of_turns("abc123", true, Some(80), 1).contains("let it go on by itself once, and it ran out again."));
+        assert!(out_of_turns("abc123", true, None, 2).contains("number of turns before finishing. CraftCrew let it go on by itself 2 times"));
     }
 }

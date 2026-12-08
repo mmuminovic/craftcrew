@@ -96,6 +96,7 @@ pub mod tts;
 pub use tts::{Narrator, TtsCredits, TtsLanguage, TtsModel, TtsProvider, TtsVoice, WordTiming};
 
 pub mod capabilities;
+pub mod ending;
 pub mod handoff;
 
 named_enum! {

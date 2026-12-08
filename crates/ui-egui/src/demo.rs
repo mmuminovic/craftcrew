@@ -218,6 +218,7 @@ fn task(id: &str, app: CraftApp, agent: AgentKind, permission: PermissionMode, t
         intent: None,
         phase: None,
         template: None,
+        end_reason: None,
     }
 }
 

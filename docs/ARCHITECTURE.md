@@ -513,6 +513,23 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   No approval waits for a task that ended: an ended task asks nobody, a task that ends has its
   waiting requests refused (`approvals::deny_for_ended`), and so have, at the daemon's start,
   those of the tasks it stopped under (`approvals::deny_unowned`).
+- **Out of turns is not a failure yet.** A task says why its last run ended without finishing:
+  `tasks.end_reason` (migration 21; `craftcrew_proto::ending::EndReason`, `TaskSummary.end_reason`)
+  = `out_of_turns` | `limit` | `interrupted` | `cancelled` | `error` | `timed_out`; none on a task
+  that is done. The runner sets it from how the run ended (`AgentResult.out_of_turns`: Claude's
+  `error_max_turns` result, or the Codex / Gemini parser stopping the run at its turns); whoever
+  ends a task without saying gets the state's own (`EndReason::of_state`). A part of a session
+  (a message, a step of a crew, a phase) runs with `sessions.max_turns` (80; the message's own
+  `max_turns` first), and one that runs out goes back in the queue instead of failing
+  (`runner::go_on`, `repo::continue_task_later`: `queued`, the reason on it, `auto_continued` + 1,
+  under the scheduler's claim lock so a cancel in that moment wins): its next run resumes the same
+  conversation with `RESUME_PROMPT` and no note. Nothing is journalled and neither its crew nor
+  its phase moves, because the part has not ended: the steps that need it wait, and the journal
+  gets one entry when it does end. After `sessions.auto_continue` (2; `0`: never) runs of its own
+  it fails as before, with `end_reason = out_of_turns` and an error that says how often it went
+  on and what to raise. `tasks.resume` starts the count again. What a task used
+  (`usage_json`) is the sum over its runs; `context_tokens` is the last request's. A task outside
+  a session fails the first time, with `max_turns` (40).
 - The message resumes the agent session of the last message sent to the same agent (its
   `session_id`; the folder is the same, which is what Claude Code needs to find it) and is a
   continuation of the message before (`parent`). A message to the other agent (or after one that
@@ -1390,7 +1407,7 @@ pub struct Platform { pub os: Os, pub arch: Arch }       // Platform::current():
 // Release::package() and Release::missing_package(app): "no package for linux-riscv64 in VectorCraft v0.9.0"
 
 // ipc.rs: tasks
-// TaskSummary { id, kind, state, apps, agent, permission, title, … }; TaskInfo { summary, …, model, effort, max_turns, … }
+// TaskSummary { id, kind, state, apps, agent, permission, title, …, end_reason }; TaskInfo { summary, …, model, effort, max_turns, … }
 pub enum AgentValue { One(String), PerAgent(BTreeMap<AgentKind, String>) }   // a task's model / effort: "opus" or {"claude": "opus", "codex": "gpt-6-sol"}
 // AgentModels { agent, models: [AgentModel { id, name, efforts, default_effort }], efforts, default_effort, source: Cli | Builtin, cli_version, error }
 

@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
+use craftcrew_proto::ending::EndReason;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, SessionSummary, TaskInfo};
 use craftcrew_proto::results::{FileKind, FileRole, SessionResults};
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskState};
@@ -625,6 +626,47 @@ fn a_message_is_resumed_only_while_its_session_is_free() {
     let _: Value = c.call("tasks.resume", &json!({"id": first.task.id})).unwrap();
     done(&c, &first.task.id);
     assert_eq!(runs(&s).len(), before + 1);
+}
+
+/// A message that keeps running out of its turns goes on by itself `sessions.auto_continue` times
+/// (2), then fails and says so; the user's Continue gives it the same again.
+#[test]
+fn a_message_out_of_turns_goes_on_twice_then_fails_and_can_be_resumed() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let fixtures = s.tmp.path().join("answers");
+    std::fs::create_dir_all(&fixtures).unwrap();
+    for n in 1..=4 {
+        std::fs::write(fixtures.join(format!("{n:02}.jsonl")), craftcrew_testkit::claude_out_of_turns("work-1", "Still drawing.", 80)).unwrap();
+    }
+    std::fs::copy(agent_fixture(AgentKind::Claude, "success"), fixtures.join("05.jsonl")).unwrap();
+    let c = daemon(
+        &s,
+        &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string()), ("FAKE_FIXTURE_DIR_CLAUDE", fixtures.display().to_string())],
+    );
+    let sent = send(&c, json!({"prompt": "A very big logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    let t = ended(&c, &sent.task.id);
+    assert_eq!((t.summary.state, t.summary.end_reason), (TaskState::Failed, Some(EndReason::OutOfTurns)), "{:?}", t.error);
+    let why = t.error.as_deref().unwrap();
+    assert!(why.contains("maximum number of turns (80) before finishing. CraftCrew let it go on by itself 2 times, and it ran out again."), "{why}");
+    // Three runs: its own, and two more in the same conversation.
+    let ran = runs(&s);
+    assert_eq!(ran.len(), 3, "{ran:#?}");
+    assert!(asks(ran[0]["stdin"].as_str().unwrap(), "A very big logo"));
+    for again in &ran[1..] {
+        assert_eq!(again["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+        assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("work-1"));
+    }
+    assert_eq!(t.usage.as_ref().map(|u| u["turns"].clone()), Some(json!(240)), "{:?}", t.usage);
+    // It ended once: one entry in the journal.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Message 1 · ").count(), 1, "{journal}");
+    assert!(journal.contains("did not finish: The agent used up its maximum number of turns (80)"), "{journal}");
+
+    // Continue: it may go on by itself again (once here), and ends well.
+    let _: Value = c.call("tasks.resume", &json!({"id": sent.task.id})).unwrap();
+    let t = done(&c, &sent.task.id);
+    assert_eq!((t.summary.end_reason, runs(&s).len()), (None, 5));
 }
 
 fn runs_of(s: &Sandbox, stdin: &str) -> Value {

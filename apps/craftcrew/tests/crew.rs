@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
+use craftcrew_proto::ending::EndReason;
 use craftcrew_proto::ipc::{SessionInfo, SessionSent, TaskInfo};
 use craftcrew_proto::{CraftApp, TaskState};
-use craftcrew_testkit::make_fake_app_bundle;
+use craftcrew_testkit::{claude_out_of_turns, make_fake_app_bundle};
 use serde_json::{Value, json};
 
 /// One run of `claude -p --output-format stream-json`: its session, its answer, whether it
@@ -174,7 +175,7 @@ fn a_plan_whose_steps_need_each_other() {
         "{system}"
     );
     // It is told how much fits in a step: the turns each step gets.
-    assert!(system.contains("**A step has a budget.**") && system.contains("at most 40 turns") && !system.contains("{max_turns}"), "{system}");
+    assert!(system.contains("**A step has a budget.**") && system.contains("at most 80 turns") && !system.contains("{max_turns}"), "{system}");
     // Each step in its own lane; the poster's prompt has the logo's result.
     let logo_run = run_with(&runs, "This is step `logo` of message 1");
     assert_eq!(after(&logo_run["argv"], "--resume"), None);
@@ -518,6 +519,89 @@ fn a_step_that_failed_skips_the_steps_that_need_it() {
         journal.contains("## Step poster of message 1 · ") && journal.contains("**Result:** did not finish: skipped: step logo failed"),
         "{journal}"
     );
+}
+
+/// A step that uses up its turns is not a failed step: it goes on by itself in its conversation,
+/// the step that needs it works, and the answer has both.
+#[test]
+fn a_step_out_of_turns_goes_on_and_the_message_is_whole() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a fox logo and save it as logo.svg.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place logo.svg on a poster and save poster.png.", "needs": ["logo"]}
+    ]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude_out_of_turns("vector-1", "Drawing the fox.", 80),
+            claude("vector-1", "Logo saved as logo.svg.", true),
+            claude("photo-1", "Poster saved as poster.png.", true),
+            claude("coord-1", "Done: logo.svg and poster.png are in the session folder.", true),
+        ],
+        20,
+    );
+    let sent = send_both(&c, "A fox logo and a poster with it");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("logo")), ("step", Some("poster")), ("merge", None)]);
+    assert!(
+        tasks.iter().all(|t| t.summary.state == TaskState::Done),
+        "{:#?}",
+        tasks.iter().map(|t| (&t.summary.crew_step, t.summary.state, &t.error)).collect::<Vec<_>>()
+    );
+    let logo = step(&tasks, "logo");
+    // Done in the end, so no reason is left on it; what it used is both runs' (80 turns and 1).
+    assert_eq!((logo.final_text.as_deref(), logo.summary.end_reason), (Some("Logo saved as logo.svg."), None));
+    assert_eq!(logo.usage.as_ref().map(|u| u["turns"].clone()), Some(json!(81)), "{:?}", logo.usage);
+
+    let runs = runs(&s);
+    assert_eq!(runs.len(), 5, "{runs:#?}");
+    // Its second run goes on in the same conversation, with CraftCrew's own words and no note.
+    let again = runs.get(2).unwrap();
+    assert_eq!(again["stdin"].as_str(), Some("Continue the task where you left off. At the end write a short summary."));
+    assert_eq!(after(&again["argv"], "--resume").as_deref(), Some("vector-1"));
+    // Sessions have their own turn limit.
+    assert_eq!(after(&again["argv"], "--max-turns").as_deref(), Some("80"));
+    // The poster got the logo's result, and the answer names both steps as done.
+    let poster = run_with(&runs, "This is step `poster` of message 1");
+    assert!(poster["stdin"].as_str().unwrap().contains("Logo saved as logo.svg."), "{poster}");
+    let answer = run_with(&runs, "The steps of your plan have ended.");
+    let prompt = answer["stdin"].as_str().unwrap();
+    assert!(prompt.contains("### Step `logo` (VectorCraft) — done") && prompt.contains("### Step `poster` (PhotoCraft) — done"), "{prompt}");
+    // One journal entry per part: the step is told once, as it ended.
+    let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
+    assert_eq!(journal.matches("## Step logo of message 1 · ").count(), 1, "{journal}");
+    assert!(!journal.contains("did not finish") && !journal.contains("maximum number of turns"), "{journal}");
+}
+
+/// `sessions.auto_continue = 0`: as it was before: the step fails, what needs it is skipped, and
+/// the answer is written about what there is. The task says why it ended.
+#[test]
+fn with_auto_continue_off_a_step_out_of_turns_fails() {
+    let steps = json!([
+        {"id": "logo", "app": "vectorcraft", "prompt": "Draw a logo.", "needs": []},
+        {"id": "poster", "app": "photocraft", "prompt": "Place logo.svg.", "needs": ["logo"]}
+    ]);
+    let (s, c) = crew_daemon(
+        &[
+            claude("coord-1", &plan(steps), true),
+            claude_out_of_turns("vector-1", "Drawing the fox.", 80),
+            claude("coord-1", "The logo was not finished, so there is no poster.", true),
+        ],
+        10,
+    );
+    s.ok(&["config", "set", "sessions.auto_continue", "0"]);
+    let sent = send_both(&c, "A logo and a poster");
+    let tasks = message(&c, &sent.session.id, &sent.task.id);
+    let logo = step(&tasks, "logo");
+    assert_eq!((logo.summary.state, logo.summary.end_reason), (TaskState::Failed, Some(EndReason::OutOfTurns)));
+    let why = logo.error.as_deref().unwrap();
+    assert!(why.starts_with("The agent used up its maximum number of turns (80) before finishing. What it did so far stays"), "{why}");
+    assert!(why.contains(&format!("`craftcrew resume {}`", logo.summary.id)) && why.contains("`sessions.max_turns`"), "{why}");
+    let poster = step(&tasks, "poster");
+    assert_eq!((poster.summary.state, poster.error.as_deref()), (TaskState::Cancelled, Some("skipped: step logo failed")));
+    assert_eq!(poster.summary.end_reason, Some(EndReason::Cancelled));
+    let merge = tasks.last().unwrap();
+    assert_eq!((merge.summary.crew_role.as_deref(), merge.summary.state), (Some("merge"), TaskState::Done));
+    assert_eq!(runs(&s).len(), 3, "the step ran once");
 }
 
 #[test]

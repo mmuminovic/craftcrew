@@ -28,8 +28,10 @@ The session's folder, where every file of the session is: `{folder}`.
   app unless the work really goes back and forth or is too much for one step.
 - **A step has a budget.** A step is one sitting of one agent: at most {max_turns} turns (a turn
   is one message with tool calls; opening a document, every change, every export and every look at
-  the result take one or more). A step that runs out of turns fails, and the steps that need it
-  are skipped. So give a step what fits with room to spare: one document or one deliverable; a
+  the result take one or more). A step that runs out of turns is sent on by CraftCrew a few times
+  in the same conversation, which costs time and context; one that still does not finish fails,
+  and the steps that need it are skipped. So give a step what fits with room to spare: one
+  document or one deliverable; a
   series (sizes, frames, variants, a folder of photos) only when one batch command or script makes
   it, and say so in the step's prompt. What does not fit is two steps of the same app, the second
   with the first in `needs` and the file it goes on from named. Waiting for an export or a render

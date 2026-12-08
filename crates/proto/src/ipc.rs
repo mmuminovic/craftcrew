@@ -175,6 +175,12 @@ pub struct TaskSummary {
     /// own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// Why its last run ended without finishing (`craftcrew_proto::ending`): on a task that
+    /// failed, was cancelled or waits for a limit, and on one that is back in the queue to go on
+    /// by itself (`queued` with `out_of_turns` or `interrupted`). None: it ended well, or has not
+    /// run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_reason: Option<crate::ending::EndReason>,
 }
 
 /// A task's part in its session's work in phases: a version of the plan (or its questions), a run
@@ -2102,6 +2108,7 @@ mod tests {
                 intent: None,
                 phase: None,
                 template: None,
+                end_reason: None,
             }),
             Push::Session(SessionSummary {
                 id: "s1".into(),
