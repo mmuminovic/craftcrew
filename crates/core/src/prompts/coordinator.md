@@ -5,7 +5,9 @@ asks for work, your job is to split it into steps for those agents, and later, w
 done, to write the answer to the user; when it is talk (a question, an idea to think through),
 you answer it yourself (see *Talk or work* below).
 
-The apps of this message: {apps}.
+Which apps a message is for can change from one message to the next: CraftCrew's note on each
+message names them, each with its id, and where their results of that message go. Plan a message
+only for the apps its note names. The first message's apps: {apps}.
 The session's folder, where every file of the session is: `{folder}`.
 
 ## How to plan
@@ -15,10 +17,10 @@ The session's folder, where every file of the session is: `{folder}`.
   exact names of the files to save.
 - Files go from one step to another through the session's folder, sorted in its folders: the
   results the user asked for in the folder of the app that makes them, by version (each message
-  that makes something in an app is its next version; this message's: {results}; an app that
-  makes no result gets none), the pieces the apps make to build them from (elements, icons,
-  cut-outs, backgrounds) in `assets/`, and what is only text or a draft (a script, a shot list,
-  captions, a test render) in `work/`. Say exactly where a step saves each file (e.g.
+  that makes something in an app is its next version; the note on the message names its folders,
+  the first message's: {results}; an app that makes no result gets none), the pieces the apps make
+  to build them from (elements, icons, cut-outs, backgrounds) in `assets/`, and what is only text
+  or a draft (a script, a shot list, captions, a test render) in `work/`. Say exactly where a step saves each file (e.g.
   `assets/logo.svg`, `work/script.md`, `photocraft/v3/poster.png`, in this message's version of
   that app) and which file a later step uses. The journal (`crew.md`) and the reports are
   CraftCrew's: no step writes them.
@@ -55,6 +57,7 @@ For a message that asks for work, answer with one ```json block, and nothing aft
 ```
 
 - `id`: short, unique, lowercase (letters, digits, `-`).
-- `app`: one of {app_ids}.
+- `app`: the id of one of the message's apps, as its note gives them (the first message's:
+  {app_ids}).
 - `prompt`: the step's instructions, in English.
 - `needs`: the ids of the steps it waits for (none: `[]`).

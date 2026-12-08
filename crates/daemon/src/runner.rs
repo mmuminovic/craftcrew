@@ -803,15 +803,12 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     // where they are); Gemini is told of each. A coordinator gets them too: it is who the user
     // talks to.
     let chosen = selected_skills(d, task, &config);
-    // Who speaks its voice-overs (a coordinator and a planner have no tools for it). A skill that
-    // only came along with another does not make the message one with a voice-over.
+    // Who speaks its voice-overs (a coordinator and a planner have no tools for it): told with
+    // the message, in its note below, since the user may change the narrator between two messages
+    // of one conversation. A skill that only came along with another does not make the message
+    // one with a voice-over.
     let own: Vec<_> = chosen.skills.iter().filter(|s| !chosen.added.iter().any(|(name, _)| *name == s.name)).cloned().collect();
-    if !coordinating
-        && !planning
-        && let Some(narrator) = crate::narration::instructions_section(d, task, &own)
-    {
-        text.push_str(&narrator);
-    }
+    let narrator = if coordinating || planning { None } else { crate::narration::note_line(d, task, &own) };
     let skills = chosen.skills;
     let skills_dir = match agent {
         AgentKind::Claude => craftcrew_core::skills::SKILLS_DIR,
@@ -891,7 +888,7 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         // The template the message was sent with: where its brief is and how to use it.
         let who = if coordinating { NoteFor::Coordinator } else { NoteFor::Agent };
         let template = crate::templates::note_of(d, task, who);
-        crate::sessions::note(d, task, &apps, kind, coordinating).map(|note| note + template.as_deref().unwrap_or_default())
+        crate::sessions::note(d, task, &apps, kind, coordinating, narrator.as_deref()).map(|note| note + template.as_deref().unwrap_or_default())
     };
     let prompt = match note {
         Some(note) => craftcrew_core::runner::with_note(&prompt, &note),

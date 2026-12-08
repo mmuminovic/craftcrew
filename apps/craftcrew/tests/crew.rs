@@ -234,7 +234,7 @@ fn a_plan_whose_steps_need_each_other() {
     let first = run_with(&runs, "A fox logo and a poster with it");
     let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
     assert!(
-        system.contains("You are the coordinator of a CraftCrew session") && system.contains("The apps of this message: VectorCraft, PhotoCraft."),
+        system.contains("You are the coordinator of a CraftCrew session") && system.contains("The first message's apps: VectorCraft, PhotoCraft."),
         "{system}"
     );
     // It is told how much fits in a step: the turns each step gets.
@@ -633,6 +633,61 @@ fn a_step_out_of_turns_goes_on_and_the_message_is_whole() {
     let journal = std::fs::read_to_string(Path::new(&sent.session.workdir).join("crew.md")).unwrap();
     assert_eq!(journal.matches("## Step logo of message 1 · ").count(), 1, "{journal}");
     assert!(!journal.contains("did not finish") && !journal.contains("maximum number of turns"), "{journal}");
+}
+
+/// The coordinator's instructions are those of its conversation's first message, so the apps of
+/// a later message (their ids, their version folders) come in CraftCrew's note on that message:
+/// it plans a step for an app the first message did not have.
+#[test]
+fn a_later_message_tells_the_coordinator_its_apps_by_id() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::FilmCraft, "0.4.0").unwrap();
+    answers(
+        &s.tmp.path().join("answers"),
+        &[
+            claude("coord-1", "A poster first, then a short clip of it.", true),
+            claude(
+                "coord-1",
+                &plan(json!([{"id": "clip", "app": "filmcraft", "prompt": "Cut a five second clip, save clip.mp4.", "needs": []}])),
+                true,
+            ),
+            claude("film-1", "Clip saved as clip.mp4.", true),
+            claude("coord-1", "Done: clip.mp4 is in the session folder.", true),
+        ],
+    );
+    s.craftcrew(&["daemon", "--stop"]);
+    let c = start(&s, 20, false);
+    let sent = send_both(&c, "What would you make for the sale?");
+    let sid = sent.session.id.clone();
+    assert_eq!(roles(&message(&c, &sid, &sent.task.id)), [("coordinator", None)]);
+    let next: SessionSent =
+        c.call("sessions.send", &json!({"id": sid, "prompt": "Make the clip", "apps": ["photocraft", "filmcraft"], "agent": "claude"})).unwrap();
+    let tasks = message(&c, &sid, &next.task.id);
+    assert_eq!(roles(&tasks), [("coordinator", None), ("step", Some("clip")), ("merge", None)]);
+    assert!(tasks.iter().all(|t| t.summary.state == TaskState::Done), "{:?}", tasks.iter().map(|t| &t.error).collect::<Vec<_>>());
+    assert_eq!(step(&tasks, "clip").summary.apps, [CraftApp::FilmCraft]);
+
+    let runs = runs(&s);
+    // The conversation's instructions were written for the first message's apps.
+    let first = run_with(&runs, "What would you make for the sale?");
+    let system = std::fs::read_to_string(after(&first["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(system.contains("The first message's apps: VectorCraft, PhotoCraft.") && system.contains("vectorcraft, photocraft"), "{system}");
+    assert!(system.contains("CraftCrew's note on each\nmessage names them, each with its id"), "{system}");
+    let note = first["stdin"].as_str().unwrap();
+    assert!(note.contains("each with the id a step's `app` takes: VectorCraft (`vectorcraft`), PhotoCraft (`photocraft`)."), "{note}");
+    // The second message goes on in that conversation; its note names its own apps and folders.
+    let second = run_with(&runs, "Make the clip");
+    assert_eq!(after(&second["argv"], "--resume").as_deref(), Some("coord-1"));
+    let note = second["stdin"].as_str().unwrap();
+    assert!(
+        note.contains(
+            "- The apps of this message, each with the id a step's `app` takes: PhotoCraft (`photocraft`), FilmCraft (`filmcraft`). Plan only \
+             for these, whatever an earlier message had. Their results of this message go in `photocraft/v1`, `filmcraft/v1` of the session folder"
+        ),
+        "{note}"
+    );
 }
 
 const TWO_STEPS: &str = r#"[

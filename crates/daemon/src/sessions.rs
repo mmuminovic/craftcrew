@@ -985,10 +985,18 @@ pub(crate) fn context(d: &Daemon, task: &Task) -> Option<String> {
 
 /// What goes under the prompt of `task`, a message of a session ([`craftcrew_core::runner::session_note`]):
 /// a conversation keeps the instructions of its first message, so this message's number, apps,
-/// mode and version folders, what the user attached, and the journal's entries written since the
-/// conversation's last message come with it. `apps`: the task's, or for a coordinator its
-/// message's. `None`: not a message of a session.
-pub(crate) fn note(d: &Daemon, task: &Task, apps: &[CraftApp], kind: craftcrew_core::runner::MessageKind, coordinator: bool) -> Option<String> {
+/// mode and version folders, what to know about an app the conversation has not had before, who
+/// speaks its voice-overs (`narrator`: `narration::note_line`), what the user attached, and the
+/// journal's entries written since the conversation's last message come with it. `apps`: the
+/// task's, or for a coordinator its message's. `None`: not a message of a session.
+pub(crate) fn note(
+    d: &Daemon,
+    task: &Task,
+    apps: &[CraftApp],
+    kind: craftcrew_core::runner::MessageKind,
+    coordinator: bool,
+    narrator: Option<&str>,
+) -> Option<String> {
     let id = task.crew_session.as_deref()?;
     let s = session(d, id).ok()?;
     let tasks = d.db.with(|c| session_tasks(c, id)).ok()?;
@@ -1010,11 +1018,22 @@ pub(crate) fn note(d: &Daemon, task: &Task, apps: &[CraftApp], kind: craftcrew_c
             }
         }
     }
+    // The apps the conversation was told about: a new one has its message's in its instructions;
+    // one that goes on, those of the messages it has had.
+    let new_apps: Vec<CraftApp> = match &task.session_id {
+        None => Vec::new(),
+        Some(own) => {
+            let had = |app: &CraftApp| earlier.iter().any(|t| t.session_id.as_ref() == Some(own) && t.apps.contains(app));
+            apps.iter().filter(|app| !had(app)).copied().collect()
+        }
+    };
     let journal = std::fs::read_to_string(s.workdir.join(craftcrew_core::journal::FILE)).ok();
     Some(craftcrew_core::runner::session_note(&craftcrew_core::runner::Note {
         folder: &s.workdir,
         n,
         apps,
+        new_apps: &new_apps,
+        narrator,
         mode: (!coordinator).then_some(task.permission),
         kind,
         coordinator,

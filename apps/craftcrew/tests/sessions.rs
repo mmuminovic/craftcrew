@@ -669,6 +669,44 @@ fn a_message_out_of_turns_goes_on_twice_then_fails_and_can_be_resumed() {
     assert_eq!((t.summary.end_reason, runs(&s).len()), (None, 5));
 }
 
+/// A conversation keeps the instructions it started with, written for its first message's apps.
+/// A later message that adds an app brings what there is to know about that app in its note, once.
+#[test]
+fn a_message_that_adds_an_app_brings_that_apps_note() {
+    let (s, dir, _) = sandbox_with_apps();
+    make_fake_app_bundle(&dir, CraftApp::VectorCraft, "0.9.0").unwrap();
+    make_fake_app_bundle(&dir, CraftApp::PhotoCraft, "0.7.0").unwrap();
+    let c = daemon(&s, &[("FAKE_ARGS_OUT", s.tmp.path().join("args.jsonl").display().to_string())]);
+    let first = send(&c, json!({"prompt": "Draw a fox logo", "apps": ["vectorcraft"], "agent": "claude", "mode": "single"}));
+    done(&c, &first.task.id);
+    let sid = first.session.id.clone();
+    let second = send(&c, json!({"id": sid, "prompt": "Now put it on a poster", "apps": ["vectorcraft", "photocraft"], "agent": "claude"}));
+    done(&c, &second.task.id);
+    let third = send(&c, json!({"id": sid, "prompt": "Make the poster darker", "apps": ["photocraft"], "agent": "claude"}));
+    done(&c, &third.task.id);
+
+    let ran = runs(&s);
+    let run =
+        |prompt: &str| ran.iter().find(|r| r["stdin"].as_str().is_some_and(|x| asks(x, prompt))).unwrap_or_else(|| panic!("{prompt}: {ran:#?}"));
+    let (r1, r2, r3) = (run("Draw a fox logo"), run("Now put it on a poster"), run("Make the poster darker"));
+    let photocraft =
+        "- PhotoCraft is new to this conversation. What to know about it: Under automation PhotoCraft refuses commands that work with paths";
+    // The conversation started without PhotoCraft: neither its instructions nor its first note has it.
+    let system = std::fs::read_to_string(after(&r1["argv"], "--append-system-prompt-file").unwrap()).unwrap();
+    assert!(
+        !system.contains("Under automation PhotoCraft refuses") && !r1["stdin"].as_str().unwrap().contains("new to this conversation"),
+        "{system}"
+    );
+    // The second message goes on in it and adds PhotoCraft: its note says what the instructions could not.
+    assert_eq!(after(&r2["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    let note = r2["stdin"].as_str().unwrap();
+    assert!(note.contains(photocraft) && note.contains("save and export with `app.save {\"path\": …}`"), "{note}");
+    assert!(!note.contains("VectorCraft is new"), "{note}");
+    // Told once: the conversation knows it from then on.
+    assert_eq!(after(&r3["argv"], "--resume").as_deref(), Some(CLAUDE_SESSION));
+    assert!(!r3["stdin"].as_str().unwrap().contains("new to this conversation"), "{}", r3["stdin"]);
+}
+
 /// What the daemon's start does with a message it finds "working" (the daemon went down under
 /// it): it goes on by itself, once; one the user had asked to stop ends as cancelled; one the
 /// daemon stopped under a second time fails as interrupted, and the user's Continue goes on.

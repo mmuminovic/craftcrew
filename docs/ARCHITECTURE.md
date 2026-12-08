@@ -519,7 +519,16 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   it, its version folders (`<app>/v<K>/`), whether it is the user's own words (talk or work), talk
   only, or work nobody waits on (a step, a phase: "do not ask"), what the user attached, the
   template it was sent with, and the journal's entries written since the conversation's last
-  message. The stored prompt (`tasks.prompt`) stays the user's own words.
+  message. The stored prompt (`tasks.prompt`) stays the user's own words. Three more facts are
+  one message's and come in its note, not in the instructions: (1) what to know about an app
+  (`runner::APP_NOTES`) the conversation has not had before — the instructions carry the notes
+  of the apps of the message the conversation started with, and `sessions::note` adds, once,
+  those of an app no earlier message of that conversation had ("PhotoCraft is new to this
+  conversation. What to know about it: …"); (2) a coordinator's apps, each with the id a step's
+  `app` takes, and their version folders — its instructions (`prompts/coordinator.md`) name only
+  the first message's and say that the note on each message names that message's; (3) who speaks
+  the message's voice-overs (`runner::narrator_note`, `narration::note_line`), as the session's
+  narrator is when the message runs, so one changed between two messages is in the next note.
 - **Session settings** (`sessions.settings_json`, migration 20; `SessionSummary.settings`,
   `SessionSettings`): what the session's messages are sent with — agent, model, effort,
   permission, apps, template, talk, plan_first, auto_accept, auto_next. `sessions.send` takes what
@@ -797,7 +806,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   no key: add it in Settings › Narrator"); a voice is not looked up (CraftCrew may be offline), only
   not empty. A change sends `Push::Session` (`SessionSummary.narrator`). The hub of every message (a
   crew's steps too) gets it as `HubTask.narrator` (read when the hub is made), so `narrate` speaks
-  with it; the message's instructions get `## Narrator` (`runner::narrator_section`): the session's
+  with it; the message's note says who speaks ("The narrator of this message is …",
+  `runner::narrator_note`; in the note and not in the conversation's instructions, since the
+  user may change it between two messages): the session's
   narrator, or — when the message has the `voice-over`, `promo-video`, `spec-ad`, `ai-commercial` or `ugc-video` skill — the settings' one;
   otherwise none. It says to narrate only when the user asks for it; the language and voice the
   user chose for the session are kept, the others the agent picks (the language the voice-over is
