@@ -1008,9 +1008,12 @@ name = "craftcrew-mcp"
 version = "0.9.0"
 dependencies = [
  "craftcrew-proto",
+ "craftcrew-testkit",
  "log",
  "proptest",
+ "rustix 1.1.5",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

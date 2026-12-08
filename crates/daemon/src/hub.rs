@@ -154,7 +154,7 @@ impl HubBackend for DaemonHub<'_> {
             let root = self.root()?;
             return crate::official::headless_call(self.d, &self.task.id, app, &root, tool, arguments);
         }
-        crate::official::call(self.d, app, tool, arguments)
+        crate::official::call(self.d, &self.task.id, app, tool, arguments)
     }
 
     fn headless(&self) -> bool {

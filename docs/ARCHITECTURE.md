@@ -86,6 +86,14 @@ You → craftcrew (window) / craftcrew (terminal)
   macOS `.app`; it comes as a separate `<app>-cli-<ver>-macos-universal.zip` in the same
   release. CraftCrew installs it into `~/.craftcrew/bin/<app>/<ver>/` and forwards its richer
   tools.
+- **Every MCP server CraftCrew starts** (`craftcrew-mcp`'s `McpProcess`: the official servers,
+  the media engine) runs in a process group of its own and is stopped with its group (Windows:
+  `taskkill /T`), so nothing it started goes on working after it. A call has the server's usual
+  timeout (10 minutes for the official servers) or its own (`CallOptions::timeout`), and is
+  given up when its task is cancelled. Giving a call up tells the server
+  (`notifications/cancelled`); a server that still answers a `ping` within 3 s is kept, one that
+  does not is stopped with its group and started again on the next call. A call that carries a
+  listener gets a `progressToken`, and the server's `notifications/progress` reach it.
 - **Agents only see the CraftCrew MCP hub** (one MCP server `craftcrew`, limited to the task's
   apps). The hub enforces the permission mode, asks for approvals and logs every call. Claude gets
   it in `~/.craftcrew/prompts/<id>.mcp.json` (`--strict-mcp-config`), Codex with `-c

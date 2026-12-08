@@ -437,7 +437,7 @@ fn finish(d: &Daemon, id: &str, state: TaskState, final_text: Option<String>, er
     d.runner.wake();
 }
 
-fn cancelled(d: &Daemon, id: &str) -> bool {
+pub(crate) fn cancelled(d: &Daemon, id: &str) -> bool {
     d.runner.running.lock().unwrap_or_else(PoisonError::into_inner).get(id).is_some_and(|r| r.cancel.load(Ordering::SeqCst))
 }
 
