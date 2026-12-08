@@ -408,10 +408,18 @@ This is what `craftcrew app <app> call|inspect|screenshot` does through the daem
     - The daemon repeats such a request once on a new connection, with the port from the app's current state (it may have been relaunched on another port).
   - **"the operation may have been done — check the document"**: the connection broke after sending, or the response did not arrive within 55 s. An edit is then never sent again. A read method (`ui.inspect`, screenshot, `call --read`) gets one more attempt.
   - A response that arrives later is recognized by its `id` and skipped.
-- **Long jobs:**
-  - PhotoCraft gets `"wait": false` for `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm` and `app.save`, unless the caller sets `wait` itself;
-  - the job is tracked through `jobs.list` for at most 10 min;
-  - the other apps have no jobs API.
+- **Long jobs** (`craftcrew_craft::catalog::Follow`, `ControlClient::call_following`): work that takes minutes is started and then followed, never waited for on one reply: every channel answers `timeout` after 60 to 120 s while the work goes on, which CraftCrew could only report as "may have been done". Following only reads, so nothing is sent twice.
+  - **PhotoCraft** gets `"wait": false` for `engine.execute`, `ui.menu.invoke`, `ui.dialog.confirm` and `app.save`, unless the caller sets `wait` itself; the job is tracked through the method `jobs.list` for at most 10 min.
+  - **FilmCraft**: `file.exportMedia`, `export.queue.add`, `export.quick`, `media.createProxies`, `clip.sceneEditDetection` and `tts.render` are sent with `"wait": false` among the command's own params, also when the caller wrote `true`; the job the reply names is tracked through the command `jobs.list`, and the answer is the job's result (with the `path` the command named). A caller's own `"wait": false` is left alone: it gets `{job, …}` at once and follows the job itself (`app_wait`). A reply without a job (an export only added to the queue) is the answer as it is.
+  - **EffectCraft**: `renderQueue.render` is sent with `"wait": false` (its default `true` blocks the app's UI thread and the channel), and the queue is tracked through `renderQueue.list` until nothing renders. The answer is the queue as it ended, each item with its output and status; a failed item or a stopped render is an error.
+  - **SoundCraft**: `file.bounce_mix`, `file.bounce_stems` and `track.bounce` answer only when done and there is no job to ask about. The reply is waited for 95 s, past the app's own 90 s; when the app answers `timeout` first, the file at `path` is followed until it has not grown for 3 s (`{path, bytes, followed}`).
+  - A job that failed or was cancelled is an error, with the app's message.
+  - **How long:** the video and audio apps' jobs are followed for `[hub] job_minutes` (60). Past that the error says the job still runs in the app, where its state is (`jobs.list`, `renderQueue.list`) and what stops it (`jobs.cancel`, `renderQueue.stop`); the hub's `app_wait {app, job?, path?, timeout_s?}` follows it further. `craftcrew mcp` and `craftcrew app <app> call` wait for the daemon that long and two minutes more.
+  - **How often:** every 250 ms for the first 5 s, every second up to a minute, every 2 s up to two, then every 5 s.
+  - **Whose connection:** the daemon follows a long command of these three apps on a connection of its own, so the app's shared connection stays free meanwhile for another call, a screenshot, or `jobs.cancel` / `renderQueue.stop`.
+  - **Progress:** at each look the job's task gets a `progress` event (`AgentEvent::Progress {text, done?, total?}`, e.g. "FilmCraft: file.exportMedia 42% (job 3, 35 s)" with `done` 42 of `total` 100), at most one a second; `craftcrew run` prints it. A task that was cancelled or has ended stops the following; the job in the app is left alone.
+  - **What is read from the lists:** jobs under `jobs` (or a bare list) with `id` or `job`; `state` or `status` as a word (`done`, `finished`, `completed`; `failed`, `error`; `cancelled`, `stopped`; anything else still runs), else the flags `done` / `cancelled` and a text `error`; `progress` from 0 to 1 (or a percentage); the result under `result`. Queue items under `items` with `status` (`queued`, `rendering`, `done`, `failed`, `userStopped`) and the queue's `rendering`. A job that is no longer listed counts as done only when its file is there. **Not checked against the installed apps:** the commands and their `wait` parameters are in the stored command lists (FilmCraft 0.20.1, EffectCraft 0.25.1, SoundCraft 0.20.1), the reply shapes of `jobs.list` and `renderQueue.list` are not; `fake-craft` answers in the shapes above (`FAKE_JOB_MS`).
+  - The other apps have no jobs API.
 - **Screenshot (`craftcrew app <app> screenshot [--out FILE] [--focus]`):**
   - the app writes a PNG to `~/CraftCrew/screenshots/<app>-<YYYYMMDD-hhmmss>.png` (UTC), which is under the write root; with `--out` the file is then moved;
   - VectorCraft, PhotoCraft and DesignCraft get `"focus": false`, so the window does not come in front of the user's work;
@@ -2015,6 +2023,7 @@ Installed now: 0.16.0 (`/Applications/EffectCraft.app`). Releases in between: 0.
 - `prefs.set` and `prefs.reset` permanently change `prefs.json` (`effectcraft/docs/preferences.md:22-28`).
 - `renderQueue.render` with the default `wait: true` **blocks the UI thread** until the render finishes (`effectcraft/crates/engine/src/render_queue.rs:510-512`):
   - after 60 s the channel returns `timeout`, and the render continues;
+  - CraftCrew therefore always sends it with `"wait": false` and follows `renderQueue.list` (§ Long jobs);
   - it may trigger an auto-save (`effectcraft/crates/engine/src/commands/render_queue.rs:671-680`).
 
 ### `effectcraft-cli mcp`
@@ -2091,7 +2100,7 @@ Installed now: 0.16.0 (`/Applications/EffectCraft.app`). Releases in between: 0.
 - `ui.menu.invoke` may open a native file dialog (sheet), which waits for the user (`effectcraft/apps/effectcraft/src/main.rs:251-255`; `effectcraft/docs/control-protocol.md:36`).
 
 **Long renders**
-- Use `renderQueue.render {"wait": false}` and track them with `renderQueue.list` and `renderQueue.stop` (`effectcraft/docs/mcp.md:82-85`).
+- Use `renderQueue.render {"wait": false}` and track them with `renderQueue.list` and `renderQueue.stop` (`effectcraft/docs/mcp.md:82-85`). On the control channel CraftCrew does that itself for `app_execute` and for a transfer (§ Long jobs); through the official tools (`effectcraft__…`, `app_tool`) the agent does it, and `app_wait {app: "effectcraft"}` follows the queue.
 
 ## FilmCraft
 

@@ -114,7 +114,17 @@ impl HubBackend for DaemonHub<'_> {
         if self.headless_app(app) {
             return self.headless_call(app, method, &params);
         }
-        crate::app_calls::channel_call(self.d, app, method, params, read)
+        crate::app_calls::task_call(self.d, &self.task.id, app, method, params, read)
+    }
+
+    fn wait(&mut self, app: CraftApp, job: Option<&Value>, path: Option<&Path>, limit: Option<std::time::Duration>) -> Result<Value, String> {
+        match (self.headless_app(app), path) {
+            (false, _) => crate::app_calls::task_wait(self.d, &self.task.id, app, job, path, limit),
+            (true, Some(path)) if job.is_none() => crate::app_calls::file_wait(self.d, &self.task.id, app, path, limit),
+            (true, _) => {
+                Err(format!("{} works without its window here and has no jobs to ask about; pass `path`, the file to wait for", app.display_name()))
+            }
+        }
     }
 
     fn commands(&mut self, app: CraftApp, filter: Option<&str>) -> Result<AppCommands, String> {

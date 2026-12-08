@@ -29,6 +29,8 @@
 //!   params}`, `command.list`, no `engine.*` and no `app.quit`; `ui.screenshot` only answers
 //!   `{width, height, png}`).
 //! - `FAKE_SCREENSHOT_SIZE=<width>x<height>`: the size of `ui.screenshot` PNGs (default 8x6).
+//! - `FAKE_JOB_MS=<ms>` (default 0): how long an export (FilmCraft), a render (EffectCraft) or a
+//!   bounce (SoundCraft) takes; `FAKE_REPLY_DEADLINE_MS` and `FAKE_JOB_FAIL` with it (`long.rs`).
 //! - `FAKE_MCP_TOOLS=<n>`: `fake-craft mcp` offers `n` tools, like LightCraft's large server
 //!   (`mcp.rs`).
 //! - `FAKE_NO_DOCUMENT` (not empty): no document is open; `document.*` commands fail with
@@ -42,6 +44,7 @@
 //! - Isolation flags the real apps take (`--automation-read-root`, `--library`, `--no-demo`, …)
 //!   are accepted and reported in `ui.inspect` → `args`.
 
+mod long;
 mod mcp;
 mod server;
 

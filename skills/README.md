@@ -14,7 +14,7 @@ path to `SKILL.md`) in its instructions and reads the file itself.
   files, what to say in the summary.
 - **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
   ArtCraft apps only through the CraftCrew MCP tools (`apps_list`, `app_commands`,
-  `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `app_tools`, `app_tool`, `transfer`,
+  `app_execute`, `app_inspect`, `app_screenshot`, `app_ui`, `app_call`, `app_tools`, `app_tool`, `app_wait`, `transfer`,
   `workspace_info`, the narrator's `narrate` and `narration_voices`, and `fetch_file`, which
   saves a reference, stock picture, sound or font found on the web into the references folder
   with its source and license) and the apps' official `<app>__…` tools (only the main ones are in the tool list; `app_tools` names

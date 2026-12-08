@@ -19,6 +19,16 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
         "app_inspect" => format!("→ {app} ui.inspect"),
         "app_screenshot" => format!("→ {app} ui.screenshot"),
         "app_commands" => format!("→ {app} engine.commands"),
+        "app_tools" => input.get("filter").and_then(Value::as_str).map_or_else(|| format!("→ {app} tools"), |f| format!("→ {app} tools {f}")),
+        "app_tool" => {
+            let id = input.get("arguments").and_then(|a| ["id", "command"].iter().find_map(|k| a.get(*k).and_then(Value::as_str)));
+            id.map_or_else(|| format!("→ {app} {}", s("tool")), |id| format!("→ {app} {} {id}", s("tool")))
+        }
+        "app_wait" => match (input.get("job").filter(|j| !j.is_null()), input.get("path").and_then(Value::as_str)) {
+            (Some(job), _) => format!("→ {app} wait for job {}", job.as_str().map_or_else(|| job.to_string(), str::to_owned)),
+            (None, Some(path)) => format!("→ {app} wait for {path}"),
+            (None, None) => format!("→ {app} wait"),
+        },
         "app_ui" => match s("action") {
             "menu" => format!("→ {app} ui.menu.invoke {}", s("command")),
             action => format!("→ {app} ui.{action}"),
@@ -46,6 +56,11 @@ pub fn tool_line(name: &str, input: &Value) -> Option<String> {
             }
         },
     })
+}
+
+/// A progress event as a line: `… FilmCraft: file.exportMedia 42% (job 3, 35 s)`.
+pub fn progress_line(text: &str) -> String {
+    format!("… {text}")
 }
 
 impl TaskState {

@@ -132,6 +132,14 @@ You → craftcrew (window) / craftcrew (terminal)
   the others through its tools `app_tools {app, filter?}` (names by kind; with a filter,
   descriptions and arguments) and `app_tool {app, tool, arguments}`, which goes through the same
   permission check (`docs/APPS.md` › `<app>-cli mcp`).
+- **Long work is followed.** An export, a render or a bounce takes longer than any channel waits
+  for one reply. The control client starts it without waiting and follows it by asking
+  (`craftcrew_craft::catalog::Follow`: FilmCraft's jobs, EffectCraft's render queue, the file of a
+  SoundCraft bounce, PhotoCraft's jobs), so `app_execute` and a transfer answer with the finished
+  file and no request is sent twice; a failed or cancelled job is an error. The task gets
+  `AgentEvent::Progress {text, done?, total?}` at each look. A job is followed for `[hub]`
+  `job_minutes` = 60; past that the answer says how to go on, and `app_wait {app, job?, path?,
+  timeout_s?}` follows work that already runs (`docs/APPS.md` › Long jobs).
 - **An answer has a size.** What a hub tool gives back never costs more than the hub's limits
   (`craftcrew_core::hub::HubLimits`, from `[hub]` in `config.toml`: `reply_chars` = 30 000
   characters of text, a picture of at most `screenshot_px` = 1568 px on its long edge and

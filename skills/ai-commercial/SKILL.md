@@ -149,8 +149,8 @@ Check every command and its parameters with `app_commands` for the installed ver
    exact length, the peak on the packshot; sound effects tied to their action (a cap on stone, a
    pour); the music ducked under the voice (`essentialSound.generateDucking`).
 8. **Export**: `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true` when there
-   are captions, `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project
-   saved with `file.saveAs`.
+   are captions, `loudnessLufs: -14` (CraftCrew follows the export: the answer comes when the
+   file is complete); frames with `file.exportFrame`; the project saved with `file.saveAs`.
 
 ## Phases
 

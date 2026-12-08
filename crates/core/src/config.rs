@@ -318,15 +318,23 @@ pub struct HubSettings {
     pub screenshot_px: u32,
     /// Most kilobytes of a picture an answer carries.
     pub screenshot_kb: u32,
+    /// How many minutes a long job of a video or audio app (a FilmCraft export, an EffectCraft
+    /// render, a SoundCraft bounce) is followed before the answer is that it still runs.
+    pub job_minutes: u32,
 }
 
 impl Default for HubSettings {
     fn default() -> Self {
-        Self { official_tools: 12, official_tools_kb: 16, reply_chars: 30_000, screenshot_px: 1568, screenshot_kb: 400 }
+        Self { official_tools: 12, official_tools_kb: 16, reply_chars: 30_000, screenshot_px: 1568, screenshot_kb: 400, job_minutes: 60 }
     }
 }
 
 impl HubSettings {
+    /// How long a long job is followed.
+    pub fn job_limit(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.job_minutes.max(1)) * 60)
+    }
+
     /// The settings as the hub takes them.
     pub fn limits(&self) -> crate::hub::HubLimits {
         let n = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
@@ -639,6 +647,10 @@ reply_chars = 30000
 # screenshots folder stays whole.
 screenshot_px = 1568
 screenshot_kb = 400
+# How many minutes an export, a render or a bounce of FilmCraft, EffectCraft and SoundCraft is
+# followed before the answer is that it still runs (the work itself goes on in the app, and
+# app_wait follows it further).
+job_minutes = 60
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -753,6 +765,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("hub.reply_chars", Kind::Int { min: 2000, max: 1_000_000 }),
     ("hub.screenshot_px", Kind::Int { min: 256, max: 8192 }),
     ("hub.screenshot_kb", Kind::Int { min: 50, max: 20_000 }),
+    ("hub.job_minutes", Kind::Int { min: 1, max: 1440 }),
 ];
 
 fn known_keys() -> String {
@@ -1459,6 +1472,9 @@ mod tests {
         set(&paths, "hub.reply_chars", "12000").unwrap();
         set(&paths, "hub.screenshot_px", "1024").unwrap();
         set(&paths, "hub.screenshot_kb", "200").unwrap();
+        assert_eq!(config.hub.job_limit(), std::time::Duration::from_secs(3600));
+        set(&paths, "hub.job_minutes", "90").unwrap();
+        assert_eq!(load_config(&paths).unwrap().hub.job_limit(), std::time::Duration::from_secs(5400));
         let limits = load_config(&paths).unwrap().hub.limits();
         assert_eq!(
             limits,
@@ -1469,6 +1485,7 @@ mod tests {
             ("hub.official_tools_kb", "0", "a whole number from 1 to 1000 expected"),
             ("hub.reply_chars", "100", "a whole number from 2000 to 1000000 expected"),
             ("hub.screenshot_px", "64", "a whole number from 256 to 8192 expected"),
+            ("hub.job_minutes", "0", "a whole number from 1 to 1440 expected"),
         ] {
             let e = set(&paths, key, value).unwrap_err().to_string();
             assert!(e.contains(why), "{key}: {e}");

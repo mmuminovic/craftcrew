@@ -88,6 +88,7 @@ fn every_tool_against_a_fake_app() {
             "app_call",
             "app_tools",
             "app_tool",
+            "app_wait",
             "app_inspect",
             "app_screenshot",
             "app_ui",

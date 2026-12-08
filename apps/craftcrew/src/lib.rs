@@ -1736,7 +1736,7 @@ where
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(APP_REQUEST_TIMEOUT), &task)),
+        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| mcp_bridge::serve(c.with_timeout(job_request_timeout()), &task)),
         Some(Command::Mcp { task: None, .. }) => daemon().and_then(|c| mcp_control::serve(c.with_timeout(APP_REQUEST_TIMEOUT))),
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
@@ -1883,9 +1883,19 @@ fn cmd_apps_action(action: AppsCommand) -> Result<(), String> {
 /// job up to 10 minutes.
 const APP_REQUEST_TIMEOUT: Duration = Duration::from_secs(11 * 60);
 
+/// How long a request that may follow a long job of a video or audio app waits for the daemon
+/// (a hub call, `craftcrew app call`): as long as the daemon follows one (`[hub] job_minutes`)
+/// and a little more, so the daemon's answer, not this deadline, ends it.
+fn job_request_timeout() -> Duration {
+    let job = Paths::from_env().ok().and_then(|paths| craftcrew_core::config::load_config(&paths).ok()).map(|config| config.hub.job_limit());
+    job.map_or(APP_REQUEST_TIMEOUT, |job| APP_REQUEST_TIMEOUT.max(job + Duration::from_secs(120)))
+}
+
 fn cmd_app(app: &str, action: AppCommand) -> Result<(), String> {
     let app = parse_app(app)?;
-    let client = daemon()?.with_timeout(APP_REQUEST_TIMEOUT);
+    // A call may start a long export or render, which the daemon follows to its end.
+    let long = matches!(action, AppCommand::Call { .. });
+    let client = daemon()?.with_timeout(if long { job_request_timeout() } else { APP_REQUEST_TIMEOUT });
     match action {
         AppCommand::Call { method, params, read, .. } => {
             let params: Value = match params {

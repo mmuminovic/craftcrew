@@ -37,6 +37,7 @@
 //! (the file on disk stays whole).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use craftcrew_mcp::ToolResult;
 use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState, Said};
@@ -98,6 +99,23 @@ pub trait HubBackend {
         let png = std::fs::read(full).map_err(|e| format!("{}: {e}", full.display()))?;
         let (width, height) = craftcrew_craft::control::png_size(&png).ok_or_else(|| format!("{} is not a PNG", full.display()))?;
         Ok(Reduced { png, width, height, full_width: width, full_height: height, x: 0, y: 0, scale: 1.0 })
+    }
+    /// Follow long work that already runs in `app` (`app_wait`): its job `job` (the render queue
+    /// where the app has one), then the file `path` until it stopped growing, for `limit` at most
+    /// (`None`: as long as a job is followed). The job's result; an error when it failed, was
+    /// cancelled, or still runs after `limit`. [`HubBackend::call`] already follows the long work
+    /// it starts; this picks up work started with `"wait": false` or left running. Here, where
+    /// no app can be asked, only a file is waited for.
+    fn wait(&mut self, app: CraftApp, job: Option<&Value>, path: Option<&Path>, limit: Option<Duration>) -> Result<Value, String> {
+        let _ = app;
+        match (job, path) {
+            (None, Some(path)) => {
+                crate::transfer::wait_for_file(path, limit.unwrap_or(crate::transfer::EXPORT_WAIT))?;
+                let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or_default();
+                Ok(json!({"path": path, "bytes": bytes}))
+            }
+            _ => Err("Following an app's jobs is not available here.".into()),
+        }
     }
     /// Download `req.url` into `out_dir` (made if missing) as `<name>.<ext>`, never over a file,
     /// and note its source in `SOURCES.md` there ([`crate::fetch`]). An error is already what the
@@ -376,7 +394,9 @@ parameters); then run commands with \
 app_execute, look with app_inspect and app_screenshot, and use app_ui only when no command does the job. Always \
 give file paths: files go in the task's folders (see workspace_info: results, assets, exchange). A screenshot comes \
 back scaled to fit (pass region to see a part in detail); a reply too long to carry is cut and saved whole in the task's \
-replies folder, and the answer says where. Risky actions (quitting, \
+replies folder, and the answer says where. An export, a render or a bounce is followed for you: app_execute and \
+transfer answer when the file is complete, however long that takes, so never pass \"wait\": true to a command; when an \
+answer says the work still runs, app_wait follows it further. Risky actions (quitting, \
 closing without saving, overwriting files outside ~/CraftCrew, deleting files, plug-ins) may need the user's approval \
 or be refused, depending on the permission mode; a refusal says why. When an app's official MCP server is installed, its \
 richer tools are offered too: the main ones in the tool list, named <app>__<tool> (e.g. vectorcraft__doc_inspect), and \
@@ -420,6 +440,12 @@ fn all_tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_tool", "description": "Call one tool of the app's official MCP server by name (see app_tools), e.g. {\"app\": \"lightcraft\", \"tool\": \"query_photos\", \"arguments\": {}}. It goes through the same permissions as every other call.",
                "inputSchema": object(json!({"app": app, "tool": {"type": "string", "description": "The tool's name, as app_tools gives it."}, "arguments": {"type": "object", "description": "The tool's arguments (see app_tools with a filter)."}}), &["app", "tool"])}),
+        json!({"name": "app_wait", "description": "Wait for long work that already runs in the app: a job (pass job, the id a command answered with when you gave it \"wait\": false, or the one an answer said was still running), EffectCraft's render queue (no job), and/or a file being written (path) until it stopped growing. Answers with the job's result; an error when it failed or was cancelled. Rarely needed: app_execute and transfer already follow an export, a render or a bounce to its end.",
+               "inputSchema": object(json!({"app": app,
+                   "job": {"type": ["string", "integer"], "description": "The job's id."},
+                   "path": {"type": "string", "description": "The file the work writes."},
+                   "timeout_s": {"type": "number", "exclusiveMinimum": 0, "description": "Wait at most this many seconds (default: as long as a job is followed, an hour unless the settings say otherwise)."}}), &["app"]),
+               "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_inspect", "description": "The app's UI state (ui.inspect): windows, documents, panels, selection.",
                "inputSchema": object(json!({"app": app}), &["app"]), "annotations": {"readOnlyHint": true}}),
         json!({"name": "app_screenshot", "description": "A PNG of the app's window, saved whole in the task's screenshots folder and returned as an image scaled to fit (at most 1568 px on the long edge). For detail, pass region to see a part of it at a larger scale.",
@@ -497,6 +523,13 @@ enum HubCall {
         tool: String,
         arguments: Value,
     },
+    /// Follow long work that already runs in the app.
+    Wait {
+        app: CraftApp,
+        job: Option<Value>,
+        path: Option<PathBuf>,
+        timeout: Option<Duration>,
+    },
     /// Speak a text into `out_dir` (the task's assets folder).
     Narrate(NarrateArgs),
     NarrationVoices {
@@ -516,6 +549,7 @@ impl HubCall {
             | Self::Tools { app, .. }
             | Self::Channel { app, .. }
             | Self::Screenshot { app, .. }
+            | Self::Wait { app, .. }
             | Self::Official { app, .. } => Some(*app),
         }
     }
@@ -685,6 +719,12 @@ impl Hub {
                 let what = AppCall::new(&method, &params).command().map_or(method.clone(), |(id, _)| id.to_owned());
                 let reply = backend.call(app, &method, params, read_only)?;
                 Ok(self.bounded(backend, app, &what, reply))
+            }
+            HubCall::Wait { app, job, path, timeout } => {
+                // Only asks (the job list, the render queue, a file's size): a read in every mode.
+                self.allowed(backend, app, "jobs.list", &json!({}), Some(&read()))?;
+                let reply = backend.wait(app, job.as_ref(), path.as_deref(), timeout)?;
+                Ok(self.bounded(backend, app, "wait", reply))
             }
             HubCall::Tools { app, filter } => match backend.official_tools(app) {
                 Official::Tools(tools) => {
@@ -865,6 +905,24 @@ impl Hub {
                     Some(_) => return Err("`arguments` must be an object".into()),
                 };
                 HubCall::Official { app, tool, arguments }
+            }
+            "app_wait" => {
+                let app = app()?;
+                let job = match args.get("job") {
+                    None | Some(Value::Null) => None,
+                    Some(j) if j.is_string() || j.is_u64() => Some(j.clone()),
+                    Some(_) => return Err("`job` must be the job's id (a number or a word)".into()),
+                };
+                // A relative path is one in the task folder.
+                let path = text("path").filter(|p| !p.trim().is_empty()).map(|p| self.task.workdir.join(p));
+                let timeout = match args.get("timeout_s") {
+                    None | Some(Value::Null) => None,
+                    Some(t) => match t.as_f64().filter(|s| s.is_finite() && *s > 0.0) {
+                        Some(seconds) => Some(Duration::from_secs_f64(seconds.min(86_400.0))),
+                        None => return Err("`timeout_s` must be a number of seconds above 0".into()),
+                    },
+                };
+                HubCall::Wait { app, job, path, timeout }
             }
             "app_execute" => HubCall::Channel {
                 app: app()?,
@@ -1694,6 +1752,7 @@ mod tests {
                 "app_call",
                 "app_tools",
                 "app_tool",
+                "app_wait",
                 "app_inspect",
                 "app_screenshot",
                 "app_ui",
@@ -1943,11 +2002,13 @@ mod tests {
         shot: Option<Vec<u8>>,
         /// The official server's tools instead of the five that run commands.
         tools: Option<Vec<Value>>,
+        /// What `app_wait` asked to follow: the job, the file, for how long.
+        waited: Vec<(Option<Value>, Option<PathBuf>, Option<Duration>)>,
     }
 
     impl Recording {
         fn new(mode: PermissionMode) -> Self {
-            Self { mode, sent: vec![], asked: vec![], official: vec![], reply: None, official_result: None, shot: None, tools: None }
+            Self { mode, sent: vec![], asked: vec![], official: vec![], reply: None, official_result: None, shot: None, tools: None, waited: vec![] }
         }
     }
 
@@ -1979,6 +2040,10 @@ mod tests {
         fn call(&mut self, _: CraftApp, method: &str, params: Value, _: bool) -> Result<Value, String> {
             self.sent.push((method.to_owned(), params));
             Ok(self.reply.clone().unwrap_or_else(|| json!({"ok": true})))
+        }
+        fn wait(&mut self, _: CraftApp, job: Option<&Value>, path: Option<&Path>, limit: Option<Duration>) -> Result<Value, String> {
+            self.waited.push((job.cloned(), path.map(Path::to_path_buf), limit));
+            Ok(self.reply.clone().unwrap_or_else(|| json!({"state": "done"})))
         }
         fn commands(&mut self, app: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
             let mut waiting = command("layer.purgeAll", "Purge All", "risky");
@@ -2267,6 +2332,44 @@ mod tests {
 
     fn texts(r: &ToolResult) -> Vec<&str> {
         r.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect()
+    }
+
+    /// `app_wait` only asks: it runs in every mode, sends nothing to the app, and hands the job,
+    /// the file and the time to the backend.
+    #[test]
+    fn app_wait_follows_a_job_or_a_file_and_changes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Hub::new(task(&[CraftApp::FilmCraft], tmp.path()));
+        let mut backend = Recording::new(PermissionMode::Read);
+        backend.reply = Some(json!({"command": "file.exportMedia", "path": "/out/film.mp4"}));
+        let r = hub.call(&mut backend, "app_wait", &json!({"app": "filmcraft", "job": 3, "path": "out/film.mp4", "timeout_s": 90.5}));
+        assert!(!r.is_error, "{:?}", texts(&r));
+        assert!(texts(&r)[0].contains("\"path\":\"/out/film.mp4\""), "{:?}", texts(&r));
+        // A relative path is one in the task folder.
+        assert_eq!(backend.waited, [(Some(json!(3)), Some(tmp.path().join("out/film.mp4")), Some(Duration::from_millis(90_500)))]);
+        assert!(backend.sent.is_empty() && backend.asked.is_empty(), "{:?}", backend.sent);
+
+        // A job named by a word, no file, as long as jobs are followed.
+        assert!(!hub.call(&mut backend, "app_wait", &json!({"app": "filmcraft", "job": "export-7"})).is_error);
+        assert_eq!(backend.waited[1], (Some(json!("export-7")), None, None));
+        // The render queue: neither.
+        assert!(!hub.call(&mut backend, "app_wait", &json!({"app": "filmcraft"})).is_error);
+        assert_eq!(backend.waited[2], (None, None, None));
+
+        for (args, why) in [
+            (json!({"app": "filmcraft", "job": {"id": 3}}), "`job` must be the job's id"),
+            (json!({"app": "filmcraft", "job": 3, "timeout_s": 0}), "`timeout_s` must be a number of seconds above 0"),
+            (json!({"app": "filmcraft", "job": 3, "timeout_s": "soon"}), "`timeout_s` must be a number of seconds above 0"),
+            (json!({"app": "effectcraft", "job": 3}), "not one of this task's apps"),
+        ] {
+            let r = hub.call(&mut backend, "app_wait", &args);
+            assert!(r.is_error && texts(&r)[0].contains(why), "{args}: {:?}", texts(&r));
+        }
+        assert_eq!(backend.waited.len(), 3);
+        let tools = tool_definitions(&[CraftApp::FilmCraft]);
+        let wait = tools.iter().find(|t| t["name"] == "app_wait").unwrap();
+        assert_eq!((wait["inputSchema"]["required"].clone(), wait["annotations"]["readOnlyHint"].as_bool()), (json!(["app"]), Some(true)));
+        assert!(INSTRUCTIONS.contains("never pass \"wait\": true") && INSTRUCTIONS.contains("app_wait"));
     }
 
     #[test]

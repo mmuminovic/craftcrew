@@ -149,13 +149,14 @@ const TABLE: &[(CraftApp, Operation, &str, &str, Expect)] = &[
     (MaterialCraft, SaveAs, "", "brushed-steel", Does(&["file.saveAs"], Some("brushed-steel.sbs"))),
 ];
 
-/// The requests the fake ran: engine commands by id, methods by name (not the reads).
+/// The requests the fake ran: engine commands by id, methods by name (not the reads, nor the
+/// commands that ask how a job or a render is doing).
 fn ran(fake: &craftcrew_testkit::FakeCraft) -> Vec<String> {
     fake.requests()
         .unwrap()
         .iter()
         .filter_map(|r| match r["method"].as_str()? {
-            "engine.execute" => r["params"]["command"].as_str().map(str::to_owned),
+            "engine.execute" => r["params"]["command"].as_str().filter(|c| !matches!(*c, "jobs.list" | "renderQueue.list")).map(str::to_owned),
             // The `command.run` channel (TextureCraft, MaterialCraft).
             "command.run" => r["params"]["id"].as_str().map(str::to_owned),
             m @ ("app.open" | "app.save" | "app.export") => Some(m.to_owned()),

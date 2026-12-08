@@ -90,6 +90,8 @@ pub struct FakeCraftConfig {
     pub auth: Option<SpawnAuth>,
     /// The `command.run` channel (`FAKE_DIALECT=command-run`).
     pub command_run: bool,
+    /// More environment for the fake (`FAKE_JOB_MS`, `FAKE_REPLY_DEADLINE_MS`, …).
+    pub env: Vec<(String, String)>,
 }
 
 /// A way with tokens for [`FakeCraftConfig::auth`] (the fake's `FAKE_AUTH`).
@@ -118,7 +120,14 @@ impl FakeCraftConfig {
             args: Vec::new(),
             auth: None,
             command_run: false,
+            env: Vec::new(),
         }
+    }
+
+    /// One more environment variable for the fake (`FAKE_JOB_MS=3000`).
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.env.push((name.to_owned(), value.to_owned()));
+        self
     }
 
     pub fn version(mut self, version: &str) -> Self {
@@ -167,7 +176,11 @@ impl FakeCraftConfig {
             .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("MATERIALCRAFT_CONTROL_TOKEN")
             .env_remove("FAKE_AUTH")
-            .env_remove("FAKE_DIALECT");
+            .env_remove("FAKE_DIALECT")
+            .env_remove("FAKE_JOB_MS")
+            .env_remove("FAKE_REPLY_DEADLINE_MS")
+            .env_remove("FAKE_JOB_FAIL");
+        cmd.envs(self.env.iter().map(|(name, value)| (name, value)));
         if self.command_run {
             cmd.env("FAKE_DIALECT", "command-run");
         }

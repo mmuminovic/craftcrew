@@ -126,6 +126,88 @@ fn every_app_answers_with_its_fixture() {
     }
 }
 
+/// Long work in the video and audio apps (`FAKE_JOB_MS`): FilmCraft's jobs, EffectCraft's render
+/// queue, SoundCraft's blocking bounce and the reply deadline it runs past.
+#[test]
+fn exports_renders_and_bounces_take_their_time() {
+    let ex = |command: &str, params: Value| json!({"command": command, "params": params});
+    let slow = |app: CraftApp| FakeCraftConfig::new(app).env("FAKE_JOB_MS", "800").env("FAKE_REPLY_DEADLINE_MS", "300").spawn().unwrap();
+    let wait_for = |c: &mut Conn, list: &str, done: &dyn Fn(&Value) -> bool| {
+        let began = Instant::now();
+        loop {
+            let state = c.result("engine.execute", ex(list, json!({})));
+            if done(&state) {
+                return state;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "{state}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    // FilmCraft: a job, answered at once; its file grows and is whole at the end.
+    let film = slow(CraftApp::FilmCraft);
+    let mut c = Conn::open(&film);
+    let movie = film.dir().join("out.mp4");
+    let started = c.result("engine.execute", ex("file.exportMedia", json!({"path": movie})));
+    assert_eq!(started, json!({"job": 1, "path": movie, "poll": "jobs.list", "cancel": "jobs.cancel"}));
+    let jobs = c.result("engine.execute", ex("jobs.list", json!({})));
+    assert_eq!((jobs["jobs"][0]["id"].as_u64(), jobs["jobs"][0]["state"].as_str()), (Some(1), Some("running")), "{jobs}");
+    assert!(std::fs::read_to_string(&movie).unwrap().starts_with("partial"));
+    let jobs = wait_for(&mut c, "jobs.list", &|s| s["jobs"][0]["state"] == "done");
+    assert_eq!(
+        (jobs["jobs"][0]["progress"].as_f64(), jobs["jobs"][0]["result"]["command"].as_str()),
+        (Some(1.0), Some("file.exportMedia")),
+        "{jobs}"
+    );
+    assert_eq!(std::fs::read_to_string(&movie).unwrap(), "fake-craft filmcraft file.exportMedia\n");
+    // Waiting for it runs into the reply deadline while the job goes on; a cancelled job stays cancelled.
+    let waited = c.call("engine.execute", ex("file.exportMedia", json!({"path": film.dir().join("two.mp4"), "wait": true})));
+    assert_eq!((waited["ok"].as_bool(), waited["error"].as_str()), (Some(false), Some("timeout")), "{waited}");
+    assert_eq!(c.result("engine.execute", ex("jobs.cancel", json!({"job": 2})))["cancelled"], true);
+    std::thread::sleep(Duration::from_millis(900));
+    let jobs = c.result("engine.execute", ex("jobs.list", json!({})));
+    assert_eq!(jobs["jobs"][1]["state"], "cancelled", "{jobs}");
+    assert!(std::fs::read_to_string(film.dir().join("two.mp4")).unwrap().starts_with("partial"));
+    let gone = c.call("engine.execute", ex("jobs.cancel", json!({"job": 9})));
+    assert_eq!(gone["error"], "no such job", "{gone}");
+
+    // EffectCraft: the queue renders its items one after another.
+    let effect = slow(CraftApp::EffectCraft);
+    let mut c = Conn::open(&effect);
+    let empty = c.call("engine.execute", ex("renderQueue.render", json!({"wait": false})));
+    assert_eq!(empty["error"], "nothing to render: the queue has no queued items", "{empty}");
+    let (one, two) = (effect.dir().join("one.mp4"), effect.dir().join("two.mp4"));
+    assert_eq!(c.result("engine.execute", ex("renderQueue.add", json!({"output": one})))["status"], "queued");
+    c.result("engine.execute", ex("renderQueue.add", json!({"output": two})));
+    assert_eq!(c.result("engine.execute", ex("renderQueue.render", json!({"wait": false}))), json!({"started": true, "items": 2}));
+    let queue = c.result("engine.execute", ex("renderQueue.list", json!({})));
+    assert_eq!(
+        (queue["rendering"].as_bool(), queue["items"][0]["status"].as_str(), queue["items"][1]["status"].as_str()),
+        (Some(true), Some("rendering"), Some("queued")),
+        "{queue}"
+    );
+    let queue = wait_for(&mut c, "renderQueue.list", &|s| s["rendering"] == false);
+    assert_eq!((queue["items"][0]["status"].as_str(), queue["items"][1]["status"].as_str()), (Some("done"), Some("done")), "{queue}");
+    assert_eq!(std::fs::read_to_string(&two).unwrap(), "fake-craft effectcraft renderQueue.add\n");
+    // Waiting, the default, runs into the reply deadline too.
+    c.result("engine.execute", ex("renderQueue.add", json!({"output": effect.dir().join("three.mp4")})));
+    let waited = c.call("engine.execute", ex("renderQueue.render", json!({})));
+    assert_eq!(waited["error"], "timeout", "{waited}");
+    assert_eq!(c.result("engine.execute", ex("renderQueue.stop", json!({})))["stopped"], true);
+    let queue = c.result("engine.execute", ex("renderQueue.list", json!({})));
+    assert_eq!((queue["rendering"].as_bool(), queue["items"][2]["status"].as_str()), (Some(false), Some("userStopped")), "{queue}");
+
+    // SoundCraft: a bounce answers only when it is done.
+    let sound = FakeCraftConfig::new(CraftApp::SoundCraft).env("FAKE_JOB_MS", "400").spawn().unwrap();
+    let mut c = Conn::open(&sound);
+    let mix = sound.dir().join("mix.wav");
+    let began = Instant::now();
+    let r = c.result("engine.execute", ex("file.bounce_mix", json!({"path": mix})));
+    assert!(began.elapsed() >= Duration::from_millis(400), "{:?}", began.elapsed());
+    assert_eq!((r["command"].as_str(), r["path"].as_str()), (Some("file.bounce_mix"), mix.to_str()));
+    assert_eq!(std::fs::read_to_string(&mix).unwrap(), "fake-craft soundcraft file.bounce_mix\n");
+}
+
 #[test]
 fn opening_saving_and_exporting_move_the_document_and_write_files() {
     let fake = spawn_fake_craft(CraftApp::FilmCraft).unwrap();

@@ -795,6 +795,18 @@ mod tests {
         assert!(check_phases(&empty_cell).is_err());
     }
 
+    /// No built-in skill asks a command to wait: the hub follows an export or a render as a job,
+    /// and a request that waits answers `timeout` at the channel's deadline while the work goes on.
+    #[test]
+    fn no_built_in_skill_sends_wait_true() {
+        for (name, files) in BUILTIN {
+            for (path, body) in *files {
+                let squeezed: String = body.chars().filter(|c| !c.is_whitespace() && *c != '"' && *c != '`').collect();
+                assert!(!squeezed.contains("wait:true"), "{name}/{path} sends `wait: true`");
+            }
+        }
+    }
+
     /// Every built-in skill: its frontmatter as Claude Code wants it, named like its folder, only
     /// CraftCrew tools that exist, and a valid `## Phases` table where it has one.
     #[test]

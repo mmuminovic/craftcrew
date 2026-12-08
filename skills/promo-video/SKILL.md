@@ -166,8 +166,9 @@ Check every command and its parameters with `app_commands` for the installed ver
     `color`, `background` and `backgroundColor` (a band) or `outline` and `outlineColor`,
     `anchor: "bottom"` and `margin` (a fraction of the frame height) that clears the bottom safe
     area. The same style on the caption track of every sequence, the size scaled to the format;
-  - export: `file.exportMedia` with `path`, `format` (`h264`), `range`, `wait: true` and
-    `burnCaptions: true` (otherwise the captions and their font are not in the video).
+  - export: `file.exportMedia` with `path`, `format` (`h264`), `range` and `burnCaptions: true`
+    (otherwise the captions and their font are not in the video). CraftCrew follows the export:
+    the answer comes when the file is complete.
 - **Hook variants:** build the body once, then a composition or sequence per hook that starts with
   that hook and continues into the same body.
 - **Each format is framed for itself:** a composition or sequence per format, with the shots
