@@ -619,7 +619,11 @@ through CraftCrew's tools in the apps.
     lay, floating, close-up, on-model, seasonal, infographic, creative) around your real product,
     its packshot and label composited in PhotoCraft;
   - `broll-cutaways` — b-roll cutaways over a finished video in FilmCraft, timed to the
-    transcript's words, the sound running on and the length unchanged.
+    transcript's words, the sound running on and the length unchanged;
+  - `video-editing` — editing footage you already have in FilmCraft: shortened and cleaned from
+    its transcript (pauses, fillers, retakes), captioned, reframed for another format, the sound
+    cleaned and leveled, graded, with chapters; a cut list you approve before anything is cut,
+    a half-size preview, and every finished file measured (size, rate, length, loudness).
 - `ad-creative`, `carousel` and parts of `ad-variants`, `creative-review`, `promo-video` and
   `social-formats` adapt material from marketingskills by Corey Haines (MIT); `graphic-design`
   and `creative-review` also from Anthropic's `frontend-design` and `canvas-design` skills and

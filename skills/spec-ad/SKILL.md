@@ -121,7 +121,8 @@ rig step by step, with parameters, is in [reference.md](reference.md) › The Ef
 8. **Voice-over** only when the user asked for one: `narrate` line by line with the skill
    `voice-over`, recorded before the music, one line per station at most, never over the biggest
    hit. Captions for it as in `promo-video`.
-9. **Preview**: half resolution, motion blur off, draft 3D, with the rough mix.
+9. **Preview**: half resolution (`resolution: "half"` on `renderQueue.add`), motion blur off,
+   draft 3D, with the rough mix.
 10. **Formats.** After the preview is approved, duplicate the master per format and lay out each
     one for itself: [reference.md](reference.md) › Per-format layout.
 11. **Finals**: full resolution, best quality, motion blur on, draft 3D off, the final mix.

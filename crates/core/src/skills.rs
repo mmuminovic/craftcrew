@@ -102,6 +102,13 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "video-editing",
+        &[
+            ("SKILL.md", include_str!("../../../skills/video-editing/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/video-editing/reference.md")),
+        ],
+    ),
+    (
         "app-store-assets",
         &[
             ("SKILL.md", include_str!("../../../skills/app-store-assets/SKILL.md")),
@@ -304,6 +311,7 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
     ("ugc-video", &["typography"]),
     ("product-scenes", &["typography"]),
     ("broll-cutaways", &["typography"]),
+    ("video-editing", &["typography", "social-formats"]),
 ];
 
 /// The companions of `name` ([`COMPANIONS`]).
@@ -724,6 +732,7 @@ mod tests {
         "promo-video",
         "music-for-video",
         "voice-over",
+        "video-editing",
         "brand-kit",
         "campaign-plan",
         "campaign-pack",

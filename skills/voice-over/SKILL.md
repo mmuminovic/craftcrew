@@ -88,7 +88,12 @@ names below are examples), and run them with `app_execute`.
     `captions.setStyle` exactly as the skill `promo-video` does (Build › FilmCraft), the same for
     the whole cut; export with `burnCaptions: true`;
   - music on another audio track, **12–18 dB under the voice while it speaks** (ducked there, up
-    again between lines): find the commands with `app_commands` filter `"gain volume duck"`.
+    again between lines): mark the clips with `essentialSound.setType` (`type: "dialogue"` for
+    the voice, `"music"` for the music), then `essentialSound.generateDucking` with the music
+    `clips` writes the volume keyframes; how far it drops is `essentialSound.set` with
+    `key: "ducking.reduceDb"`;
+  - the check export at half size: `file.exportMedia` with `path`, `format: "h264"`,
+    `scale: 0.5`, `burnCaptions: true` and `loudnessLufs: -14`.
 - **EffectCraft:** `file.import` with `paths` and `addToComp`, then move each layer to its line's
   time (find the command with `app_commands` filter `"layer time start"`). Captions as text layers
   timed from the `.srt`, all in the same `captions` font, style, size, color and outline or band
