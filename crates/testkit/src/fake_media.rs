@@ -93,3 +93,22 @@ pub fn fake_python(dir: &Path, name: &str, version: &str) -> Result<PathBuf, Tes
         &format!("if [ \"$1\" = \"--version\" ]; then echo 'Python {version}'; exit 0; fi\necho 'fake python: only --version' >&2\nexit 2"),
     )
 }
+
+/// A Homebrew prefix at `prefix` with a `bin/brew` that notes its arguments in `prefix/brew.log`
+/// and "installs" by copying: `install ffmpeg-full` puts a full `ffmpeg` and `ffprobe` under
+/// `opt/ffmpeg-full/bin` (keg-only, as the real one), `install whisper-cpp` a `whisper-cli` into
+/// `bin`. While `prefix/fail` exists every install fails as a formula without a bottle does.
+/// The path of `brew`.
+pub fn fake_brew(prefix: &Path) -> Result<PathBuf, TestkitError> {
+    let stage = prefix.join("stage");
+    fake_ffmpeg(&stage, "9.1", FfmpegBuild::Full)?;
+    fake_program(&stage, "whisper-cli", "echo 'usage: whisper-cli [options] file0 file1 ...'")?;
+    let p = prefix.display();
+    fake_program(
+        &prefix.join("bin"),
+        "brew",
+        &format!(
+            "echo \"$*\" >> '{p}/brew.log'\ncase \"$1\" in\n  --version) echo 'Homebrew 7.0.20'; exit 0;;\n  install) ;;\n  *) echo \"Error: Unknown command: $1\" >&2; exit 1;;\nesac\nshift\nif [ -e '{p}/fail' ]; then echo \"==> Fetching $*\"; echo \"Error: $*: no bottle available!\" >&2; exit 1; fi\ncase \"$*\" in\n  ffmpeg-full)\n    echo '==> Fetching ffmpeg-full'\n    mkdir -p '{p}/opt/ffmpeg-full/bin' && cp '{p}/stage/ffmpeg' '{p}/stage/ffprobe' '{p}/opt/ffmpeg-full/bin/'\n    echo '==> Pouring ffmpeg-full'; echo 'ffmpeg-full was installed';;\n  whisper-cpp)\n    echo '==> Pouring whisper-cpp'; cp '{p}/stage/whisper-cli' '{p}/bin/';;\n  *) echo \"==> Pouring $*\";;\nesac"
+        ),
+    )
+}

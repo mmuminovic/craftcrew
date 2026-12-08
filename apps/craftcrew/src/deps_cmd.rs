@@ -1,10 +1,13 @@
 //! `craftcrew deps`: the programs and files the media tools need, as the daemon found them
-//! (`deps.list`); `craftcrew deps check [ID…] [--deep] [--json]` looks again (`deps.check`).
+//! (`deps.list`); `craftcrew deps check [ID…] [--deep] [--json]` looks again (`deps.check`);
+//! `craftcrew deps install <ID…|--missing> [--yes]` shows the plan (`deps.prepare`), asks once and
+//! installs (`deps.install`).
 
 use std::time::Duration;
 
 use craftcrew_ipc::Client;
-use craftcrew_proto::deps::{DepId, DepState, DepStatus, RecipeKind};
+use craftcrew_proto::deps::{DepId, DepInstallDone, DepInstalled, DepPlan, DepState, DepStatus, RecipeKind};
+use craftcrew_proto::ipc::Push;
 use serde_json::json;
 
 /// Detection asks the login shell for its `PATH` and several programs for their version; `--deep`
@@ -45,6 +48,125 @@ fn print(rows: &[DepStatus], json: bool) -> Result<(), String> {
         out!("{}", describe(rows));
     }
     Ok(())
+}
+
+/// One step may take an hour (a cold `brew install ffmpeg-full`); the daemon gives up on it then.
+const STEP_TIMEOUT: Duration = Duration::from_secs(61 * 60);
+
+/// The plan, as the user reads it before agreeing.
+pub fn describe_plan(plan: &DepPlan) -> String {
+    let mut text = String::new();
+    if !plan.steps.is_empty() {
+        text.push_str("Media tools: what will be done\n");
+        for (i, step) in plan.steps.iter().enumerate() {
+            text.push_str(&format!("  {}. {step}\n", i + 1));
+        }
+        text.push_str(&format!("  Size: {}\n", plan.size));
+        if plan.opens_terminal {
+            text.push_str("  A terminal window is opened; CraftCrew does not wait for it and never types a password.\n");
+        } else if plan.needs_admin {
+            text.push_str("  An administrator's password is asked for.\n");
+        }
+    }
+    for warning in &plan.warnings {
+        text.push_str(&format!("  Note: {warning}\n"));
+    }
+    text
+}
+
+/// How one row's install ended.
+pub fn describe_installed(r: &DepInstalled) -> String {
+    let title = &r.status.title;
+    match (&r.error, r.opened_terminal) {
+        (Some(error), _) => {
+            let mut lines = error.lines();
+            let mut text = format!("✗ {title}: {}\n", lines.next().unwrap_or_default());
+            for line in lines {
+                text.push_str(&format!("    {line}\n"));
+            }
+            text
+        }
+        (None, true) => format!("→ {title}: a terminal window was opened. Finish there, then run `craftcrew deps check {}`.\n", r.id),
+        (None, false) => {
+            let version = r.status.version.as_deref().map(|v| format!(" {v}")).unwrap_or_default();
+            format!("✓ {title}{version}: installed ({})\n", r.status.path.as_deref().unwrap_or("?"))
+        }
+    }
+}
+
+/// `craftcrew deps install <ID…|--missing> [--yes]`: the plan, one question, then the install with
+/// its steps as they happen.
+pub fn install(client: Client, ids: &[String], missing: bool, yes: bool, json: bool) -> Result<(), String> {
+    let client = client.with_timeout(CHECK_TIMEOUT);
+    let ids = match (missing, ids.is_empty()) {
+        (true, true) => {
+            let rows: Vec<DepStatus> = client.call("deps.check", &json!({})).map_err(|e| e.to_string())?;
+            rows.iter().filter(|r| !r.ok()).map(|r| r.id).collect()
+        }
+        (false, false) => parse_ids(ids)?,
+        (true, false) => return Err("name the rows to install, or give --missing: not both".into()),
+        (false, true) => return Err("name the rows to install (`craftcrew deps` lists them), or give --missing".into()),
+    };
+    let plan: DepPlan = client.call("deps.prepare", &json!({"ids": ids})).map_err(|e| e.to_string())?;
+    if !json {
+        out!("{}", describe_plan(&plan));
+    }
+    if plan.ids.is_empty() {
+        // Nothing to run: fine when everything asked for is there, a failure when it is not.
+        let rows: Vec<DepStatus> = client.call("deps.list", &serde_json::Value::Null).map_err(|e| e.to_string())?;
+        let lacking: Vec<&str> = rows.iter().filter(|r| ids.contains(&r.id) && !r.ok()).map(|r| r.id.as_str()).collect();
+        if json {
+            outln!("{}", serde_json::to_string_pretty(&json!({"plan": plan, "installed": []})).map_err(|e| e.to_string())?);
+        }
+        return if lacking.is_empty() {
+            if !json {
+                outln!("Nothing to install.");
+            }
+            Ok(())
+        } else {
+            Err(format!("nothing can be installed from here for: {}", lacking.join(", ")))
+        };
+    }
+    if json && !yes {
+        // No question can be asked in JSON: the plan alone, and nothing is installed.
+        outln!("{}", serde_json::to_string_pretty(&json!({"plan": plan})).map_err(|e| e.to_string())?);
+        return Ok(());
+    }
+    if !yes && !crate::confirm("Continue?")? {
+        return Err("cancelled; nothing was changed".into());
+    }
+    // The steps as they happen: the daemon pushes them while `deps.install` runs.
+    let pushes = if json { None } else { client.subscribe().ok() };
+    let printer = pushes.map(|pushes| {
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            for push in pushes {
+                if let Push::Dep(p) = push
+                    && p.step != last
+                {
+                    outln!("  [{}/{}] {}: {}", (p.done + 1).min(p.total), p.total, p.id, p.step);
+                    last = p.step;
+                }
+            }
+        })
+    });
+    let steps = u32::try_from(plan.ids.len()).unwrap_or(1).max(1);
+    let done: Result<DepInstallDone, String> =
+        client.with_timeout(STEP_TIMEOUT * steps).call("deps.install", &json!({"ids": plan.ids})).map_err(|e| e.to_string());
+    // The connection closes with the client, which ends the printer.
+    if let Some(printer) = printer {
+        let _ = printer.join();
+    }
+    let done = done?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&json!({"plan": plan, "installed": done.installed})).map_err(|e| e.to_string())?);
+    } else {
+        for row in &done.installed {
+            out!("{}", describe_installed(row));
+        }
+    }
+    let failed: Vec<&str> = done.installed.iter().filter(|r| r.error.is_some()).map(|r| r.id.as_str()).collect();
+    if failed.is_empty() { Ok(()) } else { Err(format!("not installed: {}", failed.join(", "))) }
 }
 
 /// The rows as a table, with what is wrong and how to install under each row that is not `ok`.

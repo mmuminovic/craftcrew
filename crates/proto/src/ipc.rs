@@ -90,6 +90,8 @@ pub enum Push {
     Session(SessionSummary),
     /// A session was deleted (its tasks and files stay).
     SessionDeleted { id: String },
+    /// An install of something the media tools need goes on (`deps.install`).
+    Dep(crate::deps::DepProgress),
 }
 
 /// What an install, update or rollback is doing now.

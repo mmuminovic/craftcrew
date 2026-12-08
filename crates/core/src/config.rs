@@ -50,6 +50,7 @@ pub struct Config {
     pub skills: Skills,
     pub sessions: Sessions,
     pub narration: Narration,
+    pub media: Media,
 }
 
 impl Default for Config {
@@ -75,6 +76,7 @@ impl Default for Config {
             skills: Skills::default(),
             sessions: Sessions::default(),
             narration: Narration::default(),
+            media: Media::default(),
         }
     }
 }
@@ -297,6 +299,15 @@ impl Default for Sessions {
             auto_next: false,
         }
     }
+}
+
+/// `[media]`: the media tools (`craftcrew_core::deps`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Media {
+    /// A folder with the user's own copy of ffmpeg-skill, used instead of the pinned one under
+    /// `~/.craftcrew/tools` (`~` is the user's home); empty: the pinned one.
+    pub skill_dir: String,
 }
 
 /// `[narration]`: the narrator, which speaks a text an agent wrote (`craftcrew-tts`).
@@ -583,6 +594,12 @@ stability = 0.5
 # How closely the voice keeps to the original, 0 to 1.
 similarity = 0.75
 url = "https://api.elevenlabs.io"
+
+# The media tools: FFmpeg driven by the ffmpeg-skill tool pack (craftcrew deps).
+[media]
+# A folder with your own copy of ffmpeg-skill (e.g. "~/.claude/skills/ffmpeg-skill"), used instead
+# of the pinned one CraftCrew downloads into ~/.craftcrew/tools; empty: the pinned one.
+skill_dir = ""
 "#;
 
 #[derive(Debug, thiserror::Error)]
@@ -692,6 +709,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("narration.elevenlabs.stability", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.similarity", Kind::Float { min: 0.0, max: 1.0 }),
     ("narration.elevenlabs.url", Kind::Text),
+    ("media.skill_dir", Kind::Text),
 ];
 
 fn known_keys() -> String {

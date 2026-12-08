@@ -14,7 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use craftcrew_proto::deps::{DepId, DepRecipe, DepState, RecipeKind};
+use craftcrew_proto::deps::{DepId, DepPlan, DepRecipe, DepState, DepStatus, RecipeKind};
 use craftcrew_proto::ipc::Os;
 
 /// An exact `ffmpeg` to use instead of looking for one.
@@ -455,14 +455,115 @@ pub fn recipe(id: DepId, facts: &Facts) -> Option<Recipe> {
     })
 }
 
-/// The speech model CraftCrew offers: whisper.cpp's multilingual `base`.
+/// The speech model CraftCrew offers: whisper.cpp's multilingual `base`, pinned to a commit of its
+/// repository. The SHA-256 and the size are the ones that repository publishes for the file (its
+/// Git LFS pointer); a download that differs is thrown away.
 pub const WHISPER_MODEL_NAME: &str = "base";
 pub const WHISPER_MODEL_FILE: &str = "whisper/ggml-base.bin";
+pub const WHISPER_MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin";
+pub const WHISPER_MODEL_SHA256: &str = "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe";
+pub const WHISPER_MODEL_BYTES: u64 = 147_951_465;
 
 fn whisper_model_recipe() -> Recipe {
-    Recipe::advice(
-        "download ggml-base.bin (about 148 MB) from https://huggingface.co/ggerganov/whisper.cpp into ~/.craftcrew/tools/whisper/, or set CRAFTCREW_WHISPER_MODEL to a model file you have",
-    )
+    Recipe {
+        how: How::Download(Download {
+            url: WHISPER_MODEL_URL,
+            sha256: WHISPER_MODEL_SHA256,
+            bytes: WHISPER_MODEL_BYTES,
+            unpack: Unpack::File,
+            dest: WHISPER_MODEL_FILE,
+        }),
+        summary: "whisper.cpp's multilingual base model, checked against its pinned SHA-256".to_owned(),
+        size: Some("148 MB download"),
+        needs_admin: false,
+        needs: Vec::new(),
+    }
+}
+
+// ---- the plan ----------------------------------------------------------------------------------
+
+/// The order rows are installed in: what installs the others first, then the required rows.
+pub const INSTALL_ORDER: [DepId; 7] =
+    [DepId::Homebrew, DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel, DepId::CaptionFont];
+
+/// One thing `deps.install` would do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanStep {
+    pub id: DepId,
+    pub recipe: Recipe,
+}
+
+/// What installing the wanted rows comes to: the steps to run and what the user is shown first.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Plan {
+    pub steps: Vec<PlanStep>,
+    pub shown: DepPlan,
+}
+
+fn step_text(title: &str, recipe: &Recipe) -> String {
+    let size = recipe.size.map(|s| format!(" ({s})")).unwrap_or_default();
+    match &recipe.how {
+        How::Package { .. } => format!("Install {title}: `{}`{size}", recipe.command().unwrap_or_default()),
+        How::Terminal { command } => format!("Open a terminal window for {title} with `{command}`{size}; you finish it there, then check again"),
+        How::Download(d) => {
+            let place = match d.unpack {
+                Unpack::TarGz { .. } => format!("unpack it into ~/.craftcrew/{TOOLS_DIR}/{}", d.dest),
+                Unpack::File => format!("save it as ~/.craftcrew/{TOOLS_DIR}/{}", d.dest),
+            };
+            format!("Download {title} from {}{size}, check its SHA-256 ({}…) and {place}", d.url, d.sha256.get(..12).unwrap_or(d.sha256))
+        }
+        How::Advice => String::new(),
+    }
+}
+
+/// What `deps.install {ids}` would do on a machine where detection found `rows` (every row of the
+/// system, just detected). Nothing is run here.
+///
+/// - A row that is `ok` is left alone; a row with only advice is not a step.
+/// - A row that needs Homebrew is not a step while Homebrew is missing: the plan says so. It
+///   never adds Homebrew's installer by itself; the user asks for `homebrew` by name, and that
+///   step only opens a terminal window.
+pub fn plan(wanted: &[DepId], rows: &[DepStatus], facts: &Facts) -> Plan {
+    let mut plan = Plan::default();
+    let row = |id: DepId| rows.iter().find(|r| r.id == id);
+    let usable = |id: DepId| row(id).is_some_and(DepStatus::ok);
+    for id in INSTALL_ORDER.into_iter().filter(|id| wanted.contains(id)) {
+        let (Some(status), Some(recipe)) = (row(id), recipe(id, facts)) else {
+            plan.shown.warnings.push(format!("`{id}` is not used on this system."));
+            continue;
+        };
+        let title = &status.title;
+        if status.ok() {
+            plan.shown
+                .warnings
+                .push(format!("{title} is already there{}.", status.version.as_deref().map(|v| format!(" ({v})")).unwrap_or_default()));
+            continue;
+        }
+        if recipe.how == How::Advice {
+            plan.shown.warnings.push(format!("{title} cannot be installed from here: {}.", recipe.summary));
+            continue;
+        }
+        if let Some(need) = recipe.needs.iter().copied().find(|need| !usable(*need)) {
+            let need_title = dep(need).map_or(need.as_str(), |d| d.title);
+            plan.shown.warnings.push(if wanted.contains(&need) {
+                format!("{title} comes after {need_title}: finish its installer in the terminal window, then run this again.")
+            } else {
+                format!(
+                    "{title} needs {need_title}, which is not installed, so nothing is installed for it. `craftcrew deps install {need}` opens {need_title}'s own installer in a terminal window."
+                )
+            });
+            continue;
+        }
+        plan.shown.ids.push(id);
+        plan.shown.steps.push(step_text(title, &recipe));
+        plan.shown.commands.extend(recipe.command());
+        plan.shown.needs_admin |= recipe.needs_admin;
+        plan.shown.opens_terminal |= matches!(recipe.how, How::Terminal { .. });
+        plan.steps.push(PlanStep { id, recipe });
+    }
+    let sizes: Vec<&str> = plan.steps.iter().filter_map(|s| s.recipe.size).collect();
+    plan.shown.size = if sizes.is_empty() { "nothing to download".to_owned() } else { sizes.join(" + ") };
+    plan
 }
 
 // ---- reading what the programs say -------------------------------------------------------------
@@ -965,6 +1066,98 @@ mod tests {
             [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel]
         );
         assert_eq!(rows(Os::MacOs).count(), DepId::ALL.len());
+    }
+
+    fn status(id: DepId, state: DepState) -> DepStatus {
+        let row = dep(id).unwrap();
+        DepStatus {
+            id,
+            title: row.title.to_owned(),
+            purpose: row.purpose.to_owned(),
+            optional: row.optional,
+            state,
+            path: None,
+            version: (state == DepState::Ok).then(|| "1.0".to_owned()),
+            lacking: Vec::new(),
+            problem: None,
+            recipe: None,
+            checked_at: 0,
+            deep: false,
+        }
+    }
+
+    fn machine(os: Os, ok: &[DepId]) -> Vec<DepStatus> {
+        rows(os).map(|row| status(row.id, if ok.contains(&row.id) { DepState::Ok } else { DepState::Missing })).collect()
+    }
+
+    #[test]
+    fn a_plan_installs_what_is_missing_in_order() {
+        let mac = Facts { brew: true, ..Facts::bare(Os::MacOs) };
+        let rows = machine(Os::MacOs, &[DepId::Homebrew, DepId::Python]);
+        let plan = plan(&[DepId::WhisperModel, DepId::FfmpegSkill, DepId::Python, DepId::Ffmpeg], &rows, &mac);
+        assert_eq!(plan.shown.ids, [DepId::Ffmpeg, DepId::FfmpegSkill, DepId::WhisperModel]);
+        assert_eq!(plan.steps.iter().map(|s| s.id).collect::<Vec<_>>(), plan.shown.ids);
+        assert_eq!(plan.shown.commands, ["brew install ffmpeg-full", FFMPEG_SKILL_URL, WHISPER_MODEL_URL]);
+        assert!(plan.shown.steps[0].starts_with("Install FFmpeg (full build): `brew install ffmpeg-full` (about 60 MB"), "{:?}", plan.shown.steps);
+        assert!(
+            plan.shown.steps[1].contains("check its SHA-256 (1c4d1d681315…) and unpack it into ~/.craftcrew/tools/ffmpeg-skill/4.40.11"),
+            "{:?}",
+            plan.shown.steps
+        );
+        assert!(
+            plan.shown.steps[2].contains("(148 MB download)") && plan.shown.steps[2].ends_with("save it as ~/.craftcrew/tools/whisper/ggml-base.bin"),
+            "{:?}",
+            plan.shown.steps
+        );
+        assert_eq!(plan.shown.warnings, ["Python is already there (1.0)."]);
+        assert!(plan.shown.size.contains("1.3 MB download") && plan.shown.size.contains("148 MB download"));
+        assert_eq!((plan.shown.needs_admin, plan.shown.opens_terminal), (false, false));
+    }
+
+    #[test]
+    fn without_homebrew_the_plan_says_so_and_adds_no_installer() {
+        let mac = Facts::bare(Os::MacOs);
+        let rows = machine(Os::MacOs, &[]);
+        let plan1 = plan(&[DepId::Ffmpeg, DepId::FfmpegSkill], &rows, &mac);
+        assert_eq!(plan1.shown.ids, [DepId::FfmpegSkill], "the download needs no Homebrew");
+        assert_eq!(plan1.shown.warnings.len(), 1);
+        assert!(
+            plan1.shown.warnings[0].starts_with("FFmpeg (full build) needs Homebrew, which is not installed, so nothing is installed for it."),
+            "{:?}",
+            plan1.shown.warnings
+        );
+        assert!(plan1.shown.warnings[0].contains("`craftcrew deps install homebrew`"));
+        assert!(!plan1.shown.opens_terminal && !plan1.shown.commands.iter().any(|c| c.contains("Homebrew/install")));
+
+        // Asked for by name, Homebrew's installer is a terminal step; what needs it waits.
+        let plan2 = plan(&[DepId::Homebrew, DepId::Ffmpeg], &rows, &mac);
+        assert_eq!(plan2.shown.ids, [DepId::Homebrew]);
+        assert_eq!((plan2.shown.needs_admin, plan2.shown.opens_terminal), (true, true));
+        assert_eq!(plan2.shown.commands, [HOMEBREW_INSTALLER]);
+        assert!(plan2.shown.warnings[0].starts_with("FFmpeg (full build) comes after Homebrew"), "{:?}", plan2.shown.warnings);
+    }
+
+    #[test]
+    fn advice_and_rows_of_other_systems_are_not_steps() {
+        let linux = Facts::bare(Os::Linux);
+        let rows = machine(Os::Linux, &[]);
+        let plan1 = plan(&[DepId::Ffmpeg, DepId::Homebrew, DepId::Whisper], &rows, &linux);
+        assert!(plan1.steps.is_empty());
+        assert_eq!(plan1.shown.size, "nothing to download");
+        assert!(plan1.shown.warnings.iter().any(|w| w == "`homebrew` is not used on this system."), "{:?}", plan1.shown.warnings);
+        assert!(plan1.shown.warnings.iter().any(|w| w.starts_with("FFmpeg (full build) cannot be installed from here: install FFmpeg 6.1 or newer")));
+        let apt = Facts { linux: Some(LinuxPackages::Apt), ..linux };
+        let plan2 = plan(&[DepId::Ffmpeg], &rows, &apt);
+        assert_eq!((plan2.shown.opens_terminal, plan2.shown.needs_admin), (true, true));
+        assert!(plan2.shown.steps[0].starts_with("Open a terminal window for FFmpeg (full build) with `sudo apt-get install -y ffmpeg`"));
+    }
+
+    #[test]
+    fn the_pins_are_whole_checksums() {
+        for sum in [FFMPEG_SKILL_SHA256, WHISPER_MODEL_SHA256] {
+            assert!(sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()), "{sum}");
+        }
+        assert!(WHISPER_MODEL_URL.starts_with("https://") && FFMPEG_SKILL_URL.starts_with("https://"));
     }
 
     #[test]

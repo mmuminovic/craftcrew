@@ -905,6 +905,35 @@ the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whispe
   manager command, a command for a terminal, a checked download, or advice). `craftcrew deps`,
   `craftcrew deps check [ID…] [--deep] [--json]` (exit code 1 when a required row cannot be used);
   `craftcrew doctor` has a "Media tools" part (`DoctorReport.deps`).
+- **Installing what is missing** (`craftcrew_daemon::deps::install`; hard rule 4: first the plan,
+  then the user's yes, then the work, with its steps shown). `deps.prepare {ids}` gives `DepPlan
+  {ids, steps, commands, size, needs_admin, opens_terminal, warnings}` and runs nothing but detection;
+  `deps.install {ids}` plans again and runs the steps in order (`homebrew`, `ffmpeg`, `python`,
+  `ffmpeg-skill`, `whisper`, `whisper-model`, `caption-font`), one install at a time, and gives one
+  `DepInstalled {id, ran, opened_terminal, log, error, status}` per step. A recipe is one of four kinds:
+  - a package manager command CraftCrew runs itself (`brew install ffmpeg-full`, `winget install …`,
+    `scoop install …`): none asks for a password;
+  - a command opened in a terminal window the user sees (anything with `sudo`, Homebrew's own
+    installer): CraftCrew never types a password and does not wait for the window; the row is checked
+    again by the user. `CRAFTCREW_TERMINAL=<program>` is started with the command instead;
+  - a download with `curl` (https only, never more than a little over the pinned size) whose SHA-256
+    is checked before anything is unpacked: `ffmpeg-skill` 4.40.11 from the npm registry into
+    `~/.craftcrew/tools/ffmpeg-skill/4.40.11/` (unpacked beside it and swapped in whole), whisper.cpp's
+    `ggml-base.bin` (148 MB, pinned to a commit of its repository) into `~/.craftcrew/tools/whisper/`.
+    A download that differs is thrown away;
+  - advice only, which is never a step (the plan says what the user can do).
+  A row that needs Homebrew is not a step while Homebrew is missing: the plan says so and never adds
+  Homebrew's installer by itself; `homebrew` is asked for by name. Each step pushes `Push::Dep(DepProgress
+  {id, step, done, total})` (the installer's current line, the bytes downloaded), writes
+  `~/.craftcrew/logs/deps/<id>-install.log` and one audit row `dep_install {id, kind, command, success,
+  opened_terminal, log}`, may take 60 minutes, and ends with the row detected again: a step that
+  "worked" while the row is still not `ok` is an error. A failed step changes nothing and gives the
+  installer's last lines. `craftcrew deps install <ID…|--missing> [--yes] [--json]` shows the plan, asks
+  once and prints the steps as they happen.
+- **The user's own copy of the tool pack.** `[media] skill_dir` in `config.toml` (or
+  `CRAFTCREW_FFMPEG_SKILL`) names a folder used instead of the pinned copy, e.g.
+  `~/.claude/skills/ffmpeg-skill`; CraftCrew only reads it. A folder without `mcp/server.py` reads
+  `missing` (it is not replaced by the pinned copy behind the user's back).
 
 ## Folders
 

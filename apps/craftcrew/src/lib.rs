@@ -997,6 +997,36 @@ enum DepsCommand {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Install what is missing: shows the plan, asks once, then runs it
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew deps install <ID…|--missing> [--yes] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "A row is installed in one of three ways: a package manager command CraftCrew runs itself (Homebrew,\n\
+                      winget, scoop), a command opened in a terminal window you finish yourself (anything that asks for a\n\
+                      password, Homebrew's own installer), or a download checked against a pinned SHA-256 and unpacked\n\
+                      under ~/.craftcrew/tools. Nothing runs before you agree. A row that needs Homebrew is not installed\n\
+                      while Homebrew is missing: `craftcrew deps install homebrew` opens its installer. Each step is\n\
+                      logged in ~/.craftcrew/logs/deps/<id>-install.log and written to the audit (`craftcrew audit`)."
+    )]
+    Install {
+        /// ffmpeg, python, ffmpeg-skill, whisper, whisper-model, caption-font, homebrew
+        #[arg(value_name = "ID", help_heading = "Arguments")]
+        ids: Vec<String>,
+        /// Every row that is not ok
+        #[arg(long)]
+        missing: bool,
+        /// Do not ask before installing
+        #[arg(long)]
+        yes: bool,
+        /// As JSON: the plan and the result with --yes, the plan alone (nothing installed) without
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1782,6 +1812,9 @@ where
         Some(Command::Deps { action: None, json, .. }) => daemon().and_then(|c| deps_cmd::list(c, json)),
         Some(Command::Deps { action: Some(DepsCommand::Check { ids, deep, json, .. }), .. }) => {
             daemon().and_then(|c| deps_cmd::check(c, &ids, deep, json))
+        }
+        Some(Command::Deps { action: Some(DepsCommand::Install { ids, missing, yes, json, .. }), .. }) => {
+            daemon().and_then(|c| deps_cmd::install(c, &ids, missing, yes, json))
         }
         Some(Command::Tasks { state, app, limit, json, .. }) => cmd_tasks(state, app, limit, json),
         Some(Command::Show { id, json, .. }) => daemon().and_then(|c| tasks_cmd::show(&c, &id, json)),

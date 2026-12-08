@@ -1,5 +1,6 @@
 //! The dependency registry at work: finding FFmpeg, Python, the tool pack, speech to text and the
-//! caption font on this machine (`deps.list`, `deps.check`, the "Media tools" part of `doctor`).
+//! caption font on this machine (`deps.list`, `deps.check`, the "Media tools" part of `doctor`), and
+//! installing what is missing after the user agreed (`deps.prepare`, `deps.install`: `install`).
 //! The rules are `craftcrew_core::deps`.
 //!
 //! For the other parts of the daemon: [`find`] gives a program's place and version, and
@@ -24,6 +25,10 @@ use craftcrew_proto::ipc::Os;
 
 use crate::Daemon;
 
+mod install;
+
+pub use install::{install, prepare};
+
 /// How long one question to a program (`ffmpeg -filters`, `python3 --version`) may take.
 const QUESTION_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the tool pack's own `doctor` may take (`deps.check {deep: true}`).
@@ -46,6 +51,8 @@ pub struct Found {
 #[derive(Default)]
 pub struct State {
     cache: Mutex<Cache>,
+    /// One `deps.install` at a time.
+    installing: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -138,9 +145,14 @@ impl Search {
     }
 }
 
-/// `[media] skill_dir`: the user's own copy of the tool pack.
-fn configured_skill_dir(_d: &Daemon, _home: Option<&Path>) -> Option<PathBuf> {
-    None
+/// `[media] skill_dir`: the user's own copy of the tool pack (`~` is the home folder).
+fn configured_skill_dir(d: &Daemon, home: Option<&Path>) -> Option<PathBuf> {
+    let config = craftcrew_core::config::load_config(&d.paths).ok()?;
+    let dir = config.media.skill_dir.trim();
+    if dir.is_empty() {
+        return None;
+    }
+    Some(home.map_or_else(|| PathBuf::from(dir), |home| craftcrew_core::paths::expand_tilde(Path::new(dir), home)))
 }
 
 /// `~/.craftcrew/tools`.
@@ -636,6 +648,12 @@ fn refresh(d: &Daemon, cache: &mut Cache, ids: &[DepId], deep: bool, again: bool
     }
 }
 
+/// The machine as detection sees it now (with the shell's `PATH` if it was asked).
+fn search_now(d: &Daemon) -> Search {
+    let cache = lock(d);
+    Search::of_machine(d, cache.shell_path.as_deref().unwrap_or_default())
+}
+
 fn listed(cache: &Cache, ids: &[DepId]) -> Vec<DepStatus> {
     rules::rows(rules::current_os())
         .filter(|row| ids.is_empty() || ids.contains(&row.id))
@@ -729,7 +747,7 @@ mod tests {
     use craftcrew_testkit::fake_media::{FfmpegBuild, fake_ffmpeg, fake_program, fake_python};
 
     /// A machine with nothing on it but `tmp`: no real folder is searched.
-    fn empty(tmp: &Path) -> Search {
+    pub(crate) fn empty(tmp: &Path) -> Search {
         Search {
             places: Places {
                 os: Os::MacOs,
@@ -744,7 +762,7 @@ mod tests {
         }
     }
 
-    fn one(search: &Search, id: DepId) -> DepStatus {
+    pub(crate) fn one(search: &Search, id: DepId) -> DepStatus {
         let rows = detect(search, &[id], false);
         assert_eq!(rows.len(), 1, "{id}");
         rows.into_iter().next().unwrap().status

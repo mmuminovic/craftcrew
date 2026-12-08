@@ -379,6 +379,7 @@ struct DoctorParams {
 }
 
 /// `deps.check` params: the rows to detect again (all when empty); `deep` also runs the slower checks.
+/// `deps.prepare` and `deps.install` take `ids` only.
 #[derive(Deserialize, Default)]
 struct DepsParams {
     #[serde(default)]
@@ -535,6 +536,14 @@ pub fn builtin() -> Registry {
     r.add("deps.check", |d, _, p| {
         let DepsParams { ids, deep } = if p.is_null() { DepsParams::default() } else { params("deps.check", p)? };
         to_value(crate::deps::check(d, &ids, deep))
+    });
+    r.add("deps.prepare", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.prepare", p)?;
+        to_value(crate::deps::prepare(d, &ids))
+    });
+    r.add("deps.install", |d, _, p| {
+        let DepsParams { ids, .. } = params("deps.install", p)?;
+        to_value(crate::deps::install(d, &ids)?)
     });
     r.add("doctor", |d, _, p| {
         let DoctorParams { env } = if p.is_null() { DoctorParams::default() } else { params("doctor", p)? };

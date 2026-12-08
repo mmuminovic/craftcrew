@@ -1308,6 +1308,9 @@ impl UiState {
             LinkEvent::Push(Push::Progress(p)) => {
                 self.progress.insert(p.app, p);
             }
+            // An install of a media tool goes on (`deps.install`); Settings › Media tools shows it
+            // once that group exists.
+            LinkEvent::Push(Push::Dep(_)) => {}
             LinkEvent::TransferOptions(options) => {
                 self.transfer.options.insert(options.app, options);
             }

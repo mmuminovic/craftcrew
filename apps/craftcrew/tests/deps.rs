@@ -5,9 +5,11 @@ mod common;
 use std::path::Path;
 
 use common::Sandbox;
+use craftcrew_proto::deps::DepProgress;
 use craftcrew_proto::deps::{DepId, DepState, DepStatus};
 use craftcrew_proto::ipc::DoctorReport;
-use craftcrew_testkit::fake_media::{FfmpegBuild, fake_ffmpeg, fake_program, fake_python};
+use craftcrew_proto::ipc::Push;
+use craftcrew_testkit::fake_media::{FfmpegBuild, fake_brew, fake_ffmpeg, fake_program, fake_python};
 
 /// `craftcrew args` with `env` laid over the sandbox's; the first call starts the daemon, which
 /// keeps that environment.
@@ -88,8 +90,11 @@ fn a_daemon_with_a_dock_path_finds_the_keg_only_build() {
     let found = rows(&out);
     let ffmpeg = row(&found, DepId::Ffmpeg);
     assert_eq!((ffmpeg.state, ffmpeg.path.as_deref()), (DepState::Ok, full.to_str()), "{err}");
-    let homebrew = row(&found, DepId::Homebrew);
-    assert_eq!((homebrew.state, homebrew.version.as_deref(), homebrew.deep), (DepState::Ok, Some("7.0.20"), true));
+    // Homebrew is a row on macOS only.
+    if cfg!(target_os = "macos") {
+        let homebrew = row(&found, DepId::Homebrew);
+        assert_eq!((homebrew.state, homebrew.version.as_deref(), homebrew.deep), (DepState::Ok, Some("7.0.20"), true));
+    }
 }
 
 #[test]
@@ -117,4 +122,160 @@ fn doctor_has_a_media_tools_part() {
     assert!(media.contains("  Python                          ✗ missing\n"), "{text}");
     assert!(text.find("\nNarrator\n").unwrap() < text.find("\nMedia tools\n").unwrap());
     assert!(text.find("\nMedia tools\n").unwrap() < text.find("\nUpdates\n").unwrap());
+}
+
+/// The `dep_install` rows of the audit.
+fn audit_rows(s: &Sandbox) -> Vec<serde_json::Value> {
+    let (_, out, _) = run(s, &["audit", "--json", "--limit", "50"], &[]);
+    let all: Vec<serde_json::Value> = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    all.into_iter().filter(|r| r["action"] == "dep_install").collect()
+}
+
+// The recipes that go through Homebrew are macOS's.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_fake_brew_installs_ffmpeg_after_the_plan_is_agreed_to() {
+    let s = Sandbox::new();
+    let prefix = s.tmp.path().join("homebrew");
+    let brew = fake_brew(&prefix).unwrap();
+    let env = [("CRAFTCREW_BREW", brew.as_path())];
+    let brew_log = || std::fs::read_to_string(prefix.join("brew.log")).unwrap_or_default();
+
+    let (_, text, _) = run(&s, &["deps"], &env);
+    assert!(text.contains("FFmpeg (full build)             ✗ missing\n"), "{text}");
+    assert!(text.contains("To install: brew install ffmpeg-full (about 60 MB"), "{text}");
+
+    // The plan is shown and one question asked; without an answer nothing runs.
+    let (ok, out, err) = run(&s, &["deps", "install", "ffmpeg"], &[]);
+    assert!(!ok && err.contains("confirmation needed: run it in a terminal or add --yes"), "{err}");
+    assert!(out.starts_with("Media tools: what will be done\n  1. Install FFmpeg (full build): `brew install ffmpeg-full` (about 60 MB"), "{out}");
+    let (ok, out, _) = run(&s, &["deps", "install", "ffmpeg", "--json"], &[]);
+    let plan: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!(ok && plan["plan"]["commands"] == serde_json::json!(["brew install ffmpeg-full"]) && plan.get("installed").is_none(), "{out}");
+    assert_eq!(brew_log(), "", "nothing ran before the install was agreed to");
+    assert!(audit_rows(&s).is_empty());
+
+    // A subscribed client (the desktop app) hears each step.
+    let client = craftcrew_ipc::Client::connect(&s.socket()).unwrap();
+    let pushes = client.subscribe().unwrap();
+    let (ok, out, err) = run(&s, &["deps", "install", "ffmpeg", "--yes"], &[]);
+    assert!(ok, "{out}{err}");
+    let full = prefix.join("opt/ffmpeg-full/bin/ffmpeg");
+    assert!(out.contains(&format!("✓ FFmpeg (full build) 9.1: installed ({})\n", full.display())), "{out}");
+    assert!(out.contains("] ffmpeg: Installing FFmpeg (full build): brew install ffmpeg-full\n"), "the steps as they happen: {out}");
+    let steps: Vec<DepProgress> = pushes.try_iter().filter_map(|p| if let Push::Dep(p) = p { Some(p) } else { None }).collect();
+    assert!(steps.len() >= 2 && steps.iter().all(|p| p.id == DepId::Ffmpeg && p.total == 1), "{steps:?}");
+    assert_eq!(steps.last().map(|p| (p.step.as_str(), p.done)), Some(("FFmpeg (full build) is installed", 1)));
+    assert_eq!(brew_log(), "install ffmpeg-full\n");
+
+    let audit = audit_rows(&s);
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    let details = &audit[0]["details"];
+    assert_eq!(
+        (details["id"].as_str(), details["command"].as_str(), details["success"].as_bool()),
+        (Some("ffmpeg"), Some("brew install ffmpeg-full"), Some(true))
+    );
+    let log = s.home().join("logs/deps/ffmpeg-install.log");
+    assert_eq!(details["log"].as_str(), log.to_str());
+    assert!(std::fs::read_to_string(&log).unwrap().contains("==> Pouring ffmpeg-full"));
+
+    let (_, out, _) = run(&s, &["deps", "check", "ffmpeg", "--json"], &[]);
+    let found = rows(&out);
+    assert_eq!((row(&found, DepId::Ffmpeg).state, row(&found, DepId::Ffmpeg).path.as_deref()), (DepState::Ok, full.to_str()));
+    // Asked again, there is nothing to do and nothing runs.
+    let (ok, out, _) = run(&s, &["deps", "install", "ffmpeg", "--yes"], &[]);
+    assert!(ok && out.contains("Note: FFmpeg (full build) is already there (9.1).") && out.ends_with("Nothing to install.\n"), "{out}");
+    assert_eq!(brew_log(), "install ffmpeg-full\n");
+
+    // An installer that fails: its last lines, the row as it was.
+    std::fs::write(prefix.join("fail"), "").unwrap();
+    let (ok, out, err) = run(&s, &["deps", "install", "whisper", "--yes"], &[]);
+    assert!(!ok && err.contains("not installed: whisper"), "{err}");
+    assert!(out.contains("✗ Speech to text (whisper.cpp): `brew install whisper-cpp` failed (its output: "), "{out}");
+    assert!(out.contains("    Error: whisper-cpp: no bottle available!\n"), "{out}");
+    let (_, out, _) = run(&s, &["deps", "check", "whisper", "--json"], &[]);
+    assert_eq!(row(&rows(&out), DepId::Whisper).state, DepState::Missing);
+    assert_eq!(audit_rows(&s).len(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn without_homebrew_the_plan_says_so_and_opens_nothing() {
+    let s = Sandbox::new();
+    // A stand-in terminal: it only notes the command it was given.
+    let opened = s.tmp.path().join("terminal.log");
+    let terminal = fake_program(&s.tmp.path().join("term"), "terminal", &format!("echo \"$1\" >> '{}'", opened.display())).unwrap();
+    let env = [("CRAFTCREW_TERMINAL", terminal.as_path())];
+    let (ok, out, err) = run(&s, &["deps", "install", "ffmpeg", "--yes"], &env);
+    assert!(!ok && err.contains("nothing can be installed from here for: ffmpeg"), "{err}");
+    assert!(out.contains("Note: FFmpeg (full build) needs Homebrew, which is not installed, so nothing is installed for it."), "{out}");
+    assert!(out.contains("`craftcrew deps install homebrew` opens Homebrew's own installer in a terminal window."), "{out}");
+    assert!(!opened.exists(), "no installer is opened for a row that was not asked for");
+    assert!(audit_rows(&s).is_empty());
+
+    // Asked for by name: the plan says a terminal opens, and only `deps install` opens it.
+    let (_, out, _) = run(&s, &["deps", "install", "homebrew", "--json"], &[]);
+    let plan: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((plan["plan"]["opens_terminal"].as_bool(), plan["plan"]["needs_admin"].as_bool()), (Some(true), Some(true)));
+    assert!(!opened.exists());
+    let (ok, out, err) = run(&s, &["deps", "install", "homebrew", "ffmpeg", "--yes"], &[]);
+    assert!(ok, "{out}{err}");
+    assert!(out.contains("Note: FFmpeg (full build) comes after Homebrew"), "{out}");
+    assert!(out.contains("→ Homebrew: a terminal window was opened. Finish there, then run `craftcrew deps check homebrew`.\n"), "{out}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !opened.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let command = std::fs::read_to_string(&opened).unwrap();
+    assert!(command.contains("https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"), "{command}");
+    assert_eq!(command.lines().count(), 1);
+    assert_eq!(audit_rows(&s)[0]["details"]["opened_terminal"].as_bool(), Some(true));
+}
+
+#[test]
+fn a_download_with_the_wrong_checksum_unpacks_nothing() {
+    let s = Sandbox::new();
+    // A `curl` that "downloads" something else than the pinned tool pack.
+    let curl = fake_program(
+        &s.tmp.path().join("net"),
+        "curl",
+        "while [ $# -gt 0 ]; do if [ \"$1\" = \"-o\" ]; then shift; out=\"$1\"; fi; shift; done\necho 'not the tool pack' > \"$out\"",
+    )
+    .unwrap();
+    let env = [("CRAFTCREW_CURL", curl.as_path())];
+    let (ok, out, err) = run(&s, &["deps", "install", "ffmpeg-skill", "--yes"], &env);
+    assert!(!ok && err.contains("not installed: ffmpeg-skill"), "{err}");
+    assert!(out.contains("1. Download Media tool pack (ffmpeg-skill) from https://registry.npmjs.org/ffmpeg-skill/-/ffmpeg-skill-4.40.11.tgz (1.3 MB download, 3.9 MB on disk), check its SHA-256 (1c4d1d681315…)"), "{out}");
+    assert!(out.contains("is not the file CraftCrew expects (SHA-256 ") && out.contains("nothing was unpacked"), "{out}");
+    assert!(!s.home().join("tools").exists(), "nothing under ~/.craftcrew/tools");
+    let (_, out, _) = run(&s, &["deps", "check", "ffmpeg-skill", "--json"], &[]);
+    assert_eq!(row(&rows(&out), DepId::FfmpegSkill).state, DepState::Missing);
+    assert_eq!(audit_rows(&s)[0]["details"]["success"].as_bool(), Some(false));
+}
+
+#[test]
+fn the_users_own_copy_of_the_tool_pack_is_named_in_the_settings() {
+    let s = Sandbox::new();
+    let own = s.tmp.path().join("skills/ffmpeg-skill");
+    std::fs::create_dir_all(own.join("mcp")).unwrap();
+    std::fs::write(own.join("mcp/server.py"), "").unwrap();
+    std::fs::write(own.join("package.json"), r#"{"name":"ffmpeg-skill","version":"4.40.11"}"#).unwrap();
+    let (_, out, _) = run(&s, &["deps", "check", "ffmpeg-skill", "--json"], &[]);
+    assert_eq!(row(&rows(&out), DepId::FfmpegSkill).state, DepState::Missing);
+    // `~` is the home folder, which is the sandbox's here.
+    s.ok(&["config", "set", "media.skill_dir", "~/skills/ffmpeg-skill"]);
+    assert!(s.config().contains("[media]\n"), "{}", s.config());
+    let (_, out, _) = run(&s, &["deps", "check", "ffmpeg-skill", "--json"], &[]);
+    let found = rows(&out);
+    let skill = row(&found, DepId::FfmpegSkill);
+    assert_eq!(
+        (skill.state, skill.version.as_deref(), skill.path.as_deref(), skill.problem.as_deref()),
+        (DepState::Ok, Some("4.40.11"), own.to_str(), None)
+    );
+    // A folder that is not the tool pack is said, not silently replaced by the pinned one.
+    s.ok(&["config", "set", "media.skill_dir", "~/skills"]);
+    let (_, out, _) = run(&s, &["deps", "check", "ffmpeg-skill", "--json"], &[]);
+    let found = rows(&out);
+    assert_eq!(row(&found, DepId::FfmpegSkill).state, DepState::Missing);
+    assert!(row(&found, DepId::FfmpegSkill).problem.as_deref().unwrap().contains("has no mcp/server.py"));
 }
