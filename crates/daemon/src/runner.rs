@@ -542,36 +542,43 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
         }
         _ => text.push_str(craftcrew_core::runner::questions_section(false, false)),
     }
-    // The skills, in the folder: Claude Code finds them there, and Gemini in `.agents/skills`
-    // (both are told where they are, as Codex is). A coordinator gets them too: it is who the
-    // user talks to.
-    let skills = selected_skills(d, task, &config);
-    // Who speaks its voice-overs (a coordinator and a planner have no tools for it).
+    // The skills, in the folder this agent looks in by itself: `.claude/skills` for Claude Code,
+    // `.agents/skills` for Codex and Gemini. Claude and Codex list them themselves (Codex is told
+    // where they are); Gemini is told of each. A coordinator gets them too: it is who the user
+    // talks to.
+    let chosen = selected_skills(d, task, &config);
+    // Who speaks its voice-overs (a coordinator and a planner have no tools for it). A skill that
+    // only came along with another does not make the message one with a voice-over.
+    let own: Vec<_> = chosen.skills.iter().filter(|s| !chosen.added.iter().any(|(name, _)| *name == s.name)).cloned().collect();
     if !coordinating
         && !planning
-        && let Some(narrator) = crate::narration::instructions_section(d, task, &skills)
+        && let Some(narrator) = crate::narration::instructions_section(d, task, &own)
     {
         text.push_str(&narrator);
     }
-    match craftcrew_core::skills::install(&dir, &skills) {
-        Ok(copied) if agent == AgentKind::Codex => {
-            let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
-            text.push_str(&craftcrew_core::skills::index_text(&dir, &given));
-        }
-        Ok(_) => {}
-        // A task works without them.
-        Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.display()),
-    }
-    if agent == AgentKind::Gemini {
-        let agents_dir = craftcrew_core::skills::AGENTS_SKILLS_DIR;
-        match craftcrew_core::skills::install_in(&dir, agents_dir, &skills) {
-            Ok(copied) => {
-                let given: Vec<_> = skills.iter().filter(|s| copied.contains(&s.name)).cloned().collect();
-                text.push_str(&craftcrew_core::skills::index_text_in(&dir, agents_dir, &given));
+    let skills = chosen.skills;
+    let skills_dir = match agent {
+        AgentKind::Claude => craftcrew_core::skills::SKILLS_DIR,
+        AgentKind::Codex | AgentKind::Gemini => craftcrew_core::skills::AGENTS_SKILLS_DIR,
+    };
+    // Held until this task ends: another task of the session, given other skills in the same
+    // folder, does not remove these meanwhile.
+    let _skills_held = match craftcrew_core::skills::install_held(&dir, skills_dir, &skills) {
+        Ok(held) => {
+            let given: Vec<_> = skills.iter().filter(|s| held.copied.contains(&s.name)).cloned().collect();
+            match agent {
+                AgentKind::Claude => {}
+                AgentKind::Codex => text.push_str(&craftcrew_core::skills::pointer_text_in(&dir, skills_dir, &given)),
+                AgentKind::Gemini => text.push_str(&craftcrew_core::skills::index_text_in(&dir, skills_dir, &given)),
             }
-            Err(e) => log::warn!("task {}: skills in {}: {e}", task.id, dir.join(agents_dir).display()),
+            Some(held)
         }
-    }
+        // A task works without them.
+        Err(e) => {
+            log::warn!("task {}: skills in {}: {e}", task.id, dir.join(skills_dir).display());
+            None
+        }
+    };
     let system_file = prompts.join(format!("{}.system.md", task.id));
     if let Err(e) = std::fs::write(&system_file, &text) {
         return fail(format!("{}: {e}", system_file.display()));
@@ -643,6 +650,8 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.isolate_mcp = config.isolate_mcp;
     opts.isolate_skills = config.isolate_skills;
     opts.read_dirs = read_dirs;
+    // Room in Claude Code's listing for every skill the task was given.
+    opts.extra_env.extend(craftcrew_agents::env::skill_listing_budget(agent, &craftcrew_agents::env::process_env()));
     // A dangerous run is in the audit log before the agent starts, or it does not start.
     if let Err(e) = d.db.with(|c| record_dangerous_run(c, task)) {
         return fail(format!("audit: {e}"));
@@ -699,27 +708,42 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     Ended::Failed(why, usage)
 }
 
-/// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
-/// The skills `task`'s agent gets: those its session chose (`sessions.set_skills`) with their
-/// companions (a visual skill brings `typography`, unless `skills.disabled` names it), else the
-/// built-in and the user's (`~/.craftcrew/skills`) but the ones `skills.disabled` names.
-pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> Vec<craftcrew_core::skills::Skill> {
+/// The skills `task` gets (`craftcrew_core::skills::choose`): its session's choice, or by default
+/// the basics, the user's own and the ones for its apps and its words; the skills of the template
+/// its message was sent with; and what those name. Not every skill: an agent reads the description
+/// of each one it is given before it opens any.
+pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::config::Config) -> craftcrew_core::skills::Chosen {
     let (skills, _) = craftcrew_core::skills::load(&d.paths.dir(Dir::Skills));
-    let chosen =
+    let session =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
-    let given = match chosen {
-        Some(names) => {
-            let picked: Vec<_> = skills.iter().filter(|s| names.contains(&s.name)).cloned().collect();
-            let (given, added) = craftcrew_core::skills::with_companions(picked, &skills, &config.skills.disabled);
-            for (companion, by) in &added {
-                log::info!("task {}: skill {companion} added for {by}", task.id);
-            }
-            given
-        }
-        None => craftcrew_core::skills::enabled(skills.clone(), &config.skills.disabled),
-    };
-    // A message sent with a template gets the template's skills too.
-    crate::templates::with_skills(d, task, &skills, given)
+    // A message sent with a template gets the template's skills, whatever the session chose.
+    let template = crate::templates::skills_of(d, task);
+    // A session with a narrator has voice-overs to make.
+    let wanted: Vec<String> = crate::narration::task_narrator(d, task).map(|_| "voice-over".to_owned()).into_iter().collect();
+    let chosen = craftcrew_core::skills::choose(
+        &skills,
+        &craftcrew_core::skills::Request {
+            session: session.as_deref(),
+            template: &template,
+            wanted: &wanted,
+            apps: &task.apps,
+            prompt: &task.prompt,
+            disabled: &config.skills.disabled,
+        },
+    );
+    for (companion, by) in &chosen.added {
+        log::info!("task {}: skill {companion} added for {by}", task.id);
+    }
+    let names: Vec<&str> = chosen.skills.iter().map(|s| s.name.as_str()).collect();
+    log::info!(
+        "task {}: {} of {} skills, {} characters of descriptions: {}",
+        task.id,
+        names.len(),
+        skills.len(),
+        craftcrew_core::skills::listing(&chosen.skills),
+        names.join(", ")
+    );
+    chosen
 }
 
 /// `skills.list`: every skill, built-in and the user's, and whether agents get it.
@@ -737,6 +761,12 @@ pub fn skills_list(d: &Daemon) -> Result<Vec<craftcrew_proto::ipc::SkillInfo>, S
         .collect())
 }
 
+/// `skills.problems`: the folders of `~/.craftcrew/skills` that were left out, each with why.
+pub fn skills_problems(d: &Daemon) -> Vec<String> {
+    craftcrew_core::skills::load(&d.paths.dir(Dir::Skills)).1
+}
+
+/// `craftcrew`: the daemon runs inside it, so the hub's bridge is this very binary.
 fn craftcrew_binary() -> PathBuf {
     std::env::current_exe().unwrap_or_else(|_| PathBuf::from("craftcrew"))
 }

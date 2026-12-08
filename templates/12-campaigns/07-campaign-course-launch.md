@@ -2,10 +2,10 @@
 name: Course or education launch campaign
 category: Full campaigns
 description: A launch campaign for a course, workshop, school or programme from waitlist to enrolment close, planned first and made phase by phase with a review after each: promise and plan, talking-head videos with b-roll, lesson carousels, a webinar deck, statics, stories, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, broll-cutaways, carousel, pitch-deck, graphic-design, social-formats, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, promo-video, broll-cutaways, carousel, pitch-deck, graphic-design, social-formats, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the launch campaign for the course `{{PRODUCT}}` by `{{BRAND}}`, enrolling from `{{START_DATE}}` to `{{END_DATE}}`: one honest promise for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the waitlist through a free lesson to the last day of enrolment, built from the instructor's own footage and the real course content. Use marketing-strategy and campaign-plan for the promise and the plan; brand-kit and ad-creative for the system and the hooks; promo-video and broll-cutaways in FilmCraft for the talking-head videos; carousel and graphic-design in FigCraft with social-formats for the carousels, statics and stories; pitch-deck in DeckCraft for the webinar deck; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for the course `{{PRODUCT}}` by `{{BRAND}}`, enrolling from `{{START_DATE}}` to `{{END_DATE}}`: one honest promise for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried from the waitlist through a free lesson to the last day of enrolment, built from the instructor's own footage and the real course content. Use marketing-strategy and campaign-plan for the promise and the plan; brand-kit and ad-creative for the system and the hooks; promo-video and broll-cutaways in FilmCraft for the talking-head videos; carousel and graphic-design in FigCraft with social-formats for the carousels, statics and stories; pitch-deck in DeckCraft for the webinar deck; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

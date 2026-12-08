@@ -1,6 +1,6 @@
 ---
 name: product-photo
-description: Turn product photos into a consistent set for a web shop, social media and ads - develop and match them in LightCraft (also a RAW shoot where the user tuned one reference photo per color and the rest of each series must match it), clean or white backgrounds, shadow, retouch and crops per channel - without touching the originals. Use it when the user gives product photos or a RAW shoot to edit, asks for e-commerce or catalog images, packshots, web layouts like 1600 x 2000, or a matching photo set.
+description: For product photos or a RAW shoot to edit, e-commerce or catalog images, packshots, web layouts like 1600 x 2000 or a matching photo set: developed and matched in LightCraft, clean or white backgrounds, shadow, retouch and crops per channel in PhotoCraft; the originals stay untouched.
 ---
 
 # Product photos

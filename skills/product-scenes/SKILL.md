@@ -1,6 +1,6 @@
 ---
 name: product-scenes
-description: Generated product photography around the user's real product in ten modes (studio, hero, lifestyle, flat lay, floating, close-up, on-model, seasonal, infographic, creative) - per frame the composition, light, props and camera; prompts in prompts.md for the user's own AI image tool (such as ArtCraft) with the real product photo as the reference; the takes judged, the real packshot and label composited and matched in PhotoCraft so the product is never redrawn, callouts and text set in the apps, and a consistent set cropped per channel. Use it when the user wants product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of their product without a photo shoot. Real photos to develop, match or put on white are product-photo; a 3D model is product-3d.
+description: For product scenes, lifestyle, hero, flat lay, floating, seasonal, on-model or infographic images of a product without a photo shoot: prompts for the user's own AI image tool with the real photo as reference, the real packshot composited in PhotoCraft. Real photos: product-photo; 3D: product-3d.
 ---
 
 # Product scenes

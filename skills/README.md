@@ -1,15 +1,20 @@
 # Skills
 
 How-tos that agents get in their working folder, as [Claude Code skills](https://code.claude.com/docs/en/skills):
-CraftCrew copies each one to `<task or session folder>/.claude/skills/<name>/` before the agent
-starts. Claude Code picks a skill by its `description`; Codex gets the list (name, description,
-path to `SKILL.md`) in its instructions and reads the file itself.
+CraftCrew copies each one into the task's or session's folder before the agent starts, where that
+agent looks for skills by itself: `.claude/skills/<name>/` for Claude Code, `.agents/skills/<name>/`
+for Codex and Gemini. Each agent picks a skill by its `description`.
 
 - One folder per skill, named like the skill: `skills/<name>/SKILL.md`, plus any reference files
   it points to with a relative path (`reference.md`).
 - `SKILL.md` starts with YAML frontmatter: `name` (lowercase letters, digits and hyphens, at most
   64 characters, the folder's name) and `description` (at most 1024 characters: what it does and
-  **when to use it**), each on one line.
+  **when to use it**). A built-in one is at most 300 characters on one line and says first what
+  the skill is for ("For a promo, teaser, ad, reel … : …"): the agent reads every description it
+  is given before it opens a skill, and a task's descriptions together stay under 6,000
+  characters. A description written as a folded
+  or block scalar (`description: >`, `|`) or going on over indented lines is read as one line.
+  Only keys at the left edge count: a `description` under `metadata:` is not the skill's.
 - English, short and operational: when to use it, the steps, a quality checklist, how to name the
   files, what to say in the summary.
 - **No scripts and no other programs** (ffmpeg, ImageMagick, Python…): agents work in the
@@ -35,8 +40,26 @@ path to `SKILL.md`) in its instructions and reads the file itself.
   `app_commands` for the installed version first.
 - Every built-in skill is listed in `crates/core/src/skills.rs` (`BUILTIN`); a test checks its
   frontmatter, that it names only CraftCrew tools that exist, and its `## Phases` table.
-- A skill that relies on another names it in `COMPANIONS` there (every visual skill brings
-  `typography`): an agent given the one gets the other too, unless `[skills] disabled` names it.
+- **Its apps:** a line in `APPS` there (`("promo-video", &[CraftApp::EffectCraft,
+  CraftApp::FilmCraft])`) names the apps the skill's work is done in. A task whose session chose
+  no skills gets the ones that share an app with it; a skill with no apps (`&[]`: strategy,
+  typography, review) comes when the message's words fit its name and description, or when a
+  chosen skill names it. A built-in skill without a line counts as one for any app.
+- **Companions:** a skill that relies on another names it in backticks (`typography`) in its
+  text: an agent given the one gets the ones it names most, unless `[skills] disabled` names
+  them or they are for apps the task may not use. A test fails when "the skill `x`" is no skill.
+  `COMPANIONS` is only for a companion the text does not name.
+- `NOTICE.md` (the licences of adapted material) is listed as a file of every skill that says
+  "NOTICE.md next to this file"; a working folder holds it once.
 
 Your own skills go in `~/.craftcrew/skills/<name>/SKILL.md`; one named like a built-in replaces
 it. `[skills] disabled` in `config.toml` lists the ones agents do not get.
+
+- At most 64 text files of 1 MiB each; a file that is not text (an image, a font) is left out,
+  and so is anything whose name starts with a dot.
+- Links: the skill's folder may be a link to a skill kept elsewhere. A link inside a skill is
+  followed when it points to a file or folder of the same skill, once (links inside a linked
+  folder are left out); the agent gets a copy, not the link. A link that leaves the skill's
+  folder, or leads nowhere, makes the whole skill be left out.
+- A folder that is left out is named with the reason by `craftcrew skills list` (on stderr) and
+  `skills.problems`, like `templates.problems` for templates.

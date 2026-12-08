@@ -1,6 +1,6 @@
 ---
 name: promo-video
-description: Make a short promo or ad video for social media in EffectCraft or FilmCraft hook-first - 5+ hook candidates scored, the first 3 seconds designed frame by frame, re-hooks every 3-5 s, an edit with motion on every shot (punch-ins, camera moves, kinetic type, sound hits) instead of a slideshow of title cards - in 6 (bumper), 15, 30 and 60 second cuts and 2-3 hook variants for ads, with burned-in captions, each format framed for itself, then export MP4 and a poster frame. Use it when the user asks for a promo, teaser, ad, reel, trailer or launch video.
+description: For a promo, teaser, ad, reel, trailer or launch video for social media in EffectCraft or FilmCraft: hook-first, the first 3 seconds designed, motion on every shot, burned-in captions, 6, 15, 30 and 60 s cuts with 2-3 hook variants, each format framed for itself, MP4 and a poster frame.
 ---
 
 # Promo video

@@ -14,15 +14,28 @@
 | 3D | GLB (web), USDZ (iOS AR), PNG renders; STEP/STL only for making it | SolidCraft, TextureCraft |
 | UI design | PNG per screen, the FigCraft file | FigCraft |
 
+## Groups under `deliverables/`
+
+| job | groups |
+|---|---|
+| campaign, social set | one per platform or channel: `instagram/`, `tiktok/`, `youtube/`, `linkedin/`, `app-store/`, `web/` |
+| campaign in waves or weeks | the wave or week first, then the channel: `launch/instagram/`, `week-2/linkedin/` |
+| brand, print, documents | one per use: `print/`, `web/`, `presentation/`, `documents/`, `3d/` |
+| the brief or the template names its own | those, as written |
+
 ## Name pattern
 
-`<project>_<item>_<variant>_<size>_v<N>.<ext>` — lowercase, hyphens inside a part, underscores
-between parts. Sizes as `1080x1920`, `a4`, `16x9`. The version only goes up.
+`<project>_<item>_<size>.<ext>` — lowercase, hyphens inside a part, underscores between parts.
+The item says what it is and, for a platform, where it goes (`instagram-reel`, `launch-ad_story`,
+`brochure`); a video carries its length before the size (`_15s_1080x1920`). Sizes as `1080x1920`,
+`a4`, `16x9`. A version is `-v<N>` at the end and only goes up; an older version is never written
+over.
 
 ## The README
 
 1. Project, date, who made it.
 2. The folders and what is in each.
-3. One line per deliverable: file, use, size.
-4. Fonts used and whether the client needs to install or license them.
-5. Open points.
+3. One row per deliverable: group, item, file, size, length, notes.
+4. Fonts used (family and style per role) and whether the receiver needs to install or license
+   them.
+5. What is missing or open.

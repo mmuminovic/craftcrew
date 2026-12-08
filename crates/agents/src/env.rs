@@ -91,6 +91,23 @@ pub fn build_agent_env(base: impl IntoIterator<Item = (String, String)>, extra: 
     (kept.into_iter().collect(), removed)
 }
 
+/// Claude Code's budget for its listing of skills (the name and description of each, which the
+/// model reads to choose one), in characters. Without it the budget is 1 % of the context window
+/// (about 8,000 characters), and the descriptions past it are dropped without a word.
+pub const SKILL_LISTING_VAR: &str = "SLASH_COMMAND_TOOL_CHAR_BUDGET";
+
+/// What CraftCrew sets [`SKILL_LISTING_VAR`] to: room for every skill it gives a task (their
+/// descriptions are held under 6,000 characters, `craftcrew_core::skills::LISTING_BUDGET`; a
+/// session that chose every skill has more) beside the CLI's own.
+pub const SKILL_LISTING_BUDGET: usize = 16_000;
+
+/// [`SKILL_LISTING_VAR`] for Claude's environment (the other agents do not read it), unless `base`
+/// (the user's environment) has its own value.
+pub fn skill_listing_budget(agent: craftcrew_proto::AgentKind, base: &[(String, String)]) -> Option<(String, String)> {
+    let set = base.iter().any(|(name, value)| name == SKILL_LISTING_VAR && !value.trim().is_empty());
+    (agent == craftcrew_proto::AgentKind::Claude && !set).then(|| (SKILL_LISTING_VAR.to_owned(), SKILL_LISTING_BUDGET.to_string()))
+}
+
 /// This process's environment. Variables whose name or value is not UTF-8 are left out (an agent
 /// CLI could not use them sensibly either); `std::env::vars` would panic on them.
 pub fn process_env() -> Vec<(String, String)> {
@@ -115,6 +132,22 @@ mod tests {
 
     fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    /// Claude gets room for the skills CraftCrew gives it; the user's own value stays, and the
+    /// other agents get nothing.
+    #[test]
+    fn claude_gets_the_budget_for_its_skill_listing() {
+        use craftcrew_proto::AgentKind;
+        let var = skill_listing_budget(AgentKind::Claude, &vars(&[("PATH", "/bin")]));
+        assert_eq!(var, Some(("SLASH_COMMAND_TOOL_CHAR_BUDGET".to_owned(), "16000".to_owned())));
+        assert_eq!(skill_listing_budget(AgentKind::Claude, &vars(&[(SKILL_LISTING_VAR, "40000")])), None);
+        assert!(skill_listing_budget(AgentKind::Claude, &vars(&[(SKILL_LISTING_VAR, " ")])).is_some());
+        assert_eq!(skill_listing_budget(AgentKind::Codex, &[]), None);
+        assert_eq!(skill_listing_budget(AgentKind::Gemini, &[]), None);
+        // It is no billing variable: it passes the cleaning.
+        let (env, removed) = build_agent_env(vars(&[("PATH", "/bin")]), &var.into_iter().collect::<Vec<_>>());
+        assert!(env.contains(&(SKILL_LISTING_VAR.to_owned(), SKILL_LISTING_BUDGET.to_string())) && removed.is_empty());
     }
 
     #[test]

@@ -2,11 +2,11 @@
 name: Web shop product launch campaign
 category: Full campaigns
 description: A launch campaign for a physical product sold online, planned first and made phase by phase with a review after each: strategy and ad economics, shop photo set, 15/30 s ad, creator brief, statics, carousel, variants, handoff pack. Lifestyle scenes are prompts for the user's own AI image tool.
-skills: marketing-strategy, campaign-plan, brand-kit, product-photo, product-scenes, ad-creative, promo-video, music-for-video, ugc-video, graphic-design, carousel, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, product-photo, product-scenes, ad-creative, promo-video, music-for-video, ugc-video, graphic-design, carousel, ad-variants, creative-review, delivery-handoff
 plan_first: true
 generator: true
 ---
-Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the web shop at `{{URL}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a matched shop photo set, a 15/30 s ad, a creator brief, statics and a carousel, all built from the real product photos. Use marketing-strategy and campaign-plan for the plan and the economics; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the shop set; product-scenes for the lifestyle scene prompts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the ad; ugc-video for the creator brief and edit; graphic-design and carousel for the statics; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make the launch campaign for `{{PRODUCT}}` by `{{BRAND}}`, sold in the web shop at `{{URL}}`: one message for `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a matched shop photo set, a 15/30 s ad, a creator brief, statics and a carousel, all built from the real product photos. Use marketing-strategy and campaign-plan for the plan and the economics; brand-kit and ad-creative for the system and the concepts; product-photo in LightCraft for the shop set; product-scenes for the lifestyle scene prompts; promo-video in EffectCraft or FilmCraft with music-for-video in SoundCraft for the ad; ugc-video for the creator brief and edit; graphic-design and carousel for the statics; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

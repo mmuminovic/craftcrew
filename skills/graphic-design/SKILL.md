@@ -1,6 +1,6 @@
 ---
 name: graphic-design
-description: Design a social media post, ad, carousel slide, thumbnail, cover or banner so it looks made by a designer - one focal point, a clear reading order, a grid with real margins, a type scale sized for phones, brand colors in proportion, photos treated so text reads - then look at it at phone size and fix it in at least two rounds. Use it for every static visual for social media or ads, together with social-formats for the sizes and ad-creative for what it says.
+description: For every static visual for social media or ads (post, ad, poster, carousel slide, thumbnail, cover, banner): one focal point, a reading order, a grid with margins, a type scale for phones, brand colors, then checked at phone size in two rounds. With social-formats and ad-creative.
 ---
 
 # Graphic design

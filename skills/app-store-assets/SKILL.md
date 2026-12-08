@@ -1,6 +1,6 @@
 ---
 name: app-store-assets
-description: App Store and Google Play screenshots, the Play feature graphic and an app preview video - sizes, a consistent set with device frames and benefit headlines, made in FigCraft and exported without transparency. Use it when the user asks for store screenshots, store listing graphics, an app preview or launch assets for an iOS or Android app.
+description: For App Store and Google Play screenshots, the Play feature graphic, an app preview video or launch assets for an iOS or Android app: the sizes, a consistent set with device frames and benefit headlines, made in FigCraft and exported without transparency.
 ---
 
 # App store assets

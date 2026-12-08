@@ -324,8 +324,13 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 
 - TOML (`craftcrew-recipes`): `name`, `description`, `permission`, `[vars.<name>]` (`description`,
   `default`) and `[[steps]]` with `id`, `kind = "agent" | "app" | "transfer"`, `needs`, `permission`
-  (and `dangerous`), `on_fail = "stop" | "continue"`, `foreach` (a list of apps or
-  `"installed"`) and the fields of its kind: agent `apps`, `mode`, `agent`, `prompt`; app `app`,
+  (and `dangerous`), `on_fail = "stop" | "continue"`, `fail_message` (told to the user when the
+  step fails, before the reason), `foreach` (a list of apps or `"installed"`: one instance per
+  app, `{{app}}`; or a text of values separated by commas, usually a variable such as
+  `"{{vars.sizes}}"`: one instance per value, `{{item}}`) and the fields of its kind: agent
+  `apps`, `mode`, `agent` (`claude`, `codex` or `gemini`; default `default_agent`), `prompt`,
+  `headless` (in headless sessions of the official `<app>-cli`, on copies in the task folder) and
+  `input` (a file copied into the task folder, so the agent works on the copy); app `app`,
   `command`, `params`; transfer `from`, `to`, `format`, `as`. A field of another kind is an error.
 - `kind = "summary"` (no AI, no apps) writes `summary.md` into the folder of the run's first
   task: a table of all tasks of the steps in `needs` (app, state, number of screenshots, last
@@ -340,7 +345,10 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   (`creative-audit`: `{{vars.app}}`). A headless-only app (PdfCraft) reads the whole workspace, so it reaches the
   earlier steps' files, and writes only in its task folder.
 - Templates in all texts: `{{vars.<name>}}`, `{{steps.<id>.output}}`, `{{steps.<id>.files}}`
-  (the step must be in `needs`, directly or through another step) and `{{app}}` (only with `foreach`).
+  (the step must be in `needs`, directly or through another step), `{{app}}` (only with a
+  `foreach` over apps), `{{item}}` (the value of a `foreach`; over apps it is the app) and
+  `{{workspace}}` (the workspace folder as an absolute path: apps need whole paths). `{{app}}`
+  and `{{item}}` cannot be used in `foreach` itself.
 - Checking (`craftcrew_recipes::check`) gives errors and warnings with line and column. Errors
   are an unknown field or value, a cycle in `needs`, a missing step, an unknown template or
   variable. Warnings: an app that isn't installed (the step is skipped), an empty `foreach`, a
@@ -627,18 +635,59 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
 - **Where they come from:** the built-in ones are in the binary (`skills/<name>/` in the repo,
   `skills::BUILTIN`); the user's own are in `~/.craftcrew/skills/<name>/SKILL.md`, and one named like
   a built-in replaces it. `SKILL.md` starts with frontmatter `name` (the folder's name, lowercase
-  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024, one line); a user's skill that does
-  not parse is left out with a warning.
-- **How agents get them:** before an agent starts, the runner copies the chosen skills (all but
-  `[skills] disabled`) to `<working folder>/.claude/skills/<name>/` — the task's folder, or the
-  session's for a session message — each with the marker `.craftcrew-managed`. Only CraftCrew's own
-  copies are replaced or removed (a skill no longer chosen); a skill the user put there without the
-  marker stays. Claude Code finds them in its working folder by itself and may load them (`Skill`
-  is among its allowed tools in every mode); Codex gets `## Skills` in its instructions (name,
-  description, path of each `SKILL.md`) and reads them itself. Gemini's copies also go to
-  `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
-  rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
-  that fails is logged.
+  letters, digits and hyphens, ≤ 64) and `description` (≤ 1024; a folded or block scalar and a
+  value going on over indented lines are read as one line; only keys at the left edge count). A
+  link inside a user's skill is followed once when it stays in the skill's folder (the folder
+  itself may be a link); one that leaves it or leads nowhere, like a skill that does not parse,
+  leaves the skill out, named with why by `skills.problems` and `craftcrew skills list`.
+- **Which ones a task gets** (`skills::choose`; the runner logs the list): not all of them, since
+  an agent reads the description of every skill it is given before it opens one, and Claude Code
+  shows about 8,000 characters of descriptions and drops the rest.
+  - *Named:* the session's choice and the skills of the message's template, whole, also ones
+    `[skills] disabled` names.
+  - *By default* (the session chose none): `skills::CORE` (`craftcrew-basics`); `voice-over` in a
+    session with a narrator; the user's own skills; and, when no template names what is needed,
+    up to 7 built-in ones for the task: those that share an app with it (`skills::APPS`, the apps
+    each skill's work is done in) and those for any app that two or more of the prompt's words
+    fit (words of its name and description), the closest fit first — words, then the task's apps
+    it is for, then how few apps it is for.
+  - *Companions:* the skills those name (`skills::companions`: every other skill whose name
+    stands in backticks in one of its files, by how often, and the ones `skills::COMPANIONS`
+    lists, first), the most named first, leaving out one for apps the task may not use: up to 11
+    built-in skills in all for a default choice, 4 more beside a session's or a template's. A
+    test fails when a skill names another that is not its companion, or calls something a skill
+    that is none.
+  - Nothing `[skills] disabled` names is added on CraftCrew's own account, and everything but
+    the named ones and the core stops when the descriptions reach 6,000 characters
+    (`skills::LISTING_BUDGET`). Built-in descriptions are at most 300 characters and say first
+    what the skill is for (`skills::MAX_BUILTIN_DESCRIPTION`, a test). Claude's environment gets
+    `SLASH_COMMAND_TOOL_CHAR_BUDGET=16000` unless the user set their own
+    (`craftcrew_agents::env::skill_listing_budget`), so Claude Code lists every skill it was given.
+  - A built-in skill that is not in `skills::APPS` yet counts as one for any app.
+- **How agents get them:** before an agent starts, the runner copies the chosen skills into the
+  working folder — the task's, or the session's for a session
+  message — where that agent finds a folder's skills by itself (`skills::install_held`):
+  `.claude/skills/<name>/` for Claude Code (`Skill` is among its allowed tools in every mode),
+  `.agents/skills/<name>/` for Codex and for Gemini (`agy`). Claude and Codex list them
+  themselves, so their instructions carry no list: Codex gets one line under `## Skills` saying
+  where they are (`skills::pointer_text_in`); Gemini's `## Skills` names each with its
+  description and the path of its `SKILL.md` (`skills::index_text_in`). A task works without
+  them: a copy that fails is logged.
+- **Copies in a shared folder:** every copy carries the marker `.craftcrew-managed`, written
+  first, with a hash of the skill's files in its last line once the copy is whole. Only
+  CraftCrew's own copies are refreshed or removed (a skill no longer chosen); a folder without the
+  marker, or a link, is the user's and stays, also under the name of a chosen skill. The tasks of
+  one session share the folder, so a copy is never taken away to be put back: a new one is put
+  together in `.craftcrew-skills-staging` beside the skills folder and moved in with one rename,
+  one whose hash and files are as they should be is not touched (its files keep their time), and
+  one that changed gets only the files that differ, each by a rename. Installs of one daemon go
+  one after another. The tasks of a session are given different skills (each for its apps): a
+  copy a running task was given is not removed by another (`skills::Held`, kept by the runner
+  until the task ends), so the folder holds both sets while two run and the last one's when it
+  runs alone. A crew's answer keeps the template skills its coordinator planned with. The
+  licences (`NOTICE.md`) are in a skills folder once: the `NOTICE.md` of each skill that carries
+  them is a hard link to `<skills folder>/NOTICE.md` (a file of that name with another text is
+  left alone, and the skills then have their own copies).
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
@@ -646,19 +695,15 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
   an unknown name is refused with the list of known ones. `SessionSummary.skills`.
-- **Companions** (`skills::COMPANIONS`, `skills::with_companions`): a skill that points to another
-  brings it along. Every visual skill (`social-formats`, `ad-variants`, `ad-creative`,
-  `app-store-assets`, `product-photo`, `promo-video`, `campaign-pack`, `brand-kit`,
-  `graphic-design`, `carousel`, `ui-design-system`, `ui-screens`, `ux-review`, `creative-review`)
-  brings `typography`, so a session that chose only `promo-video` still gets the font rules it
-  refers to. The companion is added to what the agent gets (its folder, Codex's and Gemini's
-  `## Skills`), not to the session's choice; it is the user's skill of that name when there is
-  one, nothing when there is none, and never one `[skills] disabled` names (the user turned it
-  off). The runner logs "skill typography added for promo-video". The skills that write the words
-  of their piece (`ad-creative`, `ad-variants`, `app-store-assets`, `business-documents`,
-  `campaign-pack`, `carousel`, `creative-review`, `graphic-design`, `pitch-deck`, `ui-screens`)
-  bring `copywriting` the same way.
-- `skills.list` (name, description, built-in, enabled); the Settings screen turns each on or off by
+- **Companions** (`skills::companions`): a skill that points to another brings it along, so a
+  session that chose only `promo-video` still gets the font rules (`typography`), the sizes
+  (`social-formats`) and the two others it names most. The companion is added to what the agent
+  gets (its folder, Gemini's `## Skills`), not to the session's choice; it is the user's skill of
+  that name when there is one, nothing when there is none, and never one `[skills] disabled`
+  names (the user turned it off). The runner logs "skill typography added for promo-video". A
+  skill that only came along does not make a message one with a voice-over (› Narration).
+- `skills.list` (name, description, built-in, enabled: not turned off, which is not yet "this
+  task gets it"); the Settings screen turns each on or off by
   default, the Sessions screen chooses per session ("Skills · N": folded by default and when another
   session opens; open, it lists the skills the agent gets, "Show all N" every skill, at most 200 pt
   tall with the rest scrolled, "Hide" folds it); `craftcrew skills list`,

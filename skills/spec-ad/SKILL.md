@@ -1,6 +1,6 @@
 ---
 name: spec-ad
-description: Make a premium spec ad, brand film or product reveal in EffectCraft as ONE continuous camera move through a 2.5D world (flat layers placed at real depths) - stations timed on a beat grid that picture and sound share, a camera that glides and whips without ever stopping dead, depth of field on the station plane, motion blur that only streaks the fast moves, music and sound effects from SoundCraft whose whooshes peak on the camera's speed peaks - then 16:9, 9:16, 1:1 and 4:5 from the same scene, with a half-resolution preview before the finals. Use it when the user asks for a spec ad, brand film, launch spot, product reveal, a "one-take" commercial with a continuous camera, or something that should look like a big-brand TV spot rather than a social cut.
+description: For a spec ad, brand film, launch spot, product reveal or a "one-take" commercial that should look like a big-brand TV spot: one continuous camera move through a 2.5D world in EffectCraft on a beat grid shared with SoundCraft's music, then 16:9, 9:16, 1:1 and 4:5 from the same scene.
 ---
 
 # Spec ad (one-take commercial)

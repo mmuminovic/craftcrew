@@ -95,11 +95,11 @@
       ]
     },
     "Step": {
-      "description": "One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,\n`{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`) work in every text.",
+      "description": "One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,\n`{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`, `{{item}}`, `{{workspace}}`) work in\nevery text.",
       "type": "object",
       "properties": {
         "agent": {
-          "description": "[agent] `claude` or `codex` (default `default_agent`).",
+          "description": "[agent] `claude`, `codex` or `gemini` (default `default_agent`).",
           "type": "string",
           "enum": [
             "claude",
@@ -193,7 +193,7 @@
           ]
         },
         "foreach": {
-          "description": "Once for each of these apps, with `{{app}}`.",
+          "description": "Once for each of these apps, with `{{app}}`, or for each value of a text, with `{{item}}`.",
           "anyOf": [
             {
               "$ref": "#/$defs/Foreach"

@@ -91,7 +91,7 @@ pub enum OnFail {
     Continue,
 }
 
-/// The apps a step runs for, once each, with `{{app}}` set to the app.
+/// What a step runs for, once each: apps (`{{app}}` set to the app) or values (`{{item}}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Foreach {
@@ -129,7 +129,8 @@ impl JsonSchema for Foreach {
 }
 
 /// One step, `[[steps]]`. Its fields depend on `kind`; templates (`{{vars.x}}`,
-/// `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`) work in every text.
+/// `{{steps.<id>.output}}`, `{{steps.<id>.files}}`, `{{app}}`, `{{item}}`, `{{workspace}}`) work in
+/// every text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
@@ -145,7 +146,7 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "mode_schema")]
     pub mode: Option<RunMode>,
-    /// [agent] `claude` or `codex` (default `default_agent`).
+    /// [agent] `claude`, `codex` or `gemini` (default `default_agent`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "agent_schema")]
     pub agent: Option<AgentKind>,
@@ -185,7 +186,7 @@ pub struct Step {
     #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "as_schema")]
     pub as_: Option<TransferAs>,
-    /// Once for each of these apps, with `{{app}}`.
+    /// Once for each of these apps, with `{{app}}`, or for each value of a text, with `{{item}}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreach: Option<Foreach>,
     /// This step's permission mode (replaces the recipe's); `dangerous` = Dangerously skip permissions.

@@ -403,8 +403,8 @@ coordinator: talk it answers itself, with no plan and no app started.
   installed app). It starts an app only when it first uses it, so a message that only needs
   VectorCraft never opens PhotoCraft.
 - **Skills.** The agent gets how-tos for common jobs in the session's folder
-  (`.claude/skills/`, and `.agents/skills/` for Gemini; hidden from the file list): Claude and
-  Gemini pick the one that fits by themselves, Codex is told where they are. **Skills · N** in the session's header (or above a new session) chooses
+  (`.claude/skills/` for Claude, `.agents/skills/` for Codex and Gemini; hidden from the file
+  list): each agent picks the one that fits by itself. **Skills · N** in the session's header (or above a new session) chooses
   them for this session; the choice counts from the next message, and **Default skills** goes back
   to the ones on in Settings › Skills. Add your own (section 6.8).
 - **Quick questions before it starts.** When a request can go clearly different ways (the look,
@@ -520,10 +520,19 @@ through CraftCrew's tools in the apps.
 - A skill for a bigger result (`promo-video`, `brand-kit`, `pitch-deck`, `ui-screens`…) has a
   `## Phases` table (phase, deliverable, what you review, when it is done): when a session works
   in phases, the agent builds its plan from it.
+- **Which ones the agent gets.** Not all of them: an agent reads the description of every skill
+  it is given before it opens one, so a long list hides the right one. A session that chose none
+  (**Default skills**) gets `craftcrew-basics`, your own skills, up to seven built-in ones for
+  the message — the ones for its apps (a FilmCraft message gets the video skills, not the ones
+  for decks or drawings) and the ones its words fit ("a content calendar" brings
+  `campaign-plan`) — and the few skills those point to (`typography`, `social-formats`…): at
+  most eleven built-in ones. A template brings exactly the skills it names, and what they point
+  to. Choose them yourself with **Skills · N** when you want another set: your choice is given
+  whole.
 - Before every task CraftCrew copies the skills to the agent's working folder
-  (`<task or session folder>/.claude/skills/<name>/`, for Gemini also `.agents/skills/<name>/`).
-  Claude Code and Gemini pick one by its description; Codex and Gemini get the list in their
-  instructions.
+  (`<task or session folder>/.claude/skills/<name>/` for Claude Code,
+  `.agents/skills/<name>/` for Codex and Gemini), where each agent finds them by itself and picks
+  one by its description. A copy that did not change is left as it is.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
@@ -589,8 +598,6 @@ through CraftCrew's tools in the apps.
     a RAW shoot: you tune one photo per color, the agent matches the rest of each series to it and
     asks when a series splits into two colors), backgrounds, shadow, retouch and crops per channel
     (also 1600 × 2000 in 100 px margins), checked file by file; the originals stay as they are;
-  - `campaign-pack` — the hand-off: finals in `deliverables/<platform>/`, projects in `source/`,
-    posters, a contact sheet and a `README.md` of what is where; nothing deleted or overwritten;
   - `ui-design-system` — a design system in FigCraft from the brand: color variables with Light and
     Dark modes, text styles, spacing and radius, core components with variants and states;
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
@@ -612,7 +619,9 @@ through CraftCrew's tools in the apps.
     finished in PhotoCraft; PNG shots, GLB/USDZ, STEP/STL when it is made;
   - `technical-drawing` — plans, parts and dielines in CADCraft at 1:1 in mm with layers, dimensions and a
     title block; PDF and DXF;
-  - `delivery-handoff` — the client's delivery folder: sorted, named, a contact sheet, a README, a last check;
+  - `delivery-handoff` — the hand-off of a campaign or any job with several deliverables: finals in
+    `deliverables/<platform or use>/`, projects in `source/`, posters, a contact sheet and a
+    `README.md` of what is where, a last check; nothing deleted or overwritten;
   - `music-for-video` — background music for a video in SoundCraft with its built-in synth and
     drum synth (no loops ship with it): tempo and structure on the cuts, the peak on the CTA, the
     ending on the end card, a bounce at about −14 LUFS, stems and 15/30/60 s versions; a voice-over
@@ -654,16 +663,20 @@ through CraftCrew's tools in the apps.
   ```markdown
   ---
   name: <name>
-  description: What it does. Use it when … (one line, at most 1024 characters)
+  description: What it does. Use it when … (at most 1024 characters; `description: >` over several lines is fine)
   ---
   ```
 
-  and any other files it points to. One named like a built-in replaces it.
-- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>`; per
+  and any other files it points to. One named like a built-in replaces it. The folder may be a
+  link to a skill you keep elsewhere, and a link inside it may point to another file of the same
+  skill. `craftcrew skills list` names every folder it left out, with why (no `SKILL.md`, no
+  description, a name that is not the folder's, a link that leaves the skill).
+- **On or off:** Settings › Skills, or `craftcrew config set skills.disabled <name>,<name>` (on:
+  agents may get it by default; off: only a session or a template that names it); per
   session with **Skills · N** on the Sessions screen or `craftcrew session send --skills <a>,<b>`
   (`none` for none). `craftcrew skills list` shows them all.
-- A skill you put in a working folder's `.claude/skills/` yourself is never touched; CraftCrew
-  replaces only its own copies.
+- A skill you put in a working folder's `.claude/skills/` or `.agents/skills/` yourself is never
+  touched; CraftCrew replaces only its own copies (the ones with `.craftcrew-managed`).
 
 ### 6.9 Prompt templates
 
@@ -835,9 +848,13 @@ permission = "auto"            # this step's own mode
 prompt = "Make an A3 poster around the placed logo with the title {{vars.title}}."
 ```
 
-Steps without `needs` between them run at the same time; `foreach` repeats a step per app or per
-value; `{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on. `recipes/schema.json`
-gives completion in editors.
+Steps without `needs` between them run at the same time; `foreach` repeats a step per app
+(`{{app}}`) or per value of a list such as `"{{vars.sizes}}"` (`{{item}}`);
+`{{steps.<id>.output}}` and `{{steps.<id>.files}}` pass results on, and `{{workspace}}` is the
+workspace folder as a whole path. An agent step may name its `agent` (`claude`, `codex` or
+`gemini`), work `headless = true` (no app windows, on copies in its task folder) and take an
+`input` file to work on a copy of; any step may carry a `fail_message` for the user.
+`recipes/schema.json` gives completion in editors.
 
 ## 9. Using CraftCrew from your own Claude (MCP)
 
@@ -936,7 +953,7 @@ craftcrew config set max_turns 100
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
 | `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
-| `<task or session folder>/.claude/skills/` | the skills the agent got (CraftCrew's copies) |
+| `<task or session folder>/.claude/skills/`, `.agents/skills/` | the skills the agent got (CraftCrew's copies): Claude's, and Codex's and Gemini's |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
 | `~/.craftcrew/logs/` | daemon and app logs |

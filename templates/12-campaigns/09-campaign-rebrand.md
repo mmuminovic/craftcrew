@@ -2,10 +2,10 @@
 name: Rebrand campaign
 category: Full campaigns
 description: A campaign to reveal and roll out a brand's new look, name or position, planned first and made phase by phase with a review after each: strategy, new brand kit, rollout plan, templates for every format, a 30/60 s reveal film, before/after carousel and FAQ, team deck, replaced profiles, handoff pack.
-skills: marketing-strategy, brand-kit, campaign-plan, graphic-design, social-formats, spec-ad, voice-over, music-for-video, carousel, pitch-deck, app-store-assets, creative-review, campaign-pack
+skills: marketing-strategy, brand-kit, campaign-plan, graphic-design, social-formats, spec-ad, voice-over, music-for-video, carousel, pitch-deck, app-store-assets, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make the rebrand campaign for `{{BRAND}}` (becoming `{{NEW_NAME}}` when the name changes), revealed on `{{LAUNCH_DATE}}`: one message that tells `{{AUDIENCE}}` what changes (`{{CHANGES}}`), why (`{{REASON}}`) and what stays (`{{WHAT_STAYS}}`), aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a reveal film, a before/after carousel, a team deck and new templates and profiles for every place the brand appears. Use marketing-strategy for the new position; brand-kit for the new `brand.json`; campaign-plan for the rollout; graphic-design and social-formats in FigCraft for the templates and profiles; spec-ad in EffectCraft with voice-over and music-for-video in SoundCraft for the film; carousel for the before/after; pitch-deck in DeckCraft for the team deck; app-store-assets when the brand has an app; creative-review and campaign-pack at the end.
+Plan and make the rebrand campaign for `{{BRAND}}` (becoming `{{NEW_NAME}}` when the name changes), revealed on `{{LAUNCH_DATE}}`: one message that tells `{{AUDIENCE}}` what changes (`{{CHANGES}}`), why (`{{REASON}}`) and what stays (`{{WHAT_STAYS}}`), aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a reveal film, a before/after carousel, a team deck and new templates and profiles for every place the brand appears. Use marketing-strategy for the new position; brand-kit for the new `brand.json`; campaign-plan for the rollout; graphic-design and social-formats in FigCraft for the templates and profiles; spec-ad in EffectCraft with voice-over and music-for-video in SoundCraft for the film; carousel for the before/after; pitch-deck in DeckCraft for the team deck; app-store-assets when the brand has an app; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

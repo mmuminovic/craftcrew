@@ -1,6 +1,6 @@
 ---
 name: broll-cutaways
-description: Lay silent b-roll cutaways over a finished base video (a talking head, a UGC ad, a founder clip, a testimonial) in FilmCraft while its sound runs on underneath - the cutaways timed to the words from FilmCraft's transcript or the user's SRT, cut in on the thing being named and never mid-word, the hook and the claims kept on the face, the final length always exactly the base's - with b-roll from the user's footage, free stock or generated clips. Use it when the user asks to add b-roll, cutaways, product shots or overlay clips to a video that is already cut, e.g. "cut away to the product here", "add b-roll to my UGC ad". It never extends, re-cuts or re-voices the base.
+description: For adding b-roll, cutaways, product shots or overlay clips to a video that is already cut (talking head, UGC ad, testimonial) in FilmCraft: silent cutaways timed to the words from the transcript or SRT while the sound runs on. It never extends, re-cuts or re-voices the base.
 ---
 
 # B-roll cutaways

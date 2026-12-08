@@ -1,6 +1,6 @@
 ---
 name: video-prompts
-description: Write the motion prompt for each clip of a video, for the AI video tool the user brings (such as ArtCraft) - from a brief, a start frame, a source video or an approved storyboard panel - describing only what moves, the camera, the physics, the pace, the audio and what stays still, in the shape the chosen model reads, with an avoid list, 2-3 takes per clip judged frame by frame, and every prompt, take and verdict logged in prompts.md. Use it when a video has generated shots, when the user asks for video or image-to-video prompts, or after the storyboard is approved and before any clip is made.
+description: For video or image-to-video prompts, a video with generated shots, and after the storyboard is approved before any clip is made: the motion prompt per clip for the user's own AI video tool (what moves, the camera, pace, audio, what stays still), takes judged and logged in prompts.md.
 ---
 
 # Video prompts

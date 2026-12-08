@@ -2,10 +2,10 @@
 name: B2B lead generation campaign
 category: Full campaigns
 description: A lead generation campaign for B2B software or a service, planned first and made phase by phase with a review after each: diagnosis and measurement plan, a lead magnet PDF, a LinkedIn document carousel, statics, a 60/30 s explainer, a sales deck, variants, handoff pack.
-skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, business-documents, carousel, graphic-design, promo-video, voice-over, music-for-video, pitch-deck, ad-variants, creative-review, campaign-pack
+skills: marketing-strategy, campaign-plan, brand-kit, ad-creative, business-documents, carousel, graphic-design, promo-video, voice-over, music-for-video, pitch-deck, ad-variants, creative-review, delivery-handoff
 plan_first: true
 ---
-Plan and make a lead generation campaign for `{{PRODUCT}}` by `{{BRAND}}`: one message for the buyers in `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a lead magnet worth downloading, a document carousel, statics, an explainer from the real product and a sales deck. Use marketing-strategy and campaign-plan for the diagnosis, the economics and the plan; brand-kit and ad-creative for the system and the messages per role; business-documents in WordCraft for the lead magnet; carousel and graphic-design in FigCraft for the carousel and statics; promo-video in FilmCraft or EffectCraft with voice-over and music-for-video in SoundCraft for the explainer; pitch-deck in DeckCraft for the sales deck; ad-variants for the tests; creative-review and campaign-pack at the end.
+Plan and make a lead generation campaign for `{{PRODUCT}}` by `{{BRAND}}`: one message for the buyers in `{{AUDIENCE}}`, aimed at `{{OBJECTIVE}}` and measured by `{{KPI}}`, carried through a lead magnet worth downloading, a document carousel, statics, an explainer from the real product and a sales deck. Use marketing-strategy and campaign-plan for the diagnosis, the economics and the plan; brand-kit and ad-creative for the system and the messages per role; business-documents in WordCraft for the lead magnet; carousel and graphic-design in FigCraft for the carousel and statics; promo-video in FilmCraft or EffectCraft with voice-over and music-for-video in SoundCraft for the explainer; pitch-deck in DeckCraft for the sales deck; ad-variants for the tests; creative-review and delivery-handoff at the end.
 
 ## Inputs
 

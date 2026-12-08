@@ -1,6 +1,6 @@
 ---
 name: music-for-video
-description: Compose and mix background music for a promo, ad, reel or product video in SoundCraft with its built-in synth, drum synth and sampler - tempo and structure fitted to the cuts, a peak on the key shot or CTA, an ending on the end card - with sound design hits (impact on the hook, whooshes on fast cuts, a riser into the reveal) on their own stem, then bounce at about -14 LUFS with stems and 15/30/60 s versions for FilmCraft or EffectCraft. Use it when a video needs music, a soundtrack, a beat or a jingle and none is given, or the user asks to score a video.
+description: For a video that needs music, a soundtrack, a beat, a jingle or a score and has none: composed and mixed in SoundCraft with its synths, tempo and structure fitted to the cuts, sound design hits on their own stem, bounced at about -14 LUFS with stems and 15/30/60 s versions.
 ---
 
 # Music for video
