@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 fn harness(app: CraftCrewApp) -> Harness<'static, CraftCrewApp> {
     // Tall enough for the whole Settings screen: nothing of the group is scrolled away.
-    Harness::builder().with_size(egui::vec2(1400.0, 6000.0)).build_ui_state(
+    Harness::builder().with_size(egui::vec2(1400.0, 9000.0)).build_ui_state(
         |ui, app: &mut CraftCrewApp| {
             app.logic(ui.ctx());
             app.ui(ui);
@@ -57,9 +57,14 @@ fn buttons(h: &Harness<'static, CraftCrewApp>, label: &str) -> usize {
     h.query_all_by_role_and_label(Role::Button, label).count()
 }
 
-/// The group's own "Check again": the Subscriptions panel above has one too.
+/// The group's own "Check again": each agent's row in the Subscriptions panel above has one
+/// too, and so has the Health card, which is the last thing on the screen. So it is the lowest
+/// but one.
 fn check_again<'a>(h: &'a Harness<'static, CraftCrewApp>) -> egui_kittest::Node<'a> {
-    h.query_all_by_role_and_label(Role::Button, "Check again").max_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+    let mut all: Vec<_> = h.query_all_by_role_and_label(Role::Button, "Check again").collect();
+    all.sort_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    assert!(all.len() >= 2, "the group's and the Health card's");
+    all.swap_remove(all.len() - 2)
 }
 
 fn rows() -> Vec<DepStatus> {

@@ -41,6 +41,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (20, include_str!("migrations/020_session_settings.sql")),
     (21, include_str!("migrations/021_end_reason.sql")),
     (22, include_str!("migrations/022_approval_subject.sql")),
+    (24, include_str!("migrations/024_audit_chain.sql")),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -89,6 +90,13 @@ impl Db {
         let open_err = |source| DbError::Open { path: path.clone(), source };
         let conn = Connection::open(&path).map_err(open_err)?;
         conn.busy_timeout(BUSY_TIMEOUT).map_err(open_err)?;
+        // A database made now gives freed pages back to the disk when asked
+        // (`crate::retention`). It can only be chosen before the first table; one that exists
+        // is left as it is.
+        let empty: bool = conn.query_row("SELECT NOT EXISTS (SELECT 1 FROM sqlite_master)", [], |row| row.get(0)).map_err(open_err)?;
+        if empty {
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL").map_err(open_err)?;
+        }
         let mode = enable_wal(&conn).map_err(open_err)?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(DbError::Wal { path, mode });
@@ -135,7 +143,12 @@ impl Db {
             if current > known {
                 return Err(DbError::TooNew { found: current, known });
             }
-            for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v > current) {
+            // Every migration this database has not run, in order: not only the ones past its
+            // newest. Numbers are given out to work that is merged one branch at a time, so a
+            // database that ran 24 can meet 21 afterwards.
+            let applied: Vec<u32> =
+                tx.prepare("SELECT version FROM schema_migrations")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            for (version, sql) in not_applied(MIGRATIONS, &applied) {
                 tx.execute_batch(sql)?;
                 tx.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)", params![version, now_ms()])?;
             }
@@ -162,6 +175,12 @@ fn enable_wal(conn: &Connection) -> rusqlite::Result<String> {
             result => return result,
         }
     }
+}
+
+/// The migrations of `all` whose number is not in `applied`, in the order of `all`.
+fn not_applied<'a>(all: &'a [(u32, &'a str)], applied: &[u32]) -> impl Iterator<Item = &'a (u32, &'a str)> {
+    let applied = applied.to_vec();
+    all.iter().filter(move |(version, _)| !applied.contains(version))
 }
 
 fn schema_version(conn: &Connection) -> Result<u32, DbError> {
@@ -206,6 +225,9 @@ mod tests {
             assert_eq!(fk, 1);
             let timeout: i64 = c.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
             assert_eq!(timeout, 10_000);
+            // A new database gives freed pages back when asked (2: incremental).
+            let auto_vacuum: i64 = c.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+            assert_eq!(auto_vacuum, 2);
             let mut tables: Vec<String> = c
                 .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
                 .query_map([], |r| r.get(0))?
@@ -217,6 +239,7 @@ mod tests {
                     "approvals",
                     "apps",
                     "audit",
+                    "audit_head",
                     "capabilities",
                     "command_reviews",
                     "events",
@@ -274,6 +297,17 @@ mod tests {
         assert_eq!(db.schema_version().unwrap(), latest_version(), "every migration since 11 applied");
         let old = db.with(|c| crate::repo::get_session(c, "old1")).unwrap().unwrap();
         assert_eq!((old.title.as_str(), old.narrator), ("Old", None));
+    }
+
+    #[test]
+    fn a_migration_merged_after_a_later_one_still_runs() {
+        let all = [(1, "a"), (2, "b"), (4, "d"), (5, "e")];
+        let left = |applied: &[u32]| not_applied(&all, applied).map(|(v, _)| *v).collect::<Vec<_>>();
+        assert_eq!(left(&[]), [1, 2, 4, 5]);
+        assert_eq!(left(&[1, 2]), [4, 5]);
+        // The database ran 5 before 4 existed in its build.
+        assert_eq!(left(&[1, 2, 5]), [4]);
+        assert_eq!(left(&[1, 2, 4, 5]), [0u32; 0]);
     }
 
     #[test]

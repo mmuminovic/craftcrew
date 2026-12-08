@@ -32,9 +32,13 @@
 //! | `media_job` | how far a media tool started in the background is, or its result; waits up to `wait_seconds` |
 //!
 //! An app that does not run is started with its channel. One that runs without it (opened from
-//! the Dock) is not restarted behind the user's back: the agent is told, and an approval request
-//! to restart it is made. A call the policy wants approved is refused with the reason and an
-//! approval request is made (the approval flow itself comes later).
+//! the Dock) is not restarted behind the user's back: an approval request to restart it is made
+//! and the call waits for the answer. The one exception is the mode in which the user chose to
+//! be asked nothing: a task in Dangerous mode restarts it itself ([`Hub::ready`]), the regular
+//! way (the app still asks about unsaved changes; it is never quit by force), with an audit row
+//! (`app_restart`) and a task event that say so; `ask_before_restart_in_dangerous` brings the
+//! question back. A call the policy wants approved is refused with the reason and an approval
+//! request is made.
 //!
 //! An app's official server may offer hundreds of tools (LightCraft 409, a quarter of a megabyte
 //! of definitions): the tool list carries a ranked few per app ([`HubLimits::official_tools`],
@@ -78,9 +82,14 @@ pub trait HubBackend {
     /// meanwhile; an earlier "always for this task" for the same action in the same app answers
     /// at once.
     fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String>;
-    /// Quit `app` (it asks about unsaved changes) and start it again with its channel: after the
-    /// user approved it.
+    /// Quit `app` the regular way (it asks about unsaved changes; never by force) and start it
+    /// again with its channel: after the user approved it, or for a task in Dangerous mode.
     fn restart_app(&mut self, app: CraftApp) -> Result<(), String>;
+    /// The setting `ask_before_restart_in_dangerous`: a task in Dangerous mode still asks before
+    /// an app that is open without its channel is restarted.
+    fn ask_before_restart_in_dangerous(&self) -> bool {
+        false
+    }
     /// Record an event of the task (stored and pushed to subscribers).
     fn event(&mut self, event: AgentEvent);
     /// The tools of `app`'s official MCP server (`<app>-cli mcp`), or why there are none.
@@ -244,6 +253,10 @@ pub struct NarrateArgs {
 pub const NARRATION_MAX_CHARS: usize = 5000;
 /// The largest picture `render_html` also returns as image content, in bytes.
 const RENDER_INLINE_MAX: u64 = 3 * 1024 * 1024;
+
+/// The audit action of an app restarted with its channel without asking: a task in Dangerous
+/// mode found it open without one ([`Hub::ready`]).
+pub const APP_RESTART: &str = "app_restart";
 
 /// Most voices one `narration_voices` answer lists.
 pub const VOICES_MAX: usize = 60;
@@ -1571,8 +1584,10 @@ impl Hub {
         })
     }
 
-    /// The app runs with its channel: started if it does not run; refused (with an approval
-    /// request to restart it) if it runs without one.
+    /// The app runs with its channel: started if it does not run. One that runs without it is
+    /// restarted with it: after the user's approval, or without asking for a task in Dangerous
+    /// mode (unless `ask_before_restart_in_dangerous`), which writes what it did to the audit
+    /// and to the task's events.
     pub(crate) fn ready(&self, backend: &mut dyn HubBackend, app: CraftApp) -> Result<(), String> {
         let status = backend.app_status(app)?;
         let name = app.display_name();
@@ -1581,6 +1596,35 @@ impl Hub {
             AppState::NotRunning => {
                 log::info!("hub: starting {name} with its channel for task {}", self.task.id);
                 backend.start_app(app).map_err(|e| format!("{name} could not be started: {e}"))
+            }
+            // Dangerous mode asks nothing, here too. The quit is the regular one: an app with
+            // unsaved changes asks the user and stays open, and the call fails rather than force it.
+            AppState::RunningWithoutChannel if backend.mode(app).is_dangerous() && !backend.ask_before_restart_in_dangerous() => {
+                log::warn!("hub: {name} is open without its channel: task {} (dangerous mode) restarts it without asking", self.task.id);
+                let restarted = backend.restart_app(app);
+                let details = json!({
+                    "app": app,
+                    "mode": PermissionMode::Dangerous,
+                    "asked": false,
+                    "why": "open without the control channel",
+                    "result": if restarted.is_ok() { "ok" } else { "failed" },
+                    "error": restarted.as_ref().err(),
+                });
+                backend.audit(APP_RESTART, &details);
+                let text = match &restarted {
+                    Ok(()) => format!(
+                        "{name} was open without CraftCrew's control channel: restarted it with the channel, without asking (Dangerously skip permissions). It quit the regular way."
+                    ),
+                    Err(e) => format!(
+                        "{name} was open without CraftCrew's control channel and could not be restarted with it (nothing was asked, nothing was forced): {e}"
+                    ),
+                };
+                backend.event(AgentEvent::Progress { text, done: None, total: None });
+                restarted.map_err(|e| {
+                    format!(
+                        "{name} is open without CraftCrew's control channel and could not be restarted with it: {e}. A task never quits an app by force: it may be asking the user about unsaved changes. It cannot be used in this task until the user answers in the app; tell the user."
+                    )
+                })
             }
             AppState::RunningWithoutChannel => {
                 let ask = ApprovalAsk {
@@ -2772,6 +2816,183 @@ mod tests {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         // Speech to text, reading image files, batch work on them and the media tools need no app.
         assert_eq!(names, ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run", "media_job"]);
+    }
+
+    /// A backend where the task's app is open without its control channel (opened from the
+    /// Dock): it records what the hub asked, restarted, audited and reported.
+    struct OpenedFromTheDock {
+        mode: PermissionMode,
+        ask_in_dangerous: bool,
+        answer: ApprovalDecision,
+        quits: Result<(), String>,
+        asked: Vec<ApprovalAsk>,
+        restarted: Vec<CraftApp>,
+        audits: Vec<(String, Value)>,
+        events: Vec<AgentEvent>,
+    }
+
+    impl OpenedFromTheDock {
+        fn new(mode: PermissionMode) -> Self {
+            Self {
+                mode,
+                ask_in_dangerous: false,
+                answer: ApprovalDecision::Approved,
+                quits: Ok(()),
+                asked: vec![],
+                restarted: vec![],
+                audits: vec![],
+                events: vec![],
+            }
+        }
+    }
+
+    impl HubBackend for OpenedFromTheDock {
+        fn mode(&self, _: CraftApp) -> PermissionMode {
+            self.mode
+        }
+        fn app_status(&mut self, app: CraftApp) -> Result<AppStatus, String> {
+            Ok(AppStatus {
+                app,
+                state: AppState::RunningWithoutChannel,
+                installed: true,
+                path: Some("/Applications/X.app".into()),
+                version: Some("1.0.0".into()),
+                running: true,
+                pid: Some(1),
+                control_port: None,
+                channel: craftcrew_proto::ipc::ChannelState::NoAnswer,
+                cli_version: None,
+                cli_matches: None,
+                problem: None,
+                started_by_craftcrew: false,
+                source: craftcrew_proto::AppSource::Release,
+                commit: None,
+            })
+        }
+        fn start_app(&mut self, _: CraftApp) -> Result<(), String> {
+            Err("it runs already".into())
+        }
+        fn call(&mut self, _: CraftApp, _: &str, _: Value, _: bool) -> Result<Value, String> {
+            Err("no channel".into())
+        }
+        fn commands(&mut self, _: CraftApp, _: Option<&str>) -> Result<AppCommands, String> {
+            Err("no channel".into())
+        }
+        fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
+            Err("no channel".into())
+        }
+        fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            self.asked.push(ask.clone());
+            Ok((7, self.answer))
+        }
+        fn restart_app(&mut self, app: CraftApp) -> Result<(), String> {
+            self.restarted.push(app);
+            self.quits.clone()
+        }
+        fn ask_before_restart_in_dangerous(&self) -> bool {
+            self.ask_in_dangerous
+        }
+        fn event(&mut self, event: AgentEvent) {
+            self.events.push(event);
+        }
+        fn official_tools(&mut self, _: CraftApp) -> Official {
+            Official::NoCli
+        }
+        fn official_call(&mut self, _: CraftApp, _: &str, _: &Value) -> Result<ToolResult, String> {
+            Err("no official tools here".into())
+        }
+        fn narrate(&mut self, _: &NarrateArgs, _: &Path) -> Result<Said, String> {
+            Err("no narrator here".into())
+        }
+        fn narration_voices(&mut self, _: Option<TtsProvider>, _: Option<&str>) -> Result<Vec<TtsVoice>, String> {
+            Ok(vec![])
+        }
+        fn audit(&mut self, action: &str, details: &Value) {
+            self.audits.push((action.to_owned(), details.clone()));
+        }
+    }
+
+    /// An app opened without its channel: Dangerous mode restarts it without asking and says so
+    /// in the audit and in the task's events; every other mode asks, as before.
+    #[test]
+    fn dangerous_mode_restarts_an_app_without_asking_and_the_others_ask() {
+        let app = CraftApp::PhotoCraft;
+        let hub = Hub::new(task(&[app], Path::new("/w/tasks/t")));
+
+        let mut b = OpenedFromTheDock::new(PermissionMode::Dangerous);
+        hub.ready(&mut b, app).unwrap();
+        assert!(b.asked.is_empty(), "nothing is asked: {:?}", b.asked);
+        assert_eq!(b.restarted, [app]);
+        assert_eq!(
+            b.audits,
+            [(
+                "app_restart".to_owned(),
+                json!({"app": "photocraft", "mode": "dangerous", "asked": false, "why": "open without the control channel", "result": "ok", "error": null})
+            )]
+        );
+        assert_eq!(
+            b.events,
+            [AgentEvent::Progress {
+                text: "PhotoCraft was open without CraftCrew's control channel: restarted it with the channel, without asking (Dangerously skip permissions). It quit the regular way."
+                    .into(),
+                done: None,
+                total: None
+            }]
+        );
+
+        // The other modes ask as before, and restart only after a yes; no row of this kind
+        // (the approval is in the audit by itself).
+        for mode in [PermissionMode::Standard, PermissionMode::Auto, PermissionMode::Read] {
+            let mut b = OpenedFromTheDock::new(mode);
+            hub.ready(&mut b, app).unwrap();
+            assert_eq!(b.asked.len(), 1, "{mode}");
+            assert_eq!((b.asked[0].action.as_str(), b.asked[0].subject.app()), ("apps.restart", Some(app)), "{mode}");
+            assert!(b.asked[0].question.starts_with("restart the app with the control channel"), "{mode}");
+            assert_eq!((b.restarted.as_slice(), b.audits.len(), b.events.len()), (&[app][..], 0, 0), "{mode}");
+
+            let mut denied = OpenedFromTheDock { answer: ApprovalDecision::Denied, ..OpenedFromTheDock::new(mode) };
+            let e = hub.ready(&mut denied, app).unwrap_err();
+            assert!(e.contains("the user did not allow restarting it (request #7)"), "{mode}: {e}");
+            assert!(denied.restarted.is_empty(), "{mode}");
+            let mut late = OpenedFromTheDock { answer: ApprovalDecision::TimedOut, ..OpenedFromTheDock::new(mode) };
+            assert!(hub.ready(&mut late, app).unwrap_err().contains("none came in time (request #7). It was not restarted."), "{mode}");
+            assert!(late.restarted.is_empty(), "{mode}");
+        }
+    }
+
+    /// With `ask_before_restart_in_dangerous` a task in Dangerous mode asks too. And the quit is
+    /// never forced: an app that stays open (it asks about unsaved changes) is an error the agent
+    /// reads, with the audit row and the event saying it was tried.
+    #[test]
+    fn dangerous_mode_asks_before_a_restart_when_the_setting_says_so_and_never_forces_a_quit() {
+        let app = CraftApp::PhotoCraft;
+        let hub = Hub::new(task(&[app], Path::new("/w/tasks/t")));
+        let mut asks = OpenedFromTheDock { ask_in_dangerous: true, ..OpenedFromTheDock::new(PermissionMode::Dangerous) };
+        hub.ready(&mut asks, app).unwrap();
+        assert_eq!((asks.asked.len(), asks.restarted.as_slice(), asks.audits.len()), (1, &[app][..], 0));
+        let mut denied =
+            OpenedFromTheDock { ask_in_dangerous: true, answer: ApprovalDecision::Denied, ..OpenedFromTheDock::new(PermissionMode::Dangerous) };
+        assert!(hub.ready(&mut denied, app).is_err());
+        assert!(denied.restarted.is_empty());
+
+        let mut open = OpenedFromTheDock {
+            quits: Err("PhotoCraft is still running: it may be asking about unsaved changes".into()),
+            ..OpenedFromTheDock::new(PermissionMode::Dangerous)
+        };
+        let e = hub.ready(&mut open, app).unwrap_err();
+        assert!(
+            e.starts_with("PhotoCraft is open without CraftCrew's control channel and could not be restarted with it: PhotoCraft is still running")
+                && e.contains("A task never quits an app by force"),
+            "{e}"
+        );
+        assert_eq!(open.restarted, [app], "tried once, the regular way");
+        assert_eq!(
+            (open.audits[0].0.as_str(), &open.audits[0].1["result"], &open.audits[0].1["asked"]),
+            ("app_restart", &json!("failed"), &json!(false))
+        );
+        assert!(
+            matches!(&open.events[0], AgentEvent::Progress { text, .. } if text.contains("could not be restarted with it (nothing was asked, nothing was forced)"))
+        );
     }
 
     fn task(apps: &[CraftApp], workdir: &Path) -> HubTask {

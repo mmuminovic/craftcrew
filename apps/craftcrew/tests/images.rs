@@ -505,11 +505,12 @@ fn cancelling_the_task_stops_the_batch_and_keeps_what_was_written() {
     let out = batch.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(5), "{out:?}");
     let printed = String::from_utf8_lossy(&out.stdout).into_owned();
-    let done: Value = serde_json::Deserializer::from_str(&printed).into_iter::<Value>().next().unwrap().unwrap();
+    // One JSON document on stdout, which says the batch was stopped; the exit code says it failed.
+    let done: Value = serde_json::from_str(&printed).unwrap_or_else(|e| panic!("{e}: {printed}"));
     assert_eq!(done["cancelled"], true, "{printed}");
     let (written, failed) = (done["done"].as_u64().unwrap(), done["failed"].as_u64().unwrap());
     assert!(written + failed == 15 && failed > 0, "{printed}");
-    assert!(printed.contains("the batch was stopped"), "{printed}");
+    assert!(out.stderr.is_empty(), "{out:?}");
     // No program was started for the rest; what was written stays, and nothing half-written is left.
     assert!(cli_runs(&s).len() < 15, "{:?}", cli_runs(&s).len());
     let results = s.workspace().join("tasks").join(&task).join("converted");

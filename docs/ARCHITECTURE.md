@@ -51,8 +51,12 @@ CraftCrew is "the seventh Craft app": the same stack and conventions as the ArtC
    chosen per task, per app and globally. Dangerous mode is fully supported and not locked —
    it is only clearly marked (red badge) and written to the audit log.
 4. **Nothing happens behind the user's back.** Installing/updating an app, restarting an app
-   that is already open (possible unsaved changes) and deleting files always ask for
-   confirmation.
+   that is already open (possible unsaved changes) and deleting files ask for confirmation.
+   The one exception is the mode in which the user chose to be asked nothing (rule 3): a task
+   in Dangerous mode restarts an app that is open without the control channel itself, and
+   says so in the audit (`app_restart`) and in the task's events. The app is quit the regular
+   way, never by force, so it still asks the user about unsaved changes;
+   `ask_before_restart_in_dangerous = true` brings the question back (§ Permission modes).
 5. **Tests don't use the subscription and don't touch the real apps.** They use `fake-agent`
    (fake `claude`/`codex`/`agy`) and `fake-craft` (a fake ArtCraft app with a control channel) from
    `craftcrew-testkit`. Real calls only in the manual `cargo xtask smoke`.
@@ -129,8 +133,9 @@ You → craftcrew (window) / craftcrew (terminal)
   built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it). For
   Codex see § Skills › What else an agent would load.
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
-  starts an app with its channel (or asks to restart one opened without it) the first time a tool
-  names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
+  starts an app with its channel (or asks to restart one opened without it; in Dangerous mode it
+  restarts it without asking) the first time a tool names it, so the task's apps are the ones
+  the agent *may* use and only the ones it needs open.
   `tools/list` and `apps_list` start nothing: an app's official tools are offered from the list
   stored for its version, or asked of it when it already runs; when the hub starts an app it reads
   and stores them, so later tasks get them from the start.
@@ -182,7 +187,8 @@ You → craftcrew (window) / craftcrew (terminal)
   `region` and `scale` show a part in more detail, and the answer's `shown` says how the copy maps
   to the saved picture.
 - **An app opened from the Dock** has no control channel; CraftCrew restarts it with the
-  channel only after confirmation.
+  channel only after confirmation (the approval `apps.restart`), except for a task in Dangerous
+  mode, which is asked nothing (§ Permission modes › An app open without the control channel).
 
 ## CraftCrew's own update
 
@@ -217,7 +223,7 @@ release without the zip names no command: the release page has the installer.
 | `read` — Read only | `--permission-mode plan [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--sandbox read-only` | `--mode plan --sandbox` | read only: `ui.inspect`, screenshots, command list, document overview |
 | `standard` (default) | `--permission-mode acceptEdits --permission-prompts none --disallowedTools Bash [<deny>] --allowedTools <list>` / `--sandbox workspace-write` | `--mode accept-edits --sandbox` | all commands; risky ones ask for the user's approval |
 | `auto` — Auto | `--permission-mode auto [--disallowedTools <deny>] --allowedTools Skill WebSearch WebFetch` / `--approve-for-me` (turns on the workspace-write sandbox by itself; Codex rejects it together with `--sandbox`) | `--mode auto` (no sandbox) | all commands; risky ones are denied without asking |
-| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked |
+| `dangerous` — **Dangerously skip permissions** | `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` | everything allowed, nothing is asked: not before the restart of an app open without the control channel either (below) |
 
 - `<list>` for Claude in standard mode: `Read Glob Grep Skill WebSearch WebFetch Edit(//<home>/CraftCrew/**)
   Write(//<home>/CraftCrew/**) mcp__craftcrew` (no Bash). `Skill` (in every mode) lets Claude use
@@ -295,6 +301,21 @@ release without the zip names no command: the release page has the installer.
   review (`craftcrew app <app> review <id> --as edit|risky`, or the Updates screen's **Allow** =
   edit and **Ask me first** = risky, with a line above them saying what each does) holds for every
   version of the app from then on.
+- **An app open without the control channel** (the user opened it from the Dock) must be
+  restarted with the channel before a tool can use it (`Hub::ready`, the first time a tool names
+  the app). Read only, Standard and Auto ask the user (the approval `apps.restart`; no answer
+  within `approval_timeout_s`: the tool fails and the app stays as it is). **Dangerous** restarts
+  it without asking, since the table says nothing is asked and an unattended task would
+  otherwise wait for an answer nobody gives: the hub calls `HubBackend::restart_app` at once,
+  writes the audit row `app_restart {app, mode, asked: false, why, result, error}` with the
+  task's id (`hub::APP_RESTART`) and a `Progress` event that says the app was open without the
+  channel and was restarted without asking. In every mode the quit is the regular one
+  (`manage::restart` without `force`): an app with unsaved changes asks the user and stays
+  open, and then the tool fails with that as its error (the audit row has `result: "failed"`);
+  nothing is ever quit by force. The setting `ask_before_restart_in_dangerous` (default
+  `false`, at the top of `config.toml` beside `confirm_dangerous`, since `[apps]` holds one
+  table per app; `HubBackend::ask_before_restart_in_dangerous`) makes Dangerous ask like the
+  others; changing it is a `permission_setting` audit row.
 - **Mode choice:** chosen for the task (`--permissions`, `--read-only`, `--dangerously-skip-permissions`
   / `--yolo`) > recipe step > `[apps.<app>].default_permission` > `default_permission`. An agent
   working in several apps without a choice for the task gets the strictest of their modes, and
@@ -557,13 +578,69 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
 
 `craftcrew mcp` (without `--task`) serves CraftCrew to the user's own MCP client (Claude Code,
 Claude Desktop): it hands work over and follows it, and CraftCrew's agents do it, so the client's
-conversation stays small. Tools: `apps_status`, `run_task` (prompt, apps or `all_apps`, `folders`,
-`mode`, `agent` incl. `both`, `permission`, `wait_seconds`), `task_status` (waits until the task ends
-or needs an approval, at most 600 s), `task_result` (plus the last screenshot as an image),
-`continue_task`, `cancel_task`, `list_tasks`, `list_recipes`, `run_recipe`, `recipe_status` (with
-a judge's decision), `transfer`, `list_approvals`, `decide_approval`. Everything goes through the
-daemon's IPC (queue, permissions, approvals, audit) — `apps/craftcrew/src/mcp_control.rs`. With
-`--task <id>` it is the hub of that task's agent instead (`mcp_bridge.rs`).
+conversation stays small. Everything goes through the daemon's IPC (queue, permissions, approvals,
+audit) — `apps/craftcrew/src/mcp_control.rs`. With `--task <id>` it is the hub of that task's
+agent instead (`mcp_bridge.rs`).
+
+Every tool (`mcp_control::definitions`; `apps/craftcrew/tests/mcp_files.rs` fails when one is
+missing here or in the guide):
+
+| Tool | What it does | Daemon method |
+|---|---|---|
+| `apps_status` | the apps: installed version, running, control channel | `apps.list` |
+| `run_task` | starts a task: `prompt`, `apps` or `all_apps`, `folders`, `input` (one file copied into the task folder), `mode`, `agent` incl. `both`, `permission`, `max_turns`, `model`/`effort` (`models`/`efforts` per agent), `wait_seconds` | `tasks.enqueue` |
+| `task_status` | state, final text or error, the task's files as full paths with subfolders (at most 300; a session's task: what its message made), screenshots, waiting approvals; for a part of a session's message that still works, `progress` (below); waits until it ends or needs an approval, at most 600 s | `tasks.get`, `sessions.results`, `sessions.answer`, `approvals.list` |
+| `task_result` | the same plus images: the newest four result pictures and the last screenshot, each made small (`max_px`) | as `task_status` |
+| `continue_task` | goes on with an ended task in its agent session | `tasks.continue` |
+| `cancel_task` | cancels a queued or running task | `tasks.cancel` |
+| `list_tasks` | the latest tasks | `tasks.list` |
+| `list_recipes`, `run_recipe`, `recipe_status` | recipes, their runs and a judge's decision | `recipes.list`, `recipes.run`, `recipes.get` |
+| `transfer` | a document from one app into another: `from`, `to`, `format`, `as`, `name`, `with_agent`, `agent`, `permission` | `transfer` |
+| `session_send` | a message to a session (none: a new one), answered as one thing | `sessions.send`, `sessions.answer` |
+| `session_message` | a session's message again, waiting for its answer; `progress` is `MessageProgress` (`done`, `total`, the `parts` that have not ended) with `lines`, the words `craftcrew session list` prints (`MessageProgress::lines`), and the last line is what a progress notification says | `sessions.answer` |
+| `session_phases` | a session's work in phases: plan, reports, what is to be decided | `phases.get` |
+| `decide_phase` | approve, improve or decline the plan or a phase; `next` | `phases.decide`, `phases.start_next` |
+| `list_approvals` | risky actions waiting for the user | `approvals.list` |
+| `decide_approval` | `approve`, `deny`, `always` (the rest of that task) or `always_command` (that command from now on); the audit says the answer came through `craftcrew-mcp` | `approvals.decide` |
+| `list_sessions` | the sessions, the latest first: id, title, folder, messages, state, where its phases stand, and for one that works `progress {done, total, lines}` | `sessions.list` |
+| `session_files` | what a session's messages made, from the results manifests: per message, grouped by app and version (then by folder), each file with full path, kind, bytes and role | `sessions.results` |
+| `get_file` | one file of the workspace in a form the client's model can look at (below) | `media.info`, `media.poster` |
+| `list_templates` | the prompt templates (`search` narrows) | `templates.list` |
+| `list_skills` | the skills: name, description, built-in, enabled | `skills.list` |
+| `narrate` | speaks a text with the narrator: the sound, subtitles, length | `tts.say` |
+| `app_screenshot` | a running app's window, made small | `app.screenshot` |
+| `health` | `doctor` for a model: `ok`, `problems` (the settings, an agent that cannot run, a required media tool that cannot be used, with how to get it), agents, installed apps, `deps` (the media tools' rows: id, title, state, optional, version, path, how to install), and every other part of the report as it is (narration, …) | `doctor` |
+
+Batch work on image files (`images.batch`, `craftcrew images …`) has no tool of its own: the
+method answers only when the whole batch has ended, which can be hours, and a tool would need
+a way to start it and follow it. A client's model reaches it through `run_recipe`
+(`convert-folder`, `resize-folder`), which is followed like any recipe.
+
+**Files and pictures** (`apps/craftcrew/src/mcp_files.rs`). A client's model takes only so much
+in one tool result, and a 4K PNG is far over it, so no file is handed over as it is. `get_file`
+reads only inside the workspace (`~/CraftCrew`; the path is made real first, so a link that
+points out is refused) and answers by what the file is: an **image** as an image block, its
+longer side at most `max_px` (64–2048, default 1024), a JPEG (quality 85) or a PNG when it has
+transparency, and made smaller again by a quarter until it is at most 600 KiB (800 KiB as base64);
+a **video** as `media.info` (size, length, frame rate, codecs) and its poster frame
+(`media.poster`) as such a picture — without FFmpeg the answer says so (`media_error`,
+`poster_error`) and still has the path and size; a **sound** as `media.info`; a text file of at
+most 48 KiB (`.md`, `.json`, `.srt`, `.svg`, …) with its text; anything else with path, kind and
+bytes. `task_result` and `app_screenshot` make their pictures small the same way. A picture is
+decoded with the `image` crate in the CLI's process (the daemon and the hub never decode one).
+
+The server (`craftcrew_mcp::Server`, both forms) reads on one thread and runs every `tools/call`
+on its own, so a tool that waits does not hold it: `ping` and other tools are answered meanwhile;
+`notifications/cancelled` ends the wait at once and that request gets no response (the task or
+recipe itself goes on: only `cancel_task` stops work); a request that carries
+`_meta.progressToken` gets `notifications/progress` every 5 s with a growing number and what the
+work is doing ("task ab12cd: running, 40 s"). A tool waits with `Call::sleep` and says what it
+does with `Call::progress`. When the client closes the input, the calls that wait end and the
+process exits. A tool that does not exist is error `-32602`; the revisions answered with
+themselves are `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` and `2026-07-28` (any other:
+`2025-06-18`); a line over 32 MiB is skipped and answered with an error. The bridge of a task
+still sends its calls to the daemon one at a time: the daemon does the waiting there (for the app,
+for an approval), so a cancelled call ends when the daemon answers.
 
 ## Sessions
 
@@ -1978,6 +2055,51 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   file is fixed (the scheduler looks every 500 ms). A task's bridge (`craftcrew mcp --task`)
   waits for one tool call `approval_timeout_s` plus the 11 minutes an app call may take, read
   when the bridge starts.
+- **What is kept, and for how long** (`craftcrew_core::retention`, the daemon's `history`
+  module). By default everything is. `[history] keep_events_days` and `keep_days` (0: for good)
+  make the daemon clean up once a day: the scheduler looks at the settings when it starts and
+  every ten minutes, and `cache/history-pruned` holds when it last ran, across restarts.
+  `history.prune {older_than_days, dry_run}` (`craftcrew history prune --older-than <DAYS>
+  [--dry-run]`) does it once with one number for both and answers `PruneReport`
+  (`craftcrew_proto::history`). What goes: events older than the first number, except those of
+  a task that has not ended (`queued`, `running`, `waiting_approval`, `limited`) and of each
+  session's last message (the session's newest task, or every task of the crew that did it:
+  `repo::mark_kept_tasks`, the same rule as `sessions::message_key`); and, older than the second,
+  `app_command` tasks (their events and approvals go with them), the files `prompts/<id>.*` of
+  tasks that ended or are gone, and stored command lists beyond the newest five of an app
+  (`KEEP_CAPABILITY_VERSIONS`; the installed version's always stays). What never goes: the audit
+  (its triggers refuse a delete), a task's row (prompt, answer, error, usage), anything in the
+  workspace. Rows go in steps of 20 000 so the one connection is free between them. The file
+  shrinks: a database made by this version has `auto_vacuum = INCREMENTAL` (`Db::open` sets it
+  before the first table) and gives pages back on `PRAGMA incremental_vacuum`; an older one is
+  rebuilt once with `VACUUM`, the first time a cleanup removes something, which also turns that
+  on. No migration: the schema is as it was (number 023 is not used).
+- **The audit shows when it was tampered with** (migration 024, `repo::audit`). Its two triggers
+  refuse an update and a delete ("the audit is append-only: a row cannot be changed" /
+  "… deleted"), and every row written since carries `prev_hash`, the hash of the row before it,
+  and `hash` = SHA-256 of `prev_hash`, `ts`, `action`, `task_id` and the stored text of the
+  details (each with its length); the one row of `audit_head` holds the newest row's id and
+  hash, and both are written in one transaction (`insert_audit`: the caller's, or its own
+  `BEGIN IMMEDIATE`). `audit.verify` (`craftcrew audit --verify`, exit code 1 when it does not
+  hold; `repo::verify_audit` → `craftcrew_proto::audit::AuditVerify {rows, chained, broken: {row,
+  what}}`) follows the rows from the first to the last and names the first place that breaks: a
+  row whose content does not match its hash, a row that does not follow the one before it (one
+  between them was removed), a row without a hash after chained ones, an end that is not the
+  one `audit_head` names (the newest rows removed, or all of them). Rows from before the
+  migration have no hash: they are read as before, and the first row written after them carries
+  the hash of all of them in order, so one of them changed or removed later shows at that row.
+  It shows a change made around CraftCrew by someone who drops the triggers; it has no secret,
+  so whoever rewrites every hash and `audit_head` afterwards is not caught.
+- **Migration numbers** are given out to work merged one branch at a time (021 to 025 in this
+  round), so one can arrive after a later one: `Db::migrate` runs every migration the database
+  has not run (by its row in `schema_migrations`), in order, not only those past its newest.
+- `daemon.log` is put aside as `daemon.log.1` (over the one before) when it reaches 10 MB
+  (`craftcrew_daemon::rotate_log`, `LOG_MAX_BYTES`): when the daemon or the CLI that starts it
+  opens the log, and between two records while the daemon runs. What the daemon process prints
+  to stderr itself (a panic) goes to the file it was started with.
+- `tasks.list` is one query with its filters (`state`, `app`, `batch` as a prefix, `parent`) and
+  its limit (default 100, at most 10 000) in it (`repo::list_tasks`), and `approvals.list {all}`
+  one join of approvals and tasks (`repo::all_approvals`): neither reads the whole history.
 - Before the rename the tool was Orkestar (`~/.orkestar`, `~/Orkestar`, Serbian folder names). The
   first time CraftCrew starts without overrides it moves that data once (`craftcrew_core::legacy`):
   folders renamed, paths in the database rewritten (the append-only audit keeps the old ones). It
@@ -2061,11 +2183,50 @@ source the daemon is built from, made by `crates/daemon/build.rs`) says which bu
   `version`, `pid`, `build` and `methods` (sorted); the client compares
   (`craftcrew_ipc::Client::hello` → `IpcError::Protocol`). A daemon from before this (it refused in
   words) is recognised through `status`.
+- **Nothing before `hello`.** A connection that has not said `hello {protocol, client, task?}` is
+  answered an error to every other method, `status`, `shutdown` and `subscribe` included
+  (`craftcrew_ipc::server::NO_HELLO`; the server refuses, whatever the handler is). `client` is
+  the program's name, then anything (`craftcrew 0.9.0`); once the handler has accepted the
+  `hello`, the server keeps the first word for the connection (`Ctx::client`; a `hello` without a
+  name is refused by the daemon and counts for nothing): `craftcrew` (the command),
+  `craftcrew-app` (the window),
+  `craftcrew-mcp` (`craftcrew mcp`, the MCP server), `hub:<task>` (`craftcrew mcp --task`, a task's
+  hub bridge). A program built on `craftcrew_ipc::Client` that sends a request without having
+  introduced itself is introduced by the library with its file name, so none of them is
+  anonymous. The name is what the program says of itself, to tell who did what; who may open
+  the socket at all is decided by the socket file's mode (0600, the user's own processes).
+- **Who decided.** An approval's audit row carries `by` (that name) instead of a fixed "user",
+  and so does a command review (`app_review`). A change of `default_permission`,
+  `apps.<app>.default_permission`, `confirm_dangerous` or `ask_before_restart_in_dangerous`
+  through `config.set` / `config.unset` writes the audit row `permission_setting {key, from, to,
+  by}` (`null`: not set; nothing when the value is the same) (`craftcrew_daemon::origin`).
+- **An agent gives itself nothing.** Every agent process of a task is started with
+  `CRAFTCREW_TASK=<task id>` (`craftcrew_proto::ipc::TASK_VAR`; one inherited from wherever
+  CraftCrew was started is dropped, and `craftcrew` starts the daemon without it). Whatever the
+  agent starts inherits it, and `craftcrew_ipc::Client` puts it in `hello` as `task`
+  (`Ctx::task`). For such a connection, unless that task runs in Dangerous mode, the daemon
+  refuses `approvals.decide`, `app.review`, `config.set`, `config.unset`, `permissions.resolve`
+  and any method but `hub.*` whose params ask for Dangerous mode (`permission` or `explicit` is
+  `dangerous`, in the params or in an object of them: `tasks.enqueue`, `sessions.send`,
+  `recipes.run`, `transfer`, …), with a sentence that says who does it instead; so `craftcrew
+  approve`, `craftcrew config set`, `craftcrew permissions` and `--dangerously-skip-permissions`
+  run by the agent of a Standard, Auto or Read only task end with that error (exit code 1), and
+  so do the tools of `craftcrew mcp` started by it. A task in Dangerous mode is not held back: it
+  asks nothing anyway; what its agent decides or sets is in the audit with `by_task`. A task the
+  daemon does not know counts as not Dangerous. This holds for an agent that uses `craftcrew` as
+  it is given: one that removes the variable or writes to the socket by hand is not stopped by
+  it (the agent's own sandbox and the hub's policy are what bound it).
 - **A connection that said another number** is answered only `hello`, `status` and `shutdown`
   (`ANY_VERSION_METHODS`; their params and the fields `pid`, `version`, `protocol` never change), so
   `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every
   other method is refused with the two numbers and what to do. `craftcrew` never starts a second
   daemon beside one of another version (`daemon_client::find`).
+- **Pending for the release: 2.** The number stays 1 while this round of work is unreleased
+  (every build of it is replaced together), and goes to 2 with the release, because a client of
+  the last released version would misread this daemon: `AgentEvent::Progress` is a new kind of
+  event in `tasks.events` and `Push::Event`, which that client cannot parse. Whoever adds another
+  such change before the release names it here; the bump itself is one line
+  (`PROTOCOL_VERSION`).
 - **One line holds at most 32 MiB** (`craftcrew_ipc::frame::MAX_LINE`). The writer refuses a longer
   message before any of it is sent (`IpcError::TooLong`); the daemon answers a longer request with an
   error under the request's id (read from how the line starts), logs it, skips the line and keeps the

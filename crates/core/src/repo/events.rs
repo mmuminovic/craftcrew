@@ -51,6 +51,33 @@ pub fn delete_events(conn: &Connection, task_id: &str) -> Result<usize, DbError>
     Ok(conn.prepare_cached("DELETE FROM events WHERE task_id = ?1")?.execute([task_id])?)
 }
 
+/// The condition of an event a cleanup removes: older than `?1` and not of a kept task
+/// (`mark_kept_tasks`), or of an app command that goes itself (made before `?2`).
+const OLD: &str = "(ts < ?1 AND task_id NOT IN (SELECT id FROM temp.prune_keep)) \
+                   OR task_id IN (SELECT id FROM tasks WHERE kind = 'app_command' AND created_at < ?2 AND state IN ('done', 'failed', 'cancelled') \
+                                  AND id NOT IN (SELECT id FROM temp.prune_keep))";
+
+/// How many events a cleanup removes and the size of their content: the ones from before
+/// `before`, and every event of the app commands made before `commands_before`. `None`: none on
+/// that account. Call `mark_kept_tasks` first.
+pub fn count_old_events(conn: &Connection, before: Option<i64>, commands_before: Option<i64>) -> Result<(u64, u64), DbError> {
+    let (count, bytes): (i64, i64) = conn.query_row(
+        &format!("SELECT COUNT(*), COALESCE(SUM(LENGTH(payload_json)), 0) FROM events WHERE {OLD}"),
+        params![before.unwrap_or(i64::MIN), commands_before.unwrap_or(i64::MIN)],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok((u64::try_from(count).unwrap_or_default(), u64::try_from(bytes).unwrap_or_default()))
+}
+
+/// Remove at most `max` events from before `before` that are not of a kept task; returns how
+/// many went. In pieces, so the database is not held for the whole of a long history.
+pub fn delete_old_events(conn: &Connection, before: i64, max: u32) -> Result<usize, DbError> {
+    Ok(conn.execute(
+        "DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts < ?1 AND task_id NOT IN (SELECT id FROM temp.prune_keep) LIMIT ?2)",
+        params![before, max],
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
