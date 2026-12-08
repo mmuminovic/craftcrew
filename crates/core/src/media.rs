@@ -328,6 +328,23 @@ pub struct Checked {
     pub outputs: Vec<PathBuf>,
     /// The files and folders the arguments name to read.
     pub inputs: Vec<PathBuf>,
+    /// The outputs in the task's folders that are files already: the call would write over them.
+    pub replaces: Vec<PathBuf>,
+}
+
+impl Checked {
+    /// The user was asked about this call and allowed it. When what they allowed is writing over
+    /// a file that is there, the tool is told so (`overwrite`, where it takes one): it refuses
+    /// to replace a file by itself, and the user is not asked a second time for the same thing.
+    pub fn approved(&mut self, tool: &Value) {
+        let over = matches!(&self.effect, ToolEffect::Risky { risk: Risk::Overwrite, .. }) && !self.replaces.is_empty();
+        if over
+            && tool.pointer("/inputSchema/properties/overwrite").is_some()
+            && let Some(sent) = self.arguments.as_object_mut()
+        {
+            sent.insert("overwrite".to_owned(), Value::Bool(true));
+        }
+    }
 }
 
 /// Whether `path` is in one of `roots`, with `..` and symlinks resolved.
@@ -396,6 +413,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
     let mut sent = given.clone();
     let mut outputs: Vec<PathBuf> = Vec::new();
     let mut inputs: Vec<PathBuf> = Vec::new();
+    let mut replaces: Vec<PathBuf> = Vec::new();
     for (key, value) in given {
         let texts: Vec<&str> = match value {
             Value::String(s) => vec![s.as_str()],
@@ -419,6 +437,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
                     stricter(ToolEffect::Risky { why: format!("`{key}` ({}) is outside this task's folders", path.display()), risk: Risk::Files });
                 } else if path.is_file() {
                     stricter(ToolEffect::Risky { why: format!("it would write over the existing file {}", path.display()), risk: Risk::Overwrite });
+                    replaces.push(path.clone());
                 } else if !inside(&path, place) {
                     // A look outside the screenshots folder is a file like any other.
                     stricter(ToolEffect::Write);
@@ -462,7 +481,7 @@ pub fn check(tool: &Value, arguments: &Value, folders: &Folders, fenced: bool) -
             folders.results.display()
         ));
     }
-    Ok(Checked { arguments: Value::Object(sent), effect, outputs, inputs })
+    Ok(Checked { arguments: Value::Object(sent), effect, outputs, inputs, replaces })
 }
 
 /// Every text in `v`, also inside lists and objects.

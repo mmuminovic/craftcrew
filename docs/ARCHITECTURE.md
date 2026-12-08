@@ -270,9 +270,11 @@ release without the zip names no command: the release page has the installer.
   (`Refused::told`; `told_with("Nothing was done.")` adds a tool's own ending to a refusal by
   the mode), and a tool with sentences of its own matches on it (`generate_image`, `render_html`).
   The subject of the approval is always the tool, also in a task that has apps, so a task
-  without an app is asked like any other. A caller that waits for no answer says so
-  (`Hub::without_asking("a recipe's tool step")`): what the policy would ask about is then
-  refused and nobody is asked. An
+  without an app is asked like any other. A caller that is not the task's agent says who it is
+  (`Hub::asking_for("recipe \"Cut all\", step `cut`, run <id>")`, a recipe's tool step): its
+  calls are decided and asked about in the same way, the question names it after the reason, and
+  a refusal is worded for a person ("Not allowed by the user (…; request #7). It was NOT done.")
+  instead of advice for an agent. An
   approval of a tool has `"tool": "<name>"` where an app's has `"app": "<app>"`, in
   `ApprovalRequest`, `ApprovalInfo`, the `ApprovalNeeded` event and the audit (`#[serde(flatten)]`;
   what was written before reads as it did), and `approvals.tool` where `approvals.app` is NULL
@@ -510,8 +512,14 @@ default_effort}], efforts, default_effort, source: cli | builtin, cli_version, e
   there and the user's files are never changed. An argument that is one template and fills to nothing is left
   out (`language = "{{vars.language}}"` with an empty variable), and one that fills to a number is sent as a
   number. A call that fails does not stop the others: the step fails with `<file>: <reason>` for each, and its
-  folder and files are still passed on (`on_fail = "continue"`). A call that would need an approval is refused,
-  as there is no agent to wait for it (`Hub::without_asking`: nobody is asked, and the step's error says so).
+  folder and files are still passed on (`on_fail = "continue"`). A call that needs the user's approval
+  (in `standard`: writing over a file that is there) asks like any task's call and waits for the answer
+  (`approval_timeout_s`): the approval is about the tool (`"tool": "media_run"`, action `cut.overwrite`), its
+  question ends with the run ("… (recipe "Cut all", step `cut`, run <id>)"), the step and the run show
+  `waiting_approval` meanwhile, and it is answered where every approval is (the task of the step in the window,
+  `craftcrew approve <id>`). Approved, the call goes on and the step with it; refused or not answered in time,
+  that call fails with what was asked ("<file>: Not allowed by the user (media tool `cut`: it would write over
+  the existing file …; request #7). It was NOT done.") and the other calls of the step still run.
 - `when = "{{…}} == 'text'"` (or `!=`) on any step: two texts compared after the templates are filled, quotes
   optional. When it does not hold the step ends as skipped ("`when` does not hold (…)"), and the steps that need
   it are skipped with it, as after any skipped step. It may read `vars` and the steps in `needs`; not `{{item}}`.
@@ -2007,8 +2015,8 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   (it cannot be checked). A tool that writes and is given no `output` would write next to its
   input: when that input is not in the task's folders, the call is refused and asks for `output`.
   A `look` without `output` goes to `<task>/screenshots/NN-look.png` and comes back as images.
-- **The policy** (`Policy::media`, a tool without an app; the strictest mode of the task's apps, a
-  task without apps: its own):
+- **The policy** (`Policy::tool` through the hub's one gate, `Hub::tool_asked`; a tool without an
+  app; the strictest mode of the task's apps, a task without apps: its own):
 
   | Mode | Reads (`probe`, `check`) | `look` into `screenshots/` | A new file in the task's folders | Over a file, or outside the task's folders | Reading outside the task's folders, the material and the workspace |
   |---|---|---|---|---|---|
@@ -2021,7 +2029,12 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   is in the audit. A risky call in `standard` is an approval with the media tools as its subject
   (§ Permission modes › Hub tools without an app): the question names the file ("media tool `cut`:
   it would write over the existing file …"), the action is `<tool>.<risk>` (`cut.overwrite`,
-  `cut.files`), so "always for this task" covers the same tool and the same kind of risk. An
+  `cut.files`), so "always for this task" covers the same tool and the same kind of risk. What the
+  user allowed is what is done: a tool of the pack replaces a file only when told to, so a call the
+  user allowed to write over a file that is there is sent with `overwrite: true` (`media::Checked::
+  approved`, where the tool takes that argument) and the user is not asked again for the agent's
+  second try. In `dangerous` nobody was asked and nothing is added: the tool's own "exists; pass
+  --overwrite" stays the caller's to answer. An
   output the user allowed outside everything the server may touch has its folder added to that
   task's `FFMPEG_SKILL_ROOTS` (the server is started again with it); the hub still checks every
   later call.

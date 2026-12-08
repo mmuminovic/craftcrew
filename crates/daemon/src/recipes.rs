@@ -902,7 +902,8 @@ fn note_task(w: &StepWork<'_>, task_id: &str) {
 /// A `tool` step: one task for the whole step, and in it one call of the hub's tool for each
 /// instance, one after the other (a media tool takes the machine's cores for itself). The task
 /// has no app and no agent; the hub decides every call by the task's mode, as it does an
-/// agent's, and records what it wrote. One call that fails does not stop the others.
+/// agent's, and records what it wrote. A call that needs the user's approval asks and waits for
+/// the answer, with the run named in the question. One call that fails does not stop the others.
 fn tool(w: &StepWork<'_>) -> StepEnd {
     let fail = |why: String| StepEnd { state: Some(RecipeStepState::Failed), error: Some(why), ..StepEnd::default() };
     let Some(first) = w.instances.first() else { return fail("the step has nothing to run".to_owned()) };
@@ -970,9 +971,10 @@ fn tool(w: &StepWork<'_>) -> StepEnd {
             let (done, of) = (u64::try_from(n).ok(), u64::try_from(total).ok());
             crate::app_calls::record_event(w.d, &task.id, AgentEvent::Progress { text, done, total: of });
         }
-        // Nobody waits for an answer here: what would need the user's approval is refused.
-        let result = crate::hub::for_task(w.d, &task.id)
-            .map(|(hub, mut backend)| hub.without_asking("a recipe's tool step").call(&mut backend, &name, &arguments));
+        // What needs the user's approval is asked about as in any task, and the question names
+        // the run: the step waits for the answer (the run shows `waiting_approval`).
+        let who = format!("recipe \"{}\", step `{}`, run {}", w.recipe_name, w.step.id, w.run_id);
+        let result = crate::hub::for_task(w.d, &task.id).map(|(hub, mut backend)| hub.asking_for(who).call(&mut backend, &name, &arguments));
         let label = each.map(|e| format!("{e}: ")).unwrap_or_default();
         match result {
             Ok(r) => {
@@ -1171,6 +1173,9 @@ fn written(d: &Daemon, task: &Task) -> Vec<String> {
             .filter(|e| e.payload.get("type").and_then(Value::as_str) == Some("file_written"))
             .filter_map(|e| e.payload.get("path").and_then(Value::as_str).map(str::to_owned))
             .collect();
+    // A file written twice (over itself, once the user allowed it) is one file of the step.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|path| seen.insert(path.clone()));
     let dir = task_dir(task, d.paths.workspace());
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let mut found: Vec<String> =

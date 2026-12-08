@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use common::{Sandbox, sandbox_with_apps};
 use craftcrew_ipc::Client;
-use craftcrew_proto::ipc::{RecipeRunInfo, RecipeStepInfo, TaskInfo};
-use craftcrew_proto::{CraftApp, RecipeStepState, TaskKind, TaskState};
+use craftcrew_proto::ipc::{ApprovalInfo, RecipeRunInfo, RecipeStepInfo, TaskInfo};
+use craftcrew_proto::subject::Subject;
+use craftcrew_proto::{ApprovalDecision, CraftApp, RecipeStepState, TaskKind, TaskState};
 use craftcrew_testkit::{fake_ffmpeg_skill_bin, make_fake_app_bundle};
 use serde_json::{Value, json};
 
@@ -43,18 +44,38 @@ impl Lab {
 
     /// Start `name` with `vars` and wait until it ends.
     fn run(&self, name: &str, vars: &[(&str, &str)]) -> RecipeRunInfo {
+        let started = self.start(name, vars);
+        self.ended(&started.summary.id)
+    }
+
+    /// Start `name` with `vars`.
+    fn start(&self, name: &str, vars: &[(&str, &str)]) -> RecipeRunInfo {
         let source = std::fs::read_to_string(self.s.home().join("recipes").join(format!("{name}.toml"))).unwrap();
         let vars: serde_json::Map<String, Value> = vars.iter().map(|(k, v)| ((*k).to_owned(), json!(v))).collect();
-        let started: RecipeRunInfo = self.c.call("recipes.run", &json!({"source": source, "vars": vars})).unwrap();
+        self.c.call("recipes.run", &json!({"source": source, "vars": vars})).unwrap()
+    }
+
+    /// The run `id`, once `done` holds for it.
+    fn when(&self, id: &str, what: &str, done: impl Fn(&RecipeRunInfo) -> bool) -> RecipeRunInfo {
         let since = Instant::now();
         loop {
-            let info: RecipeRunInfo = self.c.call("recipes.get", &json!({"id": started.summary.id})).unwrap();
-            if info.summary.state.is_terminal() {
+            let info: RecipeRunInfo = self.c.call("recipes.get", &json!({"id": id})).unwrap();
+            if done(&info) {
                 return info;
             }
-            assert!(since.elapsed() < Duration::from_secs(60), "{info:?}");
+            assert!(since.elapsed() < Duration::from_secs(60), "{what}: {info:?}");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// The run `id`, once it has ended.
+    fn ended(&self, id: &str) -> RecipeRunInfo {
+        self.when(id, "ended", |info| info.summary.state.is_terminal())
+    }
+
+    /// The approvals that wait for the user.
+    fn waiting(&self) -> Vec<ApprovalInfo> {
+        self.c.call("approvals.list", &json!({})).unwrap()
     }
 
     fn task(&self, id: &str) -> TaskInfo {
@@ -315,9 +336,79 @@ fn a_tool_step_keeps_to_its_mode_and_a_failed_call_does_not_stop_the_others() {
     let info = lab.run("cut-twice", &[("folder", &lab.clips.display().to_string())]);
     let cut = step(&info, "cut");
     assert_eq!(cut.state, RecipeStepState::Failed, "{cut:?}");
-    assert!(cut.error.as_deref().unwrap().starts_with("My clip 2.mp4: "), "{cut:?}");
+    let why = cut.error.as_deref().unwrap();
+    assert!(why.starts_with("My clip 2.mp4: This needs the user's approval (media tool `cut`: it would write over the existing file "), "{why}");
+    assert!(why.contains("same.mp4), and no answer came in time (request #") && why.contains("It was NOT done."), "{why}");
     assert_eq!(names(&cut.files), ["same.mp4"]);
     assert!(cut.output.as_deref().unwrap().starts_with(&format!("[{}] ", lab.clips.join("My clip 1.mp4").display())), "{cut:?}");
+}
+
+const CUT_OVER: &str = r#"
+name = "Cut over"
+
+[vars.folder]
+type = "folder"
+description = "The clips"
+
+[[steps]]
+id = "cut"
+kind = "tool"
+tool = "media_run"
+run = "cut"
+foreach = { files = "{{vars.folder}}/*.mp4" }
+arguments = { input = "{{item}}", start = "0", end = "{{index}}", output = "same.mp4" }
+"#;
+
+/// A tool step whose call would write over a file asks in the standard mode, as any task does:
+/// the approval is about the tool and names the run, the step and the run wait for the answer,
+/// "yes" lets the step go on, and "no" fails that call with what was asked.
+#[test]
+fn a_tool_step_asks_before_it_writes_over_a_file_and_goes_on_when_allowed() {
+    let lab = lab(&[]);
+    lab.recipe("cut-over", CUT_OVER);
+    let folder = lab.clips.display().to_string();
+    let cuts = |lab: &Lab| lab.calls().iter().filter(|(tool, _)| tool == "cut").count();
+
+    // The first file is cut; the second would write over its result: the step waits.
+    let run = lab.start("cut-over", &[("folder", &folder)]).summary.id;
+    let info = lab.when(&run, "waits for an approval", |info| info.summary.state == TaskState::WaitingApproval);
+    let cut = step(&info, "cut");
+    assert_eq!(cut.state, RecipeStepState::WaitingApproval, "{cut:?}");
+    let [task] = cut.tasks.as_slice() else { panic!("one task for the step: {cut:?}") };
+    let [ask] = lab.waiting().try_into().unwrap();
+    // About the tool (the step has no app), in the task of the step, with the run named.
+    assert_eq!((ask.task_id.as_str(), &ask.subject, ask.action.as_str()), (task.as_str(), &Subject::tool("media_run"), "cut.overwrite"));
+    assert_eq!(ask.subject.app(), None);
+    let reason = ask.reason.as_deref().unwrap();
+    assert!(reason.starts_with("media tool `cut`: it would write over the existing file "), "{reason}");
+    assert!(reason.ends_with(&format!("same.mp4 (recipe \"Cut over\", step `cut`, run {run})")), "{reason}");
+    assert_eq!(lab.task(task).summary.state, TaskState::WaitingApproval);
+    assert_eq!(cuts(&lab), 1, "the second cut has not started");
+
+    // Allowed: the call goes on, and the step and the run end well.
+    let decided: ApprovalInfo = lab.c.call("approvals.decide", &json!({"id": ask.id, "decision": ApprovalDecision::Approved})).unwrap();
+    assert_eq!(decided.decision, Some(ApprovalDecision::Approved));
+    let info = lab.ended(&run);
+    let cut = step(&info, "cut");
+    assert_eq!((info.summary.state, cut.state, cut.error.as_deref()), (TaskState::Done, RecipeStepState::Done, None), "{info:?}");
+    assert_eq!(cuts(&lab), 2);
+    assert_eq!(names(&cut.files), ["same.mp4"]);
+    assert!(lab.waiting().is_empty());
+
+    // Refused: that call is not made and the step says what was asked; the first file is cut.
+    let run = lab.start("cut-over", &[("folder", &folder)]).summary.id;
+    lab.when(&run, "waits for an approval", |info| info.summary.state == TaskState::WaitingApproval);
+    let [ask] = lab.waiting().try_into().unwrap();
+    assert!(ask.reason.as_deref().unwrap().ends_with(&format!("(recipe \"Cut over\", step `cut`, run {run})")), "{ask:?}");
+    let _: ApprovalInfo = lab.c.call("approvals.decide", &json!({"id": ask.id, "decision": ApprovalDecision::Denied})).unwrap();
+    let info = lab.ended(&run);
+    let cut = step(&info, "cut");
+    assert_eq!((info.summary.state, cut.state), (TaskState::Failed, RecipeStepState::Failed), "{info:?}");
+    let why = cut.error.as_deref().unwrap();
+    assert!(why.starts_with("My clip 2.mp4: Not allowed by the user (media tool `cut`: it would write over the existing file "), "{why}");
+    assert!(why.ends_with(&format!("same.mp4; request #{}). It was NOT done.", ask.id)), "{why}");
+    assert_eq!(cuts(&lab), 3, "only the first file of the second run was cut");
+    assert_eq!(names(&cut.files), ["same.mp4"]);
 }
 
 /// An agent step names its skills, template, model, effort and material, and its agent gets
