@@ -242,7 +242,7 @@ fn the_hub_tool() {
     assert!(text(&again).contains("saving over the existing file"), "{}", text(&again));
     assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before);
     let approvals = db(&s).with(|c| list_approvals(c, &task)).unwrap();
-    assert_eq!(approvals.iter().map(|a| (a.action.as_str(), a.app)).collect::<Vec<_>>(), [("transfer", CraftApp::PhotoCraft)]);
+    assert_eq!(approvals.iter().map(|a| (a.action.as_str(), a.subject.app())).collect::<Vec<_>>(), [("transfer", Some(CraftApp::PhotoCraft))]);
 
     // Without a name, a new file every time.
     let fresh = c.call_tool("transfer", json!({"from_app": "photocraft", "to_app": "vectorcraft", "format": "png", "as": "open"})).unwrap();

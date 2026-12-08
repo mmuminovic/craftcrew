@@ -460,7 +460,7 @@ impl SessionsState {
         m.approvals.push(ApprovalInfo {
             id: a.id,
             task_id: a.task_id.clone(),
-            app: a.app,
+            subject: a.subject.clone(),
             action: a.action.clone(),
             params: a.params.clone(),
             reason: a.reason.clone(),

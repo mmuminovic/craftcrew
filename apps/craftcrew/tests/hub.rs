@@ -225,7 +225,7 @@ fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let db = Db::open(s.home().join("craftcrew.db")).unwrap();
     let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
     assert_eq!(approvals.len(), 1);
-    assert_eq!((approvals[0].action.as_str(), approvals[0].app), ("apps.restart", CraftApp::VectorCraft));
+    assert_eq!((approvals[0].action.as_str(), approvals[0].subject.app()), ("apps.restart", Some(CraftApp::VectorCraft)));
     assert_eq!(approvals[0].decision, Some(craftcrew_proto::ApprovalDecision::TimedOut));
     let _ = child.kill();
     let _ = child.wait();

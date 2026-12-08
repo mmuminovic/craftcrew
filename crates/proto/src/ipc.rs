@@ -704,7 +704,9 @@ pub enum ChannelState {
 pub struct ApprovalRequest {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
     pub action: String,
     pub params: Value,
     pub reason: Option<String>,
@@ -716,8 +718,11 @@ pub struct ApprovalRequest {
 pub struct ApprovalInfo {
     pub id: i64,
     pub task_id: String,
-    pub app: CraftApp,
-    /// The kind of action (`file.close`, `app.quit`, `apps.restart`, …).
+    /// What it is about: `"app": "<app>"`, or `"tool": "<hub tool>"` for a tool without an app.
+    #[serde(flatten)]
+    pub subject: crate::subject::Subject,
+    /// The kind of action (`file.close`, `app.quit`, `apps.restart`; for a hub tool what it would
+    /// do, e.g. `cut.overwrite`).
     pub action: String,
     pub params: Value,
     /// What the agent wants, for the user.
@@ -2151,7 +2156,7 @@ mod tests {
             Push::Approval(ApprovalRequest {
                 id: 4,
                 task_id: "abc123".into(),
-                app: CraftApp::PhotoCraft,
+                subject: CraftApp::PhotoCraft.into(),
                 action: "app.quit".into(),
                 params: json!({}),
                 reason: Some("quitting".into()),

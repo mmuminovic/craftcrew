@@ -504,7 +504,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::Alert, 16.0, t.warn);
-                ui.label(kit::text(format!("{} wants: {}", a.app.display_name(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
+                ui.label(kit::text(format!("{} wants: {}", a.subject.label(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
             });
             if let Some(reason) = &a.reason {
                 ui.label(kit::text(reason, font::body(), t.text));
@@ -531,7 +531,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 let always = ui.add(Button::ghost("Always for this task").small()).on_hover_text(format!(
                     "Allows \"{}\" in {} until this task ends, without asking.",
                     a.action,
-                    a.app.display_name()
+                    a.subject.label()
                 ));
                 if always.clicked() {
                     actions.push(Action::Decide(a.id, ApprovalDecision::Always));
@@ -540,7 +540,7 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
                 if a.about_unreviewed() {
                     let for_good = ui.add(Button::ghost("Allow always for this command").small()).on_hover_text(format!(
                         "Allows it now and marks {}'s new command an edit, in every task and version from now on.",
-                        a.app.display_name()
+                        a.subject.label()
                     ));
                     if for_good.clicked() {
                         actions.push(Action::DecideAlwaysCommand(a.id));

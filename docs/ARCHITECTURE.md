@@ -216,6 +216,22 @@ release without the zip names no command: the release page has the installer.
 - **Risky actions in apps:** quitting the app, closing a document without saving, saving over
   an existing file outside `~/CraftCrew`, deleting files, installing plug-ins. The exact
   per-app command list is in `docs/APPS.md`.
+- **Hub tools without an app** (`narrate`, `fetch_file`, `media_run`; the tool subject,
+  `craftcrew_proto::subject::Subject`): a permission decision and an approval are about an app
+  or about such a tool. `Policy::tool(mode, what, effect)` decides by what the call would do
+  (`ToolEffect`: `Read`, `Look`, `Write` a new file in the task's folders, `Risky {why, risk}`,
+  `Fenced {why}`), in the strictest mode of the task's apps (a task without apps: its own):
+  reading always; a new file everywhere but `read`; risky asked in `standard`, refused in `read`
+  and `auto`; `dangerous` allows everything. In the hub one call does it,
+  `Hub::tool_allowed(backend, tool, &effect, &params) -> Result<PermissionMode, String>` (or
+  `tool_allowed_as`, with the words for people and the action's name): `Ok` when the call may go
+  on (allowed, or approved by the user after waiting), `Err` with what the agent is told. An
+  approval of a tool has `"tool": "<name>"` where an app's has `"app": "<app>"`, in
+  `ApprovalRequest`, `ApprovalInfo`, the `ApprovalNeeded` event and the audit (`#[serde(flatten)]`;
+  what was written before reads as it did), and `approvals.tool` where `approvals.app` is NULL
+  (migration 22; exactly one of the two is set). "Always for this task" covers the same action
+  of the same subject. "Allow always for this command" (`always_command`) is for an app's
+  command and is refused for a tool.
 - **New commands not reviewed yet:** a command new in an installed version that the rules take
   for an edit only by default, with a suspicious word in its id or parameters (`delete`,
   `replace`, `load`, `publish`, …; `docs/APPS.md` § How CraftCrew knows what each version can do),
@@ -1303,13 +1319,18 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   | Mode | Reads (`probe`, `check`) | `look` into `screenshots/` | A new file in the task's folders | Over a file, or outside the task's folders | Reading outside the task's folders, the material and the workspace |
   |---|---|---|---|---|---|
   | `read` | allowed | allowed | refused | refused | refused |
-  | `standard` | allowed | allowed | allowed | risky: refused for now, with what to do instead | refused |
+  | `standard` | allowed | allowed | allowed | risky: the user is asked, and the call waits | refused |
   | `auto` | allowed | allowed | allowed | refused | refused |
   | `dangerous` | allowed | allowed | allowed | allowed | allowed |
 
   In `dangerous` nothing is fenced (no `FFMPEG_SKILL_ROOTS`, a raw `argv` is taken), and every call
-  is in the audit. The approvals of a risky media call (`standard`) are a later unit; until then it
-  is refused and the agent is told to write a new file in the task's folders.
+  is in the audit. A risky call in `standard` is an approval with the media tools as its subject
+  (§ Permission modes › Hub tools without an app): the question names the file ("media tool `cut`:
+  it would write over the existing file …"), the action is `<tool>.<risk>` (`cut.overwrite`,
+  `cut.files`), so "always for this task" covers the same tool and the same kind of risk. An
+  output the user allowed outside everything the server may touch has its folder added to that
+  task's `FFMPEG_SKILL_ROOTS` (the server is started again with it); the hub still checks every
+  later call.
 - **What a call leaves:** `ToolCall` and `ToolResult` events as for every hub tool; a `FileWritten`
   event per file the call wrote (the outputs its arguments named and the files its answer names,
   when they are new); one audit record `media_run {tool, mode, fenced, role, ok, files}` per call

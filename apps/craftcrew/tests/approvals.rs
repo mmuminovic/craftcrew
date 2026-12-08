@@ -122,7 +122,7 @@ fn allowed_the_call_goes_on() {
 
     let call = agent.call_in_background("app_execute", json!({"app": "vectorcraft", "command": "file.close"}));
     let a = wait_pending(&s);
-    assert_eq!((a.app, a.action.as_str(), a.task_id.as_str()), (CraftApp::VectorCraft, "file.close", task.as_str()));
+    assert_eq!((a.subject.app(), a.action.as_str(), a.task_id.as_str()), (Some(CraftApp::VectorCraft), "file.close", task.as_str()));
     assert_eq!(a.reason.as_deref(), Some("close the document without saving (`file.close`)"));
     assert_eq!(db(&s).with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::WaitingApproval);
     // Events of the task come too; the approval is among them.
@@ -226,7 +226,7 @@ fn no_approval_is_left_waiting_for_a_task_that_ended() {
                 c,
                 &craftcrew_core::repo::NewApproval {
                     task_id: other.clone(),
-                    app: CraftApp::VectorCraft,
+                    subject: CraftApp::VectorCraft.into(),
                     action: "file.close".into(),
                     params: json!({}),
                     reason: Some("close the document without saving".into()),

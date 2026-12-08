@@ -34,11 +34,12 @@ use std::path::{Path, PathBuf};
 
 use craftcrew_mcp::ToolResult;
 use craftcrew_proto::ipc::{AppCommands, AppState, AppStatus, ChannelState, Said};
+use craftcrew_proto::subject::Subject;
 use craftcrew_proto::{AgentEvent, ApprovalDecision, CommandKind, CraftApp, Narrator, PermissionMode, TtsProvider, TtsVoice};
 use serde_json::{Value, json};
 
 use crate::fetch::{FetchArgs, Fetched};
-use crate::policy::{AppCall, Classification, Decision, Policy};
+use crate::policy::{AppCall, Classification, Decision, Policy, ToolEffect};
 use crate::render::{RenderArgs, Rendered};
 
 /// What the daemon does for the hub.
@@ -161,9 +162,11 @@ pub const VOICES_MAX: usize = 60;
 /// One approval to ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApprovalAsk {
-    pub app: CraftApp,
-    /// The kind of action: the command id or method (`file.close`, `app.quit`, `apps.restart`).
-    /// "Always for this task" covers the same kind in the same app.
+    /// What it is about: an app, or a hub tool that works without one (`media_run`, `narrate`…).
+    pub subject: Subject,
+    /// The kind of action: the command id or method (`file.close`, `app.quit`, `apps.restart`);
+    /// for a hub tool what it would do (`cut.overwrite`). "Always for this task" covers the same
+    /// kind for the same subject.
     pub action: String,
     pub params: Value,
     /// What the agent wants, for the user: "close the document without saving (`file.close`)".
@@ -625,23 +628,18 @@ impl Hub {
                 let role = crate::media::Role::of(definition);
                 // Every path is resolved and checked here, before the server hears of the call.
                 let checked = crate::media::check(definition, &arguments, &folders, fenced)?;
-                match self.policy.media(mode, &tool, &checked.effect) {
-                    Decision::Allow => {}
-                    Decision::Deny { reason } => return Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
-                    // The approvals of a tool without an app come with their own unit; until
-                    // then a risky media call is refused, and says how to do it without the risk.
-                    Decision::NeedsApproval { reason, .. } => {
-                        return Err(format!(
-                            "This needs the user's approval ({reason}), and the media tools cannot ask for one yet. It was NOT done. Write a new file in {} instead, or tell the user what you need.",
-                            folders.results.display()
-                        ));
-                    }
-                }
+                // Risky (over a file, outside the task's folders): the user is asked, with the
+                // media tools as the subject; "always for this task" covers the same tool and risk.
+                let shown = json!({"tool": tool, "arguments": checked.arguments});
+                self.tool_allowed_as(backend, crate::media::RUN_TOOL, &format!("media tool `{tool}`"), &tool, &checked.effect, &shown)?;
+                // What the user allowed outside the folders the server may touch is opened to it.
+                let roots = crate::media::roots_for(&folders, &checked);
+                let server = crate::media::Server { home: &folders.home, roots: fenced.then_some(roots.as_slice()) };
                 if role == crate::media::Role::Looks {
                     std::fs::create_dir_all(&folders.screenshots).map_err(|e| format!("{}: {e}", folders.screenshots.display()))?;
                 }
                 let since = std::time::SystemTime::now();
-                let mut result = backend.media_call(&folders.server(fenced), &tool, &checked.arguments)?;
+                let mut result = backend.media_call(&server, &tool, &checked.arguments)?;
                 let files = if role == crate::media::Role::Reads {
                     Vec::new()
                 } else {
@@ -665,11 +663,8 @@ impl Hub {
                 Ok(result)
             }
             HubCall::Narrate(args) => {
-                // The strictest mode of the task's apps, as the agent itself gets.
-                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
-                if mode == PermissionMode::Read {
-                    return Err("Narration writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
-                }
+                // A new file in the task's assets, never over one: allowed unless the task only reads.
+                self.tool_allowed_as(backend, "narrate", "Narration", "narrate", &ToolEffect::Write, &json!({"name": args.name}))?;
                 let said = backend.narrate(&args, &self.task.assets)?;
                 for file in std::iter::once(&said.audio).chain(said.srt.as_ref()).chain(said.words.as_ref()) {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
@@ -684,14 +679,9 @@ impl Hub {
                 Ok(json_text(&answer))
             }
             HubCall::Fetch(args) => {
-                // The strictest mode of the task's apps, as the agent itself gets.
-                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
-                if mode == PermissionMode::Read {
-                    return Err(
-                        "fetch_file writes a file; this task is read only (permission mode \"Read only\"). Tell the user which file you would use."
-                            .into(),
-                    );
-                }
+                // A new file in the task's references: allowed unless the task only reads.
+                self.tool_allowed(backend, "fetch_file", &ToolEffect::Write, &json!({"url": args.url, "name": args.name}))
+                    .map_err(|e| format!("{e} Say which file you would use."))?;
                 let dir = self.task.assets.join(crate::fetch::REFERENCES);
                 let got = backend.fetch_file(&args, &dir)?;
                 backend.event(AgentEvent::FileWritten { path: got.path.display().to_string() });
@@ -970,7 +960,7 @@ impl Hub {
             }
             AppState::RunningWithoutChannel => {
                 let ask = ApprovalAsk {
-                    app,
+                    subject: app.into(),
                     action: "apps.restart".into(),
                     params: json!({"app": app}),
                     question: "restart the app with the control channel (it is open without it; it quits normally, so it asks about unsaved changes)"
@@ -1001,7 +991,7 @@ impl Hub {
     /// of the task's apps, as the agent itself gets (a task without apps: its own); the task's
     /// folders to write in, and with them the material and the workspace to read.
     fn media_scope(&self, backend: &mut dyn HubBackend) -> (PermissionMode, crate::media::Folders) {
-        let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_else(|| backend.task_mode());
+        let mode = self.tool_mode(backend);
         let task = &self.task;
         let mut writable = vec![task.workdir.clone(), task.results.clone(), task.assets.clone(), task.exchange.clone()];
         writable.extend(task.results_by_app.iter().map(|(_, dir)| dir.clone()));
@@ -1059,14 +1049,31 @@ impl Hub {
     /// waited for). `key` is what was decided (a command id or method).
     pub(crate) fn settle(&self, backend: &mut dyn HubBackend, app: CraftApp, key: &str, params: &Value, decision: Decision) -> Result<(), String> {
         let mode = backend.mode(app);
+        self.settle_for(backend, &app.into(), mode, key, params, decision)
+    }
+
+    /// [`Hub::settle`] for any subject, decided in `mode`.
+    fn settle_for(
+        &self,
+        backend: &mut dyn HubBackend,
+        subject: &Subject,
+        mode: PermissionMode,
+        key: &str,
+        params: &Value,
+        decision: Decision,
+    ) -> Result<(), String> {
         match decision {
             Decision::Allow => Ok(()),
             Decision::Deny { reason } => Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
             Decision::NeedsApproval { reason, risk } => {
                 let wish = risk.map_or("do a risky action", craftcrew_proto::Risk::wish);
-                // A command waiting for review is asked about as it is: which, and since when.
-                let question = if risk == Some(craftcrew_proto::Risk::Unreviewed) { reason.clone() } else { format!("{wish} (`{key}`)") };
-                let ask = ApprovalAsk { app, action: key.to_owned(), params: params.clone(), question };
+                // A command waiting for review is asked about as it is: which, and since when. So
+                // is a hub tool's call: its reason says which file, which no command id does.
+                let question = match subject {
+                    Subject::App(_) if risk != Some(craftcrew_proto::Risk::Unreviewed) => format!("{wish} (`{key}`)"),
+                    _ => reason.clone(),
+                };
+                let ask = ApprovalAsk { subject: subject.clone(), action: key.to_owned(), params: params.clone(), question };
                 let (id, decision) = backend.ask_approval(&ask)?;
                 match decision {
                     ApprovalDecision::Approved | ApprovalDecision::Always => Ok(()),
@@ -1079,6 +1086,52 @@ impl Hub {
                 }
             }
         }
+    }
+
+    /// The mode the hub tools that work without an app are decided in: the strictest of the
+    /// task's apps, as the agent itself gets; of a task without apps, its own.
+    pub(crate) fn tool_mode(&self, backend: &mut dyn HubBackend) -> PermissionMode {
+        self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_else(|| backend.task_mode())
+    }
+
+    /// The gate of a hub tool that works without an app (`narrate`, `fetch_file`, `transcribe`,
+    /// `images_batch`, `generate_image`, …): the policy decides `effect` in the task's mode
+    /// ([`Policy::tool`]) and the decision is carried out. `Ok(mode)` when the call may go on:
+    /// allowed, or risky and approved by the user (asked with the tool as the subject, and
+    /// waited for). `Err` is what the agent is told: refused by the mode, by the user, or not
+    /// answered in time. `params` is what the user is shown with the question.
+    ///
+    /// Call it after the arguments are checked and before anything is written:
+    /// `self.tool_allowed(backend, "transcribe", &ToolEffect::Write, &json!({"path": path}))?;`
+    pub(crate) fn tool_allowed(
+        &self,
+        backend: &mut dyn HubBackend,
+        tool: &str,
+        effect: &ToolEffect,
+        params: &Value,
+    ) -> Result<PermissionMode, String> {
+        self.tool_allowed_as(backend, tool, &format!("`{tool}`"), tool, effect, params)
+    }
+
+    /// [`Hub::tool_allowed`] with its own words: `what` names the tool in what the agent and the
+    /// user are told ("Narration", "media tool `cut`"), and `action` is the kind of action an
+    /// "always for this task" covers (`cut.overwrite`; a risk's name is added to it).
+    pub(crate) fn tool_allowed_as(
+        &self,
+        backend: &mut dyn HubBackend,
+        tool: &str,
+        what: &str,
+        action: &str,
+        effect: &ToolEffect,
+        params: &Value,
+    ) -> Result<PermissionMode, String> {
+        let mode = self.tool_mode(backend);
+        let decision = self.policy.tool(mode, what, effect);
+        let key = match effect {
+            ToolEffect::Risky { risk, .. } => format!("{action}.{risk}"),
+            _ => action.to_owned(),
+        };
+        self.settle_for(backend, &Subject::tool(tool), mode, &key, params, decision).map(|()| mode)
     }
 }
 
@@ -1918,11 +1971,26 @@ mod tests {
         audit: Vec<Value>,
         /// Why the engine cannot start (a missing dependency).
         missing: Option<String>,
+        /// What the user answers to the next requests, in order (then: denied).
+        answers: Vec<ApprovalDecision>,
+        asked: Vec<ApprovalAsk>,
+        /// The folders the server of the last call could touch.
+        roots: Option<Vec<PathBuf>>,
     }
 
     impl Media {
         fn new(mode: PermissionMode) -> Self {
-            Self { mode, material: Vec::new(), calls: Vec::new(), events: Vec::new(), audit: Vec::new(), missing: None }
+            Self {
+                mode,
+                material: Vec::new(),
+                calls: Vec::new(),
+                events: Vec::new(),
+                audit: Vec::new(),
+                missing: None,
+                answers: Vec::new(),
+                asked: Vec::new(),
+                roots: None,
+            }
         }
 
         fn written(&self) -> Vec<String> {
@@ -1949,8 +2017,10 @@ mod tests {
         fn screenshot(&mut self, _: CraftApp, _: &Path) -> Result<Value, String> {
             Err("no apps here".into())
         }
-        fn ask_approval(&mut self, _: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
-            Err("no approvals here".into())
+        fn ask_approval(&mut self, ask: &ApprovalAsk) -> Result<(i64, ApprovalDecision), String> {
+            self.asked.push(ask.clone());
+            let decision = if self.answers.is_empty() { ApprovalDecision::Denied } else { self.answers.remove(0) };
+            Ok((self.asked.len() as i64, decision))
         }
         fn restart_app(&mut self, _: CraftApp) -> Result<(), String> {
             Err("no apps here".into())
@@ -1992,6 +2062,7 @@ mod tests {
         }
         fn media_call(&mut self, server: &crate::media::Server<'_>, tool: &str, arguments: &Value) -> Result<ToolResult, String> {
             self.calls.push((tool.to_owned(), arguments.clone(), server.roots.is_some()));
+            self.roots = server.roots.map(<[PathBuf]>::to_vec);
             let Some(output) = arguments.get("output").and_then(Value::as_str) else { return Ok(ToolResult::text("{\"duration\": 4.0}")) };
             std::fs::write(output, b"\x89PNG\r\n\x1a\n").map_err(|e| format!("{output}: {e}"))?;
             Ok(ToolResult::text(json!({"output": output}).to_string()))
@@ -2074,8 +2145,9 @@ mod tests {
             let said: Vec<String> = results.iter().map(text_of).collect();
             match mode {
                 Read => assert!(said[1].contains("Not allowed in mode \"Read only\"") && said[1].contains("writes a file"), "{}", said[1]),
+                // Asked, and (here) refused by the user.
                 Standard => {
-                    assert!(said[2].contains("needs the user's approval") && said[2].contains("write over the existing file"), "{}", said[2]);
+                    assert!(said[2].contains("The user did not allow this") && said[2].contains("write over the existing file"), "{}", said[2]);
                     assert!(said[3].contains("outside this task's folders") && said[3].contains("NOT done"), "{}", said[3]);
                 }
                 Auto => assert!(said[2].contains("in Auto mode risky actions are denied without asking"), "{}", said[2]),
@@ -2094,7 +2166,62 @@ mod tests {
             }
             // A reading is audited only where nothing fences it.
             assert_eq!(backend.audit.iter().filter(|a| a["details"]["tool"] == "probe").count(), usize::from(mode == Dangerous), "{mode}");
+            // Only the Standard mode asks, and only about what is risky.
+            let asked: Vec<&str> = backend.asked.iter().map(|a| a.action.as_str()).collect();
+            assert_eq!(asked, if mode == Standard { vec!["cut.overwrite", "cut.files"] } else { Vec::new() }, "{mode}");
         }
+    }
+
+    #[test]
+    fn a_risky_media_call_waits_for_the_user_in_standard() {
+        use PermissionMode::{Auto, Dangerous, Standard};
+        let (_tmp, root, hub) = media_lab();
+        let home = root.join("w/tasks/t");
+        let clip = root.join("material/clip.mp4");
+        // Over a file that is there, said outright.
+        let over = json!({"tool": "cut", "arguments": {"input": clip, "output": "done.mp4", "overwrite": true}});
+
+        // Standard: the user is asked, with the media tools as the subject, and the call waits.
+        let mut backend = Media::new(Standard);
+        backend.material = vec![root.join("material")];
+        backend.answers = vec![ApprovalDecision::Approved, ApprovalDecision::TimedOut, ApprovalDecision::Always];
+        let r = hub.call(&mut backend, "media_run", &over);
+        assert!(!r.is_error, "{}", text_of(&r));
+        let ask = backend.asked[0].clone();
+        assert_eq!((ask.subject.clone(), ask.action.as_str()), (Subject::tool("media_run"), "cut.overwrite"));
+        assert_eq!(ask.question, format!("media tool `cut`: it would write over the existing file {}", home.join("done.mp4").display()));
+        assert_eq!(ask.params, json!({"tool": "cut", "arguments": {"input": clip, "output": home.join("done.mp4"), "overwrite": true}}));
+        // Approved: the server got the call as it was sent, and the file is an event and an audit record.
+        assert_eq!(backend.calls.len(), 1);
+        assert_eq!(backend.calls[0].1["overwrite"], true);
+        assert_eq!(backend.written(), [home.join("done.mp4").display().to_string()]);
+        assert_eq!(backend.audit.len(), 1);
+        // No answer in time: not done, and said so.
+        let r = hub.call(&mut backend, "media_run", &over);
+        assert!(r.is_error && text_of(&r).contains("no answer came in time (request #2)") && text_of(&r).contains("NOT done"), "{}", text_of(&r));
+        assert_eq!(backend.calls.len(), 1);
+        // Outside the task's folders and everything the server may touch: once allowed, that
+        // folder is opened to the server for the call.
+        let outside = json!({"tool": "cut", "arguments": {"input": clip, "output": root.join("elsewhere/out.mp4")}});
+        let r = hub.call(&mut backend, "media_run", &outside);
+        assert!(!r.is_error && root.join("elsewhere/out.mp4").is_file(), "{}", text_of(&r));
+        assert_eq!(backend.asked[2].action, "cut.files");
+        let roots = backend.roots.clone().unwrap();
+        assert!(roots.contains(&root.join("elsewhere")) && roots.contains(&root.join("w")), "{roots:?}");
+        // A call that is not risky opens nothing more.
+        let r = hub.call(&mut backend, "media_run", &json!({"tool": "cut", "arguments": {"input": clip, "output": "new.mp4"}}));
+        assert!(!r.is_error && !backend.roots.clone().unwrap().contains(&root.join("elsewhere")), "{}", text_of(&r));
+        assert_eq!(backend.asked.len(), 3);
+
+        // Auto: refused without asking. Dangerous: done without asking.
+        let mut auto = Media::new(Auto);
+        auto.material = vec![root.join("material")];
+        let r = hub.call(&mut auto, "media_run", &over);
+        assert!(r.is_error && text_of(&r).contains("in Auto mode risky actions are denied without asking"), "{}", text_of(&r));
+        assert!(auto.asked.is_empty() && auto.calls.is_empty());
+        let mut dangerous = Media::new(Dangerous);
+        let r = hub.call(&mut dangerous, "media_run", &over);
+        assert!(!r.is_error && dangerous.asked.is_empty() && dangerous.calls.len() == 1, "{}", text_of(&r));
     }
 
     #[test]

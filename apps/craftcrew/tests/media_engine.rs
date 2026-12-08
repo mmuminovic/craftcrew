@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use common::{BIN, Sandbox, sandbox_with_apps};
 use craftcrew_core::db::Db;
-use craftcrew_core::repo::{NewTask, Task, TaskFilter, insert_task, list_events, list_tasks};
+use craftcrew_core::repo::{NewTask, Task, TaskFilter, get_task, insert_task, list_audit, list_events, list_tasks};
 use craftcrew_mcp::{StdioClient, ToolResult};
+use craftcrew_proto::ipc::ApprovalInfo;
+use craftcrew_proto::subject::Subject;
 use craftcrew_proto::{AgentKind, CraftApp, PermissionMode, TaskKind, TaskState};
 use craftcrew_testkit::{fake_ffmpeg_skill_bin, make_fake_app_bundle};
 use serde_json::{Value, json};
@@ -131,6 +133,8 @@ fn the_same_calls_by_mode_for_every_agent() {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
+        // A risky call in the Standard mode waits for the user: here for one second.
+        lab.s.ok(&["config", "set", "approval_timeout_s", "1"]);
         lab
     };
     let material = lab.material.display().to_string();
@@ -158,7 +162,8 @@ fn the_same_calls_by_mode_for_every_agent() {
             // The refusals say why, and name no way around.
             match mode {
                 PermissionMode::Read => assert!(results[1].1.contains("Read only") && results[1].1.contains("writes a file"), "{}", results[1].1),
-                PermissionMode::Standard => assert!(results[2].1.contains("needs the user's approval"), "{}", results[2].1),
+                // Asked; nobody answers here, so it is refused when the time is up.
+                PermissionMode::Standard => assert!(results[2].1.contains("no answer came in time"), "{}", results[2].1),
                 PermissionMode::Auto => assert!(results[2].1.contains("Auto mode risky actions are denied"), "{}", results[2].1),
                 PermissionMode::Dangerous => {
                     assert!(lab.outside.join("out.mp4").is_file(), "{agent}: dangerous writes where it is told");
@@ -324,6 +329,8 @@ fn real_tool_pack_through_the_hub() {
     let lab =
         lab(false, &[("CRAFTCREW_FFMPEG_SKILL", skill), ("CRAFTCREW_PYTHON", python), ("CRAFTCREW_FFMPEG", ffmpeg), ("CRAFTCREW_FFPROBE", ffprobe)]);
     println!("--- craftcrew deps\n{}", lab.s.ok(&["deps"]));
+    // The two risky calls below wait for the user, who is not here: one second each.
+    lab.s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let task = task_without_apps(&lab, PermissionMode::Standard);
     let folder = lab.s.workspace().join("tasks").join(&task);
     std::fs::create_dir_all(&folder).unwrap();
@@ -373,4 +380,115 @@ fn real_tool_pack_through_the_hub() {
     }
     println!("--- craftcrew audit\n{}", lab.s.ok(&["audit"]));
     lab.s.ok(&["cancel", &task]);
+}
+
+fn waiting(lab: &Lab) -> Vec<ApprovalInfo> {
+    serde_json::from_str(&lab.s.ok(&["approvals", "--json"])).unwrap()
+}
+
+/// The request that waits, once there is one.
+fn wait_for_request(lab: &Lab) -> ApprovalInfo {
+    let started = Instant::now();
+    loop {
+        if let Some(a) = waiting(lab).into_iter().next() {
+            return a;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "no approval request");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// `media_run` on a thread of its own: in the Standard mode it waits for the user.
+fn run_in_background(mut hub: StdioClient, arguments: Value) -> std::thread::JoinHandle<(ToolResult, StdioClient)> {
+    std::thread::spawn(move || {
+        let r = hub.call_tool("media_run", arguments).unwrap();
+        (r, hub)
+    })
+}
+
+#[test]
+fn writing_over_a_file_waits_for_the_user_in_standard_is_refused_in_auto_and_works_in_dangerous() {
+    let lab = lab(true, &[]);
+    let calls = |lab: &Lab| lab.server_log().iter().filter(|e| e.get("call").is_some()).count();
+    let prepare = |task: &str| {
+        let folder = lab.s.workspace().join("tasks").join(task);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("take.mov"), b"take").unwrap();
+        std::fs::write(folder.join("final.mov"), b"the old one").unwrap();
+        folder
+    };
+    let over = json!({"tool": "cut", "arguments": {"input": "take.mov", "output": "final.mov", "overwrite": true}});
+
+    // Standard: the call waits, the user is asked with the media tools as the subject.
+    let task = task_without_apps(&lab, PermissionMode::Standard);
+    let folder = prepare(&task);
+    let call = run_in_background(hub(&lab, &task), over.clone());
+    let a = wait_for_request(&lab);
+    assert_eq!((a.subject.clone(), a.action.as_str(), a.task_id.as_str()), (Subject::tool("media_run"), "cut.overwrite", task.as_str()));
+    assert_eq!(a.reason, Some(format!("media tool `cut`: it would write over the existing file {}", folder.join("final.mov").display())));
+    assert_eq!(a.params["tool"], "cut");
+    assert_eq!(lab.db().with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::WaitingApproval);
+    assert_eq!((calls(&lab), std::fs::read(folder.join("final.mov")).unwrap()), (0, b"the old one".to_vec()), "nothing done before the answer");
+    let listed = lab.s.ok(&["approvals"]);
+    assert!(listed.contains("Media tools") && listed.contains("write over the existing file") && listed.contains("— waiting"), "{listed}");
+    // "Allow always for this command" is for an app's command: refused, and the request still waits.
+    let wrong = lab.s.craftcrew(&["approve", &a.id.to_string(), "--always-command"]);
+    assert!(!wrong.status.success() && String::from_utf8_lossy(&wrong.stderr).contains("about the hub tool media_run"), "{wrong:?}");
+    assert_eq!(waiting(&lab).len(), 1);
+    // Allowed: the call goes on and the file is replaced.
+    let answer = lab.s.ok(&["approve", &a.id.to_string()]);
+    assert!(answer.contains("allowed — Media tools: media tool `cut`"), "{answer}");
+    let (r, agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_ne!(std::fs::read(folder.join("final.mov")).unwrap(), b"the old one".to_vec());
+    assert_eq!(calls(&lab), 1);
+    assert_eq!(lab.db().with(|c| get_task(c, &task)).unwrap().unwrap().state, TaskState::Running);
+
+    // Denied: not done, and the agent is told not to try another way.
+    let call = run_in_background(agent, over.clone());
+    let b = wait_for_request(&lab);
+    lab.s.ok(&["approve", &b.id.to_string(), "--deny"]);
+    let (r, agent) = call.join().unwrap();
+    assert!(
+        r.is_error && text(&r).contains("The user did not allow this") && text(&r).contains("do not try it again in another way"),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(calls(&lab), 1);
+
+    // "Always for this task": the same tool and risk are not asked about again in this task.
+    let call = run_in_background(agent, over.clone());
+    let c = wait_for_request(&lab);
+    lab.s.ok(&["approve", &c.id.to_string(), "--always"]);
+    let (r, mut agent) = call.join().unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    let again = agent.call_tool("media_run", over.clone()).unwrap();
+    assert!(!again.is_error && waiting(&lab).is_empty(), "{}", text(&again));
+    assert_eq!(calls(&lab), 3);
+    // Every decision is in the audit, under the tool.
+    let mut audit = lab.db().with(|c| list_audit(c, Some("approval"), None)).unwrap();
+    audit.reverse();
+    let decisions: Vec<(&str, &str)> = audit.iter().map(|r| (r.details["decision"].as_str().unwrap(), r.details["by"].as_str().unwrap())).collect();
+    assert_eq!(decisions, [("approved", "user"), ("denied", "user"), ("always", "user"), ("always", "earlier \"always for this task\"")]);
+    assert!(audit.iter().all(|r| r.details["tool"] == "media_run" && r.details.get("app").is_none()), "{audit:?}");
+    drop(agent);
+    lab.s.ok(&["cancel", &task]);
+
+    // Auto: refused without asking. Dangerous: done without asking.
+    let auto = task_without_apps(&lab, PermissionMode::Auto);
+    prepare(&auto);
+    let r = hub(&lab, &auto).call_tool("media_run", over.clone()).unwrap();
+    assert!(r.is_error && text(&r).contains("in Auto mode risky actions are denied without asking"), "{}", text(&r));
+    assert_eq!((calls(&lab), waiting(&lab).len()), (3, 0));
+    let dangerous = task_without_apps(&lab, PermissionMode::Dangerous);
+    let folder = prepare(&dangerous);
+    let r = hub(&lab, &dangerous).call_tool("media_run", over).unwrap();
+    assert!(!r.is_error, "{}", text(&r));
+    assert_ne!(std::fs::read(folder.join("final.mov")).unwrap(), b"the old one".to_vec());
+    assert_eq!((calls(&lab), waiting(&lab).len()), (4, 0));
+    let asked = lab.db().with(|c| list_audit(c, Some("approval"), None)).unwrap().len();
+    assert_eq!(asked, 4, "no request in Auto or Dangerous");
+    for task in [auto, dangerous] {
+        lab.s.ok(&["cancel", &task]);
+    }
 }

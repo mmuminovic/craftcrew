@@ -1092,12 +1092,12 @@ pub fn detail(id: &str) -> Option<TaskDetail> {
                 tool("vectorcraft", "shape.rectangle"),
                 AgentEvent::Screenshot { app: CraftApp::VectorCraft, path: VECTORCRAFT_SHOT.into() },
                 say("The logo is ready, now tuning the typography."),
-                AgentEvent::ApprovalNeeded { request_id: "7".into(), app: CraftApp::VectorCraft, action: "file.close".into() },
+                AgentEvent::ApprovalNeeded { request_id: "7".into(), subject: CraftApp::VectorCraft.into(), action: "file.close".into() },
             ];
             let approval = ApprovalInfo {
                 id: 7,
                 task_id: id.into(),
-                app: CraftApp::VectorCraft,
+                subject: CraftApp::VectorCraft.into(),
                 action: "file.close".into(),
                 params: json!({"document": "old-draft.svg", "discard": true}),
                 reason: Some("Closes the document \"old-draft.svg\" without saving changes.".into()),

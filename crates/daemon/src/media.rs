@@ -63,6 +63,10 @@ pub struct State {
     engines: Mutex<HashMap<String, Arc<Mutex<Engine>>>>,
     /// Tasks whose user was told that a dependency is missing.
     noticed: Mutex<HashSet<String>>,
+    /// The folders each task's server may touch: the task's own, and those of the outputs the
+    /// user allowed outside them. They are only added to, so a server is not started again for
+    /// every call after such an approval.
+    roots: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
 
 /// The Python and the pack to run, or the sentence for the agent that says what is missing.
@@ -108,8 +112,18 @@ fn spec(d: &Daemon, task_id: &str, server: &Server<'_>) -> Result<(ServerSpec, O
         ("FFMPEG_SKILL_TIMEOUT".into(), TOOL_TIMEOUT_S.to_string()),
         ("FFMPEG_SKILL_MCP_FULL".into(), "1".into()),
     ];
-    if let Some(roots) = server.roots {
-        let joined = std::env::join_paths(roots).map_err(|e| format!("media tools: the task's folders cannot be named to the tool pack: {e}"))?;
+    if let Some(asked) = server.roots {
+        let roots = {
+            let mut kept = d.media.roots.lock().unwrap_or_else(PoisonError::into_inner);
+            let roots = kept.entry(task_id.to_owned()).or_default();
+            for root in asked {
+                if !roots.contains(root) {
+                    roots.push(root.clone());
+                }
+            }
+            roots.clone()
+        };
+        let joined = std::env::join_paths(&roots).map_err(|e| format!("media tools: the task's folders cannot be named to the tool pack: {e}"))?;
         extra.push(("FFMPEG_SKILL_ROOTS".into(), joined.to_string_lossy().into_owned()));
     }
     let stand_in = std::env::var_os(SERVER_ENV).filter(|v| !v.is_empty());
@@ -146,6 +160,7 @@ fn engine(d: &Daemon, task_id: &str, server: &Server<'_>) -> Result<Arc<Mutex<En
     // No server is started for a task that has ended: nothing would stop it.
     let ended = d.db.with(|c| craftcrew_core::repo::get_task(c, task_id)).ok().flatten().is_none_or(|t| t.state.is_terminal());
     if ended {
+        d.media.roots.lock().unwrap_or_else(PoisonError::into_inner).remove(task_id);
         return Err("This task has ended: the media tools are closed for it.".to_owned());
     }
     log::info!("task {task_id}: media engine: {} {} in {}", spec.command.display(), spec.args.join(" "), server.home.display());
@@ -204,6 +219,7 @@ pub fn call(d: &Daemon, task_id: &str, server: &Server<'_>, tool: &str, argument
 /// The task ended: its server goes, with everything it started.
 pub fn end(d: &Daemon, task_id: &str) {
     d.media.noticed.lock().unwrap_or_else(PoisonError::into_inner).remove(task_id);
+    d.media.roots.lock().unwrap_or_else(PoisonError::into_inner).remove(task_id);
     let Some(engine) = d.media.engines.lock().unwrap_or_else(PoisonError::into_inner).remove(task_id) else { return };
     // A call still running holds the server; it ends by itself when it sees the task's state.
     if let Ok(mut engine) = engine.try_lock() {

@@ -59,7 +59,7 @@ pub fn notices(state: &UiState, event: &LinkEvent, told: &mut Told) -> Vec<Notic
         }
         LinkEvent::Push(Push::Approval(a)) => {
             let task = state.tasks.iter().find(|t| t.id == a.task_id).map(task_line).unwrap_or_else(|| format!("task {}", a.task_id));
-            vec![notice("Waiting for approval", format!("{} wants: {}. {task}", a.app.display_name(), a.action))]
+            vec![notice("Waiting for approval", format!("{} wants: {}. {task}", a.subject.label(), a.action))]
         }
         LinkEvent::Updates(list) => {
             let releases = list.iter().filter(|u| u.state == UpdateState::UpdateAvailable).filter_map(|u| {
@@ -142,15 +142,19 @@ mod tests {
         let approval = ApprovalRequest {
             id: 7,
             task_id: "t1".into(),
-            app: CraftApp::VectorCraft,
+            subject: CraftApp::VectorCraft.into(),
             action: "file.close".into(),
             params: json!({"document": "secret-contract.svg"}),
             reason: Some("Closes secret-contract.svg".into()),
             created_at: 0,
         };
-        let asked = notices(&state, &LinkEvent::Push(Push::Approval(approval)), &mut told);
+        let asked = notices(&state, &LinkEvent::Push(Push::Approval(approval.clone())), &mut told);
         assert_eq!(asked[0].body, "VectorCraft wants: file.close. Draw a logo (VectorCraft · Claude)");
         assert!(!asked[0].body.contains("secret"), "nothing of the document");
+        // A hub tool that works without an app is named as people know it.
+        let media = ApprovalRequest { subject: craftcrew_proto::subject::Subject::tool("media_run"), action: "cut.overwrite".into(), ..approval };
+        let asked = notices(&state, &LinkEvent::Push(Push::Approval(media)), &mut told);
+        assert_eq!(asked[0].body, "Media tools wants: cut.overwrite. Draw a logo (VectorCraft · Claude)");
 
         let update = AppUpdate {
             app: CraftApp::VectorCraft,

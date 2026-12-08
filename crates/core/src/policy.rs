@@ -541,10 +541,10 @@ pub fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
         .collect()
 }
 
-// ---- media tools ------------------------------------------------------------------------------
+// ---- tools without an app ----------------------------------------------------------------------
 
-/// What a call of a media tool would do, as the hub worked it out from the tool and its arguments
-/// ([`crate::media::check`]). A media tool works on files, without an app.
+/// What a call of a hub tool that works without an app would do, as the hub found by checking
+/// its arguments (the media tools: [`crate::media::check`]).
 ///
 /// | Mode | Reading | A look | A new file in the task's folders | Risky | Outside what the task may read |
 /// |---|---|---|---|---|---|
@@ -553,10 +553,10 @@ pub fn batch_steps(params: &Value) -> Vec<(&str, &Value)> {
 /// | `auto` | allowed | allowed | allowed | refused | refused |
 /// | `dangerous` | allowed | allowed | allowed | allowed | allowed |
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MediaEffect {
-    /// Reads media and reports on it; writes nothing.
+pub enum ToolEffect {
+    /// Reads and reports; writes nothing.
     Read,
-    /// Writes pictures of the media into the task's screenshots folder, for the agent to see.
+    /// Writes pictures into the task's screenshots folder, for the agent to see.
     Look,
     /// Writes new files inside the task's own folders.
     Write,
@@ -568,25 +568,32 @@ pub enum MediaEffect {
 }
 
 impl Policy {
-    /// Decide the call of the media tool `tool` in `mode`.
-    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &MediaEffect) -> Decision {
+    /// Decide a call of a hub tool that works without an app (the tool subject: `narrate`,
+    /// `fetch_file`, `media_run`, …) in `mode`. `what` names it in what the agent and the user
+    /// are told ("Narration", "media tool `cut`").
+    pub fn tool(&self, mode: PermissionMode, what: &str, effect: &ToolEffect) -> Decision {
         match (mode, effect) {
-            (PermissionMode::Dangerous, _) | (_, MediaEffect::Read | MediaEffect::Look) => Decision::Allow,
-            (_, MediaEffect::Fenced { why }) => Decision::Deny { reason: format!("media tool `{tool}`: {why}") },
-            (PermissionMode::Read, MediaEffect::Write) => {
-                Decision::Deny { reason: format!("media tool `{tool}` writes a file, and the Read only mode allows only reading") }
+            (PermissionMode::Dangerous, _) | (_, ToolEffect::Read | ToolEffect::Look) => Decision::Allow,
+            (_, ToolEffect::Fenced { why }) => Decision::Deny { reason: format!("{what}: {why}") },
+            (PermissionMode::Read, ToolEffect::Write) => {
+                Decision::Deny { reason: format!("{what} writes a file; this task is read only. Tell the user.") }
             }
-            (PermissionMode::Read, MediaEffect::Risky { why, .. }) => {
-                Decision::Deny { reason: format!("media tool `{tool}`: {why}, and the Read only mode allows only reading") }
+            (PermissionMode::Read, ToolEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("{what}: {why}; this task is read only. Tell the user.") }
             }
-            (PermissionMode::Standard | PermissionMode::Auto, MediaEffect::Write) => Decision::Allow,
-            (PermissionMode::Standard, MediaEffect::Risky { why, risk }) => {
-                Decision::NeedsApproval { reason: format!("media tool `{tool}`: {why}"), risk: Some(*risk) }
+            (PermissionMode::Standard | PermissionMode::Auto, ToolEffect::Write) => Decision::Allow,
+            (PermissionMode::Standard, ToolEffect::Risky { why, risk }) => {
+                Decision::NeedsApproval { reason: format!("{what}: {why}"), risk: Some(*risk) }
             }
-            (PermissionMode::Auto, MediaEffect::Risky { why, .. }) => {
-                Decision::Deny { reason: format!("media tool `{tool}`: {why} — in Auto mode risky actions are denied without asking") }
+            (PermissionMode::Auto, ToolEffect::Risky { why, .. }) => {
+                Decision::Deny { reason: format!("{what}: {why} — in Auto mode risky actions are denied without asking") }
             }
         }
+    }
+
+    /// [`Policy::tool`] for the media tool `tool`.
+    pub fn media(&self, mode: PermissionMode, tool: &str, effect: &ToolEffect) -> Decision {
+        self.tool(mode, &format!("media tool `{tool}`"), effect)
     }
 }
 
@@ -667,17 +674,17 @@ mod tests {
     fn media_tools_by_mode() {
         use PermissionMode::{Auto, Dangerous, Read, Standard};
         let policy = Policy::new("/w");
-        let risky = MediaEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
-        let fenced = MediaEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
-        let decide = |mode, effect: &MediaEffect| match policy.media(mode, "cut", effect) {
+        let risky = ToolEffect::Risky { why: "it would write over /w/a.mp4".into(), risk: Risk::Overwrite };
+        let fenced = ToolEffect::Fenced { why: "/etc/passwd is outside the task's folders".into() };
+        let decide = |mode, effect: &ToolEffect| match policy.media(mode, "cut", effect) {
             Decision::Allow => "allow",
             Decision::NeedsApproval { .. } => "ask",
             Decision::Deny { .. } => "deny",
         };
-        let row = |effect: &MediaEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
-        assert_eq!(row(&MediaEffect::Read), ["allow", "allow", "allow", "allow"]);
-        assert_eq!(row(&MediaEffect::Look), ["allow", "allow", "allow", "allow"]);
-        assert_eq!(row(&MediaEffect::Write), ["deny", "allow", "allow", "allow"]);
+        let row = |effect: &ToolEffect| [Read, Standard, Auto, Dangerous].map(|mode| decide(mode, effect));
+        assert_eq!(row(&ToolEffect::Read), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&ToolEffect::Look), ["allow", "allow", "allow", "allow"]);
+        assert_eq!(row(&ToolEffect::Write), ["deny", "allow", "allow", "allow"]);
         assert_eq!(row(&risky), ["deny", "ask", "deny", "allow"]);
         assert_eq!(row(&fenced), ["deny", "deny", "deny", "allow"]);
         let Decision::NeedsApproval { reason, risk } = policy.media(Standard, "cut", &risky) else { panic!("asked") };
