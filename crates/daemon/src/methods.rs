@@ -426,16 +426,29 @@ struct KeyValue {
 /// `hello`, `status`, `config.*`, `shutdown`, `doctor`, `audit.list`, `permissions.resolve`, `apps.list`, `apps.status|start|stop|restart|always_on`.
 pub fn builtin() -> Registry {
     let mut r = Registry::new();
-    r.add(HELLO, |_, ctx, p| {
+    // Never refused over the version: the reply says which protocol the daemon speaks and the
+    // client compares. A connection that said another one is then answered only `status` and
+    // `shutdown` (`Service::handle`).
+    r.add(HELLO, |d, ctx, p| {
         let hello: Hello = params(HELLO, p)?;
-        if hello.protocol != PROTOCOL_VERSION {
-            return Err(format!(
-                "client \"{}\" speaks protocol {}, but the daemon speaks {PROTOCOL_VERSION}; stop the daemon with `craftcrew daemon --stop`",
-                hello.client, hello.protocol
-            ));
+        ctx.protocol = Some(hello.protocol);
+        if hello.protocol == PROTOCOL_VERSION {
+            log::debug!("connection {}: {}", ctx.connection, hello.client);
+        } else {
+            log::warn!(
+                "connection {}: \"{}\" speaks protocol {}, the daemon {PROTOCOL_VERSION}; it may only ask for `status` and `shutdown`",
+                ctx.connection,
+                hello.client,
+                hello.protocol
+            );
         }
-        log::debug!("connection {}: {}", ctx.connection, hello.client);
-        to_value(HelloReply { protocol: PROTOCOL_VERSION, version: VERSION.to_owned(), pid: std::process::id() })
+        to_value(HelloReply {
+            protocol: PROTOCOL_VERSION,
+            version: VERSION.to_owned(),
+            pid: std::process::id(),
+            build: crate::build_id(),
+            methods: d.methods().to_vec(),
+        })
     });
     r.add("status", |d, _, _| status(d));
     r.add("config.path", |d, _, _| {
@@ -1098,6 +1111,7 @@ fn status(d: &Daemon) -> Result<Value, String> {
         pid: std::process::id(),
         version: VERSION.to_owned(),
         protocol: PROTOCOL_VERSION,
+        build: crate::build_id(),
         started_at: d.started_at,
         uptime_ms: now_ms() - d.started_at,
         socket: d.paths.socket().display().to_string(),

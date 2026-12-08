@@ -52,6 +52,15 @@ pub use methods::builtin;
 /// The daemon's version (the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Which build of the daemon's code this is (`build.rs`): the version and a hash of the source
+/// the daemon is built from. The same in `craftcrew` and `craftcrew-app` built together.
+pub const BUILD_ID: &str = env!("CRAFTCREW_BUILD_ID");
+
+/// [`BUILD_ID`], or `CRAFTCREW_BUILD_ID` from the environment (tests stand in for another build).
+pub fn build_id() -> String {
+    std::env::var("CRAFTCREW_BUILD_ID").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| BUILD_ID.to_owned())
+}
+
 /// How often the daemon checks that its socket is still there.
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -193,6 +202,17 @@ struct Service {
 
 impl Handler for Service {
     fn handle(&self, ctx: &mut Ctx, method: &str, params: Value) -> Result<Value, String> {
+        use craftcrew_proto::ipc::{ANY_VERSION_METHODS, PROTOCOL_VERSION};
+        // A client of another version may see what runs and stop it, nothing else: every other
+        // message could mean something different to it.
+        if let Some(theirs) = ctx.protocol.filter(|p| *p != PROTOCOL_VERSION)
+            && !ANY_VERSION_METHODS.contains(&method)
+        {
+            return Err(format!(
+                "this client speaks protocol {theirs} and the daemon (CraftCrew {VERSION}) protocol {PROTOCOL_VERSION}: they are different versions of CraftCrew. \
+                 The daemon answers it only `status` and `shutdown`; stop the daemon with `craftcrew daemon --stop` and run the command again"
+            ));
+        }
         let Some(m) = self.registry.methods.get(method) else {
             return Err(format!("unknown method \"{method}\""));
         };

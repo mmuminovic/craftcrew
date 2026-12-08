@@ -81,11 +81,29 @@ impl Client {
         Ok(serde_json::from_value(self.request(method, serde_json::to_value(params)?)?)?)
     }
 
-    /// Introduce this client; fails if the daemon speaks another protocol version.
+    /// Introduce this client. [`IpcError::Protocol`] when the daemon speaks another protocol
+    /// version: the connection then still answers `status` and `shutdown`, nothing else.
     pub fn hello(&self, client: &str) -> Result<HelloReply, IpcError> {
-        let reply: HelloReply = self.call(HELLO, &Hello { protocol: PROTOCOL_VERSION, client: client.to_owned() })?;
-        if reply.protocol != PROTOCOL_VERSION {
-            return Err(IpcError::Protocol { daemon: reply.protocol, client: PROTOCOL_VERSION });
+        self.hello_as(client, PROTOCOL_VERSION)
+    }
+
+    /// [`Client::hello`] saying `protocol` (tests, and tools that speak another version).
+    pub fn hello_as(&self, client: &str, protocol: u32) -> Result<HelloReply, IpcError> {
+        let reply: HelloReply = match self.call(HELLO, &Hello { protocol, client: client.to_owned() }) {
+            Ok(reply) => reply,
+            // A daemon from before the reply carried its version refuses another one in words.
+            // `status` answers every version and says which one the daemon speaks.
+            Err(IpcError::Remote(message)) => {
+                let theirs = self.request("status", Value::Null).ok().and_then(|s| s.get("protocol").and_then(Value::as_u64));
+                return Err(match theirs.and_then(|p| u32::try_from(p).ok()) {
+                    Some(daemon) if daemon != protocol => IpcError::Protocol { daemon, client: protocol },
+                    _ => IpcError::Remote(message),
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        if reply.protocol != protocol {
+            return Err(IpcError::Protocol { daemon: reply.protocol, client: protocol });
         }
         Ok(reply)
     }
@@ -113,23 +131,35 @@ impl Drop for Client {
 
 /// Route each line to its waiting request or to the push channel, until the connection ends.
 fn read_loop(mut reader: BufReader<Stream>, shared: &Shared) {
+    let answer = |response: Response| {
+        let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|p| p.remove(&response.id));
+        if let Some(tx) = waiting {
+            let _ = tx.send(response);
+        }
+    };
     loop {
-        match frame::read_message::<_, ServerMessage>(&mut reader) {
-            Ok(Some(ServerMessage::Response(response))) => {
-                let waiting = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).as_mut().and_then(|p| p.remove(&response.id));
-                if let Some(tx) = waiting {
-                    let _ = tx.send(response);
+        let line = match frame::next_line(&mut reader) {
+            Ok(Some(frame::Line::Whole(line))) => line,
+            // The request it answered gets an error instead of waiting for its timeout.
+            Ok(Some(frame::Line::TooLong { start })) => {
+                if let Some(id) = frame::id_of(&start) {
+                    answer(Response::err(id, format!("the daemon's answer is longer than {} MiB", frame::MAX_LINE >> 20)));
                 }
+                continue;
             }
-            Ok(Some(ServerMessage::Push { push })) => {
+            Ok(None) | Err(_) => break,
+        };
+        match serde_json::from_slice::<ServerMessage>(&line) {
+            Ok(ServerMessage::Response(response)) => answer(response),
+            Ok(ServerMessage::Push { push }) => {
                 let mut pushes = shared.pushes.lock().unwrap_or_else(PoisonError::into_inner);
                 if pushes.as_ref().is_some_and(|tx| tx.send(*push).is_err()) {
                     *pushes = None;
                 }
             }
-            // A line we do not understand is skipped; the connection is still usable.
-            Err(IpcError::Json(_)) => {}
-            Ok(None) | Err(_) => break,
+            // A line we do not understand (a kind of push newer than this client) is skipped; the
+            // connection is still usable.
+            Err(_) => {}
         }
     }
     // Dropping the senders wakes every waiting request with `Closed`.

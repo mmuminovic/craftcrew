@@ -24,7 +24,7 @@ pub enum IpcError {
     Io(#[from] std::io::Error),
     #[error("invalid message: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("the message is longer than {} bytes", frame::MAX_LINE)]
+    #[error("the message is longer than {} MiB, the most one line may hold", frame::MAX_LINE >> 20)]
     TooLong,
     #[error("cannot connect to {path}: {source}")]
     Connect { path: PathBuf, source: std::io::Error },
@@ -36,7 +36,11 @@ pub enum IpcError {
     Closed,
     #[error("the daemon did not answer within {0} s")]
     Timeout(u64),
-    #[error("the daemon speaks protocol {daemon}, and this client {client}; stop it with `craftcrew daemon --stop`")]
+    /// The daemon is another version of CraftCrew; it still answers `status` and `shutdown`.
+    #[error(
+        "the running daemon speaks protocol {daemon} and this program protocol {client}: they are different versions of CraftCrew. \
+         Stop the daemon with `craftcrew daemon --stop` (that works across versions) and run the command again"
+    )]
     Protocol { daemon: u32, client: u32 },
     /// The daemon answered with an error.
     #[error("{0}")]

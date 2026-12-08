@@ -104,7 +104,7 @@ fn apps() -> Value {
 /// A connected window on the Sessions screen without a link (nothing reaches a daemon).
 fn offline() -> UiState {
     let mut s = UiState { screen: Screen::Sessions, ..UiState::default() };
-    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1 }));
+    s.apply(LinkEvent::Connected(HelloReply { protocol: PROTOCOL_VERSION, version: "test".into(), pid: 1, ..Default::default() }));
     s.apply(LinkEvent::Apps(serde_json::from_value(apps()).unwrap()));
     // One agent for every app (`sessions.default_mode = "single"`): no app chosen is fine.
     s.defaults.session_mode = craftcrew_proto::SessionMode::Single;

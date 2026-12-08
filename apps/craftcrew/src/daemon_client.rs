@@ -18,17 +18,39 @@ fn client_name() -> String {
     format!("craftcrew {}", env!("CARGO_PKG_VERSION"))
 }
 
-/// The running daemon, introduced with `hello`; `None` when nothing listens on the socket.
-pub fn connect(paths: &Paths) -> Result<Option<(Client, HelloReply)>, String> {
+/// A daemon found on the socket.
+pub enum Found {
+    /// It speaks this program's protocol.
+    Ours(Client, HelloReply),
+    /// Another version of CraftCrew (it speaks protocol `daemon`): it answers only `status` and
+    /// `shutdown`.
+    Other { client: Client, daemon: u32 },
+}
+
+/// The daemon that listens on the socket, whatever version it is; `None` when nothing listens.
+pub fn find(paths: &Paths) -> Result<Option<Found>, String> {
     let client = match Client::connect(&paths.socket()) {
         Ok(c) => c.with_timeout(HELLO_TIMEOUT),
         Err(IpcError::PathTooLong { .. }) => return Err(format!("the socket path is too long: {}", paths.socket().display())),
         Err(_) => return Ok(None),
     };
     match client.hello(&client_name()) {
-        Ok(reply) => Ok(Some((client.with_timeout(REQUEST_TIMEOUT), reply))),
-        Err(e @ IpcError::Protocol { .. }) => Err(e.to_string()),
+        Ok(reply) => Ok(Some(Found::Ours(client.with_timeout(REQUEST_TIMEOUT), reply))),
+        Err(IpcError::Protocol { daemon, .. }) => Ok(Some(Found::Other { client, daemon })),
+        // It listens and refuses for a reason of its own: starting a second daemon would not help.
+        Err(IpcError::Remote(why)) => Err(format!("the daemon refused this program: {why}")),
+        // Closed while it starts or stops, or it does not answer: as if nothing listened.
         Err(_) => Ok(None),
+    }
+}
+
+/// The running daemon, introduced with `hello`; `None` when nothing listens on the socket. A
+/// daemon of another version of CraftCrew is an error that says how to stop it.
+pub fn connect(paths: &Paths) -> Result<Option<(Client, HelloReply)>, String> {
+    match find(paths)? {
+        Some(Found::Ours(client, hello)) => Ok(Some((client, hello))),
+        Some(Found::Other { daemon, .. }) => Err(IpcError::Protocol { daemon, client: craftcrew_proto::ipc::PROTOCOL_VERSION }.to_string()),
+        None => Ok(None),
     }
 }
 

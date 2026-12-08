@@ -996,6 +996,7 @@ name = "craftcrew-ipc"
 version = "0.9.0"
 dependencies = [
  "craftcrew-proto",
+ "log",
  "serde",
  "serde_json",
  "tempfile",

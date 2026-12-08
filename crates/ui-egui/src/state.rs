@@ -1922,7 +1922,7 @@ mod tests {
         assert_eq!(s.to_json()["daemon"]["state"], "unavailable");
         s.apply(LinkEvent::Failed { method: "tasks.cancel_all".into(), error: "x".into() });
         assert_eq!(s.notice.as_deref(), Some("tasks.cancel_all: x"));
-        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7 }));
+        s.apply(LinkEvent::Connected(HelloReply { protocol: 1, version: "0.1.0".into(), pid: 7, ..Default::default() }));
         assert!(s.connection.is_connected() && s.notice.is_none());
         assert_eq!(s.to_json()["daemon"]["message"], "Connected to daemon 0.1.0 (pid 7)");
     }

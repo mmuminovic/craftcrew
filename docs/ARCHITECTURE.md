@@ -906,6 +906,33 @@ never watermarked files, other brands' assets or stock passed off as the user's 
 - Quality check: `cargo xtask ci` = fmt + clippy `-D warnings` + tests + `layers` +
   `no-api`.
 
+## The local protocol's version
+
+`craftcrew_proto::ipc::PROTOCOL_VERSION` (1) is the version of the JSON-lines protocol between the
+daemon and its clients; the build id (`craftcrew_daemon::build_id`, the version and a hash of the
+source the daemon is built from, made by `crates/daemon/build.rs`) says which build of the daemon runs.
+
+- **When the number goes up**: a client or daemon built before the change would misread one built
+  after it: a method or field removed or renamed; a field with another type, unit or meaning; an
+  optional param made required; a method that does something else under the same name; a new value
+  of an enum that existing messages already carry and older code cannot parse.
+- **When it stays**: a new method, a new optional param or result field (`#[serde(default)]`), a new
+  kind of push (a client skips a line it does not understand).
+- **`hello`** is never refused over the version. Its reply carries the daemon's `protocol`,
+  `version`, `pid`, `build` and `methods` (sorted); the client compares
+  (`craftcrew_ipc::Client::hello` → `IpcError::Protocol`). A daemon from before this (it refused in
+  words) is recognised through `status`.
+- **A connection that said another number** is answered only `hello`, `status` and `shutdown`
+  (`ANY_VERSION_METHODS`; their params and the fields `pid`, `version`, `protocol` never change), so
+  `craftcrew daemon --status` and `craftcrew daemon --stop` of any version work on any daemon. Every
+  other method is refused with the two numbers and what to do. `craftcrew` never starts a second
+  daemon beside one of another version (`daemon_client::find`).
+- **One line holds at most 32 MiB** (`craftcrew_ipc::frame::MAX_LINE`). The writer refuses a longer
+  message before any of it is sent (`IpcError::TooLong`); the daemon answers a longer request with an
+  error under the request's id (read from how the line starts), logs it, skips the line and keeps the
+  connection; an answer that would be longer goes out as an error for that id; a push that would be
+  longer is sent to nobody and logged.
+
 ## Platforms
 
 CraftCrew is made and tested on macOS; Linux builds and runs its tests (`.stepnotch/ci-linux.sh`);

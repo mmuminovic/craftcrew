@@ -2984,17 +2984,36 @@ fn cmd_daemon(foreground: bool, stop: bool, status: bool) -> Result<(), String> 
 }
 
 fn daemon_status(paths: &Paths) -> Result<(), String> {
-    let Some((client, _)) = daemon_client::connect(paths)? else {
-        return Err(match lock_state(paths) {
-            LockState::Held { pid } => format!("daemon{} does not answer", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
-            LockState::Free => "daemon is not running".to_owned(),
-        });
+    let client = match daemon_client::find(paths)? {
+        Some(daemon_client::Found::Ours(client, _)) => client,
+        // Another version: `status` still answers, read by its fields that never change.
+        Some(daemon_client::Found::Other { client, daemon }) => {
+            let s = request(&client, "status", Value::Null)?;
+            outln!("daemon is running, but it is another version of CraftCrew");
+            outln!("  pid:         {}", s["pid"]);
+            outln!(
+                "  version:     {} (protocol {daemon}; this program speaks {})",
+                s["version"].as_str().unwrap_or("?"),
+                craftcrew_proto::ipc::PROTOCOL_VERSION
+            );
+            outln!("  stop it with `craftcrew daemon --stop`; the next command starts this version's daemon");
+            return Ok(());
+        }
+        None => {
+            return Err(match lock_state(paths) {
+                LockState::Held { pid } => format!("daemon{} does not answer", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()),
+                LockState::Free => "daemon is not running".to_owned(),
+            });
+        }
     };
     let s: DaemonStatus = client.call("status", &json!({})).map_err(|e| e.to_string())?;
     let uptime = s.uptime_ms / 1000;
     outln!("daemon is running");
     outln!("  pid:         {}", s.pid);
     outln!("  version:     {} (protocol {})", s.version, s.protocol);
+    if !s.build.is_empty() {
+        outln!("  build:       {}", s.build);
+    }
     outln!("  uptime:      {} min {} s", uptime / 60, uptime % 60);
     outln!("  socket:      {}", s.socket);
     outln!("  data:        {}", s.home);
@@ -3003,13 +3022,28 @@ fn daemon_status(paths: &Paths) -> Result<(), String> {
 }
 
 fn daemon_stop(paths: &Paths) -> Result<(), String> {
-    let Some((client, hello)) = daemon_client::connect(paths)? else {
-        if let LockState::Held { pid } = lock_state(paths) {
-            return Err(format!("daemon{} does not answer; stop it by hand", pid.map(|p| format!(" (pid {p})")).unwrap_or_default()));
+    // `shutdown` is answered whatever version the daemon is.
+    let (client, pid) = match daemon_client::find(paths)? {
+        Some(daemon_client::Found::Ours(client, hello)) => (client, Some(hello.pid)),
+        Some(daemon_client::Found::Other { client, .. }) => {
+            let pid = request(&client, "status", Value::Null).ok().and_then(|s| s["pid"].as_u64());
+            (client, pid.and_then(|p| u32::try_from(p).ok()))
         }
-        outln!("daemon is not running");
-        return Ok(());
+        None => {
+            if let LockState::Held { pid } = lock_state(paths) {
+                let which = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
+                let by_hand = match pid {
+                    Some(p) if cfg!(windows) => format!("end it with `taskkill /PID {p}`"),
+                    Some(p) => format!("end it with `kill {p}`"),
+                    None => "end its process".to_owned(),
+                };
+                return Err(format!("daemon{which} holds its lock but does not answer on {}; {by_hand}", paths.socket().display()));
+            }
+            outln!("daemon is not running");
+            return Ok(());
+        }
     };
+    let which = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
     request(&client, "shutdown", Value::Null)?;
     drop(client);
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it
@@ -3018,10 +3052,10 @@ fn daemon_stop(paths: &Paths) -> Result<(), String> {
     let deadline = Instant::now() + wait;
     while lock_state(paths) != LockState::Free {
         if Instant::now() > deadline {
-            return Err(format!("daemon (pid {}) did not stop within {} s", hello.pid, wait.as_secs()));
+            return Err(format!("daemon{which} did not stop within {} s", wait.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(25));
     }
-    outln!("daemon stopped (pid {})", hello.pid);
+    outln!("daemon stopped{which}");
     Ok(())
 }
