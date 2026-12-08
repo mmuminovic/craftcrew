@@ -232,8 +232,8 @@ fn a_plan_then_its_phases_one_by_one() {
     let names: Vec<&str> = hub["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
     assert_eq!(
         names,
-        ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"],
-        "and the tools that need no app: image files and the media tools"
+        ["apps_list", "workspace_info", "transcribe", "image_info", "images_batch", "media_tools", "media_run"],
+        "and the tools that need no app: speech to text, image files and the media tools"
     );
     assert_eq!(sent.session.project.as_ref().map(|p| p.state), Some(ProjectState::Planning));
 

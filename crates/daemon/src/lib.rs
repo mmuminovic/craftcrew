@@ -17,6 +17,7 @@ mod crew;
 pub mod deps;
 mod doctor;
 mod fetch;
+mod generate;
 mod hub;
 mod images;
 mod install;
@@ -38,6 +39,7 @@ mod settings;
 mod shrink;
 mod started;
 mod templates;
+mod transcribe;
 mod transfer;
 mod updates;
 mod watch;
@@ -182,6 +184,8 @@ pub struct Daemon {
     deps: deps::State,
     /// The media engine's server per task (`media`).
     media: media::State,
+    /// Whose user was told that speech to text is not installed (`transcribe`).
+    transcribe: transcribe::State,
     /// What was last said about `config.toml` (`settings`).
     settings: settings::State,
     methods: Vec<String>,
@@ -300,6 +304,7 @@ pub fn run(paths: Paths, registry: Registry) -> Result<(), DaemonError> {
         narration: narration::State::default(),
         deps: deps::State::default(),
         media: media::State::default(),
+        transcribe: transcribe::State::default(),
         settings: settings::State::default(),
         methods: registry.names(),
     };

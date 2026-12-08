@@ -359,31 +359,6 @@ pub fn state() -> UiState {
         vc.previous = Some("0.8.2".into());
     }
     s.agents = vec![agent(AgentKind::Claude, "claude.ai"), agent(AgentKind::Codex, "ChatGPT"), agent(AgentKind::Gemini, "Google account")];
-    // What `doctor` says each agent can make from a prompt.
-    {
-        use craftcrew_proto::capabilities::{AgentCapabilities, Capability, CapabilitySource};
-        s.capabilities = vec![
-            AgentCapabilities::none(AgentKind::Claude, CapabilitySource::Known, "Claude Code has no image tool: it writes SVG and HTML."),
-            AgentCapabilities {
-                agent: AgentKind::Codex,
-                image: Capability::Yes,
-                video: Capability::No,
-                how: Some("image_gen, on the ChatGPT plan's limits".into()),
-                reason: None,
-                checked: CapabilitySource::Cli,
-                cli_version: Some("0.171.0".into()),
-            },
-            AgentCapabilities {
-                agent: AgentKind::Gemini,
-                image: Capability::Yes,
-                video: Capability::No,
-                how: Some("generate_image, on the Google account".into()),
-                reason: None,
-                checked: CapabilitySource::Assumed,
-                cli_version: None,
-            },
-        ];
-    }
     // What Settings › Health shows: all well but an API key in the shell and the user's own MCP
     // servers in Antigravity.
     s.health = crate::health::Health {
@@ -442,6 +417,7 @@ pub fn state() -> UiState {
         "concurrency": {"global": 3, "per_app": 1, "claude": 2, "codex": 2},
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},
+        "sessions": {"stall_minutes": 20, "max_minutes": 0},
         "ui": {"control_port": 7990},
         "narration": {
             "provider": "edge", "max_chars": 5000,
@@ -642,6 +618,7 @@ together and export a PNG."
     s.shots.insert(VectorCraft, VECTORCRAFT_SHOT.into());
     s.shots.insert(PhotoCraft, PHOTOCRAFT_SHOT.into());
     sessions(&mut s);
+    s.capabilities = Some(capabilities());
     // A newer CraftCrew is out: the top bar offers it.
     s.self_update = Some(craftcrew_proto::ipc::SelfUpdate {
         current: "0.1.0".into(),
@@ -811,6 +788,9 @@ fn sessions(s: &mut UiState) {
     open.agents =
         vec![lane(CraftApp::VectorCraft, 2, "dmo021", 31_800, TaskState::Done), lane(CraftApp::PhotoCraft, 2, "dmo030", 120_400, TaskState::Running)];
     let day = 86_400_000;
+    // A storyboard: its stills were generated here, its clips the user makes (the hand-off).
+    let board = summary(GENERATED_SESSION, "Storyboard for the 30 s spot", 1, TaskState::Done, 8 * day);
+    let board_info = generated_session(&task_of, &message, board.clone());
     // A promo video in phases: the plan approved, two phases approved (one by Auto-accept), the
     // voice-over waits for review.
     let (phased, phased_messages) = phases_session(&task_of, &message, now());
@@ -820,7 +800,7 @@ fn sessions(s: &mut UiState) {
         summary("p4m1xa", "Holiday photos, warmer tones", 3, TaskState::Done, day + 3_600_000),
         summary("k2v9rc", "Promo images for the app launch", 12, TaskState::Done, 2 * day),
         summary("w7d4nt", "Logo variants for the bakery", 5, TaskState::Failed, 4 * day),
-        summary("b3q8zs", "Storyboard for the 30 s spot", 4, TaskState::Done, 8 * day),
+        board.clone(),
     ]);
     // The crew's session is on the list (it opens from there); the one in phases is open.
     let crew = SessionInfo { summary: open, messages: vec![logo, coordinator, badge, poster, answer, warmer], handoff: None };
@@ -828,7 +808,7 @@ fn sessions(s: &mut UiState) {
     s.sessions.open = Some(phased.id.clone());
     let phased_info = SessionInfo { summary: phased, messages: phased_messages, handoff: None };
     if let Ok(mut kept) = SESSIONS.lock() {
-        *kept = vec![phased_info.clone(), crew];
+        *kept = vec![phased_info.clone(), crew, board_info];
     }
     s.sessions.view = Some(session_view(phased_info));
     media(s);
@@ -845,6 +825,7 @@ fn sessions(s: &mut UiState) {
     ]);
     let template = |id: &str, name: &str, category: &str, description: &str, skills: &[&str], plan_first: bool| craftcrew_proto::ipc::TemplateInfo {
         generator: false,
+        generator_note: None,
         id: id.into(),
         name: name.into(),
         category: category.into(),
@@ -1328,9 +1309,12 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(ch(a.r(), b.r()), ch(a.g(), b.g()), ch(a.b(), b.b()))
 }
 
-/// The demo's two screenshots: a logo on a VectorCraft artboard, a stage photo in PhotoCraft.
+/// The demo's two screenshots (a logo on a VectorCraft artboard, a stage photo in PhotoCraft), the
+/// previews of its phase in review and the stills its storyboard session generated.
 pub fn images() -> Vec<(String, ColorImage)> {
     let mut out = vec![(VECTORCRAFT_SHOT.into(), vectorcraft()), (PHOTOCRAFT_SHOT.into(), photocraft())];
+    out.push((GENERATED_HERO.into(), still(rgb(0xf0b263), rgb(0x1d2a4a))));
+    out.push((GENERATED_PACK.into(), still(rgb(0x7fd6c2), rgb(0x2a1830))));
     // The previews of the demo's phase in review.
     for (name, image) in [(PREVIEW_HOOK, photocraft()), (PREVIEW_END, vectorcraft())] {
         out.push((FileEntry::new(PHASES_FOLDER, name, 0, FileRole::Preview).path, image));
@@ -1343,6 +1327,145 @@ pub fn images() -> Vec<(String, ColorImage)> {
     // The poster of the demo's finished task.
     out.push((FileEntry::new("~/CraftCrew/tasks/dmo000", "poster.png", 0, FileRole::Result).path, photocraft()));
     out
+}
+
+/// The demo's session whose stills were generated and whose clips the user makes.
+pub const GENERATED_SESSION: &str = "b3q8zs";
+/// The stills that session generated.
+pub const GENERATED_HERO: &str = "~/CraftCrew/sessions/b3q8zs/assets/generated/shot-01-hero.png";
+pub const GENERATED_PACK: &str = "~/CraftCrew/sessions/b3q8zs/assets/generated/shot-02-pack.png";
+
+/// What the agents of the demo can make: Claude nothing, Codex pictures (its CLI said so), `agy`
+/// pictures as its documentation says, nobody video.
+pub fn capabilities() -> craftcrew_proto::capabilities::Capabilities {
+    use craftcrew_proto::capabilities::{AgentCapabilities, Capabilities, Capability, CapabilitySource, RenderTool};
+    let row = |agent, image, checked, how: Option<&str>, reason: Option<&str>, version: &str| AgentCapabilities {
+        agent,
+        image,
+        video: Capability::No,
+        how: how.map(str::to_owned),
+        reason: reason.map(str::to_owned),
+        checked,
+        cli_version: Some(version.into()),
+    };
+    let tool = |name: &str, path: &str, note: &str| RenderTool { name: name.into(), path: Some(path.into()), note: note.into() };
+    Capabilities {
+        agents: vec![
+            row(
+                AgentKind::Claude,
+                Capability::No,
+                CapabilitySource::Known,
+                None,
+                Some("Claude Code has no image or video tool. It writes SVG and HTML, which the render_html tool turns into a picture."),
+                "2.1.0",
+            ),
+            row(
+                AgentKind::Codex,
+                Capability::Yes,
+                CapabilitySource::Cli,
+                Some("Codex's built-in image_gen tool (image_generation: stable), on the ChatGPT plan's limits, no API key"),
+                None,
+                "0.171.0",
+            ),
+            row(
+                AgentKind::Gemini,
+                Capability::Yes,
+                CapabilitySource::Assumed,
+                Some("agy's built-in generate_image tool, on the Google AI plan (not confirmed by a run on this computer)"),
+                None,
+                "1.4.2",
+            ),
+        ],
+        render: vec![
+            tool("chromium", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "HTML and SVG into a picture (the render_html tool)"),
+            tool("ffmpeg", "/opt/homebrew/bin/ffmpeg", "FFmpeg 7.1: frames into video, and cutting, joining and encoding (the media_run tool)"),
+        ],
+    }
+}
+
+/// The storyboard session: one message whose two stills were generated, and the hand-off of its
+/// three clips: one made, one with a new take the session has not seen yet, one missing.
+fn generated_session(
+    task_of: TaskOf<'_>,
+    message: MessageOf<'_>,
+    summary: craftcrew_proto::ipc::SessionSummary,
+) -> craftcrew_proto::ipc::SessionInfo {
+    use craftcrew_proto::handoff::{HandoffClip, HandoffState, SessionHandoff};
+    let folder = summary.workdir.clone();
+    let own = |t: TaskInfo| TaskInfo {
+        summary: TaskSummary { session: Some(summary.id.clone()), agent: Some(AgentKind::Claude), ..t.summary },
+        batch_id: None,
+        workdir: folder.clone(),
+        ..t
+    };
+    let still = |path: &str, prompt: &str, n: u32, seconds: u32| AgentEvent::Generated {
+        path: path.into(),
+        prompt: prompt.into(),
+        generator: AgentKind::Codex,
+        width: 1254,
+        height: 1254,
+        n,
+        max: 8,
+        seconds,
+    };
+    let board = message(
+        own(task_of(
+            "dgn010",
+            &[CraftApp::PhotoCraft],
+            None,
+            None,
+            "A storyboard for the 30 s spot of the thermos: three shots, a still for each, and the prompts for the clips.",
+            TaskState::Done,
+            9 * 3_600_000,
+        )),
+        Some(
+            "Three shots, a still for the first two (the third reuses the pack shot). The stills are in **assets/generated/**; the prompts \
+             for the clips are in **handoff.md**. Make the clips in your video tool and save them into **assets/takes/**.",
+        ),
+        vec![
+            AgentEvent::ToolCall { name: "generate_image".into(), input: json!({"name": "shot-01-hero", "size": "square"}) },
+            still(
+                GENERATED_HERO,
+                "A steel thermos on a wooden table at sunrise, steam rising, warm rim light, shallow depth of field, 50 mm, no text, no logo",
+                1,
+                23,
+            ),
+            AgentEvent::ToolCall { name: "generate_image".into(), input: json!({"name": "shot-02-pack", "size": "square"}) },
+            still(
+                GENERATED_PACK,
+                "The same steel thermos beside its box on a teal seamless background, soft studio light from the left, centered, room above \
+                 for a headline, no text, no logo",
+                2,
+                27,
+            ),
+        ],
+    );
+    let clip = |id: &str, title: &str, prompt: &str, takes: &[&str]| HandoffClip {
+        id: id.into(),
+        title: title.into(),
+        prompt: prompt.into(),
+        notes: Some("Start frame: the shot's still. 5 s, 9:16.".into()),
+        takes: takes.iter().map(|t| (*t).to_owned()).collect(),
+    };
+    let handoff = SessionHandoff {
+        file: Some(format!("{folder}/handoff.md")),
+        inbox: format!("{folder}/assets/takes"),
+        clips: vec![
+            clip("clip01", "Sunrise, the steam", "Slow push in on the thermos, steam drifting to the right, the light warming.", &["clip01.mp4"]),
+            clip("clip02", "The pack turns", "The box and the thermos turn a quarter to the left on the teal background.", &["clip02_b.mov"]),
+            clip("clip03", "The pour", "A hand pours coffee into the cup, close, steam, the logo side to the camera.", &[]),
+        ],
+        other_takes: Vec::new(),
+        expected: 3,
+        received: 2,
+        new_takes: vec!["clip02_b.mov".into()],
+        state: HandoffState::NewTakes,
+        status: "1 new clip in assets/takes (2 of 3)".into(),
+        continue_message: Some(
+            "New clips are in `assets/takes/`: `clip02_b.mov`. Still missing: clip03. Go on with the ones that are there, as handoff.md says.".into(),
+        ),
+    };
+    craftcrew_proto::ipc::SessionInfo { summary, messages: vec![board], handoff: Some(handoff) }
 }
 
 /// The folder of the demo's session in phases, and its phase in review's previews.
@@ -1424,6 +1547,31 @@ fn vectorcraft() -> ColorImage {
                 || handle(cx + r + 8.0, cy + r + 8.0)
             {
                 c = accent;
+            }
+            pixels.push(c);
+        }
+    }
+    ColorImage::new([W, H], pixels)
+}
+
+/// A generated still: a lit object on a table, in two colours.
+fn still(light: Color32, dark: Color32) -> ColorImage {
+    let (cx, cy) = (0.5 * W as f32, 0.52 * H as f32);
+    let mut pixels = Vec::with_capacity(W * H);
+    for y in 0..H {
+        for x in 0..W {
+            let (fx, fy) = (x as f32, y as f32);
+            let far = (((fx - cx) / 300.0).powi(2) + ((fy - 60.0) / 190.0).powi(2)).sqrt();
+            let mut c = mix(light, dark, far);
+            // The table.
+            if fy > 0.8 * H as f32 {
+                c = mix(c, dark, 0.7);
+            }
+            // The object: a rounded body with a lid and a highlight.
+            let body = (fx - cx).abs() < 44.0 && (cy - 80.0..cy + 96.0).contains(&fy);
+            let lid = (fx - cx).abs() < 34.0 && (cy - 104.0..cy - 80.0).contains(&fy);
+            if body || lid {
+                c = mix(dark, rgb(0xe3e6ea), if (fx - cx + 20.0).abs() < 7.0 { 0.75 } else { 0.28 });
             }
             pixels.push(c);
         }

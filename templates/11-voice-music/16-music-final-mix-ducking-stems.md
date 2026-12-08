@@ -52,4 +52,5 @@ Make the final mix of `{{PRODUCT}}`'s video in every length of `{{LENGTHS}}`: th
 - The voice muted in every music bounce and stem.
 - In every FilmCraft timeline screenshot: no narration clip runs into the next one or into the end card; the music and voice on their own tracks.
 - A frame at 360 px wide from each export with a caption is legible; the captions match the spoken words.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: length, music file, check LUFS, true peak, stems, final video.

@@ -69,7 +69,8 @@ impl AgentCapabilities {
 /// A program on this computer that turns code into a picture or a clip.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderTool {
-    /// `chromium` (any Chromium browser: Chrome, Chromium, Edge, Brave) or `node`.
+    /// `chromium` (any Chromium browser: Chrome, Chromium, Edge, Brave), `node` or `ffmpeg` (the
+    /// one of the dependency registry).
     pub name: String,
     /// Where it was found; `None`: not found.
     pub path: Option<String>,

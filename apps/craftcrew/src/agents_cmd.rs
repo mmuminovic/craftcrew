@@ -56,7 +56,7 @@ pub fn describe_capabilities(all: &Capabilities) -> String {
         text.push_str(&capability_line(c));
     }
     if !all.render.is_empty() {
-        text.push_str("\nPictures from code\n");
+        text.push_str("\nPictures and clips from code\n");
         for tool in &all.render {
             let place = tool.path.as_deref().map_or_else(|| "✗ not found".to_owned(), |p| format!("✓ {p}"));
             text.push_str(&format!("  {:<12} {place}\n               {}\n", format!("{}:", tool.name), tool.note));
@@ -252,7 +252,7 @@ mod tests {
         ];
         let text = describe_capabilities(&Capabilities { agents: vec![claude.clone(), codex], render });
         assert!(
-            text.contains("\nPictures from code\n  chromium:    ✓ /x/chrome\n               Google Chrome\n  node:        ✗ not found\n"),
+            text.contains("\nPictures and clips from code\n  chromium:    ✓ /x/chrome\n               Google Chrome\n  node:        ✗ not found\n"),
             "{text}"
         );
         assert!(

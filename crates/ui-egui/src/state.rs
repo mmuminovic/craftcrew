@@ -323,6 +323,10 @@ pub struct Defaults {
     pub auto_accept: bool,
     /// Work in phases: the next phase starts after an approval (`sessions.auto_next`).
     pub auto_next: bool,
+    /// The agents may make pictures from a prompt (`images.generate`).
+    pub generate_images: bool,
+    /// How many pictures a message makes before the user is asked (`images.max_per_message`).
+    pub images_per_message: u32,
 }
 
 impl Default for Defaults {
@@ -336,6 +340,8 @@ impl Default for Defaults {
             session_mode: craftcrew_proto::SessionMode::PerApp,
             auto_accept: false,
             auto_next: false,
+            generate_images: true,
+            images_per_message: 8,
         }
     }
 }
@@ -641,6 +647,12 @@ pub struct PromptState {
     /// The session whose settings (`SessionSummary.settings`) the composer takes once it is
     /// loaded: what its messages were sent with stays until a message changes it.
     pub settings_for: Option<String>,
+    /// Options › Images, "Generate images" (`generate_images`); `None`: as the session's last
+    /// message, else the settings (`images.generate`).
+    pub generate_images: Option<bool>,
+    /// Options › Images, the pictures a message makes before the user is asked
+    /// (`images_per_message`); `None`: as the session's, else `images.max_per_message`.
+    pub images_per_message: Option<u32>,
 }
 
 /// A message being written in a session that is not the open one.
@@ -698,6 +710,8 @@ impl PromptState {
         self.plan_first_by_template = false;
         self.auto_accept = s.auto_accept;
         self.auto_next = s.auto_next;
+        self.generate_images = s.generate_images;
+        self.images_per_message = s.images_per_message;
     }
 
     /// Another agent: its own model and effort start from "Default".
@@ -889,6 +903,9 @@ pub struct UiState {
     pub connection: Connection,
     /// From `doctor`; empty until it answers.
     pub agents: Vec<AgentStatus>,
+    /// What each agent can make from a prompt, from `doctor` (`DoctorReport.capabilities`); `None`
+    /// until it answers (or from a daemon from before it).
+    pub capabilities: Option<craftcrew_proto::capabilities::Capabilities>,
     pub apps: Vec<AppStatus>,
     /// Newest first.
     pub tasks: Vec<TaskSummary>,
@@ -909,9 +926,6 @@ pub struct UiState {
     /// The followed job (an export, a render) each working task is in, by task id: its last
     /// progress report, until anything else comes from the task.
     pub jobs: HashMap<String, crate::progress::Job>,
-    /// From `doctor` (`agents.capabilities`): what each agent CLI can make from a prompt; empty
-    /// until it answers, and with a daemon from before it.
-    pub capabilities: Vec<craftcrew_proto::capabilities::AgentCapabilities>,
     /// From `doctor` (the cache of `updates.list`): the version "Install" offers.
     pub updates: Vec<AppUpdate>,
     /// The last lines of each task's stream, by task id.
@@ -1060,8 +1074,12 @@ impl UiState {
             LinkEvent::Doctor(report) => {
                 self.health = crate::health::Health::of(&report);
                 self.settings_changed();
+                // What each agent can make from a prompt comes with the report (a daemon from before
+                // it says nothing, and the window shows "unknown").
+                if !report.capabilities.is_empty() {
+                    self.capabilities = Some(craftcrew_proto::capabilities::Capabilities { agents: report.capabilities.clone(), render: Vec::new() });
+                }
                 self.agents = report.agents;
-                self.capabilities = report.capabilities;
                 // `doctor` answers late (it asks both agent CLIs): `apps.list` and the pushes
                 // since then are newer.
                 if self.apps.is_empty() {
@@ -1264,6 +1282,8 @@ impl UiState {
                     session_mode: s.text("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
                     auto_accept: s.flag("sessions.auto_accept").unwrap_or(d.auto_accept),
                     auto_next: s.flag("sessions.auto_next").unwrap_or(d.auto_next),
+                    generate_images: s.flag("images.generate").unwrap_or(d.generate_images),
+                    images_per_message: s.number("images.max_per_message").and_then(|n| u32::try_from(n).ok()).unwrap_or(d.images_per_message),
                 };
             }
             LinkEvent::Tts(event) => self.settings.narrator.apply(event),
@@ -1577,6 +1597,16 @@ impl UiState {
         self.prompt.auto_next.unwrap_or(self.defaults.auto_next)
     }
 
+    /// "Generate images" of the next message.
+    pub fn prompt_generates(&self) -> bool {
+        self.prompt.generate_images.unwrap_or(self.defaults.generate_images)
+    }
+
+    /// How many pictures the next message makes before the user is asked.
+    pub fn prompt_image_limit(&self) -> u32 {
+        self.prompt.images_per_message.unwrap_or(self.defaults.images_per_message)
+    }
+
     /// The open session's work in phases, when it has one.
     pub fn open_project(&self) -> Option<&craftcrew_proto::ipc::ProjectInfo> {
         let open = self.sessions.open.as_deref()?;
@@ -1665,6 +1695,13 @@ impl UiState {
             params["auto_next"] = json!(self.prompt_auto_next());
         }
         params["talk"] = json!(self.prompt.talk);
+        // Options › Images, when chosen: the session keeps it for its next messages.
+        if let Some(on) = self.prompt.generate_images {
+            params["generate_images"] = json!(on);
+        }
+        if let Some(max) = self.prompt.images_per_message {
+            params["images_per_message"] = json!(max);
+        }
         // An answer to what the last message asked goes on in exactly its conversation.
         if let Some(task) = &self.prompt.reply_to {
             params["reply_to"] = json!(task);

@@ -532,6 +532,8 @@ fn defaults(client: &Client) -> Defaults {
         session_mode: get("sessions.default_mode").and_then(|v| v.parse().ok()).unwrap_or(d.session_mode),
         auto_accept: get("sessions.auto_accept").and_then(|v| v.parse().ok()).unwrap_or(d.auto_accept),
         auto_next: get("sessions.auto_next").and_then(|v| v.parse().ok()).unwrap_or(d.auto_next),
+        generate_images: get("images.generate").and_then(|v| v.parse().ok()).unwrap_or(d.generate_images),
+        images_per_message: get("images.max_per_message").and_then(|v| v.parse().ok()).unwrap_or(d.images_per_message),
     }
 }
 

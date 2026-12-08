@@ -112,6 +112,14 @@ pub struct SendParams {
     /// `sessions.auto_next`.
     #[serde(default)]
     pub auto_next: Option<bool>,
+    /// Whether the agents may make pictures with the hub's `generate_image` from this message on;
+    /// `None`: the session's, else `images.generate`.
+    #[serde(default)]
+    pub generate_images: Option<bool>,
+    /// How many pictures one message may make before the user is asked, from this message on;
+    /// `None`: the session's, else `images.max_per_message`.
+    #[serde(default)]
+    pub images_per_message: Option<u32>,
     /// A prompt template (`templates.list`) the session's work goes with from this message on:
     /// its brief goes to the session folder and a note on it to every work message, until a
     /// message takes it off (`""`) or names another.
@@ -190,6 +198,8 @@ fn settings_of(p: &SendParams, old: &SessionSettings, template: Option<&str>, te
         plan_first,
         auto_accept: p.auto_accept.or(old.auto_accept),
         auto_next: p.auto_next.or(old.auto_next),
+        generate_images: p.generate_images.or(old.generate_images),
+        images_per_message: p.images_per_message.or(old.images_per_message),
     })
 }
 

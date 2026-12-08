@@ -93,4 +93,5 @@ One or two pages in `{{LANGUAGE}}`, to the creator:
 - Every screen frame read at 100 % in the 9:16 export: the text legible on a phone.
 - No real person's data in any frame of the recordings (checked frame by frame at each step).
 - Frames at 0, 1, 2 and 3 s: a face and the hook text on frame 0; captions against the transcript; loudness normalized to −14 LUFS at export.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: cut, hook, length, size, file, poster, the disclosure the upload needs.

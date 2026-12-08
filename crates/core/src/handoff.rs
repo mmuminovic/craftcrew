@@ -422,6 +422,33 @@ mod tests {
         assert_eq!(h.clips[1].takes, ["sub/clip02-final.mp4"]);
     }
 
+    /// Templates name subfolders of the inbox (`assets/takes/stills/`, `assets/takes/clips/`):
+    /// a take there counts like one beside them, for its clip, and its name keeps the folder.
+    #[test]
+    fn takes_in_subfolders_of_the_inbox_count() {
+        let tmp = session();
+        let folder = tmp.path();
+        std::fs::write(folder.join("work/handoff.md"), HANDOFF_MD).unwrap();
+        for name in ["stills/clip01.png", "clips/clip02.mp4", "clips/day2/clip10_b.mov", "clips/notes.txt", "clips/clip02.mp4.part"] {
+            put(folder, name);
+        }
+        let h = read(folder, None, true).unwrap();
+        assert_eq!((h.expected, h.received, h.state), (3, 3, HandoffState::NewTakes));
+        assert_eq!(
+            h.clips.iter().map(|c| (c.id.as_str(), c.takes.clone())).collect::<Vec<_>>(),
+            [
+                ("clip01", vec!["stills/clip01.png".to_owned()]),
+                ("clip02", vec!["clips/clip02.mp4".to_owned()]),
+                ("clip10", vec!["clips/day2/clip10_b.mov".to_owned()])
+            ]
+        );
+        assert!(h.other_takes.is_empty());
+        assert!(h.continue_message.unwrap().contains("`clips/clip02.mp4`, `clips/day2/clip10_b.mov`, `stills/clip01.png`"));
+        // Deeper than three folders is not looked into.
+        put(folder, "a/b/c/clip01.mp4");
+        assert_eq!(read(folder, None, true).unwrap().clips[0].takes, ["stills/clip01.png"]);
+    }
+
     #[test]
     fn takes_without_a_hand_off_that_lists_clips() {
         let tmp = session();
@@ -471,8 +498,15 @@ mod tests {
         assert!(parse(skill).is_empty());
 
         let template = crate::templates::builtin().into_iter().find(|t| t.generator).unwrap();
-        let note = crate::templates::note(&template, crate::templates::NoteFor::Agent, true);
-        assert!(note.contains("`handoff.md`") && note.contains("`assets/takes/`") && note.contains("marked `prompt`"), "{note}");
+        // With a picture generator and without one: the clips are handed over either way.
+        let making = [
+            crate::templates::Making::default(),
+            crate::templates::Making { pictures: Some(crate::templates::Pictures { by: craftcrew_proto::AgentKind::Codex, per_message: 8 }) },
+        ];
+        for making in making {
+            let note = crate::templates::note(&template, crate::templates::NoteFor::Agent, true, making);
+            assert!(note.contains("`handoff.md`") && note.contains("`assets/takes/`") && note.contains("marked `prompt`"), "{note}");
+        }
         assert!(crate::layout::instructions(Path::new("/s")).contains("`/s/assets/takes`"));
     }
 

@@ -28,7 +28,7 @@ Design the caption style of `{{BRAND}}` for short vertical videos and apply it t
 
 ## Work plan
 
-1. Measure the source. Get the words and their times: the given transcript, or a transcription in FilmCraft. Without speech, stop and say so.
+1. Measure the source. Get the words and their times: the given transcript, or a transcription with the `transcribe` tool as the captions skill describes. Without speech, stop and say so.
 2. Correct the text against the sound: `{{NAMES}}` first, then numbers, then anything misheard.
 3. Make the pages at the size for `{{ENERGY}}`; breaks fall at phrases, never inside a name or between a number and its unit.
 4. Style the caption track once: the font and size, the outline or band, the anchor and margin for the format; mark the spoken word when the installed version can.
@@ -53,3 +53,4 @@ Design the caption style of `{{BRAND}}` for short vertical videos and apply it t
 - The captions' lower edge measured: above the platform's bottom band for the whole video.
 - Ten pages sampled: each appears within 2 frames of its first word.
 - The final measured: the source's size and frame rate, the same length to the frame, the sound unchanged; the missing-fonts check is empty.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

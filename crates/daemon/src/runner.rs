@@ -1089,7 +1089,16 @@ pub(crate) fn selected_skills(d: &Daemon, task: &Task, config: &craftcrew_core::
     let session =
         task.crew_session.as_deref().and_then(|id| d.db.with(|c| craftcrew_core::repo::get_session(c, id)).ok().flatten()).and_then(|s| s.skills);
     // A message sent with a template gets the template's skills, whatever the session chose.
-    let template = crate::templates::skills_of(d, task);
+    let mut template = crate::templates::skills_of(d, task);
+    // A brief with prompts for an AI tool: the skill that says how a picture is generated here,
+    // and what to do when it cannot be.
+    const GENERATING: &str = "image-generation";
+    if crate::templates::of_task(d, task).is_some_and(|t| t.generator)
+        && !template.iter().any(|s| s == GENERATING)
+        && !config.skills.disabled.iter().any(|s| s == GENERATING)
+    {
+        template.push(GENERATING.to_owned());
+    }
     // A session with a narrator has voice-overs to make.
     let wanted: Vec<String> = crate::narration::task_narrator(d, task).map(|_| "voice-over".to_owned()).into_iter().collect();
     let chosen = craftcrew_core::skills::choose(

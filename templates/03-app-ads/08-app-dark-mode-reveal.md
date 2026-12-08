@@ -62,3 +62,4 @@ The parts add up to 10.0 s (2.0 + 1.0 + 5.0 + 2.0) and 300 frames; every cut fal
 - Frames from the middle of every wipe, zoomed in: no element doubled or shifted between the light and dark halves.
 - Text contrast checked on the light and the dark background.
 - The click on the first frame of each wipe; no fallback font; text legible at phone size (a frame rendered 360 px wide).
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.

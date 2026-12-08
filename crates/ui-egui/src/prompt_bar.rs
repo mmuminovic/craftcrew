@@ -456,6 +456,8 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) ->
                     }
                 }
             }
+            // Pictures from a prompt: allowed or not, and how many before it asks.
+            crate::generation_view::options(ui, state);
             // The permission mode of this message.
             ui.add_space(4.0);
             let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());

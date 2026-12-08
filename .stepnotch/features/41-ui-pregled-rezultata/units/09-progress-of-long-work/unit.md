@@ -4,7 +4,7 @@ id: b8765091-95e9-4bea-bff6-ce9d4a1c86ee
 slug: progress-of-long-work
 title: Napredak dugih poslova
 order: 9
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429
 git_base: 29a3aba3b3334ff8ad7813a33b6668ec2272d429

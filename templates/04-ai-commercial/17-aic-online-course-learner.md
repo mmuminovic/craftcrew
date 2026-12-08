@@ -121,4 +121,5 @@ Image 1 = approved learner reference: a fictional, non-identifiable person, not 
 - No legible generated text, zoomed in; the same learner as the reference in every G shot.
 - Every narration clip's measured length inside its window.
 - Exported length measured: 30.0 s; loudness and true peak measured.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: format, length, file, poster, G/R per shot, AI-content labels.

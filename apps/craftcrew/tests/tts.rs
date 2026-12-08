@@ -132,8 +132,70 @@ fn without_afconvert_the_mp3_stays_with_a_note() {
     assert_eq!(said.audio, lab.s.workspace().join("narration/narration.mp3"));
     assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
     assert!(!lab.s.workspace().join("narration/narration.wav").exists());
-    assert!(said.note.as_deref().unwrap().contains("MP3"), "{:?}", said.note);
+    let note = said.note.as_deref().unwrap();
+    assert!(note.contains("MP3") && note.ends_with("(with FFmpeg installed, Settings › Media tools, it becomes a WAV)"), "{note}");
     assert_eq!(said.duration_ms, 100, "600 bytes at 48 kbit/s");
+}
+
+/// A lab whose daemon finds an FFmpeg through the dependency registry: the testkit's stand-in
+/// that answers the registry's questions (the sandbox's default one does not, so the other tests
+/// here go through `afconvert`).
+fn lab_with_ffmpeg() -> (Lab, std::path::PathBuf) {
+    let lab = lab();
+    let tools = lab.s.tmp.path().join("media-tools");
+    fs::create_dir_all(&tools).unwrap();
+    let ffmpeg = craftcrew_testkit::fake_media::fake_ffmpeg(&tools).unwrap();
+    let ffprobe = craftcrew_testkit::fake_media::fake_ffprobe(&tools).unwrap();
+    lab.s.craftcrew(&["daemon", "--stop"]);
+    let out = lab.s.command(&["daemon"]).env("CRAFTCREW_FFMPEG", ffmpeg).env("CRAFTCREW_FFPROBE", ffprobe).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    (lab, tools)
+}
+
+#[test]
+fn with_ffmpeg_the_mp3_becomes_a_wav_without_afconvert() {
+    let (lab, tools) = lab_with_ffmpeg();
+    // afconvert is not there at all (as on Windows and Linux): FFmpeg makes the WAV.
+    fs::remove_file(lab.s.tmp.path().join("fake-afconvert")).unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    let folder = lab.s.workspace().join("narration");
+    assert_eq!((said.audio.clone(), said.note.clone()), (folder.join("narration.wav"), None));
+    assert!(!folder.join("narration.mp3").exists(), "the MP3 goes once it is a WAV");
+    // The stand-in writes half a second of 16 kHz mono sound: a real WAV, its length read from it.
+    assert_eq!(&fs::read(&said.audio).unwrap()[..4], b"RIFF");
+    assert_eq!(said.duration_ms, 500);
+    let log = fs::read_to_string(tools.join("ffmpeg.log")).unwrap();
+    assert_eq!(
+        log.trim(),
+        format!(
+            "-nostdin -hide_banner -loglevel error -n -i {} -vn -c:a pcm_s16le -f wav {}",
+            folder.join("narration.mp3").display(),
+            folder.join("narration.wav").display()
+        )
+    );
+    assert_eq!(lab.file("afconvert.log"), "");
+    // The words' file carries the length of the WAV.
+    let words: Value = serde_json::from_str(&fs::read_to_string(said.words.as_ref().unwrap()).unwrap()).unwrap();
+    assert_eq!(words["duration_ms"], 500);
+}
+
+#[test]
+fn when_ffmpeg_fails_afconvert_makes_the_wav() {
+    let (lab, tools) = lab_with_ffmpeg();
+    fs::write(tools.join("ffmpeg-fails"), "").unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    assert_eq!((said.audio.clone(), said.note), (lab.s.workspace().join("narration/narration.wav"), None));
+    // The stand-in afconvert copies its input.
+    assert_eq!(fs::read(&said.audio).unwrap(), EDGE_HELLO_MP3);
+    assert!(fs::read_to_string(tools.join("ffmpeg.log")).unwrap().contains("-c:a pcm_s16le -f wav"));
+    assert!(lab.file("afconvert.log").contains("-f WAVE -d LEI16 "));
+
+    // Neither can: the MP3 stays, and since there is an FFmpeg the note does not ask to install one.
+    fs::remove_file(lab.s.tmp.path().join("fake-afconvert")).unwrap();
+    let said: Said = lab.json(&["tts", "say", "Hello world", "--json"]);
+    assert_eq!(said.audio, lab.s.workspace().join("narration/narration-2.mp3"));
+    let note = said.note.unwrap();
+    assert!(note.contains("the narration is an MP3") && !note.contains("FFmpeg installed"), "{note}");
 }
 
 #[test]

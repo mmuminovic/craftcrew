@@ -5,7 +5,10 @@
 //!   the feature `image_generation`. `codex features list` prints one feature per line, `<name>
 //!   <stage> <true|false>` with a stage of one or more words (`stable`, `under development`,
 //!   `removed`, …); on codex-cli 0.171.0 the line is `image_generation  stable  true`
-//!   ([`codex_features`], [`image_feature`]).
+//!   ([`codex_features`], [`image_feature`]). A task's own Codex run has the tool turned off;
+//!   the hub's `generate_image` starts the one run that has it on, whatever the user's settings
+//!   say, so a feature that is listed (on or off) means Codex can make pictures, and one that is
+//!   not listed means this Codex is too old.
 //! - `agy` (Antigravity) has a `generate_image` tool, but no command that says so: installed and
 //!   signed in with a Google account is all there is to check, so the answer is marked
 //!   [`CapabilitySource::Assumed`].
@@ -30,7 +33,9 @@ pub const IMAGE_FEATURE: &str = "image_generation";
 
 pub const CLAUDE_NO_IMAGES: &str = "Claude Code has no image or video tool. It writes SVG and HTML, which the render_html tool turns into a picture.";
 pub const CODEX_NOT_INSTALLED: &str = "Codex is not installed (`craftcrew agents install codex`).";
-pub const CODEX_IMAGES_OFF: &str = "Image generation is turned off in Codex: `codex features enable image_generation` turns it on.";
+/// Part of `how` when the feature is off in the user's Codex settings: it still counts, because
+/// the one run that makes a picture turns it on itself ([`crate::codex::image_command`]).
+pub const CODEX_IMAGES_OFF_IN_SETTINGS: &str = "off in your Codex settings; CraftCrew turns it on for the run that makes a picture";
 pub const CODEX_NO_IMAGE_FEATURE: &str = "This Codex lists no image_generation feature: update it (`codex update`).";
 pub const GEMINI_NOT_INSTALLED: &str = "The Antigravity CLI (`agy`) is not installed (`craftcrew agents install gemini`).";
 pub const NO_VIDEO: &str = "No agent CLI makes a video on a subscription: CraftCrew writes the prompts for your own video tool.";
@@ -151,16 +156,21 @@ fn codex(feature: Option<&Result<String, String>>) -> AgentCapabilities {
         None => return unknown("`codex features list` was not asked".to_owned()),
     };
     match image_feature(text) {
-        ImageFeature::On(stage) => AgentCapabilities {
-            agent,
-            image: Capability::Yes,
-            video: Capability::No,
-            how: Some(format!("Codex's built-in image_gen tool ({IMAGE_FEATURE}: {stage}), on the ChatGPT plan's limits, no API key")),
-            reason: None,
-            checked: CapabilitySource::Cli,
-            cli_version: None,
-        },
-        ImageFeature::Off(_) => AgentCapabilities::none(agent, CapabilitySource::Cli, CODEX_IMAGES_OFF),
+        // On or off in the user's settings: this Codex has the tool, and the run that makes a
+        // picture names the feature itself.
+        ImageFeature::On(stage) | ImageFeature::Off(stage) => {
+            let off = matches!(image_feature(text), ImageFeature::Off(_));
+            let note = if off { format!("; {CODEX_IMAGES_OFF_IN_SETTINGS}") } else { String::new() };
+            AgentCapabilities {
+                agent,
+                image: Capability::Yes,
+                video: Capability::No,
+                how: Some(format!("Codex's built-in image_gen tool ({IMAGE_FEATURE}: {stage}{note}), on the ChatGPT plan's limits, no API key")),
+                reason: None,
+                checked: CapabilitySource::Cli,
+                cli_version: None,
+            }
+        }
         ImageFeature::Missing => AgentCapabilities::none(agent, CapabilitySource::Cli, CODEX_NO_IMAGE_FEATURE),
         ImageFeature::Unreadable(why) => unknown(why),
     }
@@ -236,7 +246,10 @@ mod tests {
 
         let off =
             judge(&status(AgentKind::Codex, Some("/bin/codex"), AgentLogin::Subscription), Some(&Ok("image_generation stable false\n".to_owned())));
-        assert_eq!((off.image, off.reason.as_deref()), (Capability::No, Some(CODEX_IMAGES_OFF)));
+        // Off in the user's settings is still a generator: the picture's run turns the tool on.
+        assert_eq!((off.image, off.reason.as_deref()), (Capability::Yes, None));
+        assert!(off.how.as_deref().is_some_and(|h| h.contains(CODEX_IMAGES_OFF_IN_SETTINGS)), "{off:?}");
+        assert!(!on.how.as_deref().unwrap_or_default().contains("off in your"));
 
         let old = judge(&status(AgentKind::Codex, Some("/bin/codex"), AgentLogin::Subscription), Some(&Ok("hooks stable true\n".to_owned())));
         assert_eq!((old.image, old.reason.as_deref()), (Capability::No, Some(CODEX_NO_IMAGE_FEATURE)));

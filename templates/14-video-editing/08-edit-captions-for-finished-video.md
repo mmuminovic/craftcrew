@@ -52,4 +52,5 @@ Caption the finished video `{{SOURCE_VIDEO}}` in `{{LANGUAGE}}` for `{{PLATFORM}
 - Every name and term spelled as in `{{GLOSSARY}}`; the subtitle files open and their last cue ends before the video does.
 - The captioned video's size, rate, length and loudness equal the source's, measured.
 - The font in the frames is the one chosen, not a fallback; the text is legible at 360 px wide.
+- Every exported video read with CraftCrew's media tools, the readings in `review.md`: `media_run` with the tool `probe` (frame size, frame rate, length, codecs) and with the tool `check` (`platform`: where the file goes, or `custom` with this brief's own `lufs`, `tp` and `aspect`; `content: true`), which reads the loudness and the true peak and finds black, frozen and silent stretches. A FAIL is fixed and the file checked again; a WARN is fixed or explained. Without the media tools installed, `review.md` says the file was not measured, never a guessed number.
 - `review.md` ends with a table: file, language, cues, last cue's end; and the list of uncertain words.

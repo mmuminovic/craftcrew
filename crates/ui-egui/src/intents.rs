@@ -3,17 +3,20 @@
 //! the whole intent, that template; then the keyboard is in the composer. The templates of the
 //! intent's categories are listed under the cards, one click each.
 //!
-//! "Generate an image" and "Generate a video" say what the agents on this computer can really do
-//! (`agents.capabilities`, carried by `doctor`): a picture is made by an agent whose CLI has an
-//! image tool, on its subscription; no CLI makes video, so a video is a hand-off (the agent writes
-//! the prompts, the user brings the clips).
+//! "Generate an image" and "Generate a video" say what this computer can really do
+//! (`UiState.capabilities`, carried by `doctor`), by the rule the rest of the window uses
+//! (`generation_view::maker`): a picture is made by Codex's image tool through the hub's
+//! `generate_image`, whichever agent the message goes to, unless Codex's row says it has none;
+//! no CLI makes video, so a video is a hand-off (the agent writes the prompts, the user brings the
+//! clips). The card turns on Options › Images › "Generate images", so both say the same.
 
-use craftcrew_proto::capabilities::{Capability, CapabilitySource};
+use craftcrew_proto::capabilities::Capability;
 use craftcrew_proto::ipc::TemplateInfo;
-use craftcrew_proto::{AgentKind, CraftApp, SessionMode};
+use craftcrew_proto::{CraftApp, SessionMode};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{CornerRadius, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 
+use crate::generation_view::{Maker, NO_GENERATOR, WITHOUT_GENERATOR};
 use crate::icons::{self, Icon};
 use crate::kit::{self, Button};
 use crate::prompt_bar::Mode;
@@ -141,39 +144,40 @@ impl Intent {
     }
 }
 
-/// Who makes a picture from a prompt here: the agent chosen in the composer when it can, else the
-/// first that can; `None` when none can, or nothing is known yet.
-pub fn image_maker(state: &UiState) -> Option<AgentKind> {
-    let can = |agent: AgentKind| state.capabilities.iter().any(|c| c.agent == agent && c.image == Capability::Yes);
-    let chosen = state.prompt_agent();
-    if can(chosen) { Some(chosen) } else { state.capabilities.iter().find(|c| c.image == Capability::Yes).map(|c| c.agent) }
+/// The agents' capabilities as `doctor` told them; empty before it answered.
+fn agents(state: &UiState) -> &[craftcrew_proto::capabilities::AgentCapabilities] {
+    state.capabilities.as_ref().map_or(&[], |c| c.agents.as_slice())
+}
+
+/// Who makes a picture from a prompt here. One rule for the whole window
+/// (`generation_view::maker`): every agent's task asks the hub's `generate_image`, and the hub
+/// runs Codex's image tool unless Codex's row says it has none. The agent the message is written
+/// to stays as it is, and `agy` is never the generator.
+pub fn image_maker(state: &UiState) -> Maker {
+    crate::generation_view::maker(state.capabilities.as_ref())
 }
 
 fn image_line(state: &UiState) -> String {
     let name = crate::state::agent_name;
-    let all = &state.capabilities;
-    if all.is_empty() {
-        return "An agent whose CLI has an image tool makes it; otherwise the agent builds the picture from code (SVG, HTML).".into();
-    }
     match image_maker(state) {
-        Some(agent) => {
-            let assumed = all.iter().any(|c| c.agent == agent && c.checked == CapabilitySource::Assumed);
-            let how = if assumed {
-                "should make it with its own image tool (not confirmed before the first run)"
-            } else {
-                "makes it with its own image tool"
-            };
-            let switch = if agent == state.prompt_agent() { String::new() } else { format!(" The agent switches to {}.", name(agent)) };
-            format!("{} {how}, on your subscription.{switch}", name(agent))
+        Maker::NotChecked => {
+            "An agent CLI's own image tool makes it when this computer has one; otherwise the agent builds the picture from code (SVG, HTML).".into()
         }
-        None => {
-            "No agent here makes a picture from a prompt. The agent builds it from code (SVG, HTML), or writes the prompts for your own tool.".into()
+        Maker::Agent { agent, sure: true } => format!("{}'s image tool makes it, on your subscription, whichever agent you write to.", name(agent)),
+        Maker::Agent { agent, sure: false } => {
+            format!(
+                "{}'s image tool is tried, on your subscription (it could not be asked whether it has one: the first picture tells).",
+                name(agent)
+            )
+        }
+        Maker::None(_) => {
+            format!("{NO_GENERATOR}. The agent builds the picture from code (SVG, HTML), or writes the prompts for your own tool.")
         }
     }
 }
 
 fn video_line(state: &UiState) -> String {
-    match state.capabilities.iter().find(|c| c.video == Capability::Yes) {
+    match agents(state).iter().find(|c| c.video == Capability::Yes) {
         Some(c) => format!("{} makes the clips itself, on your subscription.", crate::state::agent_name(c.agent)),
         None => "No agent makes video on a subscription: it writes the prompts, you bring the clips, it builds the video.".into(),
     }
@@ -189,20 +193,14 @@ pub fn video_details() -> Vec<String> {
     ]
 }
 
-/// Why each agent can or cannot make a picture, for the card's hover; empty until `doctor` said.
+/// Why each agent can or cannot make a picture, for the card's hover, in the words of its row in
+/// Settings › Subscriptions (`generation_view::capability_text`); empty until `doctor` said.
 pub fn image_details(state: &UiState) -> Vec<String> {
-    state
-        .capabilities
+    let capabilities = state.capabilities.as_ref();
+    agents(state)
         .iter()
-        .map(|c| {
-            let name = crate::state::agent_name(c.agent);
-            let what = match c.image {
-                Capability::Yes => c.how.clone().unwrap_or_else(|| "makes pictures".into()),
-                Capability::No => c.reason.clone().unwrap_or_else(|| "makes no pictures".into()),
-                Capability::Unknown => c.reason.clone().unwrap_or_else(|| "could not be asked".into()),
-            };
-            format!("{name}: {what}")
-        })
+        .map(|c| format!("{}: {}", crate::state::agent_name(c.agent), crate::generation_view::capability_text(capabilities, c.agent)))
+        .chain(matches!(image_maker(state), Maker::None(_)).then(|| WITHOUT_GENERATOR.to_owned()))
         .collect()
 }
 
@@ -212,7 +210,7 @@ pub fn templates(intent: Intent, all: &[TemplateInfo]) -> Vec<&TemplateInfo> {
 }
 
 /// Choose `intent` for the new session: its apps, the mode of the first message, its template,
-/// and for a picture the agent that can make one. The keyboard goes to the composer.
+/// and for a picture the switch of Options › Images. The keyboard goes to the composer.
 pub fn choose(state: &mut UiState, intent: Intent) {
     state.sessions.intent = Some(intent);
     state.sessions.message = None;
@@ -258,11 +256,11 @@ pub fn choose(state: &mut UiState, intent: Intent) {
         // Choosing a template turned Talk off: Talk again.
         crate::prompt_bar::choose_mode(state, Mode::Talk);
     }
-    if intent == Intent::GenerateImage
-        && let Some(agent) = image_maker(state)
-        && agent != state.prompt_agent()
-    {
-        state.prompt.set_agent(agent);
+    // A picture from a prompt needs Options › Images › "Generate images" on: the card turns it on
+    // for the session's messages when this computer has a generator (it is left alone otherwise,
+    // and Options says why there is none).
+    if intent == Intent::GenerateImage && !matches!(image_maker(state), Maker::None(_)) && !state.prompt_generates() {
+        state.prompt.generate_images = Some(true);
     }
     state.prompt.error = None;
     state.focus_composer = true;
@@ -357,7 +355,7 @@ fn card(
     // Why each agent can or cannot, and how a video comes to be, for the cards that depend on it.
     let details = match intent {
         Intent::GenerateImage => image_details(state),
-        Intent::GenerateVideo if !state.capabilities.iter().any(|c| c.video == Capability::Yes) => video_details(),
+        Intent::GenerateVideo if !agents(state).iter().any(|c| c.video == Capability::Yes) => video_details(),
         _ => Vec::new(),
     };
     let response = if details.is_empty() {
@@ -419,7 +417,8 @@ pub fn suggestions(ui: &mut egui::Ui, state: &mut UiState) {
 
 #[cfg(test)]
 mod tests {
-    use craftcrew_proto::capabilities::AgentCapabilities;
+    use craftcrew_proto::AgentKind;
+    use craftcrew_proto::capabilities::{AgentCapabilities, Capabilities, CapabilitySource};
     use craftcrew_proto::ipc::{AppState, AppStatus};
 
     use super::*;
@@ -486,29 +485,53 @@ mod tests {
         assert_eq!((crate::prompt_bar::mode(&s), s.sessions.new_mode, s.sessions.intent), (Mode::Talk, None, Some(Intent::Talk)));
     }
 
+    fn known(agents: Vec<AgentCapabilities>) -> Option<Capabilities> {
+        Some(Capabilities { agents, render: Vec::new() })
+    }
+
     #[test]
-    fn generating_says_what_the_agents_here_can_do() {
+    fn generating_says_what_this_computer_can_do() {
         let mut s = state();
-        // Nothing known yet: no promise.
-        assert!(Intent::GenerateImage.line(&s).starts_with("An agent whose CLI has an image tool makes it"));
+        // Nothing known yet: no promise, and the card still asks for pictures.
+        assert!(Intent::GenerateImage.line(&s).starts_with("An agent CLI's own image tool makes it when this computer has one"));
         assert!(Intent::GenerateVideo.line(&s).starts_with("No agent makes video on a subscription: it writes the prompts"));
         assert!(video_details().iter().any(|d| d.contains("assets/takes")));
-        // Claude (the default) cannot, Codex can: said, and the card switches the agent.
-        s.capabilities =
-            vec![can(AgentKind::Claude, Capability::No, CapabilitySource::Known), can(AgentKind::Codex, Capability::Yes, CapabilitySource::Cli)];
-        assert_eq!(Intent::GenerateImage.line(&s), "Codex makes it with its own image tool, on your subscription. The agent switches to Codex.");
-        assert_eq!(image_details(&s), ["Claude: no image tool", "Codex: image_gen"]);
+        assert!(image_details(&s).is_empty());
+        // Codex can: it makes the pictures whichever agent the message goes to, so the agent stays.
+        s.capabilities = known(vec![
+            can(AgentKind::Claude, Capability::No, CapabilitySource::Known),
+            can(AgentKind::Codex, Capability::Yes, CapabilitySource::Cli),
+            can(AgentKind::Gemini, Capability::Yes, CapabilitySource::Assumed),
+        ]);
+        assert_eq!(Intent::GenerateImage.line(&s), "Codex's image tool makes it, on your subscription, whichever agent you write to.");
+        // The hover says of each agent what its row in the Settings says: agy's "yes" is not used.
+        assert_eq!(
+            image_details(&s),
+            ["Claude: no image tool.", "Codex: image_gen.", "Antigravity: image_gen. CraftCrew's own picture tool (generate_image) runs Codex only."]
+        );
+        s.defaults.generate_images = false;
         choose(&mut s, Intent::GenerateImage);
-        assert_eq!(s.prompt_agent(), AgentKind::Codex);
-        assert_eq!(Intent::GenerateImage.line(&s), "Codex makes it with its own image tool, on your subscription.");
-        // Only an agent whose CLI cannot say so: not promised.
-        s.capabilities = vec![can(AgentKind::Gemini, Capability::Yes, CapabilitySource::Assumed)];
-        assert!(Intent::GenerateImage.line(&s).contains("not confirmed before the first run"));
-        // None can: the truth, and the agent stays.
-        s.capabilities = vec![can(AgentKind::Claude, Capability::No, CapabilitySource::Known)];
-        assert!(Intent::GenerateImage.line(&s).starts_with("No agent here makes a picture from a prompt."));
-        s.prompt.set_agent(AgentKind::Claude);
+        assert_eq!(s.prompt_agent(), AgentKind::Claude, "the message's agent is not switched");
+        assert_eq!((s.prompt.generate_images, s.prompt_generates()), (Some(true), true), "Options › Images is on, as the card says");
+        // Already on by the settings: nothing is chosen for the session.
+        let mut on = state();
+        on.capabilities = s.capabilities.clone();
+        on.defaults.generate_images = true;
+        choose(&mut on, Intent::GenerateImage);
+        assert_eq!(on.prompt.generate_images, None);
+        // Codex could not be asked: tried, not promised.
+        s.capabilities = known(vec![can(AgentKind::Codex, Capability::Unknown, CapabilitySource::Cli)]);
+        assert!(Intent::GenerateImage.line(&s).starts_with("Codex's image tool is tried"));
+        // Codex cannot, agy says it can: no generator, whatever agy's row says, and the switch
+        // of the Options is left as it was.
+        s.capabilities = known(vec![
+            can(AgentKind::Codex, Capability::No, CapabilitySource::Cli),
+            can(AgentKind::Gemini, Capability::Yes, CapabilitySource::Assumed),
+        ]);
+        assert!(Intent::GenerateImage.line(&s).starts_with("No image generator on this computer. The agent builds the picture from code"));
+        assert_eq!(image_details(&s).last().map(String::as_str), Some(WITHOUT_GENERATOR));
+        s.prompt.generate_images = None;
         choose(&mut s, Intent::GenerateImage);
-        assert_eq!(s.prompt_agent(), AgentKind::Claude);
+        assert_eq!((s.prompt.generate_images, s.prompt_agent()), (None, AgentKind::Claude));
     }
 }

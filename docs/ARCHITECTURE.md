@@ -816,10 +816,13 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
 - **The start of a session** (`crates/ui-egui/src/intents.rs`, `sessions_screen::new_session`): six
   cards (`Intent`: edit a photo, edit a video, generate an image, generate a video, make an ad,
   just talk). `intents::choose` sets the composer's apps (the installed ones of the intent's),
-  its mode, a template where one fits the whole intent, and for a picture the agent whose
-  `agents.capabilities` say it can make one (then also "One agent" for the new session, since a
-  message with no app is refused with an agent per app); the keyboard goes to the composer. The
-  two generating cards word themselves from `UiState.capabilities` (`DoctorReport.capabilities`).
+  its mode and a template where one fits the whole intent; for a picture it chooses no app (so
+  "One agent" for the new session, since a message with no app is refused with an agent per app)
+  and turns on `PromptState.generate_images` when there is a generator and the switch is off; the
+  composer's agent is never changed. The keyboard goes to the composer. The two generating cards
+  word themselves from `UiState.capabilities` (one field for the whole window: `Option<Capabilities>`
+  from `DoctorReport.capabilities`) by `generation_view::maker`, the same rule as Options › Images
+  and the rows of Settings › Subscriptions, and the card's hover is `capability_text` per agent.
   Under the cards the intent's template categories (`Intent::categories`), three rows and "All
   templates"; a drop zone; "How sessions work", folded.
 - The desktop app's **Sessions** screen (the one it opens on) and `craftcrew session list | send`.
@@ -961,6 +964,15 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `media_run`; § Media tools: the media engine): a skill names those tools and their arguments,
   never a command line. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).
+- **A measured value has a step that measures it.** No app reads the loudness, the codec or the
+  black frames of a finished file, so a checklist that asks for them names the media tools: one
+  `media_run` with `probe` (size, frame rate, length, codecs) and one with `check` (`platform`,
+  or `custom` with the job's own `lufs`, `tp`, `aspect`; `content: true` for black, frozen and
+  silent stretches), whose rows are PASS, WARN or FAIL. Tests hold the built-ins to it: a skill
+  that gives a loudness target names the three in its checklist, and so does the **Checks**
+  section of a template that exports a video or a sound file and speaks of loudness
+  (`skills::tests::a_skill_with_a_loudness_target_names_the_media_check`,
+  `templates::tests::a_builtin_that_asks_for_measured_sound_names_the_check`).
 - **Per session:** `sessions.skills_json` (migration 8) holds the skills a session chose
   (`sessions.set_skills {id, skills}`, or `skills` with `sessions.send`; null: the default ones). A
   choice counts from the session's next message and may include a skill `skills.disabled` names;
@@ -1010,9 +1022,12 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   (`daemon::templates::skills_of`, which `skills::choose` takes whole), not into the session's choice; an unknown skill is a warning
   (`SessionSent.warnings`, shown above the chat). `plan_first`: `sessions.send` plans first with
   such a template unless the request says `plan_first: false`. `generator` (the frontmatter's, else
-  a `### AI generator prompt` section in the brief): the brief hands prompts to an AI image, video
-  or music tool, which CraftCrew is not — the picker and `templates list` mark it, and the agent
-  is told to hand the prompts over and say what is still to generate. `templates.problems`: the
+  a `### AI generator prompt` section in the brief): the brief has prompts for an AI image, video
+  or music tool. The picker and `templates list` mark it with `TemplateInfo.generator_note`, and
+  the agent's note says what is made here (`templates::note` with `Making`): with a picture
+  generator the stills go through `generate_image` and only clips and music are handed over;
+  without one all of it is (AI generation › The texts follow the probe). Such a message also
+  gets the skill `image-generation` (`runner::selected_skills`), unless the user turned it off. `templates.problems`: the
   user's files left out, with why. The composer's **Template** button (`template_picker::button`; `template_picker::open`
   opens it from elsewhere on a category; the list gets the height the window leaves): search,
   category chips, rows with name and description, details on hover; the chosen one is a chip,
@@ -1202,8 +1217,10 @@ turns the music down under the voice.
   has no key: ask the user to add it in Settings › Narrator, or use provider edge"). The agent gets
   back file paths and the duration, never anything about the key.
 - **Files:** `<name>.wav` (16-bit PCM: ElevenLabs samples wrapped in a RIFF header by CraftCrew,
-  Edge MP3 converted with the system `afconvert -f WAVE -d LEI16`; when `afconvert` is missing or
-  fails, the `.mp3` stays and the answer says so), `<name>.srt` (subtitles from the word timings,
+  Edge MP3 converted by the FFmpeg the dependency registry found, `ffmpeg -n -i <mp3> -vn -c:a
+  pcm_s16le -f wav <wav>`, on every system; without an FFmpeg, or when it fails, by the system
+  `afconvert -f WAVE -d LEI16` (macOS); when neither makes it, the `.mp3` stays and the answer
+  says so, with "with FFmpeg installed … it becomes a WAV" when there was none), `<name>.srt` (subtitles from the word timings,
   at most 42 characters and 3.5 s each, broken at sentence ends; each stays 0.2 s after its last
   word and at least 1 s in all, but never past the start of the next one — `srt::hold`) and
   `<name>.words.json` (`craftcrew_proto::captions::Words`: `{language?, duration_ms?, words:
@@ -1235,12 +1252,16 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   (`tasks.folders_json`: a folder, or that one file; `repo::material_paths`), after following
   links, so a link in the workspace to a file outside it is refused ("… is outside the workspace
   and the folders given as material").
-- **The programs** are looked for by this module itself for now: `CRAFTCREW_FFPROBE` /
-  `CRAFTCREW_FFMPEG` (when set, nothing else is tried: tests give the testkit's stand-ins
-  `fake_ffprobe` / `fake_ffmpeg`, or a path that does not exist for "not installed"), then
-  `/opt/homebrew/opt/ffmpeg-full/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, then `PATH`. Without
-  them the answer is "ffprobe was not found: install FFmpeg (macOS: `brew install ffmpeg`) …". The
-  dependency registry (`craftcrew_core::deps`) replaces this lookup.
+- **The programs** come from the dependency registry (§ Media tools: the dependency registry):
+  `deps::find(d, DepId::Ffmpeg)` and the `ffprobe` that goes with it (`deps::ffprobe`). This
+  module looks nowhere itself, so what `craftcrew deps` shows is what it runs, and `ffprobe` is
+  found only beside an FFmpeg that can be used. Without one the answer is the registry's own
+  sentence and the way to install: "FFmpeg is not ready: <no ffmpeg was found in …>. Install it
+  in Settings › Media tools, or with `craftcrew deps install ffmpeg`, so CraftCrew can read videos
+  and sound"; an FFmpeg without its `ffprobe` gives "ffprobe was not found beside FFmpeg. …".
+  Tests give the testkit's stand-ins through `CRAFTCREW_FFMPEG` / `CRAFTCREW_FFPROBE`
+  (`fake_media::fake_ffmpeg` / `fake_ffprobe`, which answer the registry's `-version`, `-filters`
+  and `-encoders`), or a path that does not exist for "not installed".
 - **Hearing a sound: `media.play {path}`** → `MediaPlaying {playing, path}`, **`media.playing`** →
   `MediaPlaying {playing}` and **`media.stop`** → `MediaStopped {stopped}`
   (`craftcrew_daemon::media_play`, types in `craftcrew_proto::playback`): the window's play and
@@ -1253,8 +1274,65 @@ holds and makes a picture of it, for the window (`craftcrew_daemon::media_info`,
   poster, its length and a play mark (a click hands the file to the system's player), a sound a
   row with play, stop and its length; the files panel, a task's files and a phase's report show
   the same in small. What a file holds is asked for when it is first drawn, four calls at a time,
-  and kept by path and size. An error that says FFmpeg is missing stops the asking for 20 s and
+  and kept by path and size. An error that says FFmpeg is not ready stops the asking for 20 s and
   turns the card into a plain tile with "Install media tools" (the Settings).
+
+## Speech to text
+
+What is said in a recording, with when each word is heard: the hub tool `transcribe {path,
+language?, name?}` (rules in `craftcrew_core::transcript`, the work in
+`craftcrew_daemon::transcribe`, types in `craftcrew_proto::transcript`). Nothing leaves the
+computer: the speech model is whisper.cpp's, run by `whisper-cli`.
+
+- **Who has it:** every task, also one without apps (a session's coordinator, a talk-only
+  message), like the media tools, and it is decided as they are (`Policy::media`, the strictest
+  mode of the task's apps; without apps the task's own): it is a media tool that writes new files
+  into the task's own folders (`MediaEffect::Write`), so it is refused in `read` and runs without
+  asking in `standard` and `auto`; a recording outside what the media tools may read (the task's
+  folders, its material, the workspace) is `MediaEffect::Fenced`, refused in every mode but
+  Dangerous ("Not allowed in mode … media tool `transcribe`: … is outside this task's folders
+  and its material").
+- **Which file:** `path` is absolute or relative to the task folder, then the assets folder; links
+  are followed before the fence is asked. `language` is two or three
+  letters (`en-US` → `en`; left out or `auto`: the model finds out); `name` is letters, digits,
+  `-`, `_` (default: the recording's own name).
+- **The work** (`transcribe::transcribe`): `ffmpeg -map 0:a:0 -vn -ac 1 -ar 16000 -c:a pcm_s16le`
+  makes the first sound track a WAV in `~/.craftcrew/cache/transcribe/<run>/` (removed afterwards;
+  one left by a daemon that died goes after an hour), then `whisper-cli -m <model> -f <wav> -l
+  <language|auto> -ml 1 -sow -oj -pp` writes one JSON entry a word. Notes of what is no speech
+  (`[BLANK_AUDIO]`, `(music)`, `*laughs*`, `♪`) are left out and a mark standing alone joins the
+  word before it. Both programs together get as long as the hub follows a long job of an app
+  (`[hub] job_minutes`, an hour; `CRAFTCREW_TRANSCRIBE_TIMEOUT_MS` for tests), which the task's
+  bridge outwaits; they are stopped when the task is cancelled. `whisper-cli`'s percent becomes
+  `AgentEvent::Progress` of the task through `official::report_progress`, at most every 3 s
+  ("transcribe: 40% (talk.mp4)").
+- **The files**, beside each other in the assets folder under the first name none of the three
+  has (`talk`, `talk-2`, …), never over a file: `<name>.srt` (`craftcrew_tts::srt`, as the
+  narrator's), `<name>.words.json` (`craftcrew_proto::captions::Words`, the form the narrator
+  writes) and `<name>.txt` (a new paragraph after each pause of 2 s). The answer is `{srt, words,
+  text, language, word_count, duration_s, model, source, note}` (and `filmcraft`: how to hand the
+  words to FilmCraft, in a task that has it); each file is a `FileWritten` event; the audit record
+  is `transcribe {task, source, srt, words, text, language, duration_ms, word_count, model,
+  seconds}`. A recording without a sound track, or one in which nothing was heard, is an error
+  and writes nothing.
+- **What is missing:** the programs and the model come only from the dependency registry
+  (`deps::find` of `ffmpeg`, `whisper`, `whisper-model`). Without one of them the agent gets
+  "Speech to text is not ready on this computer: … Tell the user: Settings › Media tools (or
+  `craftcrew deps install whisper whisper-model`) installs it …" and the user, once per task, an
+  `Error` event of the task with the same command. `transcribe` installs nothing.
+- **Into FilmCraft:** `transcript.set {item, transcript}` whose `transcript` is a string is taken
+  as the path of a `.words.json` of the task (what `transcribe` or `narrate` wrote; relative to
+  the assets folder, then the task folder; at most 16 MiB): the hub decides the call as the agent
+  wrote it and then sends the words in its place, as FilmCraft takes them
+  (`craftcrew_proto::transcript::film_transcript`: `{language?, speakers: [{name: "Speaker 1"}],
+  words: [{text, start, end, speaker: 0}]}`, times in ticks, 254 016 000 per millisecond). An
+  agent could not write them out itself: an hour of speech is some nine thousand words. After it
+  `transcript.inspect`, `transcript.removePauses`, `transcript.removeFillers` and
+  `transcript.createCaptions` work on CraftCrew's transcript, so FilmCraft's own speech model is
+  not needed (tried with `filmcraft-cli` 0.20.1 on a headless project).
+- **Tests** need no model: `craftcrew_testkit::fake_media::fake_whisper` writes what
+  `set_fake_transcript` says (`whisper_transcript` builds it); the registry's variables
+  `CRAFTCREW_WHISPER` and `CRAFTCREW_WHISPER_MODEL` point the daemon at it.
 
 ## References from the web
 
@@ -1286,8 +1364,10 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
   - Codex has a built-in image tool (`image_gen`, on the ChatGPT plan's limits) behind the feature
     `image_generation`. `codex features list` prints `<name> <stage> <true|false>` per line (a stage
     may be several words); that line is the check, asked with the cleaned environment and
-    `forced_login_method="chatgpt"`. On → `image: yes`; off or not listed → `no` with what to do;
-    the command fails or prints nothing recognizable → `unknown`.
+    `forced_login_method="chatgpt"`. Listed (on, or off in the user's settings: the run that makes
+    a picture turns the feature on itself, and `how` says so) → `image: yes`; not listed → `no`
+    with what to do (`codex update`); the command fails or prints nothing recognizable →
+    `unknown`.
   - `agy` has a `generate_image` tool and no command that says so: installed and signed in with a
     Google account → `image: yes`, `checked: assumed`.
   - Claude Code has no image tool: `no`, `checked: known`. It writes SVG and HTML.
@@ -1352,13 +1432,130 @@ Pictures and video are only ever made by an agent CLI's own built-in tool, on it
     is over, `continue_message`: the text "Continue with these takes" sends with `sessions.send`
     (the files that came in, and the clips still to come). The message it sends has then seen
     them. Nothing is watched: the state is read from the folder when asked.
-- **Not confirmed by a run yet**: that `codex exec` and `agy` in print mode offer their image
-  tool, which event carries the picture, where the file lands and whether a permission is asked.
-  `cargo xtask smoke --generate codex|gemini` (`xtask/src/generate.rs`) sends one prompt for one
-  picture to the real CLI and records the command, the events, the pictures that appeared, the
-  lines about a permission and the time in `docs/SMOKE.md`, where the four answers are written
-  by hand. It spends a little of the plan's image allowance: the user runs it, never `ci` or an
-  agent. `generate_image` is built on those answers.
+- **A picture from a prompt** (hub tool `generate_image {prompt, references?, size?, name?}`;
+  `craftcrew_core::generate`, `craftcrew_daemon::generate`). Every agent asks the hub, Claude and
+  Codex alike; the hub has the picture made by the one CLI that can, on that CLI's subscription.
+  - **The generator is Codex**: installed, signed in with a ChatGPT account, and of a version that
+    lists the `image_generation` feature. Each of the three missing is its own error ("No picture
+    generator is available on this computer: …"), which names what to do instead (`render_html`,
+    `fetch_file`, the prompt in `handoff.md`). `agy` is not used yet.
+  - **A task's own Codex run never has the image tool**: `CodexAdapter::build_command` adds `-c
+    features.image_generation=false` (what `--disable image_generation` sets; the key, because
+    Codex refuses to start for a feature flag it does not know and ignores an unknown key) to
+    every run, new and resumed. A picture made behind the hub's back would land in
+    `$CODEX_HOME/generated_images`, outside the task, with no log and no count.
+  - **One run per picture** (`craftcrew_agents::codex::image_command`): `codex -c
+    forced_login_method="chatgpt" exec [-i <reference>]… --json --skip-git-repo-check -C <scratch>
+    --sandbox workspace-write [-c mcp_servers.<name>.enabled=false]… -c features.plugins=false
+    [-c skills.config=[…]] -c features.image_generation=true -`, the prompt on stdin
+    (`generate::generator_prompt`: make exactly one picture with your own image tool, no other
+    work, answer with the file's path or `CANNOT: <why>`). It is a task's own command without the
+    hub, the exchange folder and the web search, with the image tool on: the command a real run
+    made a picture with. The user's own skills, plugins and MCP servers are off as in a task;
+    **Codex's own skills (`~/.codex/skills/.system`) stay on**, since its `imagegen` skill is how
+    it reaches `image_gen` (the real run read it first; a test holds that nothing under `.system`
+    is ever turned off). The cleaned environment of every agent (no API key reaches it), an empty
+    folder under `cache/generate/<id>/` as the working root (removed afterwards). One run at a
+    time in the whole daemon. 300 s at most (`CRAFTCREW_GENERATE_TIMEOUT_MS`), and it is stopped
+    at once when the task that asked ends.
+  - **What is checked first** (`Hub::generate`, before anything starts): the mode, decided as a
+    media tool that writes a new file in the task's own folders (`Policy::media` with
+    `MediaEffect::Write`: refused in Read only, allowed otherwise), the switch (`images.generate`, or the session's `generate_images`), the prompt
+    (1–4000 characters), `size` (`auto`, `square`, `landscape`, `portrait`, a ratio like `16:9` or
+    pixels like `1536x1024`: only the shape goes on, as words in the prompt), `name` (a file name
+    without extension; `image`), and up to 4 `references`: PNG, JPEG or WebP files of at most
+    20 MB inside the task's folders or its material, resolved through links.
+  - **The limit per message**: `images.max_per_message` (8), or the session's
+    `images_per_message`. The pictures of a message are the `generate_image` audit rows of its
+    tasks (the task and those with its `batch_id`). Past the limit each further picture asks the
+    user: it is a risky media call (`Policy::media` with `MediaEffect::Risky`), so Standard asks
+    (`ApprovalAsk` with action `generate_image` in the task's first app; "always for this task"
+    lifts the limit for the task; a task without an app cannot ask and is refused), Auto refuses
+    without asking, and "Dangerously skip permissions" never asks. A limit of 0 asks for every
+    picture.
+  - **The result**: the file the run made must be a PNG, JPEG or WebP by its own bytes
+    (`image_info`) and at most 50 MB; it is **copied** (the CLI's own copy stays) to
+    `<assets>/generated/<name>.<ext>` (`layout::generated_dir`; `-2`, … when taken, never over a
+    file). `GENERATED.md` beside it gets an entry (file, size, generator and its version, time,
+    seconds, the references, the prompt), the audit a row (`generate_image`: task, generator,
+    file, prompt, references, size, seconds), and the task the events `Progress` (before the
+    generator starts: "generate_image <name>: picture n of this message is being made"),
+    `Generated {path, prompt, generator, width, height, n, max, seconds}` and `FileWritten`. The
+    answer carries the path, the count and the picture itself (up to 3 MB).
+  - **The size is the generator's.** Only the shape is asked for, in words; the pixels are what
+    Codex chose (1254 × 1254 for a square in the real run). The answer has the real `width` and
+    `height`, `size_asked`, and a note that says so, loudly when the picture did not come in the
+    shape asked for (`Shape::fits`). CraftCrew does not crop or scale it: fitting it to an exact
+    size is the agent's work in the app (or with `media_run`), where it sees what it cuts.
+  - **Errors, each its own**: no generator; turned off; read only; the limit (asked, refused,
+    not answered); the plan's limit (`detect_limit` on the run's output, with when it resets; it
+    is not recorded as the agent's limit, since the allowance for pictures is not the one for
+    tasks); the run said `CANNOT:`; it failed; it ran out of time; it left no file; the file is
+    not a picture. None of them leaves a file, a log entry, an audit row or an event.
+  - **What a real run showed** (codex-cli 0.171.0 on a ChatGPT plan, docs/SMOKE.md, 2026-12-08:
+    one picture in 23 s, exit 0, nothing asked), all of it in one function,
+    `craftcrew_agents::codex::image_output`:
+    - *No event carries the picture.* The stream had `thread.started`, `turn.started`, two
+      `agent_message` items, one `command_execution` (the `cat` of the `imagegen` skill) and
+      `turn.completed`: no item for the tool's call, no image data, no rewritten prompt.
+    - *The file* was `$CODEX_HOME/generated_images/<thread_id>/exec-<id>.png`, `thread_id` being
+      the one of `thread.started`: outside the run's folder.
+    - So the picture is the file that **appeared during the run in that conversation's folder**
+      (`generate::find_picture`: not there in the snapshot taken before the run, written since it
+      started; of several, the one the agent's last message names, else the newest). A copy the
+      agent left in the run's own scratch folder counts as well. A path the answer names anywhere
+      else is never taken: the answer chooses among the run's files, it does not point to one.
+      The file is copied; nothing in the user's `~/.codex` is moved or deleted.
+    - Still not seen in a run: a reference (`-i`; Codex's skill says its tool takes pictures
+      visible in the conversation), a user who has turned the feature off in their own settings
+      (then `-c features.image_generation=true` must turn it on), and a stream without
+      `thread.started` (then all of `generated_images` is looked in, where a picture another
+      Codex conversation saved in the same minute could be taken).
+  - `cargo xtask smoke --generate codex` (`xtask/src/generate.rs`) starts exactly this command
+    once against the real CLI and records the command, the events, what `image_output` read from
+    them, the pictures that appeared, the lines about a permission and the time in
+    `docs/SMOKE.md`. It spends a little of the plan's image allowance: the user runs it, never
+    `ci` or an agent. `--generate gemini` records the same for `agy`, with the adapter's ordinary
+    command, for the generator that is still to come: `agy` needs the user's sign-in in a
+    browser, no run of it has been made, and the capabilities say "not confirmed by a run".
+  - Tests use the stand-in `codex` (`craftcrew_testkit::fake_image`, `FAKE_IMAGE`): it writes a
+    fixture where the real CLI is said to save and prints the events as they are expected.
+- **In the window** (`crates/ui-egui/src/generation_view.rs`; the screens only call it):
+  `pictures` draws a card per `AgentEvent::Generated` of a message (and of a crew's steps), with
+  "Use as material" (`viewer::use_as_material`) and the viewer on a click; `options` is "Images"
+  in the composer's Options (`PromptState.generate_images` / `images_per_message`, sent as the
+  `sessions.send` params of the same names only once chosen, taken back from
+  `SessionSettings`; the defaults are `images.generate` and `images.max_per_message`);
+  `approval_title` words the approval of action `generate_image`; `capability` is the row of an
+  agent in Settings › Subscriptions; `handoff` is the card of `SessionInfo.handoff`, whose
+  "Continue with these takes" sends `continue_message` as `{id, prompt}` (the daemon keeps the
+  session's agent, apps and mode). `generation_view::maker` says who makes the pictures: the
+  daemon runs Codex unless Codex's row says no (`UiState.capabilities`, from
+  `DoctorReport.capabilities`); another agent's "yes" is shown in its row and never used.
+- **The texts follow the probe.** Nothing an agent or the user reads says that CraftCrew cannot
+  make a picture where it can, or that it can where it cannot:
+  - `daemon::generate::maker` is who makes pictures now (`None` with `images.generate = false`);
+    the CLI is asked at most every 30 s for this, since every list of templates and every message
+    sent with one needs it. `generate_image` itself asks anew each time.
+  - `templates::note(t, who, first, making)`: for a `generator` brief, `Making {pictures:
+    Some(Pictures {by, per_message})}` tells the agent that stills are made here (by whom, how
+    many a message, to read the skill first, to hand a still over when the tool cannot) and that
+    clips, music and voices never are; `Making::default()` (no generator, turned off for the
+    session, a read-only message, a task without an app) tells it to hand everything over. The
+    hand-off lines (`handoff.md`, `assets/takes/`) are in both.
+  - `TemplateInfo.generator_note` (`templates::generator_note`) is the same for people: the
+    picker shows it under a generator template, `craftcrew templates list` as its footnote and
+    `templates show` in its head.
+  - The skill `image-generation` (any app): when to generate and when to build, the call,
+    the limit, no text, logo or real product in a picture, never a key, and the order of things
+    to do without a generator (`render_html` or the apps, stock through `fetch_file`, the prompt
+    in `handoff.md`). `video-prompts`, `ai-commercial`, `product-scenes`, `storyboard`,
+    `graphic-design`, `ad-creative` and `ugc-video` name it; `product-scenes` and `storyboard`
+    bring it (`COMPANIONS`). A test in `skills.rs` forbids the sentences that said CraftCrew
+    makes no picture.
+  - `prompts/agent.md` names `generate_image` under "Material that makes it better" and has
+    the rule "Never a key": no key or token of an AI service is asked for, read or used, and no
+    such service is called by hand.
 ## Reading image files
 
 The hub's `image_info {paths: [..]}` (`craftcrew_core::image_info`): what image files are, so an agent
@@ -1452,8 +1649,8 @@ mistaken call does nothing instead of something else.
 The media tools (cutting, captions, audio, exports) are FFmpeg driven by a Python tool pack. What they
 need is one table, the dependency registry: rules in `craftcrew_core::deps` (no I/O), detection in
 `craftcrew_daemon::deps`, types in `craftcrew_proto::deps`. **Media programs are found only through
-the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (one lookup from
-before it is still to move over: `media_info`'s own, § Media info and posters). The daemon gives
+the registry**: no other code looks for `ffmpeg`, `ffprobe`, `python` or `whisper` (`media.info` and
+`media.poster`, the narrator's MP3 → WAV and `transcribe` all ask it). The daemon gives
 `deps::find(d, id) -> Option<Found {path, version}>`, `deps::ffprobe(d)`, `deps::status(d, id)` and
 `deps::media_path(d)`, the `PATH` every media process is started with.
 
@@ -1612,8 +1809,8 @@ scripts). The hub does it for them, for every agent, in every mode, with or with
   `rustix` (safe API). `Info.plist` via `plist`.
 - Network: the control channel over `std::net::TcpStream` (loopback only); GitHub releases,
   downloads and ElevenLabs via the system `curl` (no TLS crates), except Edge TTS synthesis over
-  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: the
-  system `afconvert` (MP3 → WAV).
+  `wss`: `tungstenite` + `native-tls` (macOS Security.framework); DMGs via `hdiutil`. Audio: MP3 → WAV by
+  FFmpeg when the dependency registry has one, else the system `afconvert` (macOS).
 - IPC: JSON lines over a local socket, the same protocol on every platform; the transport is behind a small interface (`craftcrew_ipc::transport`: `Stream` with `Read + Write`, clones, `shutdown`, a write timeout; `Listener` with a non-blocking `accept`). Unix: the socket file `~/.craftcrew/craftcrew.sock` (0600, at most 103 bytes). Windows: an AF_UNIX socket on the same file (Windows 10 1803 and newer) through the crate `uds_windows`, which has `std`'s API (timeouts, `shutdown`, clones; no `unsafe` of ours); the file sits under `%USERPROFILE%`, whose permissions keep other users out. Named pipes (`interprocess`) were used before and never worked: in non-blocking mode a read with no data waiting (`ERROR_NO_DATA`) came back as the end of the stream, so every connection closed at once. The daemon's lock (`craftcrew.lock`) uses `std`'s file locks (`flock` / `LockFileEx`). Checked for Windows only by building: `cargo xtask check-windows` (clippy for `x86_64-pc-windows-gnu`); nothing has run there. MCP: hand-written JSON-RPC 2.0 over stdio, modeled on
   `vectorcraft/crates/mcp`.
 - UI: `eframe`/`egui` 0.36 + `craft-ui` (same git rev as in vectorcraft), `egui_extras`,
@@ -1712,7 +1909,8 @@ notifications use zbus, so the programs need only glibc. What differs:
 | Clean quit without a channel | `osascript … quit` | `wmctrl -i -c` (X11/XWayland) | `taskkill /PID` without `/F` (WM_CLOSE) |
 | Finding `claude` / `codex` / `agy` | the name on `PATH` and the usual folders (`agy`: `~/.local/bin`) | same | each `PATHEXT` extension (`claude.exe`, `codex.cmd`, `agy.exe`), then the name; `agy` also in `%LOCALAPPDATA%\agy\bin` |
 | Control channel from the Dock (`always_on`) | `launchctl setenv` | "for macOS only" | "for macOS only" |
-| Voice preview, WAV | `afplay`, `afconvert` | not there | "not supported on Windows" |
+| Voice preview | `afplay` | not there | "not supported on Windows" |
+| Narration as WAV (Edge sends MP3) | FFmpeg when installed, else `afconvert` | FFmpeg when installed, else it stays MP3 | FFmpeg when installed, else it stays MP3 |
 | Updating CraftCrew itself | replaces CraftCrew.app | `install.sh` | "not supported on Windows" |
 | The desktop app | `CraftCrew.app` (`cargo xtask bundle`) | `cargo run -p craftcrew-app` | `craftcrew-app.exe` without a console (`windows_subsystem`), icon from `assets/CraftCrew.ico`; it carries the CLI and starts its daemon itself. `craftcrew.exe` beside it is the CLI for a Command Prompt. `CraftCrew-windows-x64-setup.exe` (NSIS, `packaging/windows/installer.nsi`) installs both for the user only into `%LOCALAPPDATA%\Programs\CraftCrew`, puts that folder on the user's PATH, adds Start menu and desktop shortcuts and an uninstaller |
 | The daemon's console | the terminal's, until it detaches | same | none when the app runs it (a window program); every program it starts gets a console that is never shown (`CREATE_NO_WINDOW`, `craftcrew_proto::process::command`) |

@@ -1,7 +1,7 @@
 //! The start of a session, with `egui_kittest` and a fake daemon: a card per intent sets the apps,
 //! the mode and a template and leaves the keyboard in the composer; the intent's templates are
 //! one click away under the cards, the whole list one click away in the composer's row; "Generate
-//! an image" says which agent can make one and switches to it.
+//! an image" says who makes the picture here, as Options › Images does, and turns that switch on.
 
 // Tests: unwrapping and panicking on failure is fine here (AGENTS.md › Rules).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -19,7 +19,7 @@ use craftcrew_ui_egui::prompt_bar::{self, Mode};
 use craftcrew_ui_egui::state::{Screen, UiState};
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use serde_json::{Value, json};
 
 /// The categories a daemon lists after wave 2, in its order.
@@ -144,7 +144,7 @@ fn start(size: egui::Vec2) -> (Harness<'static, CraftCrewApp>, StartDaemon, Serv
         CraftCrewApp::new(state).with_link(link),
     );
     until(&mut h, "apps, templates and what the agents can make", |a| {
-        a.state.prompt.seeded && a.state.sessions.templates.is_some() && a.state.sessions.list.is_some() && !a.state.capabilities.is_empty()
+        a.state.prompt.seeded && a.state.sessions.templates.is_some() && a.state.sessions.list.is_some() && a.state.capabilities.is_some()
     });
     (h, daemon, handle, dir)
 }
@@ -273,20 +273,33 @@ fn generating_says_what_the_agents_here_can_make() {
     // The cards say it before anything is clicked.
     let card = h.get_by_role_and_label(Role::Button, "Generate an image").rect();
     assert!(card.width() > 200.0);
-    assert_eq!(
-        Intent::GenerateImage.line(&h.state().state),
-        "Codex makes it with its own image tool, on your subscription. The agent switches to Codex."
-    );
+    assert_eq!(Intent::GenerateImage.line(&h.state().state), "Codex's image tool makes it, on your subscription, whichever agent you write to.");
     assert!(Intent::GenerateVideo.line(&h.state().state).starts_with("No agent makes video on a subscription"));
-    // A picture: the agent that can make one, no app, so one agent for the session.
+    // The settings have pictures off (`images.generate = false`): the card turns them on for this
+    // session. The message's agent stays, no app is chosen, so one agent for the session.
+    h.state_mut().state.defaults.generate_images = false;
     h.get_by_role_and_label(Role::Button, "Generate an image").click();
     settle(&mut h);
     let s = &h.state().state;
-    assert_eq!((s.prompt_agent(), s.prompt_apps(), s.session_mode()), (AgentKind::Codex, vec![], SessionMode::Single));
+    assert_eq!((s.prompt_agent(), s.prompt_apps(), s.session_mode()), (AgentKind::Claude, vec![], SessionMode::Single));
+    assert_eq!((s.prompt.generate_images, s.prompt_generates()), (Some(true), true));
     assert!(composer_has_the_keyboard(&h));
     h.state_mut().state.prompt.text = "A fox in the snow, flat colors, 1080 square".into();
     let sent = h.state().state.session_request().unwrap();
-    assert_eq!((sent["agent"].clone(), sent["apps"].clone(), sent["mode"].clone()), (json!("codex"), json!([]), json!("single")));
+    assert_eq!((sent["agent"].clone(), sent["apps"].clone(), sent["mode"].clone()), (json!("claude"), json!([]), json!("single")));
+    assert_eq!(sent["generate_images"], json!(true));
+    // Options › Images tells the same story: on, and by the same agent's image tool.
+    h.get_by_role_and_label(Role::Button, "Options").click();
+    h.run_steps(8);
+    h.get_by_label("IMAGES");
+    let switch = h.get_by_role_and_label(Role::CheckBox, craftcrew_ui_egui::generation_view::GENERATE_LABEL);
+    assert_eq!(switch.accesskit_node().toggled(), Some(egui::accesskit::Toggled::True));
+    assert!(!switch.accesskit_node().is_disabled());
+    h.get_by_label("Pictures from a prompt, by Codex's image tool");
+    // The template is a button of the composer's row now, not a row of the Options.
+    assert!(h.query_all_by_label_contains("Template").all(|n| n.rect().bottom() > switch.rect().bottom()), "no Template row above Images");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
     // A video is a hand-off: the apps that cut it, and the templates that write the prompts.
     h.get_by_role_and_label(Role::Button, "Generate a video").click();
     settle(&mut h);

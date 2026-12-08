@@ -505,7 +505,9 @@ pub(crate) fn approval_card(ui: &mut egui::Ui, a: &ApprovalInfo, actions: &mut V
             ui.spacing_mut().item_spacing.y = 8.0;
             ui.horizontal(|ui| {
                 icons::show(ui, Icon::Alert, 16.0, t.warn);
-                ui.label(kit::text(format!("{} wants: {}", a.app.display_name(), a.action), font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
+                // One more picture than the message's limit asks in its own words.
+                let title = crate::generation_view::approval_title(a).unwrap_or_else(|| format!("{} wants: {}", a.app.display_name(), a.action));
+                ui.label(kit::text(title, font::body_strong(), mix(t.warn, Color32::WHITE, 0.6)));
             });
             if let Some(reason) = &a.reason {
                 ui.label(kit::text(reason, font::body(), t.text));
@@ -600,6 +602,7 @@ pub(crate) fn plain_step(line: &str) -> Step {
         "narrate" => step("Recorded a narration".into(), first, code(args)),
         "narration_voices" => step("Looked up the narrator's voices".into(), first, StepDetail::None),
         "captions_merge" => step("Merged the clips' subtitles".into(), first, code(args)),
+        "transcribe" => step("Wrote down what is said in a recording".into(), first, code(args)),
         "apps_list" => step("Listed the apps".into(), first, StepDetail::None),
         "workspace_info" => step("Read the workspace's folders".into(), first, StepDetail::None),
         "Bash" => step("Ran a command".into(), first, StepDetail::Code(format!("$ {args}"))),

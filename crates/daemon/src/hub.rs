@@ -189,12 +189,32 @@ impl HubBackend for DaemonHub<'_> {
         crate::narration::voices(self.d, provider, language, false)
     }
 
+    fn transcribe(
+        &mut self,
+        req: &craftcrew_core::transcript::TranscribeArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_proto::transcript::Transcribed, String> {
+        crate::transcribe::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
     fn fetch_file(&mut self, req: &FetchArgs, out_dir: &Path) -> Result<Fetched, String> {
         crate::fetch::for_task(self.d, &self.task.id, req, out_dir)
     }
 
     fn render_html(&mut self, req: &craftcrew_core::render::RenderArgs, out_dir: &Path) -> Result<craftcrew_core::render::Rendered, String> {
         crate::render::for_task(self.d, &self.task.id, req, out_dir)
+    }
+
+    fn image_budget(&mut self) -> craftcrew_core::generate::ImageBudget {
+        crate::generate::budget(self.d, &self.task, &self.config)
+    }
+
+    fn generate_image(
+        &mut self,
+        req: &craftcrew_core::generate::GenerateArgs,
+        out_dir: &Path,
+    ) -> Result<craftcrew_core::generate::Generated, String> {
+        crate::generate::for_task(self.d, &self.task, req, out_dir)
     }
 
     /// What the agent itself may read of the user's files: each material folder, and the folder

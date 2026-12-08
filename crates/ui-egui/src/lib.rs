@@ -14,6 +14,7 @@ pub mod control;
 pub mod danger_badge;
 pub mod demo;
 pub mod files;
+pub mod generation_view;
 pub mod health;
 pub mod history_view;
 pub mod icons;
