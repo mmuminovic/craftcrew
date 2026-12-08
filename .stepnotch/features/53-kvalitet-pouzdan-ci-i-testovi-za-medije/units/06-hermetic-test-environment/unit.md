@@ -4,7 +4,7 @@ id: d41180cd-cf09-4527-b30c-cf4dd9586300
 slug: hermetic-test-environment
 title: Hermetično testno okruženje i jedan skup zamjenskih alata
 order: 6
-status: in_progress
+status: done
 current_iteration: 1
 unit_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
 git_base: 449a9300c17fedd5738fb2ae44af712fe61f7d36
