@@ -817,6 +817,25 @@ mod tests {
     }
 
     #[test]
+    fn a_recipe_step_s_parameters_are_the_batch() {
+        let step = |command: &str, params: Value| from_step(command, params.as_object().unwrap());
+        // Variables arrive as text; one left empty is a parameter not given.
+        let batch = step("resize", json!({"inputs": ["/w/shoot"], "long_edge": "1600", "format": "", "quality": " ", "enlarge": "true"})).unwrap();
+        assert_eq!((batch.op, batch.long_edge, batch.format, batch.quality, batch.enlarge), (BatchOp::Resize, Some(1600), None, None, true));
+        // The files of an earlier step: one text, a file per line.
+        let batch = step("convert", json!({"inputs": "/w/a.png\n/w/b.png\n", "format": "webp", "quality": 82})).unwrap();
+        assert_eq!((batch.inputs, batch.quality), (vec!["/w/a.png".to_owned(), "/w/b.png".to_owned()], Some(82)));
+        let batch = step("convert", json!({"inputs": ["/w/a.png\n/w/b.png", "/w/c"], "format": "jpg"})).unwrap();
+        assert_eq!(batch.inputs.len(), 3);
+        // What is wrong says so, and nothing is guessed.
+        assert!(step("convert", json!({"inputs": ["/w"]})).unwrap_err().contains("needs `format`"));
+        assert!(step("resize", json!({"inputs": ["/w"], "long_edge": "wide"})).unwrap_err().contains("the images step's parameters"));
+        assert!(step("resize", json!({"inputs": ["/w"], "long_edge": 5, "radius": 2})).unwrap_err().contains("unknown field `radius`"));
+        assert!(step("sharpen", json!({"inputs": ["/w"]})).unwrap_err().contains("unknown variant `sharpen`"));
+        assert!(step("convert", json!({"inputs": "", "format": "jpg"})).unwrap_err().contains("missing field `inputs`"));
+    }
+
+    #[test]
     fn the_program_s_own_words_are_the_reason() {
         assert_eq!(reason("warning: slow\nerror: a.png: not an image\n", "x"), "warning: slow · error: a.png: not an image");
         assert_eq!(reason("error: unknown preset: missing\n", "x"), "unknown preset: missing");

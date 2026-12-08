@@ -75,7 +75,8 @@ pub enum ImagesCommand {
         after_help = "--long-edge 1600: the longer side 1600 px, proportions kept. --width 1080: 1080 px wide, the height follows\n\
                       (--height alone likewise). --width 1080 --height 1350: the whole picture inside that frame (--fit fit, the\n\
                       default), or exactly 1080 × 1350 with what sticks out cut off evenly (--fit fill). A smaller picture is\n\
-                      left as it is unless --enlarge is given (with --fit fill it is then cut to the frame's proportions)."
+                      not enlarged unless --enlarge is given: it stays as it is, and with --fit fill it is only cut to the\n\
+                      frame's proportions."
     )]
     Resize {
         #[command(flatten)]

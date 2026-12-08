@@ -40,7 +40,9 @@ pub fn run(app: CraftApp, args: &[String]) -> Result<(), String> {
     if let Some(path) = std::env::var_os("FAKE_CRAFT_LOG").filter(|p| !p.is_empty())
         && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
     {
-        let _ = writeln!(file, "{}", json!({"cli": format!("{app}-cli"), "args": args}));
+        // One write for the whole line: several of these run at once and append to one file.
+        let line = format!("{}\n", json!({"cli": format!("{app}-cli"), "args": args}));
+        let _ = file.write_all(line.as_bytes());
     }
     if let Some(ms) = std::env::var("FAKE_CLI_SLEEP_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
         std::thread::sleep(std::time::Duration::from_millis(ms));

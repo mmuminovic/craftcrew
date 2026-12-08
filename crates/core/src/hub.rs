@@ -3787,7 +3787,7 @@ mod tests {
         let (_tmp, _, hub) = media_lab();
         let mut backend = Media::new(PermissionMode::Read);
         let names: Vec<String> = hub.tools(&mut backend).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
-        assert_eq!(names, ["apps_list", "workspace_info", "media_tools", "media_run"]);
+        assert_eq!(names, ["apps_list", "workspace_info", "image_info", "images_batch", "media_tools", "media_run"]);
         let list: Value = serde_json::from_str(&text_of(&hub.call(&mut backend, "media_tools", &json!({})))).unwrap();
         assert_eq!(list["tools"][0], json!({"tool": "probe", "does": "probe a media file.", "role": "reads", "reads_only": true}));
         assert_eq!(list["tools"].as_array().unwrap().len(), 3);
