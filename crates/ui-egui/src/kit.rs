@@ -9,8 +9,8 @@
 use craftcrew_proto::CraftApp;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Frame, Margin, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, Widget, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
 use crate::icons::{self, Icon};
@@ -527,6 +527,22 @@ pub fn kbd(ui: &mut Ui, keys: &str) -> Response {
     ui.painter().rect_filled(rect, CornerRadius::same(5), t.hover);
     ui.painter().galley(rect.center() - galley.size() / 2.0, galley, t.faint);
     response
+}
+
+/// A block of a wrapping row (`horizontal_wrapped`) whose content is a frame or a row of its own:
+/// egui wraps what it knows the width of, so the block is given the width it had in the pass
+/// before (`guess` in the first) and the row is laid out again when that was wrong. `key` tells
+/// the blocks of the window apart.
+pub fn wrap_block<R>(ui: &mut Ui, key: impl std::hash::Hash + std::fmt::Debug, guess: Vec2, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = Id::new(("craftcrew-wrap-block", key));
+    let width = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(guess.x);
+    let inner = ui.allocate_ui_with_layout(vec2(width, guess.y), Layout::left_to_right(Align::Center), add);
+    let actual = inner.response.rect.width();
+    if (actual - width).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(id, actual));
+        ui.ctx().request_discard("a wrapping block's width is known now");
+    }
+    inner.inner
 }
 
 // ---- selection controls -----------------------------------------------------------------------

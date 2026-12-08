@@ -130,23 +130,33 @@ pub fn composer(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         // While work in phases is going a message is an answer or talk: no template, no new plan.
         chips_row(ui, state, !in_project);
         // One row: the material, the apps, the mode, the agent with its model and effort, the
-        // Options, and "Send" on the right (the rest wraps under it on a narrow column).
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Options, and "Send" on the right. On a narrow column the controls wrap onto more rows;
+        // Send sits at the right of the last row when it has room there, else on a row of its own.
+        let send_width = send_width(ui);
+        let right = ui.max_rect().right();
+        let end = ui
+            .allocate_ui_with_layout(vec2(ui.available_width(), 32.0), Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                material_menu(ui, actions);
+                app_picker(ui, state);
+                if !in_project {
+                    mode_switch(ui, state);
+                }
+                model_chip(ui, state, actions);
+                options(ui, state, in_project, actions).rect
+            })
+            .inner;
+        if right - end.right() >= send_width + 8.0 {
+            let place = Rect::from_center_size(pos2(right - send_width / 2.0, end.center().y), vec2(send_width, 36.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)), |ui| {
                 send_button(ui, state, dangerous, &mut send);
-                ui.add_space(8.0);
-                ui.with_layout(Layout::left_to_right(Align::Center).with_main_wrap(true), |ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    material_menu(ui, actions);
-                    app_picker(ui, state);
-                    if !in_project {
-                        mode_switch(ui, state);
-                    }
-                    model_chip(ui, state, actions);
-                    options(ui, state, in_project, actions);
-                });
             });
-        });
+        } else {
+            // A row of Send's height (a layout of its own would take all the height left).
+            ui.allocate_ui_with_layout(vec2(ui.available_width(), 36.0), Layout::right_to_left(Align::Center), |ui| {
+                send_button(ui, state, dangerous, &mut send);
+            });
+        }
     });
     if let Some(error) = &state.prompt.error {
         ui.horizontal(|ui| {
@@ -351,7 +361,7 @@ fn effort_options(state: &mut UiState) -> Option<Vec<String>> {
 
 /// "⋯ Options": the prompt template, Fresh start, Auto-accept and Auto-next (of the next plan, or
 /// of the work in phases that goes on), and the permission mode of this message.
-fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &mut Vec<Action>) {
+fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &mut Vec<Action>) -> egui::Response {
     use crate::phases_view::{AUTO_ACCEPT_HINT, AUTO_NEXT_HINT};
     let t = TOKENS;
     let id = egui::Id::new(OPTIONS_POPUP);
@@ -484,6 +494,7 @@ fn options(ui: &mut egui::Ui, state: &mut UiState, in_project: bool, actions: &m
         egui::Popup::open_id(ui.ctx(), egui::Id::new(crate::template_picker::OPTIONS_POPUP));
     }
     crate::template_picker::popover_at(state, &response);
+    response
 }
 
 /// The Send button's width.
@@ -533,13 +544,16 @@ struct SendButton {
     dangerous: bool,
 }
 
+/// The Send button's width: as wide as its word and the key caps need, at least [`SEND_WIDTH`].
+fn send_width(ui: &egui::Ui) -> f32 {
+    let words = ui.painter().layout_no_wrap("Send".to_owned(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
+    SEND_WIDTH.max(words.size().x + 86.0)
+}
+
 impl egui::Widget for SendButton {
     fn ui(self, ui: &mut egui::Ui) -> egui::Response {
         let t = TOKENS;
-        // As wide as its words and the key caps need, at least "Send"'s width.
-        let words = ui.painter().layout_no_wrap(self.title.clone(), egui::FontId::new(14.0, crate::theme::weight::semibold()), Color32::PLACEHOLDER);
-        let width = SEND_WIDTH.max(words.size().x + 86.0);
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(send_width(ui), 36.0), Sense::click());
         let enabled = ui.is_enabled();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &self.label));
         if ui.is_rect_visible(rect) {

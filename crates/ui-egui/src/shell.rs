@@ -322,35 +322,49 @@ fn daemon_line(ui: &mut egui::Ui, state: &UiState, folded: bool) {
     response.on_hover_text(if more.is_empty() { state.connection.describe() } else { format!("{title} · {more}\n{}", state.connection.describe()) });
 }
 
+/// Below this width of the bar the update button is only its icon, so the search keeps its room.
+const TOP_BAR_COMPACT_BELOW: f32 = 940.0;
+/// The search field's widest and narrowest.
+const SEARCH_WIDTH: std::ops::RangeInclusive<f32> = 180.0..=360.0;
+
+/// The search on the left; on the right the update button, the agents, the permission mode and
+/// "Stop all". The right side is laid out first and the search takes what is left, so on a
+/// narrow window the search shrinks instead of being covered.
 fn top_bar(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
-    ui.horizontal_centered(|ui| {
-        search_field(ui, state);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let active = state.active_tasks();
-            let enabled = state.connection.shows_content() && active > 0;
-            let hint = if !state.connection.shows_content() {
-                "The daemon is not connected.".to_owned()
-            } else if active == 0 {
-                "No task is running or waiting.".to_owned()
-            } else {
-                format!("Cancel every task that is running or waiting ({active}); asks first.")
-            };
-            let stop = ui.add_enabled(enabled, Button::new(kit::Kind::Danger, "Stop all").icon(Icon::Stop));
-            if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
-                state.dialog = Some(crate::state::Dialog::StopAll);
-            }
-            permission_chip(ui, state, actions);
-            agents_pill(ui, state, actions);
-            self_update_button(ui, state);
-        });
-    });
+    let bar = ui.available_rect_before_wrap();
+    let compact = bar.width() < TOP_BAR_COMPACT_BELOW;
+    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(Layout::right_to_left(Align::Center)));
+    {
+        let ui = &mut right;
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let active = state.active_tasks();
+        let enabled = state.connection.shows_content() && active > 0;
+        let hint = if !state.connection.shows_content() {
+            "The daemon is not connected.".to_owned()
+        } else if active == 0 {
+            "No task is running or waiting.".to_owned()
+        } else {
+            format!("Cancel every task that is running or waiting ({active}); asks first.")
+        };
+        let stop = ui.add_enabled(enabled, Button::new(kit::Kind::Danger, "Stop all").icon(Icon::Stop));
+        if stop.on_hover_text(&hint).on_disabled_hover_text(&hint).clicked() {
+            state.dialog = Some(crate::state::Dialog::StopAll);
+        }
+        permission_chip(ui, state, actions);
+        agents_pill(ui, state, actions);
+        self_update_button(ui, state, compact);
+    }
+    let room = (right.min_rect().left() - 12.0 - bar.left()).max(0.0);
+    let width = (bar.width() * 0.4).clamp(*SEARCH_WIDTH.start(), *SEARCH_WIDTH.end()).min(room);
+    let place = Rect::from_min_size(bar.min, vec2(width, bar.height()));
+    let mut left = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)));
+    search_field(&mut left, state, width);
+    ui.allocate_rect(bar, Sense::hover());
 }
 
 /// The search field (⌘K); its results open under it ([`search_results`]).
-fn search_field(ui: &mut egui::Ui, state: &mut UiState) {
+fn search_field(ui: &mut egui::Ui, state: &mut UiState, width: f32) {
     let t = TOKENS;
-    let width = (ui.available_width() * 0.4).clamp(220.0, 360.0);
     let frame = Frame::NONE
         .fill(t.raised)
         .stroke(Stroke::new(1.0, t.line_strong))
@@ -366,7 +380,7 @@ fn search_field(ui: &mut egui::Ui, state: &mut UiState) {
                     .id(egui::Id::new("craftcrew-search"))
                     .hint_text(kit::text("Search sessions, tasks and files", font::body(), t.faint))
                     .frame(egui::Frame::NONE)
-                    .desired_width(width - 90.0)
+                    .desired_width((width - 90.0).max(40.0))
                     .font(font::body());
                 let field = ui.add(edit);
                 if state.search.focus {
@@ -628,13 +642,20 @@ fn permission_chip(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Act
 
 /// "Update to 0.2.0" when CraftCrew has a newer release (it never updates by itself); "Updating…"
 /// while it does.
-fn self_update_button(ui: &mut egui::Ui, state: &mut UiState) {
+/// "Update to 0.2.0" when CraftCrew has a newer release; `compact`: only its icon (the same name,
+/// and the words on hover).
+fn self_update_button(ui: &mut egui::Ui, state: &mut UiState, compact: bool) {
     let Some(update) = state.self_update.as_ref().filter(|u| u.newer) else { return };
     let Some(latest) = update.latest.clone() else { return };
     let updating = update.state == craftcrew_proto::ipc::SelfUpdateState::Updating;
     let text = if updating { "Updating CraftCrew…".to_owned() } else { format!("Update to {latest}") };
     let hint = format!("CraftCrew {latest} is out (this is {}). Click to see what is new and update.", update.current);
-    if ui.add(Button::primary(text).icon(Icon::Download)).on_hover_text(hint).clicked() {
+    let clicked = if compact {
+        ui.add(IconButton::new(Icon::Download, text.clone()).size(32.0).filled()).on_hover_text(format!("{text}\n{hint}")).clicked()
+    } else {
+        ui.add(Button::primary(text).icon(Icon::Download)).on_hover_text(hint).clicked()
+    };
+    if clicked {
         state.dialog = Some(crate::state::Dialog::SelfUpdate);
     }
     if updating {
