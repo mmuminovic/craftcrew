@@ -457,7 +457,11 @@ fn the_ninth_picture_of_a_message_asks_for_approval() {
         (r, c)
     });
     let ask = wait_pending(&lab.s);
-    assert_eq!((ask.task_id.as_str(), ask.subject.app(), ask.action.as_str()), (task.as_str(), Some(CraftApp::PhotoCraft), "generate_image"));
+    // The question is about the tool itself, not about one of the task's apps.
+    assert_eq!(
+        (ask.task_id.as_str(), &ask.subject, ask.action.as_str()),
+        (task.as_str(), &craftcrew_proto::subject::Subject::tool("generate_image"), "generate_image")
+    );
     assert_eq!(ask.params["n"], 9);
     assert_eq!(
         ask.reason.as_deref(),

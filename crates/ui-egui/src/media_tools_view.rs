@@ -9,14 +9,14 @@
 //!   the user presses **Install now**.
 //! - While an install runs: a spinner with the installer's current step (`Push::Dep`). A failure
 //!   stays as text that can be selected, with the log's path.
-//! - **Check again** detects everything anew.
+//! - **Check tools again** detects everything anew (its own name: "Check again" on the same
+//!   screen asks the agents' CLIs and the apps).
 //! - [`session_note`]: above a session's chat, what its last message's skills need and this
 //!   computer lacks, with an Install action that opens the confirmation here.
 //!
 //! The screens only call [`show`] and [`session_note`]; the requests go through [`run`].
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use craftcrew_proto::deps::{DepId, DepInstallDone, DepPlan, DepProgress, DepRecipe, DepState, DepStatus, RecipeKind};
 use egui::{Align, CornerRadius, Layout, Margin, Rect, Sense, Vec2};
@@ -34,14 +34,21 @@ pub const SUBTITLE: &str =
     "What the agents cut, caption and export video with, without an app: FFmpeg and its tool pack. Nothing is installed before you confirm it.";
 /// The button that starts what the confirmation lists.
 pub const CONFIRM: &str = "Install now";
+/// The button that detects every row anew. Not "Check again": Subscriptions and Health have that
+/// on the same screen, and it asks the agents' CLIs and the apps.
+pub const CHECK: &str = "Check tools again";
 /// What the confirmation says above the commands.
 pub const EXACTLY: &str = "CraftCrew will run exactly this:";
 
+/// The setting under the rows: how long a media tool started in the background may work.
+pub const JOB_LIMIT: &str = "Stop a background media job after";
+const JOB_LIMIT_HELP: &str =
+    "A media tool an agent started in the background (a long export or render) is stopped when it works longer than this. What it wrote stays.";
+/// Its key in the settings (`config.set`).
+pub const JOB_LIMIT_KEY: &str = "media.job_minutes";
+
 /// For how many frames the group is brought into view after its confirmation was asked for.
 const REVEAL_FRAMES: u8 = 4;
-
-/// How long `deps.install` may take: Homebrew builds and downloads for a long while.
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// A request of the Media tools group.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +107,7 @@ pub struct MediaToolsState {
     pub rows: Option<Vec<DepStatus>>,
     /// `deps.list` was asked for.
     pub asked: bool,
-    /// "Check again" runs.
+    /// "Check tools again" runs.
     pub checking: bool,
     pub confirm: Option<Confirm>,
     pub installing: Option<Installing>,
@@ -302,7 +309,9 @@ pub fn run(link: Option<&DaemonLink>, state: &mut UiState, call: DepsCall) {
             let plan = r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Some(LinkEvent::Deps(DepsEvent::Plan(plan)))
         }),
-        DepsCall::Install(ids) => link.call_patiently("deps.install", json!({"ids": ids}), INSTALL_TIMEOUT, |r| {
+        // As long as the daemon lets the steps take (`deps::STEP_MINUTES` each), so its own answer
+        // about a slow step is what the row shows.
+        DepsCall::Install(ids) => link.call_patiently("deps.install", json!({"ids": ids}), craftcrew_proto::deps::install_wait(ids.len()), |r| {
             let done = r.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
             Some(LinkEvent::Deps(DepsEvent::Installed(done)))
         }),
@@ -401,10 +410,17 @@ fn confirmation(ui: &mut egui::Ui, s: &MediaToolsState, confirm: &Confirm, actio
         if !plan.size.is_empty() {
             ui.label(kit::text(format!("Size: {}", plan.size), font::small(), t.muted));
         }
+        if !plan.commands.is_empty() {
+            ui.add(egui::Label::new(kit::text(craftcrew_proto::deps::step_limit_note(), font::small(), t.muted)).wrap());
+        }
         if plan.opens_terminal {
             ui.add(
-                egui::Label::new(kit::text("A step opens a terminal window: you finish it there, then press Check again.", font::small(), t.muted))
-                    .wrap(),
+                egui::Label::new(kit::text(
+                    "A step opens a terminal window: you finish it there, then press Check tools again.",
+                    font::small(),
+                    t.muted,
+                ))
+                .wrap(),
             );
         }
         if plan.needs_admin {
@@ -444,8 +460,12 @@ fn outcome(ui: &mut egui::Ui, outcome: &Outcome, actions: &mut Vec<Action>) {
         }
         Outcome::Terminal => {
             ui.add(
-                egui::Label::new(kit::text("A terminal window is open: finish the install there, then press Check again.", font::small(), t.muted))
-                    .wrap(),
+                egui::Label::new(kit::text(
+                    "A terminal window is open: finish the install there, then press Check tools again.",
+                    font::small(),
+                    t.muted,
+                ))
+                .wrap(),
             );
         }
         Outcome::Failed { error, log } => {
@@ -517,6 +537,9 @@ fn dep_row(ui: &mut egui::Ui, s: &MediaToolsState, row: &DepStatus, last: bool, 
             } else if let Some(recipe) = row.recipe.as_ref().filter(|_| installable(row)) {
                 let label = if row.state == DepState::TooOld { "Update" } else { "Install" };
                 let button = ui.add_enabled(!s.busy(), Button::secondary(label).icon(Icon::Download).small());
+                // Each row's button says which row it installs to someone who hears the screen.
+                let enabled = !s.busy();
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, format!("{label} {}", row.title)));
                 if button.on_hover_text(install_hint(recipe)).on_disabled_hover_text("Wait for what runs now to end.").clicked() {
                     actions.push(Action::Deps(DepsCall::Prepare(vec![row.id])));
                 }
@@ -589,7 +612,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                         ui.label(kit::text("Checking…", font::small(), t.muted));
                         ui.add(egui::Spinner::new().size(14.0));
                     } else {
-                        let again = ui.add_enabled(!s.busy(), Button::ghost("Check again").icon(Icon::Refresh).small());
+                        let again = ui.add_enabled(!s.busy(), Button::ghost(CHECK).icon(Icon::Refresh).small());
                         if again.on_hover_text("Look for every row again (after you installed something yourself)").clicked() {
                             actions.push(Action::Deps(DepsCall::Check));
                         }
@@ -623,6 +646,14 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action>) {
                 dep_row(ui, &s, row, i + 1 == rows.len(), actions);
             }
         });
+        // How long a media tool may work in the background (`[media] job_minutes`).
+        line(ui);
+        egui::Frame::NONE.inner_margin(Margin::symmetric(20, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            crate::settings_screen::setting(ui, JOB_LIMIT, Some(JOB_LIMIT_HELP), true, |ui| {
+                crate::settings_screen::number(ui, &mut state.settings, JOB_LIMIT_KEY, 1..=1440, " min", actions);
+            });
+        });
     });
     if state.media_tools.reveal > 0 {
         state.media_tools.reveal -= 1;
@@ -646,7 +677,8 @@ pub fn session_note(ui: &mut egui::Ui, state: &mut UiState, session: &str, actio
         return;
     }
     ui.add_space(4.0);
-    let message = format!("Not on this computer: {}. The agent cannot cut, caption or export video without it.", state.media_tools.titles(&wanted));
+    let them = if wanted.len() == 1 { "it" } else { "them" };
+    let message = format!("Not on this computer: {}. The skills of this message need {them}.", state.media_tools.titles(&wanted));
     if kit::hint_line(ui, Tone::Warning, Icon::Alert, message, Some("Install")) {
         actions.push(Action::Deps(DepsCall::Prepare(wanted)));
         state.screen = Screen::Settings;

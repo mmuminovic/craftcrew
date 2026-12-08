@@ -64,9 +64,6 @@ fn print(rows: &[DepStatus], json: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// One step may take an hour (a cold `brew install ffmpeg-full`); the daemon gives up on it then.
-const STEP_TIMEOUT: Duration = Duration::from_secs(61 * 60);
-
 /// The plan, as the user reads it before agreeing.
 pub fn describe_plan(plan: &DepPlan) -> String {
     let mut text = String::new();
@@ -76,6 +73,7 @@ pub fn describe_plan(plan: &DepPlan) -> String {
             text.push_str(&format!("  {}. {step}\n", i + 1));
         }
         text.push_str(&format!("  Size: {}\n", plan.size));
+        text.push_str(&format!("  {}\n", craftcrew_proto::deps::step_limit_note()));
         if plan.opens_terminal {
             text.push_str("  A terminal window is opened; CraftCrew does not wait for it and never types a password.\n");
         } else if plan.needs_admin {
@@ -164,9 +162,9 @@ pub fn install(client: Client, ids: &[String], missing: bool, yes: bool, json: b
             }
         })
     });
-    let steps = u32::try_from(plan.ids.len()).unwrap_or(1).max(1);
-    let done: Result<DepInstallDone, String> =
-        client.with_timeout(STEP_TIMEOUT * steps).call("deps.install", &json!({"ids": plan.ids})).map_err(|e| e.to_string());
+    // As long as the daemon lets the steps take, so its answer about a slow one is what is read.
+    let wait = craftcrew_proto::deps::install_wait(plan.ids.len());
+    let done: Result<DepInstallDone, String> = client.with_timeout(wait).call("deps.install", &json!({"ids": plan.ids})).map_err(|e| e.to_string());
     // The connection closes with the client, which ends the printer.
     if let Some(printer) = printer {
         let _ = printer.join();

@@ -696,31 +696,45 @@ fn current(d: &Daemon, id: DepId) -> Option<Detected> {
 }
 
 /// What the skills of a message need ([`craftcrew_core::skills::REQUIRES`]) that is not on this
-/// computer (missing, or too old to be used): the rows, and the sentence for the user. A row
-/// that could not be checked is not called missing.
+/// computer (missing, or too old to be used): the rows, and the sentence for the user, which
+/// says what the agent cannot do without them (work with the media tools, get the words of a
+/// recording). A row that could not be checked is not called missing.
 pub fn lacking_for(d: &Daemon, skills: &[String]) -> Option<(Vec<DepId>, String)> {
-    let lacking: Vec<(DepStatus, Vec<&str>)> = craftcrew_core::skills::requires(skills)
-        .into_iter()
-        .filter_map(|(id, by)| Some((status(d, id)?, by)))
+    use craftcrew_core::skills::{MEDIA_TOOLS, SPEECH};
+    let needed = craftcrew_core::skills::requires(skills);
+    let lacking: Vec<(DepStatus, Vec<&str>)> = needed
+        .iter()
+        .filter_map(|(id, by)| Some((status(d, *id)?, by.clone())))
         .filter(|(row, _)| matches!(row.state, DepState::Missing | DepState::TooOld))
         .collect();
     if lacking.is_empty() {
         return None;
     }
-    let mut by: Vec<&str> = lacking.iter().flat_map(|(_, by)| by.iter().copied()).collect();
-    by.sort_unstable();
-    by.dedup();
+    let ids: Vec<DepId> = lacking.iter().map(|(row, _)| row.id).collect();
+    // A kind of work is named when the skills need all of its rows and one of them is lacking.
+    let hit = |rows: &[DepId]| rows.iter().all(|r| needed.iter().any(|(id, _)| id == r)) && rows.iter().any(|r| ids.contains(r));
+    let (media, speech) = (hit(MEDIA_TOOLS), hit(SPEECH));
+    let (what, cannot) = match (media, speech) {
+        (true, true) => ("the media tools and speech to text", "cut, caption or export a video, or get the words of a recording,"),
+        (false, true) => ("speech to text", "get the words of a recording with `transcribe`"),
+        _ => ("the media tools", "cut, caption or export a video"),
+    };
+    // The skills in the order the table has them.
+    let mut by: Vec<&str> = Vec::new();
+    for skill in lacking.iter().flat_map(|(_, by)| by.iter().copied()) {
+        if !by.contains(&skill) {
+            by.push(skill);
+        }
+    }
     let rows: Vec<String> = lacking
         .iter()
         .map(|(row, _)| if row.state == DepState::TooOld { format!("{} is too old", row.title) } else { format!("{} is missing", row.title) })
         .collect();
-    let ids: Vec<DepId> = lacking.iter().map(|(row, _)| row.id).collect();
     let sentence = format!(
-        "{} {} the media tools, and on this computer {}: the agent cannot cut, caption or export a video until that is installed. Install it in Settings › Media tools, or with `craftcrew deps install {}`.",
-        if by.len() == 1 { "the skill" } else { "the skills" },
+        "{} {what}, and on this computer {}: the agent cannot {cannot} until that is installed. Install it in Settings › Media tools, or with `craftcrew deps install {}`.",
         match by.as_slice() {
-            [one] => format!("{one} needs"),
-            many => format!("{} need", many.join(", ")),
+            [one] => format!("the skill {one} needs"),
+            many => format!("the skills {} need", many.join(", ")),
         },
         rows.join(", "),
         ids.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(" ")

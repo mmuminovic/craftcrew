@@ -818,12 +818,23 @@ pub struct Hub {
     /// Most characters of one `narrate` (`narration.max_chars`).
     max_narration_chars: usize,
     limits: HubLimits,
+    /// Who calls, when it is not the task's agent ([`Hub::asking_for`]).
+    asker: Option<String>,
 }
 
 impl Hub {
     pub fn new(task: HubTask) -> Self {
         let policy = Policy::new(task.workspace.clone());
-        Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS, limits: HubLimits::default() }
+        Self { task, policy, max_narration_chars: NARRATION_MAX_CHARS, limits: HubLimits::default(), asker: None }
+    }
+
+    /// For a caller that is not the task's agent (`who`: "recipe \"Cut all\", step `cut`, run
+    /// r1"): a call is decided and asked about as any task's is, the question the user gets names
+    /// `who` after it, and what a refusal says is for a person to read (the step's error), not
+    /// advice for an agent.
+    pub fn asking_for(mut self, who: impl Into<String>) -> Self {
+        self.asker = Some(who.into());
+        self
     }
 
     /// With `folder` as a place where a new file is risky too: CraftCrew's own folder
@@ -957,11 +968,15 @@ impl Hub {
                 })))
             }
             HubCall::RenderHtml(args) => {
-                // The strictest mode of the task's apps, as the agent itself gets.
-                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
-                if mode == PermissionMode::Read {
-                    return Err("render_html writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
-                }
+                // A new picture in the task's own folder: refused only when the task is read only.
+                self.tool_allowed_as(backend, "render_html", "render_html", "render_html", &ToolEffect::Write, &json!({"name": args.name})).map_err(
+                    |r| match r {
+                        Refused::Mode { mode: PermissionMode::Read, .. } => {
+                            "render_html writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".to_owned()
+                        }
+                        other => other.told(),
+                    },
+                )?;
                 let made = backend.render_html(&args, &self.task.assets)?;
                 backend.event(AgentEvent::FileWritten { path: made.path.display().to_string() });
                 let mut answer = json!({"path": made.path, "width": made.width, "height": made.height, "bytes": made.bytes, "page": args.page});
@@ -1104,11 +1119,21 @@ impl Hub {
                 let definition = crate::media::find(&tools, &tool)?;
                 let role = crate::media::Role::of(definition);
                 // Every path is resolved and checked here, before the server hears of the call.
-                let checked = crate::media::check(definition, &arguments, &folders, fenced)?;
+                let mut checked = crate::media::check(definition, &arguments, &folders, fenced)?;
                 // Risky (over a file, outside the task's folders): the user is asked, with the
                 // media tools as the subject; "always for this task" covers the same tool and risk.
                 let shown = json!({"tool": tool, "arguments": checked.arguments});
-                self.tool_allowed_as(backend, crate::media::RUN_TOOL, &format!("media tool `{tool}`"), &tool, &checked.effect, &shown)?;
+                let key = match &checked.effect {
+                    ToolEffect::Risky { risk, .. } => format!("{tool}.{risk}"),
+                    _ => tool.clone(),
+                };
+                let what = format!("media tool `{tool}`");
+                let ask =
+                    ToolAsk { tool: crate::media::RUN_TOOL, what: &what, action: &key, effect: &checked.effect, params: &shown, question: None };
+                // What the user allowed is what is done: a file they let it replace is replaced.
+                if let (_, Some(_)) = self.tool_asked(backend, &ask)? {
+                    checked.approved(definition);
+                }
                 // What the user allowed outside the folders the server may touch is opened to it.
                 let roots = crate::media::roots_for(&folders, &checked);
                 let server = crate::media::Server { home: &folders.home, roots: fenced.then_some(roots.as_slice()) };
@@ -1174,7 +1199,7 @@ impl Hub {
             HubCall::Fetch(args) => {
                 // A new file in the task's references: allowed unless the task only reads.
                 self.tool_allowed(backend, "fetch_file", &ToolEffect::Write, &json!({"url": args.url, "name": args.name}))
-                    .map_err(|e| format!("{}. Say which file you would use.", e.trim_end_matches('.')))?;
+                    .map_err(|r| r.told_with("Say which file you would use."))?;
                 let dir = self.task.assets.join(crate::fetch::REFERENCES);
                 let got = backend.fetch_file(&args, &dir)?;
                 backend.event(AgentEvent::FileWritten { path: got.path.display().to_string() });
@@ -1213,11 +1238,21 @@ impl Hub {
                 Ok(compact_text(&answer))
             }
             HubCall::CaptionsMerge(args) => {
-                // The strictest mode of the task's apps, as the agent itself gets.
-                let mode = self.task.apps.iter().map(|a| backend.mode(*a)).min().unwrap_or_default();
-                if mode == PermissionMode::Read {
-                    return Err("Merging subtitles writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".into());
-                }
+                // A new file in the task's own folder: refused only when the task is read only.
+                self.tool_allowed_as(
+                    backend,
+                    "captions_merge",
+                    "Merging subtitles",
+                    "captions_merge",
+                    &ToolEffect::Write,
+                    &json!({"name": args.name}),
+                )
+                .map_err(|r| match r {
+                    Refused::Mode { mode: PermissionMode::Read, .. } => {
+                        "Merging subtitles writes a file; this task is read only (permission mode \"Read only\"). Tell the user.".to_owned()
+                    }
+                    other => other.told(),
+                })?;
                 // A clip's file may be anywhere in the task's own folders, nowhere else.
                 let task = &self.task;
                 let mut roots = vec![task.workdir.clone(), task.assets.clone(), task.results.clone(), task.exchange.clone()];
@@ -1240,7 +1275,7 @@ impl Hub {
             HubCall::Transcribe { path, language, name } => {
                 // It needs no app: decided like a media tool that writes new files into the task's
                 // folders, and it reads what the media tools may read.
-                let (mode, folders) = self.media_scope(backend);
+                let (_, folders) = self.media_scope(backend);
                 let task = &self.task;
                 let args = crate::transcript::args(&path, language.as_deref(), name.as_deref(), &[&task.workdir, &task.assets])?;
                 let effect = if crate::transcript::inside(&args.source, &folders.readable) {
@@ -1250,12 +1285,9 @@ impl Hub {
                         why: format!("{} is outside this task's folders and its material (see workspace_info)", args.source.display()),
                     }
                 };
-                match self.policy.media(mode, crate::transcript::TOOL, &effect) {
-                    Decision::Allow => {}
-                    Decision::Deny { reason } | Decision::NeedsApproval { reason, .. } => {
-                        return Err(format!("Not allowed in mode \"{}\": {reason}. Nothing was transcribed; tell the user.", mode.label()));
-                    }
-                }
+                let tool = crate::transcript::TOOL;
+                self.tool_allowed_as(backend, tool, &format!("media tool `{tool}`"), tool, &effect, &json!({"path": args.source, "name": args.name}))
+                    .map_err(|r| r.told_with("Nothing was transcribed; tell the user."))?;
                 let made = backend.transcribe(&args, &task.assets)?;
                 for file in [&made.srt, &made.words, &made.text] {
                     backend.event(AgentEvent::FileWritten { path: file.display().to_string() });
@@ -1693,32 +1725,16 @@ impl Hub {
         } else {
             ToolEffect::Write
         };
-        match self.policy.media(mode, "images_batch", &effect) {
-            Decision::Allow => {}
-            Decision::Deny { reason } => return Err(format!("Not allowed in mode \"{}\": {reason}. Nothing was done.", mode.label())),
-            Decision::NeedsApproval { reason, .. } => {
-                let ask = ApprovalAsk {
-                    subject: batch.op.app().into(),
-                    action: "images_batch.actions".into(),
-                    params: json!(batch),
-                    question: format!("{} (`images_batch`)", batch.summary()),
-                };
-                let (id, decision) = backend.ask_approval(&ask)?;
-                match decision {
-                    ApprovalDecision::Approved | ApprovalDecision::Always => {}
-                    ApprovalDecision::Denied => {
-                        return Err(format!(
-                            "The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way."
-                        ));
-                    }
-                    ApprovalDecision::TimedOut => {
-                        return Err(format!(
-                            "This needs the user's approval ({reason}), and no answer came in time (request #{id}). It was NOT done. Continue with other work or tell the user what you need."
-                        ));
-                    }
-                }
-            }
-        }
+        // Asked about with the tool as the subject, in the batch's own words.
+        let ask = ToolAsk {
+            tool: "images_batch",
+            what: "media tool `images_batch`",
+            action: if matches!(effect, ToolEffect::Risky { .. }) { "images_batch.actions" } else { "images_batch" },
+            effect: &effect,
+            params: &json!(batch),
+            question: Some(format!("{} (`images_batch`)", batch.summary())),
+        };
+        self.tool_decided(backend, &ask).map_err(|r| r.told_with("Nothing was done."))?;
         let roots = (mode != PermissionMode::Dangerous).then_some(folders.readable.as_slice());
         let done = backend.images_batch(batch, &folders.home, roots, &folders.results)?;
         for file in done.items.iter().filter_map(|i| i.output.as_ref()) {
@@ -2024,27 +2040,48 @@ impl Hub {
         params: &Value,
         decision: Decision,
     ) -> Result<(), String> {
+        self.carry_out(backend, subject, mode, key, params, decision, None).map(drop).map_err(Refused::told)
+    }
+
+    /// A decision carried out for `subject`: allowed (with the approval's id when the user was
+    /// asked and said yes), or why not. `question` is what the user is
+    /// asked when the decision needs them; without one it is the wish of the risk for an app's
+    /// command, and the policy's reason for anything else.
+    #[allow(clippy::too_many_arguments)]
+    fn carry_out(
+        &self,
+        backend: &mut dyn HubBackend,
+        subject: &Subject,
+        mode: PermissionMode,
+        key: &str,
+        params: &Value,
+        decision: Decision,
+        question: Option<&str>,
+    ) -> Result<Option<i64>, Refused> {
         match decision {
-            Decision::Allow => Ok(()),
-            Decision::Deny { reason } => Err(format!("Not allowed in mode \"{}\": {reason}", mode.label())),
+            Decision::Allow => Ok(None),
+            Decision::Deny { reason } => Err(Refused::Mode { mode, reason }),
             Decision::NeedsApproval { reason, risk } => {
                 let wish = risk.map_or("do a risky action", craftcrew_proto::Risk::wish);
                 // A command waiting for review is asked about as it is: which, and since when. So
                 // is a hub tool's call: its reason says which file, which no command id does.
-                let question = match subject {
-                    Subject::App(_) if risk != Some(craftcrew_proto::Risk::Unreviewed) => format!("{wish} (`{key}`)"),
+                let question = match (question, subject) {
+                    (Some(own), _) => own.to_owned(),
+                    (None, Subject::App(_)) if risk != Some(craftcrew_proto::Risk::Unreviewed) => format!("{wish} (`{key}`)"),
                     _ => reason.clone(),
                 };
+                // Who asks, when it is not the task's agent: the user sees which recipe run waits.
+                let question = match &self.asker {
+                    Some(who) => format!("{question} ({who})"),
+                    None => question,
+                };
+                let agent = self.asker.is_none();
                 let ask = ApprovalAsk { subject: subject.clone(), action: key.to_owned(), params: params.clone(), question };
-                let (id, decision) = backend.ask_approval(&ask)?;
+                let (id, decision) = backend.ask_approval(&ask).map_err(Refused::NotAsked)?;
                 match decision {
-                    ApprovalDecision::Approved | ApprovalDecision::Always => Ok(()),
-                    ApprovalDecision::Denied => {
-                        Err(format!("The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way."))
-                    }
-                    ApprovalDecision::TimedOut => Err(format!(
-                        "This needs the user's approval ({reason}), and no answer came in time (request #{id}). It was NOT done. Continue with other work or tell the user what you need."
-                    )),
+                    ApprovalDecision::Approved | ApprovalDecision::Always => Ok(Some(id)),
+                    ApprovalDecision::Denied => Err(Refused::Denied { reason, id, agent }),
+                    ApprovalDecision::TimedOut => Err(Refused::TimedOut { reason, id, agent }),
                 }
             }
         }
@@ -2060,8 +2097,9 @@ impl Hub {
     /// `images_batch`, `generate_image`, …): the policy decides `effect` in the task's mode
     /// ([`Policy::tool`]) and the decision is carried out. `Ok(mode)` when the call may go on:
     /// allowed, or risky and approved by the user (asked with the tool as the subject, and
-    /// waited for). `Err` is what the agent is told: refused by the mode, by the user, or not
-    /// answered in time. `params` is what the user is shown with the question.
+    /// waited for). `Err` says why not: refused by the mode, by the user, or not answered in
+    /// time; `?` turns it into what the agent is told ([`Refused::told`]). `params` is what the
+    /// user is shown with the question.
     ///
     /// Call it after the arguments are checked and before anything is written:
     /// `self.tool_allowed(backend, "transcribe", &ToolEffect::Write, &json!({"path": path}))?;`
@@ -2071,7 +2109,7 @@ impl Hub {
         tool: &str,
         effect: &ToolEffect,
         params: &Value,
-    ) -> Result<PermissionMode, String> {
+    ) -> Result<PermissionMode, Refused> {
         self.tool_allowed_as(backend, tool, &format!("`{tool}`"), tool, effect, params)
     }
 
@@ -2086,14 +2124,98 @@ impl Hub {
         action: &str,
         effect: &ToolEffect,
         params: &Value,
-    ) -> Result<PermissionMode, String> {
-        let mode = self.tool_mode(backend);
-        let decision = self.policy.tool(mode, what, effect);
+    ) -> Result<PermissionMode, Refused> {
         let key = match effect {
             ToolEffect::Risky { risk, .. } => format!("{action}.{risk}"),
             _ => action.to_owned(),
         };
-        self.settle_for(backend, &Subject::tool(tool), mode, &key, params, decision).map(|()| mode)
+        self.tool_decided(backend, &ToolAsk { tool, what, action: &key, effect, params, question: None })
+    }
+
+    /// The one place a call of a hub tool without an app is decided: [`Policy::tool`] in the
+    /// task's mode ([`Hub::tool_mode`]), and the decision carried out with the tool as the
+    /// approval's subject. `Ok(mode)` when the call may go on; [`Refused`] says why not, for a
+    /// tool that tells the agent in its own words what was not done ([`Refused::told`] is the
+    /// sentence every tool may use).
+    pub(crate) fn tool_decided(&self, backend: &mut dyn HubBackend, ask: &ToolAsk<'_>) -> Result<PermissionMode, Refused> {
+        self.tool_asked(backend, ask).map(|(mode, _)| mode)
+    }
+
+    /// [`Hub::tool_decided`], which also says whether the user was asked: with the mode, the id
+    /// of the approval when the call goes on because the user allowed it (now, or "always for
+    /// this task" before).
+    pub(crate) fn tool_asked(&self, backend: &mut dyn HubBackend, ask: &ToolAsk<'_>) -> Result<(PermissionMode, Option<i64>), Refused> {
+        let mode = self.tool_mode(backend);
+        let decision = self.policy.tool(mode, ask.what, ask.effect);
+        let approval = self.carry_out(backend, &Subject::tool(ask.tool), mode, ask.action, ask.params, decision, ask.question.as_deref())?;
+        Ok((mode, approval))
+    }
+}
+
+impl From<Refused> for String {
+    fn from(refused: Refused) -> Self {
+        refused.told()
+    }
+}
+
+/// A call of a hub tool that works without an app, as [`Hub::tool_decided`] decides it.
+pub(crate) struct ToolAsk<'a> {
+    /// The tool: the approval's subject.
+    pub tool: &'a str,
+    /// The tool in what the agent and the user are told ("Narration", "media tool `cut`").
+    pub what: &'a str,
+    /// The approval's action, whole: what an "always for this task" covers (`cut.overwrite`,
+    /// `images_batch.actions`, `generate_image`).
+    pub action: &'a str,
+    pub effect: &'a ToolEffect,
+    /// What the user is shown with the question.
+    pub params: &'a Value,
+    /// The question in the tool's own words; `None`: the policy's reason.
+    pub question: Option<String>,
+}
+
+/// Why a call did not go on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// The task's permission mode does not allow it.
+    Mode { mode: PermissionMode, reason: String },
+    /// The user said no (approval `id`). `agent`: an agent reads the refusal (and is told what
+    /// to do next), not a person ([`Hub::asking_for`]).
+    Denied { reason: String, id: i64, agent: bool },
+    /// The user was asked and no answer came in time (approval `id`).
+    TimedOut { reason: String, id: i64, agent: bool },
+    /// The user could not be asked at all (the task has ended, the daemon could not store it).
+    NotAsked(String),
+}
+
+impl Refused {
+    /// What the agent is told (also what `?` makes of it where a tool's error is text).
+    pub(crate) fn told(self) -> String {
+        match self {
+            Self::Mode { mode, reason } => format!("Not allowed in mode \"{}\": {reason}", mode.label()),
+            Self::Denied { reason, id, agent: true } => {
+                format!("The user did not allow this ({reason}; request #{id}). It was NOT done; do not try it again in another way.")
+            }
+            Self::Denied { reason, id, agent: false } => format!("Not allowed by the user ({reason}; request #{id}). It was NOT done."),
+            Self::TimedOut { reason, id, agent } => format!(
+                "This needs the user's approval ({reason}), and no answer came in time (request #{id}). It was NOT done. {}",
+                if agent {
+                    "Continue with other work or tell the user what you need."
+                } else {
+                    "Run it again and answer the question, or change it so that it needs no approval."
+                }
+            ),
+            Self::NotAsked(why) => why,
+        }
+    }
+
+    /// [`Refused::told`], with `tail` after a refusal by the mode ("Nothing was done."): what
+    /// the user refused or did not answer already says that it was not done.
+    pub(crate) fn told_with(self, tail: &str) -> String {
+        match self {
+            Self::Mode { .. } => format!("{}. {tail}", self.told().trim_end_matches('.')),
+            other => other.told(),
+        }
     }
 }
 
@@ -2109,18 +2231,20 @@ impl Hub {
         shape: Shape,
         name: String,
     ) -> Result<ToolResult, String> {
-        // Decided as a media tool is (`Policy::media`), in the strictest mode of the task's apps:
-        // a picture is a new file in the task's own folders, so it is refused only when the task
-        // is read only. Past the message's count it is a risky call (below).
-        let (mode, _) = self.media_scope(backend);
+        // Decided as every hub tool without an app is (`Hub::tool_decided`), in the strictest mode
+        // of the task's apps: a picture is a new file in the task's own folders, so it is refused
+        // only when the task is read only. Past the message's count it is a risky call (below).
         let tool = crate::generate::ACTION;
-        if let Decision::Deny { reason } | Decision::NeedsApproval { reason, .. } = self.policy.media(mode, tool, &ToolEffect::Write) {
-            return Err(format!(
+        let what = format!("media tool `{tool}`");
+        let writes = ToolAsk { tool, what: &what, action: tool, effect: &ToolEffect::Write, params: &json!({"name": name}), question: None };
+        self.tool_decided(backend, &writes).map_err(|r| match r {
+            Refused::Mode { mode, reason } => format!(
                 "Not allowed in mode \"{}\": {reason}. generate_image makes a file and uses the user's plan allowance. No picture was made; \
                  tell the user what you would generate.",
                 mode.label()
-            ));
-        }
+            ),
+            other => other.told(),
+        })?;
         let budget = backend.image_budget();
         if !budget.allowed {
             return Err("Generating pictures is turned off for this work (Options › Images in the window, or `images.generate` in the settings). \
@@ -2136,51 +2260,40 @@ impl Hub {
         // Past the count: asked in Standard, refused in Auto, never asked in Dangerous.
         let n = budget.made.saturating_add(1);
         let over = format!("this message has made {} of the {} pictures a message may make", budget.made, budget.max);
-        let past = ToolEffect::Risky {
-            why: format!("{over}, and each further one uses more of the user's plan allowance"),
-            risk: craftcrew_proto::Risk::Outside,
-        };
-        let decision = if budget.made >= budget.max { self.policy.media(mode, tool, &past) } else { Decision::Allow };
-        if let Decision::Deny { reason } = &decision {
-            return Err(format!(
-                "Not allowed in mode \"{}\": {reason}. No picture was made. Work with the pictures you have, or tell the user which ones are \
-                 still missing.",
-                mode.label()
-            ));
-        }
-        if matches!(decision, Decision::NeedsApproval { .. }) {
-            // The question is carried by the task's first app; a task without one cannot ask.
-            let Some(app) = self.task.apps.first().copied() else {
-                return Err(format!(
-                    "One more picture needs the user's approval ({over}), and a task without an app cannot ask for one. No picture was made; \
-                     tell the user which ones are still missing."
-                ));
+        if budget.made >= budget.max {
+            let past = ToolEffect::Risky {
+                why: format!("{over}, and each further one uses more of the user's plan allowance"),
+                risk: craftcrew_proto::Risk::Outside,
             };
-            let ask = ApprovalAsk {
-                subject: app.into(),
-                action: crate::generate::ACTION.to_owned(),
-                params: json!({"n": n, "max": budget.max, "prompt": short(&args.prompt)}),
-                question: format!(
+            // Asked with the tool as the subject, so a task without an app can ask too; "always
+            // for this task" lifts the limit for the task.
+            let ask = ToolAsk {
+                tool,
+                what: &what,
+                action: tool,
+                effect: &past,
+                params: &json!({"n": n, "max": budget.max, "prompt": short(&args.prompt)}),
+                question: Some(format!(
                     "make picture {n} of this message with the image generator (the limit is {} a message; each one uses your plan's allowance)",
                     budget.max
-                ),
+                )),
             };
-            let (id, decision) = backend.ask_approval(&ask)?;
-            match decision {
-                ApprovalDecision::Approved | ApprovalDecision::Always => {}
-                ApprovalDecision::Denied => {
-                    return Err(format!(
-                        "The user did not allow one more picture ({over}; request #{id}). No picture was made; do not ask again in this \
-                         message. Work with the pictures you have."
-                    ));
-                }
-                ApprovalDecision::TimedOut => {
-                    return Err(format!(
-                        "One more picture needs the user's approval ({over}), and no answer came in time (request #{id}). No picture was \
-                         made. Go on with the pictures you have and tell the user which ones are missing."
-                    ));
-                }
-            }
+            self.tool_decided(backend, &ask).map_err(|r| match r {
+                Refused::Mode { mode, reason } => format!(
+                    "Not allowed in mode \"{}\": {reason}. No picture was made. Work with the pictures you have, or tell the user which ones are \
+                     still missing.",
+                    mode.label()
+                ),
+                Refused::Denied { id, .. } => format!(
+                    "The user did not allow one more picture ({over}; request #{id}). No picture was made; do not ask again in this \
+                     message. Work with the pictures you have."
+                ),
+                Refused::TimedOut { id, .. } => format!(
+                    "One more picture needs the user's approval ({over}), and no answer came in time (request #{id}). No picture was \
+                     made. Go on with the pictures you have and tell the user which ones are missing."
+                ),
+                Refused::NotAsked(why) => why,
+            })?;
         }
 
         // What runs, on the task's row, before the generator answers: a picture takes from some
@@ -4361,6 +4474,9 @@ mod tests {
         fn mode(&self, _: CraftApp) -> PermissionMode {
             self.mode
         }
+        fn task_mode(&self) -> PermissionMode {
+            self.mode
+        }
         fn app_status(&mut self, _: CraftApp) -> Result<AppStatus, String> {
             Err("no app".into())
         }
@@ -4533,13 +4649,13 @@ mod tests {
         assert!(!r.is_error && eighth.asks.is_empty(), "{}", text_of(&r));
         assert!(text_of(&r).contains("the limit of 8 is reached"), "{}", text_of(&r));
 
-        // The ninth asks the user, in the task's first app, as its own kind of action.
+        // The ninth asks the user, about the tool itself, as its own kind of action.
         let mut ninth = Generating::new(PermissionMode::Standard, 8);
         let r = hub.call(&mut ninth, "generate_image", &ask);
         assert!(!r.is_error, "{}", text_of(&r));
         assert_eq!(ninth.asks.len(), 1);
         let asked = &ninth.asks[0];
-        assert_eq!((asked.subject.app(), asked.action.as_str()), (Some(CraftApp::PhotoCraft), "generate_image"));
+        assert_eq!((&asked.subject, asked.action.as_str()), (&Subject::tool("generate_image"), "generate_image"));
         assert_eq!(asked.params, json!({"n": 9, "max": 8, "prompt": "A glass jar of honey."}));
         assert_eq!(
             asked.question,
@@ -4566,11 +4682,19 @@ mod tests {
             text_of(&r)
         );
         assert!(auto.asks.is_empty() && auto.made.is_empty());
-        // A task without an app has nobody to carry the question: refused, in its own words.
+        // A task without an app asks too: the question is about the tool, not about an app.
         let bare = Hub::new(task(&[], Path::new("/w/tasks/t")));
         let mut alone = Generating::new(PermissionMode::Standard, 8);
         let r = bare.call(&mut alone, "generate_image", &ask);
-        assert!(r.is_error && alone.made.is_empty() && alone.asks.is_empty(), "{}", text_of(&r));
+        assert!(!r.is_error && alone.made.len() == 1, "{}", text_of(&r));
+        assert_eq!(alone.asks.iter().map(|a| &a.subject).collect::<Vec<_>>(), [&Subject::tool("generate_image")]);
+        // In its own mode: read only refuses, Auto refuses past the limit without asking.
+        for mode in [PermissionMode::Read, PermissionMode::Auto] {
+            let mut alone = Generating::new(mode, 8);
+            let r = bare.call(&mut alone, "generate_image", &ask);
+            assert!(r.is_error && text_of(&r).contains(&format!("Not allowed in mode \"{}\"", mode.label())), "{}", text_of(&r));
+            assert!(alone.made.is_empty() && alone.asks.is_empty());
+        }
         let mut none = Generating::new(PermissionMode::Standard, 0);
         none.budget.max = 0;
         assert!(!hub.call(&mut none, "generate_image", &ask).is_error);
@@ -4625,6 +4749,125 @@ mod tests {
             hub.call(&mut Plain, "generate_image", &ask)
         };
         assert!(default_refusal.is_error && text_of(&default_refusal).contains("No picture can be generated here"));
+    }
+
+    #[test]
+    fn one_gate_decides_every_hub_tool_without_an_app() {
+        let risky = ToolEffect::Risky { why: "it replaces a file that is there".into(), risk: craftcrew_proto::Risk::Overwrite };
+        for apps in [&[][..], &[CraftApp::FilmCraft][..]] {
+            let hub = Hub::new(task(apps, Path::new("/w/tasks/t")));
+            for tool in ["transcribe", "images_batch", "generate_image", "render_html", "captions_merge", "narrate", "fetch_file", "media_run"] {
+                // Standard: a risky call asks, and the question is about the tool itself.
+                let mut standard = Generating::new(PermissionMode::Standard, 0);
+                assert_eq!(hub.tool_allowed(&mut standard, tool, &risky, &json!({"output": "a.mp4"})), Ok(PermissionMode::Standard));
+                let [asked] = standard.asks.as_slice() else { panic!("{tool}: {:?}", standard.asks) };
+                assert_eq!((&asked.subject, asked.action.clone()), (&Subject::tool(tool), format!("{tool}.overwrite")));
+                assert_eq!(asked.subject.app(), None, "{tool}: no app carries the question");
+                assert_eq!(
+                    (asked.params.clone(), asked.question.clone()),
+                    (json!({"output": "a.mp4"}), format!("`{tool}`: it replaces a file that is there"))
+                );
+                // A write into the task's folders is not asked about.
+                assert_eq!(hub.tool_allowed(&mut standard, tool, &ToolEffect::Write, &json!({})), Ok(PermissionMode::Standard));
+                assert_eq!(standard.asks.len(), 1);
+                // "No" and no answer are refusals of their own.
+                let mut denied = Generating::new(PermissionMode::Standard, 0);
+                denied.decision = Ok(ApprovalDecision::Denied);
+                let refused = hub.tool_allowed(&mut denied, tool, &risky, &json!({})).unwrap_err();
+                assert!(matches!(&refused, Refused::Denied { id: 7, .. }) && refused.clone().told().contains("request #7"), "{refused:?}");
+                denied.decision = Ok(ApprovalDecision::TimedOut);
+                assert!(matches!(hub.tool_allowed(&mut denied, tool, &risky, &json!({})), Err(Refused::TimedOut { id: 7, .. })));
+                denied.decision = Err("task t has ended".into());
+                assert_eq!(hub.tool_allowed(&mut denied, tool, &risky, &json!({})), Err(Refused::NotAsked("task t has ended".into())));
+                // Auto refuses what is risky without asking; Read only also a plain write.
+                let mut auto = Generating::new(PermissionMode::Auto, 0);
+                let refused = hub.tool_allowed(&mut auto, tool, &risky, &json!({})).unwrap_err();
+                assert!(matches!(&refused, Refused::Mode { mode: PermissionMode::Auto, .. }) && auto.asks.is_empty(), "{refused:?}");
+                assert_eq!(hub.tool_allowed(&mut auto, tool, &ToolEffect::Write, &json!({})), Ok(PermissionMode::Auto));
+                let mut read = Generating::new(PermissionMode::Read, 0);
+                let refused = hub.tool_allowed(&mut read, tool, &ToolEffect::Write, &json!({})).unwrap_err();
+                assert_eq!(
+                    refused.clone().told_with("Nothing was done."),
+                    format!(
+                        "Not allowed in mode \"Read only\": `{tool}` writes a file, and the Read only mode allows only reading. Nothing was done."
+                    )
+                );
+                assert!(matches!(refused, Refused::Mode { mode: PermissionMode::Read, .. }) && read.asks.is_empty());
+                assert_eq!(hub.tool_allowed(&mut read, tool, &ToolEffect::Read, &json!({})), Ok(PermissionMode::Read));
+                // Dangerous asks nothing.
+                let mut dangerous = Generating::new(PermissionMode::Dangerous, 0);
+                assert_eq!(hub.tool_allowed(&mut dangerous, tool, &risky, &json!({})), Ok(PermissionMode::Dangerous));
+                assert!(dangerous.asks.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_caller_that_is_no_agent_is_named_in_the_question_and_told_in_words_for_a_person() {
+        let risky =
+            ToolEffect::Risky { why: "it would write over the existing file /w/tasks/t/same.mp4".into(), risk: craftcrew_proto::Risk::Overwrite };
+        let hub = Hub::new(task(&[], Path::new("/w/tasks/t"))).asking_for("recipe \"Cut all\", step `cut`, run r1");
+        let call =
+            |backend: &mut Generating| hub.tool_allowed_as(backend, "media_run", "media tool `cut`", "cut", &risky, &json!({"output": "same.mp4"}));
+        // Asked like any task's call, about the tool, with who asks after the question.
+        let mut standard = Generating::new(PermissionMode::Standard, 0);
+        assert_eq!(call(&mut standard), Ok(PermissionMode::Standard));
+        let [asked] = standard.asks.as_slice() else { panic!("{:?}", standard.asks) };
+        assert_eq!((&asked.subject, asked.action.as_str()), (&Subject::tool("media_run"), "cut.overwrite"));
+        assert_eq!(
+            asked.question,
+            "media tool `cut`: it would write over the existing file /w/tasks/t/same.mp4 (recipe \"Cut all\", step `cut`, run r1)"
+        );
+        // "No" and no answer say what was asked, to a person: no advice for an agent.
+        standard.decision = Ok(ApprovalDecision::Denied);
+        assert_eq!(
+            call(&mut standard).unwrap_err().told_with("Nothing was done."),
+            "Not allowed by the user (media tool `cut`: it would write over the existing file /w/tasks/t/same.mp4; request #7). It was NOT done."
+        );
+        standard.decision = Ok(ApprovalDecision::TimedOut);
+        assert_eq!(
+            call(&mut standard).unwrap_err().told(),
+            "This needs the user's approval (media tool `cut`: it would write over the existing file /w/tasks/t/same.mp4), and no answer came \
+             in time (request #7). It was NOT done. Run it again and answer the question, or change it so that it needs no approval."
+        );
+        // An agent's own call is told what to do next.
+        let agents = Hub::new(task(&[], Path::new("/w/tasks/t")));
+        let said = agents.tool_allowed(&mut standard, "media_run", &risky, &json!({})).unwrap_err().told();
+        assert!(said.ends_with("Continue with other work or tell the user what you need."), "{said}");
+        // The modes decide as for any task.
+        let mut auto = Generating::new(PermissionMode::Auto, 0);
+        assert!(matches!(call(&mut auto), Err(Refused::Mode { mode: PermissionMode::Auto, .. })) && auto.asks.is_empty());
+        let mut dangerous = Generating::new(PermissionMode::Dangerous, 0);
+        assert!(call(&mut dangerous) == Ok(PermissionMode::Dangerous) && dangerous.asks.is_empty());
+    }
+
+    #[test]
+    fn render_html_and_captions_merge_are_decided_by_the_gate_also_without_an_app() {
+        // A task without an app is decided in its own mode, not in the default one.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(tmp.path()).unwrap();
+        std::fs::write(dir.join("page.html"), "<h1>Hello</h1>").unwrap();
+        std::fs::write(dir.join("a.srt"), "1\n00:00:00,100 --> 00:00:01,400\nWelcome.\n\n").unwrap();
+        let bare = Hub::new(task(&[], &dir));
+        let page = json!({"path": "page.html", "width": 800, "height": 600});
+        let clips = json!({"clips": [{"srt": "a.srt", "at_s": 0}]});
+        let mut read = Generating::new(PermissionMode::Read, 0);
+        for (tool, args, said) in [
+            ("render_html", &page, "render_html writes a file; this task is read only"),
+            ("captions_merge", &clips, "Merging subtitles writes a file; this task is read only"),
+        ] {
+            let r = bare.call(&mut read, tool, args);
+            assert!(r.is_error && text_of(&r).contains(said), "{tool}: {}", text_of(&r));
+            assert!(!dir.join("captions.srt").exists(), "nothing is written for a read-only task");
+            // Allowed where the task may write: what comes back is the tool's own answer, not the gate's.
+            for mode in [PermissionMode::Standard, PermissionMode::Auto, PermissionMode::Dangerous] {
+                let mut writes = Generating::new(mode, 0);
+                let r = bare.call(&mut writes, tool, args);
+                assert!(!text_of(&r).contains("read only") && !text_of(&r).contains("Not allowed"), "{tool} in {mode:?}: {}", text_of(&r));
+                assert!(writes.asks.is_empty(), "{tool}: a write into the task's folder is not asked about");
+            }
+        }
+        assert!(read.asks.is_empty());
     }
 
     #[test]
@@ -5069,7 +5312,10 @@ mod tests {
                        "inputSchema": {"type": "object", "properties": {"input": {"type": "string"}, "output": {"type": "string"}}},
                        "annotations": {"readOnlyHint": read_only}})
             };
-            Ok(vec![tool("probe", true), tool("look", false), tool("cut", false)])
+            // As in the tool pack: a tool that writes replaces a file only when told to.
+            let mut cut = tool("cut", false);
+            cut["inputSchema"]["properties"]["overwrite"] = json!({"type": "boolean"});
+            Ok(vec![tool("probe", true), tool("look", false), cut])
         }
         fn media_examples(&mut self, tool: &str) -> Option<Value> {
             (tool == "cut").then(|| json!([{"command": "cut.py in.mp4 --start 1:20 --end 2:05"}]))
@@ -5244,6 +5490,31 @@ mod tests {
         let r = hub.call(&mut backend, "media_run", &json!({"tool": "cut", "arguments": {"input": clip, "output": "new.mp4"}}));
         assert!(!r.is_error && !backend.roots.clone().unwrap().contains(&root.join("elsewhere")), "{}", text_of(&r));
         assert_eq!(backend.asked.len(), 3);
+        // What the user allowed outside the folders says nothing about replacing a file.
+        assert_eq!(backend.calls[1].1.get("overwrite"), None, "{:?}", backend.calls[1]);
+
+        // Over a file that is there, not said: the user is asked the same, and what they allow
+        // is done: the tool, which replaces nothing by itself, is told to (`overwrite`). So the
+        // user is not asked a second time for the call the agent would repeat.
+        let unsaid = json!({"tool": "cut", "arguments": {"input": clip, "output": "done.mp4"}});
+        let mut backend = Media::new(Standard);
+        backend.material = vec![root.join("material")];
+        backend.answers = vec![ApprovalDecision::Approved, ApprovalDecision::Denied];
+        let r = hub.call(&mut backend, "media_run", &unsaid);
+        assert!(!r.is_error, "{}", text_of(&r));
+        assert_eq!(backend.asked[0].question, format!("media tool `cut`: it would write over the existing file {}", home.join("done.mp4").display()));
+        assert_eq!(
+            backend.asked[0].params,
+            json!({"tool": "cut", "arguments": {"input": clip, "output": home.join("done.mp4")}}),
+            "shown as it was asked for"
+        );
+        assert_eq!(backend.calls[0].1, json!({"input": clip, "output": home.join("done.mp4"), "overwrite": true}));
+        // Refused: nothing reaches the tool.
+        let r = hub.call(&mut backend, "media_run", &unsaid);
+        assert!(r.is_error && backend.calls.len() == 1, "{}", text_of(&r));
+        // A new file is sent as it was given.
+        let r = hub.call(&mut backend, "media_run", &json!({"tool": "cut", "arguments": {"input": clip, "output": "fresh.mp4"}}));
+        assert!(!r.is_error && backend.calls[1].1.get("overwrite").is_none(), "{}", text_of(&r));
 
         // Auto: refused without asking. Dangerous: done without asking.
         let mut auto = Media::new(Auto);
@@ -5254,6 +5525,10 @@ mod tests {
         let mut dangerous = Media::new(Dangerous);
         let r = hub.call(&mut dangerous, "media_run", &over);
         assert!(!r.is_error && dangerous.asked.is_empty() && dangerous.calls.len() == 1, "{}", text_of(&r));
+        // Nobody was asked there, so nothing is added to what the agent sent: the tool's own
+        // refusal to replace a file stays the agent's to answer.
+        let r = hub.call(&mut dangerous, "media_run", &unsaid);
+        assert!(!r.is_error && dangerous.calls[1].1.get("overwrite").is_none(), "{}", text_of(&r));
     }
 
     #[test]

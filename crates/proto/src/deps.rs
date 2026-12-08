@@ -3,7 +3,29 @@
 //! how CraftCrew would install it (`deps.list`, `deps.check`, `deps.prepare`, `deps.install`,
 //! `DoctorReport.deps`). The rules are in `craftcrew_core::deps`.
 
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
+
+/// How many minutes one step of `deps.install` may take before the daemon stops it (a cold
+/// `brew install ffmpeg-full` pours a hundred formulae). The one number the daemon, the terminal
+/// and the window go by.
+pub const STEP_MINUTES: u64 = 60;
+
+/// [`STEP_MINUTES`] as a time.
+pub const STEP_LIMIT: Duration = Duration::from_secs(STEP_MINUTES * 60);
+
+/// How long a client waits for the answer of `deps.install` over `steps` rows: each step's limit
+/// and a minute more, so the daemon's own answer about a step that ran out of time (with its log)
+/// arrives before the client gives up.
+pub fn install_wait(steps: usize) -> Duration {
+    Duration::from_secs((STEP_MINUTES + 1) * 60).saturating_mul(u32::try_from(steps.max(1)).unwrap_or(u32::MAX))
+}
+
+/// What a client says of the limit before the user agrees.
+pub fn step_limit_note() -> String {
+    format!("A step that takes longer than {STEP_MINUTES} minutes is stopped; what was installed before it stays.")
+}
 
 /// A row of the registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -227,6 +249,19 @@ pub struct DepInstallDone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_waits_as_long_as_the_daemon_lets_the_steps_take() {
+        assert_eq!(STEP_LIMIT, Duration::from_secs(60 * 60));
+        // Longer than the steps together, so the daemon's own answer about a slow step arrives.
+        for steps in [1usize, 2, 5] {
+            let all = STEP_LIMIT.saturating_mul(u32::try_from(steps).unwrap_or(u32::MAX));
+            assert!(install_wait(steps) > all && install_wait(steps) <= all + Duration::from_secs(60 * steps as u64), "{steps}");
+        }
+        assert_eq!(install_wait(0), install_wait(1));
+        assert!(install_wait(usize::MAX) > install_wait(5));
+        assert!(step_limit_note().contains("longer than 60 minutes"));
+    }
 
     #[test]
     fn ids_read_as_they_are_written() {

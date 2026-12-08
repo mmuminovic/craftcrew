@@ -421,6 +421,7 @@ pub fn state() -> UiState {
         "apps": {"photocraft": {"default_permission": "read", "always_on": true}},
         "updates": {"check_every_hours": 6, "keep_old_versions": 2},
         "sessions": {"stall_minutes": 20, "max_minutes": 0},
+        "media": {"skill_dir": "", "job_minutes": 120},
         "ui": {"control_port": 7990},
         "skills": {"disabled": [], "sources": ["~/.claude/skills", "~/.agents/skills"]},
         "narration": {

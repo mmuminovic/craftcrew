@@ -399,14 +399,30 @@ pub const COMPANIONS: &[(&str, &[&str])] = &[
 
 /// The media tools' own three rows of the dependency registry: nothing of `media_run` works
 /// without each of them.
-const MEDIA_TOOLS: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill];
+pub const MEDIA_TOOLS: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill];
+
+/// What the hub's `transcribe` runs with: FFmpeg for the sound, whisper.cpp and its model.
+pub const SPEECH: &[DepId] = &[DepId::Ffmpeg, DepId::Whisper, DepId::WhisperModel];
+
+const MEDIA_TOOLS_AND_SPEECH: &[DepId] = &[DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel];
 
 /// What a skill's work needs on the computer besides the apps: rows of the dependency registry
 /// (`craftcrew_core::deps`). A message whose skills (the session's choice and its template's)
 /// need a row that is missing says so before any agent starts (`sessions.send`), with the way to
-/// install it. A skill whose work is done with the media tools (its `SKILL.md` sends the agent to
-/// `media_tools`) belongs here; one that works in an app and only measures its export does not.
-pub const REQUIRES: &[(&str, &[DepId])] = &[("video-editing", MEDIA_TOOLS)];
+/// install it.
+///
+/// - [`MEDIA_TOOLS`]: a skill whose work is done with the media tools (its `SKILL.md` sends the
+///   agent to `media_tools`); one that works in an app and only measures its export does not.
+/// - [`SPEECH`]: a skill one of whose steps is the tool `transcribe` (the words of a recording
+///   are what it works from); one that names the tool for a case only does not.
+pub const REQUIRES: &[(&str, &[DepId])] = &[
+    ("video-editing", MEDIA_TOOLS_AND_SPEECH),
+    ("talking-head-edit", SPEECH),
+    ("captions", SPEECH),
+    ("shorts-cutdowns", SPEECH),
+    ("youtube-package", SPEECH),
+    ("broll-cutaways", SPEECH),
+];
 
 /// The registry rows the skills `names` need ([`REQUIRES`]), each once in the registry's order,
 /// with the skills that need it.
@@ -2859,15 +2875,29 @@ mod tests {
         // `media_tools` for them) needs them. One that works in an app and only measures its
         // export with `probe`, or names them for a case in another file, does not: the hub says
         // what is missing when that call comes.
+        //
+        // A skill one of whose steps is the tool `transcribe` needs speech to text. These two
+        // name the tool for a case only (a voice that was recorded, not narrated; a take that
+        // has speech), so their sessions are not warned: decide for a new skill that names it.
+        const TRANSCRIBE_FOR_A_CASE: &[&str] = &["voice-over", "ugc-video"];
+        let needs = |name: &str, rows: &[DepId]| REQUIRES.iter().any(|(skill, needed)| *skill == name && rows.iter().all(|r| needed.contains(r)));
         for (name, text) in
             BUILTIN.iter().filter_map(|(name, files)| files.iter().find(|(path, _)| *path == "SKILL.md").map(|(_, text)| (*name, *text)))
         {
-            let listed = REQUIRES.iter().any(|(skill, _)| *skill == name);
             assert_eq!(
                 text.contains("media_tools"),
-                listed,
-                "{name}: a skill whose SKILL.md sends the agent to media_tools has a line in skills::REQUIRES, and only such a skill"
+                needs(name, MEDIA_TOOLS),
+                "{name}: a skill whose SKILL.md sends the agent to media_tools needs the media tools in skills::REQUIRES, and only such a skill"
             );
+            assert_eq!(
+                text.contains("`transcribe`") && !TRANSCRIBE_FOR_A_CASE.contains(&name),
+                needs(name, SPEECH),
+                "{name}: a skill whose SKILL.md has the tool `transcribe` as a step needs speech to text in skills::REQUIRES (or is named above as one that uses it for a case only)"
+            );
+        }
+        for name in TRANSCRIBE_FOR_A_CASE {
+            let text = BUILTIN.iter().find(|(n, _)| n == name).and_then(|(_, files)| files.iter().find(|(path, _)| *path == "SKILL.md"));
+            assert!(text.is_some_and(|(_, text)| text.contains("`transcribe`")), "{name} no longer names transcribe: take it out of the list");
         }
         for (skill, rows) in REQUIRES {
             assert!(BUILTIN.iter().any(|(n, _)| n == skill), "requires: {skill} is not a built-in skill");
@@ -2876,9 +2906,24 @@ mod tests {
         let names = |list: &[&str]| list.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             requires(&names(&["typography", "video-editing"])),
-            [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill].map(|id| (id, vec!["video-editing"]))
+            [DepId::Ffmpeg, DepId::Python, DepId::FfmpegSkill, DepId::Whisper, DepId::WhisperModel].map(|id| (id, vec!["video-editing"]))
         );
-        assert!(requires(&names(&["typography", "social-formats"])).is_empty());
+        // Each row once, in the registry's order, with every skill that needs it.
+        assert_eq!(
+            requires(&names(&["captions", "video-editing"])),
+            [
+                (DepId::Ffmpeg, vec!["video-editing", "captions"]),
+                (DepId::Python, vec!["video-editing"]),
+                (DepId::FfmpegSkill, vec!["video-editing"]),
+                (DepId::Whisper, vec!["video-editing", "captions"]),
+                (DepId::WhisperModel, vec!["video-editing", "captions"]),
+            ]
+        );
+        assert_eq!(
+            requires(&names(&["youtube-package"])),
+            [DepId::Ffmpeg, DepId::Whisper, DepId::WhisperModel].map(|id| (id, vec!["youtube-package"]))
+        );
+        assert!(requires(&names(&["typography", "social-formats", "voice-over"])).is_empty());
     }
 
     #[test]
