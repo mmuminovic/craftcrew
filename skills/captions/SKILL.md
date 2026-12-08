@@ -40,13 +40,19 @@ Check every command and its parameters with `app_commands` for FilmCraft first (
 are examples; they change between versions), and run them with `app_execute`.
 
 1. **The words and their times.** One of:
-   - FilmCraft's transcript: `transcript.generate` with `items` and `language` for a clip, or
-     `sequence.transcribe` for a finished sequence; `transcript.inspect` shows the words. A
-     missing speech model: `transcript.models`, and `transcript.downloadModel` may need the
-     user's approval.
-   - the hub's `transcribe` tool with the file's `path` and `language`, when your tool list has
-     it: the words with their times without opening the app; write them to an `.srt` in the
-     session's folder (or take the one it made) and bring it in with `captions.import`.
+   - the tool `transcribe` with the video's `path` (and `language` when you know it): it
+     writes an `.srt`, a `.words.json` (every word with `start_ms` and `end_ms`) and a `.txt`
+     into the assets folder, with the speech model on this computer and without an app. Give
+     FilmCraft the same words: `transcript.set` with `item` (the clip's id in
+     `project.inspect`) and `transcript` (the path of the `.words.json`; the hub sends the
+     words in FilmCraft's ticks), then `transcript.inspect` shows them and step 3 pages them.
+     A sequence cut from several clips has no file of its own: transcribe its exported preview
+     and bring that `.srt` in with `captions.import`.
+   - FilmCraft's own transcript, when `transcribe` says the speech model is missing (tell the
+     user what it says: they install it in Settings › Media tools) and `transcript.models`
+     shows a speech model there: `transcript.generate` with `items` and `language` for a clip,
+     or `sequence.transcribe` for a finished sequence. `transcript.downloadModel` is a download
+     the user decides on too.
    - a voice-over recorded with `narrate` already has its `.srt` (skill `voice-over`); a file
      the user gives: `captions.import` with `path`.
 2. **Read and correct the text before any styling** (`captions.list`, `captions.setText`):

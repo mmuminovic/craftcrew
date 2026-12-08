@@ -81,7 +81,10 @@ below are examples; they change between versions), and run them with `app_execut
 5. **Render with an alpha channel**: `renderQueue.add` with `format: "prores"`,
    `proresProfile: "4444"` and `channels: "rgba"` for an editor; `format: "webm"` with
    `channels: "rgba"` for a stream tool or a web page. Then `renderQueue.render`; the hub follows
-   the render and answers when the files are there.
+   the render and answers when the files are there. If the answer says the queue still
+   renders, wait with `app_wait` and `app: "effectcraft"` alone: the render queue has no job
+   id to pass, and it is followed as a whole, every clip in it. Then see that every name has
+   its file.
 6. **A tool that takes no alpha** (a phone editor): the same clip on a pure green ground
    (`#00FF00`) as H.264 for a chroma key, and say so. H.264 itself carries no alpha.
 
