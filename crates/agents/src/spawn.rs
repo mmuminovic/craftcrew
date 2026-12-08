@@ -206,8 +206,15 @@ pub fn spawn_agent_process(bin: &Path, args: &[String], options: SpawnOptions) -
     spawn_with_base(bin, args, options, process_env())
 }
 
+/// The variable a task's agent is started with: the task's id (`extra_env` of the task's run).
+/// `craftcrew` started by the agent reads it and says in `hello` whose it is; the daemon then
+/// lets it decide no approval and change no setting unless the task runs in Dangerous mode.
+pub const TASK_VAR: &str = craftcrew_proto::ipc::TASK_VAR;
+
 /// [`spawn_agent_process`] with an explicit base environment instead of this process's.
 fn spawn_with_base(bin: &Path, args: &[String], options: SpawnOptions, base: Vec<(String, String)>) -> Result<AgentProcess, SpawnError> {
+    // Only the task's own id reaches its agent, never one CraftCrew itself was started under.
+    let base = base.into_iter().filter(|(name, _)| name != TASK_VAR);
     let (env, removed_env) = build_agent_env(base, &options.extra_env);
     if !removed_env.is_empty() {
         log::warn!("agent {}: removed from the environment (billing goes through the subscription): {}", bin.display(), removed_env.join(", "));
@@ -392,12 +399,12 @@ mod tests {
 
     #[test]
     fn the_agent_sees_only_the_cleaned_environment() {
-        let base = strings(&["PATH", "/usr/bin:/bin", "HOME", "/Users/x", "ANTHROPIC_API_KEY", "sk-ant", "ANTHROPIC_MODEL", "opus"])
-            .chunks(2)
-            .map(|kv| (kv[0].clone(), kv[1].clone()))
-            .collect();
-        let opts =
-            SpawnOptions { extra_env: vec![("OPENAI_API_KEY".into(), "sk".into()), ("CRAFTCREW_TASK".into(), "7".into())], ..Default::default() };
+        let base =
+            strings(&["PATH", "/usr/bin:/bin", "HOME", "/Users/x", "ANTHROPIC_API_KEY", "sk-ant", "ANTHROPIC_MODEL", "opus", TASK_VAR, "another"])
+                .chunks(2)
+                .map(|kv| (kv[0].clone(), kv[1].clone()))
+                .collect();
+        let opts = SpawnOptions { extra_env: vec![("OPENAI_API_KEY".into(), "sk".into()), (TASK_VAR.into(), "7".into())], ..Default::default() };
         let p = spawn_with_base(Path::new("/usr/bin/env"), &[], opts, base).unwrap();
         assert_eq!(p.removed_env, ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]);
         let mut lines: Vec<String> = output(p).lines().map(str::to_owned).collect();

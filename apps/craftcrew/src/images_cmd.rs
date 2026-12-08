@@ -20,8 +20,9 @@ const BATCH_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 pub const HELP: &str = "Every result is a new file in the batch's own task folder (~/CraftCrew/tasks/<id>/<out>/), named\n\
                         <name>_<width>x<height>.<format>; a name that is taken gets -2, -3, …: nothing is written over and the\n\
                         originals are not touched. A file that fails does not stop the others: it is a row of the table and a line\n\
-                        of errors.txt there, and the exit code is 5. The inputs are read inside ~/CraftCrew only (with\n\
-                        --dangerously-skip-permissions: anywhere); a folder gives its images, not those of its subfolders.\n\
+                        of errors.txt there, and the exit code is 5 (with --json the one answer says which: failed, cancelled, each\n\
+                        item's error). The inputs are read inside ~/CraftCrew only (with --dangerously-skip-permissions:\n\
+                        anywhere); a folder gives its images, not those of its subfolders.\n\
                         convert, resize and actions are done by photocraft-cli, develop by lightcraft-cli: without the program\n\
                         nothing runs and the error says how to install it (`craftcrew install-cli photocraft`). In the Read only\n\
                         mode nothing is written; an action list can run any PhotoCraft command, so `actions` asks for your approval\n\
@@ -200,13 +201,16 @@ pub fn run(client: Client, command: ImagesCommand) -> Result<(), String> {
         out!("{}", describe(&done));
     }
     let total = done.items.len();
-    if done.cancelled {
-        Err(exit::with(Exit::TaskFailed, format!("the batch was stopped: {} of {total} files were written", done.done)))
+    let failed = if done.cancelled {
+        format!("the batch was stopped: {} of {total} files were written", done.done)
     } else if done.failed > 0 {
-        Err(exit::with(Exit::TaskFailed, format!("{} of {total} files failed", done.failed)))
+        format!("{} of {total} files failed", done.failed)
     } else {
-        Ok(())
-    }
+        return Ok(());
+    };
+    // With `--json` the answer printed above is the one document on stdout: it says what failed
+    // (`cancelled`, `failed`, each item), and only the exit code is added.
+    Err(if json { exit::said(Exit::TaskFailed) } else { exit::with(Exit::TaskFailed, failed) })
 }
 
 #[cfg(test)]

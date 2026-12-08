@@ -469,7 +469,11 @@ fn writing_over_a_file_waits_for_the_user_in_standard_is_refused_in_auto_and_wor
     let mut audit = lab.db().with(|c| list_audit(c, Some("approval"), None)).unwrap();
     audit.reverse();
     let decisions: Vec<(&str, &str)> = audit.iter().map(|r| (r.details["decision"].as_str().unwrap(), r.details["by"].as_str().unwrap())).collect();
-    assert_eq!(decisions, [("approved", "user"), ("denied", "user"), ("always", "user"), ("always", "earlier \"always for this task\"")]);
+    // `by` is the program the answer came through (`craftcrew approve` here).
+    assert_eq!(
+        decisions,
+        [("approved", "craftcrew"), ("denied", "craftcrew"), ("always", "craftcrew"), ("always", "earlier \"always for this task\"")]
+    );
     assert!(audit.iter().all(|r| r.details["tool"] == "media_run" && r.details.get("app").is_none()), "{audit:?}");
     drop(agent);
     lab.s.ok(&["cancel", &task]);

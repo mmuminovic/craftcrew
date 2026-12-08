@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use craftcrew_proto::ipc::{Push, Request, Response, SUBSCRIBE, ServerMessage};
+use craftcrew_proto::ipc::{HELLO, Push, Request, Response, SUBSCRIBE, ServerMessage};
 use serde_json::{Value, json};
 
 use crate::transport::{Listener, Stream};
@@ -35,8 +35,20 @@ pub struct Ctx {
     /// The protocol version this connection said in `hello`; `None` before it. The handler sets
     /// it, and every later request of the connection sees it.
     pub protocol: Option<u32>,
+    /// Who the connection said it is in `hello` (`craftcrew`, `craftcrew-app`, `craftcrew-mcp`,
+    /// `hub:<task>`): the first word of its `client`; `None` before it. The server sets it when
+    /// the handler has accepted a `hello` that names the client, and until then passes on no
+    /// method but `hello` ([`NO_HELLO`]). It is what the client says of itself, to tell who did
+    /// what: the socket's permissions decide who may connect.
+    pub client: Option<String>,
+    /// The task whose agent started the client, as `hello` said (`Hello::task`); `None`: nobody's.
+    /// Set by the server with `client`.
+    pub task: Option<String>,
     stop: bool,
 }
+
+/// What a connection that has not said `hello` is answered to any other method.
+pub const NO_HELLO: &str = "say `hello` first: {\"method\": \"hello\", \"params\": {\"protocol\": 1, \"client\": \"<the program's name>\"}}. The daemon answers no other method before it";
 
 impl Ctx {
     /// Stop the server once this request's response has been sent.
@@ -179,6 +191,8 @@ fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: 
     };
     // What the connection said in `hello`, kept between its requests.
     let mut protocol = None;
+    let mut client: Option<String> = None;
+    let mut task: Option<String> = None;
     while let Some(line) = frame::next_line(&mut reader)? {
         let line = match line {
             frame::Line::Whole(line) => line,
@@ -196,23 +210,45 @@ fn serve(handler: &dyn Handler, handle: &ServerHandle, connection: u64, stream: 
                 continue;
             }
         };
-        let mut ctx = Ctx { connection, protocol, stop: false };
-        let response = if request.method == SUBSCRIBE {
+        let mut ctx = Ctx { connection, protocol, client: client.take(), task: task.take(), stop: false };
+        let response = if ctx.client.is_none() && request.method != HELLO {
+            // Nobody acts on the daemon without a name: what it decides is recorded with one.
+            log::warn!("connection {connection}: `{}` before `hello` was refused", request.method);
+            Response::err(request.id, NO_HELLO.to_owned())
+        } else if request.method == SUBSCRIBE {
             handle.shared.subscribers.lock().unwrap_or_else(PoisonError::into_inner).push((connection, Arc::clone(&writer)));
             Response::ok(request.id, json!({"subscribed": true}))
         } else {
+            // Who a `hello` says it is, kept when the handler accepts it.
+            let said = (request.method == HELLO).then(|| (said_in(&request.params, "client", true), said_in(&request.params, "task", false)));
             match handler.handle(&mut ctx, &request.method, request.params) {
-                Ok(result) => Response::ok(request.id, result),
+                Ok(result) => {
+                    if let Some((name, of_task)) = said {
+                        ctx.client = name.or(ctx.client.take());
+                        ctx.task = of_task;
+                    }
+                    Response::ok(request.id, result)
+                }
                 Err(message) => Response::err(request.id, message),
             }
         };
         protocol = ctx.protocol;
+        client = ctx.client.take();
+        task = ctx.task.take();
         reply(response)?;
         if ctx.stop {
             handle.stop();
         }
     }
     Ok(())
+}
+
+/// The text `hello` gave under `key`: its first word (`craftcrew 0.9.0` is `craftcrew`) or all
+/// of it, trimmed; `None` when it is missing or empty.
+fn said_in(params: &Value, key: &str, first_word: bool) -> Option<String> {
+    let text = params.get(key)?.as_str()?.trim();
+    let text = if first_word { text.split_whitespace().next()? } else { text };
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 // Unix sockets (permissions, raw connections); Windows pipes are only built for now.
@@ -239,7 +275,7 @@ mod tests {
                     ctx.protocol = params.get("protocol").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok());
                     Ok(json!({"protocol": PROTOCOL_VERSION, "version": "test", "pid": std::process::id()}))
                 }
-                "said" => Ok(json!({"protocol": ctx.protocol})),
+                "said" => Ok(json!({"protocol": ctx.protocol, "client": ctx.client, "task": ctx.task})),
                 "big" => Ok(json!({"data": "a".repeat(frame::MAX_LINE)})),
                 "echo" => Ok(json!({"params": params, "connection": ctx.connection})),
                 "slow" => {
@@ -253,6 +289,68 @@ mod tests {
                 other => Err(format!("unknown method \"{other}\"")),
             }
         }
+    }
+
+    /// `hello` as a client that writes its own lines says it.
+    const RAW_HELLO: &[u8] = b"{\"id\":1,\"method\":\"hello\",\"params\":{\"protocol\":1,\"client\":\"raw 0.1\"}}\n";
+
+    /// Before `hello` a connection is answered nothing else: no method, no pushes. After it the
+    /// connection is known by the name it gave.
+    #[test]
+    fn nothing_but_hello_before_hello() {
+        use std::io::{BufRead, Write};
+        let (_dir, path, handle, thread) = start(Echo);
+        let mut raw = UnixStream::connect(&path).unwrap();
+        let mut lines = BufReader::new(raw.try_clone().unwrap());
+        let mut ask = |line: &[u8]| {
+            raw.write_all(line).unwrap();
+            let mut answer = String::new();
+            lines.read_line(&mut answer).unwrap();
+            serde_json::from_str::<Response>(&answer).unwrap()
+        };
+        for (id, method) in [(3, "echo"), (4, "subscribe"), (5, "status"), (6, "stop")] {
+            let refused = ask(format!("{{\"id\":{id},\"method\":\"{method}\",\"params\":{{\"a\":1}}}}\n").as_bytes());
+            assert_eq!((refused.id, refused.result), (id, None), "{method}");
+            assert_eq!(refused.error.unwrap().message, NO_HELLO, "{method}");
+        }
+        assert_eq!(handle.subscribers(), 0, "a connection nobody knows gets no pushes");
+        // A `hello` that does not say who it is leaves the connection as it was, whatever the
+        // handler makes of it.
+        for nameless in [
+            &b"{\"id\":7,\"method\":\"hello\",\"params\":{\"protocol\":1}}\n"[..],
+            b"{\"id\":7,\"method\":\"hello\",\"params\":{\"client\":\"  \"}}\n",
+        ] {
+            assert!(ask(nameless).result.is_some());
+        }
+        assert_eq!(ask(b"{\"id\":8,\"method\":\"echo\"}\n").error.unwrap().message, NO_HELLO);
+
+        assert!(ask(RAW_HELLO).result.is_some());
+        assert_eq!(ask(b"{\"id\":9,\"method\":\"said\"}\n").result.unwrap(), json!({"protocol": 1, "client": "raw", "task": null}));
+        assert_eq!(ask(b"{\"id\":10,\"method\":\"echo\",\"params\":{\"a\":1}}\n").result.unwrap()["params"], json!({"a": 1}));
+        handle.stop();
+        thread.join().unwrap().unwrap();
+    }
+
+    /// A client that sends a request without having said `hello` is introduced by the library,
+    /// with its program's name, so every program built on it is known to the daemon.
+    #[test]
+    fn a_client_that_did_not_introduce_itself_is_introduced() {
+        let (_dir, path, handle, thread) = start(Echo);
+        let client = Client::connect(&path).unwrap();
+        assert_eq!(client.request("echo", json!({"a": 1})).unwrap()["params"], json!({"a": 1}));
+        let said = client.request("said", Value::Null).unwrap();
+        let name = said["client"].as_str().unwrap();
+        assert!(name.starts_with("craftcrew_ipc"), "the test's own program: {name}");
+        assert_eq!(said["protocol"], PROTOCOL_VERSION);
+        // Its own `hello` later is the one that counts.
+        client.hello("craftcrew-app 1.0").unwrap();
+        assert_eq!(client.request("said", Value::Null).unwrap()["client"], "craftcrew-app");
+        // Pushes too: `subscribe` as the first request.
+        let other = Client::connect(&path).unwrap();
+        let _pushes = other.subscribe().unwrap();
+        assert_eq!(handle.subscribers(), 1);
+        handle.stop();
+        thread.join().unwrap().unwrap();
     }
 
     fn start(handler: impl Handler) -> (tempfile::TempDir, PathBuf, ServerHandle, JoinHandle<Result<(), IpcError>>) {
@@ -360,6 +458,8 @@ mod tests {
         let (_dir, path, handle, thread) = start(Echo);
         let mut raw = UnixStream::connect(&path).unwrap();
         let mut lines = BufReader::new(raw.try_clone().unwrap());
+        raw.write_all(RAW_HELLO).unwrap();
+        lines.read_line(&mut String::new()).unwrap();
         let mut big = br#"{"id":7,"method":"echo","params":{"data":""#.to_vec();
         big.extend(std::iter::repeat_n(b'a', frame::MAX_LINE + 1000));
         big.extend_from_slice(b"\"}}\n");
@@ -411,13 +511,12 @@ mod tests {
     fn the_protocol_a_connection_said_stays_with_it() {
         let (_dir, path, handle, thread) = start(Echo);
         let client = Client::connect(&path).unwrap();
-        assert_eq!(client.request("said", Value::Null).unwrap(), json!({"protocol": null}));
         let e = client.hello_as("test", PROTOCOL_VERSION + 1).unwrap_err();
         assert!(matches!(e, IpcError::Protocol { daemon, client } if daemon == PROTOCOL_VERSION && client == PROTOCOL_VERSION + 1), "{e}");
-        assert_eq!(client.request("said", Value::Null).unwrap(), json!({"protocol": PROTOCOL_VERSION + 1}));
+        assert_eq!(client.request("said", Value::Null).unwrap(), json!({"protocol": PROTOCOL_VERSION + 1, "client": "test", "task": null}));
         let other = Client::connect(&path).unwrap();
-        other.hello("test").unwrap();
-        assert_eq!(other.request("said", Value::Null).unwrap(), json!({"protocol": PROTOCOL_VERSION}));
+        other.hello("other").unwrap();
+        assert_eq!(other.request("said", Value::Null).unwrap(), json!({"protocol": PROTOCOL_VERSION, "client": "other", "task": null}));
         handle.stop();
         thread.join().unwrap().unwrap();
     }
@@ -428,9 +527,11 @@ mod tests {
     fn a_refusal_in_words_is_a_protocol_error() {
         struct Old;
         impl Handler for Old {
-            fn handle(&self, _: &mut Ctx, method: &str, _: Value) -> Result<Value, String> {
+            fn handle(&self, ctx: &mut Ctx, method: &str, _: Value) -> Result<Value, String> {
                 match method {
                     "hello" => {
+                        // That daemon answered `status` to anyone, without `hello`.
+                        ctx.client = Some("test".into());
                         Err("client \"test\" speaks protocol 1, but the daemon speaks 7; stop the daemon with `craftcrew daemon --stop`".into())
                     }
                     "status" => Ok(json!({"pid": 1, "version": "9.9.9", "protocol": 7})),

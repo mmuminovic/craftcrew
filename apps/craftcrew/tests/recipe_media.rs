@@ -305,7 +305,9 @@ fn a_tool_step_keeps_to_its_mode_and_a_failed_call_does_not_stop_the_others() {
     assert_eq!(step(&info, "export").state, RecipeStepState::Skipped);
 
     // One file of two cannot be cut (its result is there already): the other is, and the step
-    // says which one failed.
+    // says which one failed. Writing over a file asks the user in the standard mode, and nobody
+    // answers here: the question is given a second instead of five minutes.
+    lab.s.ok(&["config", "set", "approval_timeout_s", "1"]);
     let twice = CUT_ALL
         .replace("output = \"{{item.stem}}_cut.mp4\"", "output = \"same.mp4\"")
         .replace("needs = [\"cut\"]", "needs = [\"cut\"]\non_fail = \"continue\"");

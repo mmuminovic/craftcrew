@@ -540,7 +540,11 @@ fn write_files(spec: &str, cwd: &Path, run: &str) -> Result<(), String> {
             Some(text) => std::fs::write(&to, text).map_err(failed)?,
             None => {
                 let from = if Path::new(&source).is_absolute() { PathBuf::from(&source) } else { crate::media::media_fixture(&source) };
-                std::fs::copy(&from, &to).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                // Read and written, not `fs::copy`: on macOS a copy keeps the source's time, and a
+                // file the agent just made is new (a message's results are the files changed since
+                // its task started).
+                let bytes = std::fs::read(&from).map_err(|e| format!("FAKE_WRITE_FILES {} from {}: {e}", to.display(), from.display()))?;
+                std::fs::write(&to, bytes).map_err(failed)?;
             }
         }
     }
@@ -574,7 +578,9 @@ pub fn main(agent: &str, args: &[String]) -> ExitCode {
     if let Some(out) = env("FAKE_ARGS_OUT") {
         let api_vars: serde_json::Map<String, Value> =
             API_VARS.iter().map(|v| ((*v).to_owned(), Value::Bool(std::env::var_os(v).is_some()))).collect();
-        let line = json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars});
+        // `task`: whose agent CraftCrew said this is (`CRAFTCREW_TASK`).
+        let line =
+            json!({"agent": agent, "argv": args, "cwd": cwd, "stdin": stdin, "api_vars": api_vars, "task": env(craftcrew_proto::ipc::TASK_VAR)});
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
             let _ = file.write_all(format!("{line}\n").as_bytes());
         }

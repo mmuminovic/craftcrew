@@ -356,6 +356,10 @@ fn an_export_into_a_new_folder_of_the_task_and_a_quit_shortcut() {
     c.close();
 }
 
+/// An app opened from the Dock is restarted only after a yes; no answer in time is a no. A task
+/// in Dangerous mode is asked nothing and restarts it itself
+/// (`a_dangerous_task_restarts_the_app_without_asking_unless_the_setting_says_ask` in
+/// `approvals.rs`), but only the regular way: an app that stays open is an error, never a kill.
 #[test]
 fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let (s, apps, _) = sandbox_with_apps();
@@ -364,18 +368,43 @@ fn an_app_without_its_channel_is_not_restarted_behind_the_users_back() {
     let mut child = Command::new(vc.join("Contents/MacOS/VectorCraft")).stderr(Stdio::null()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));
     s.ok(&["config", "set", "approval_timeout_s", "1"]);
+    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
+    for mode in [PermissionMode::Standard, PermissionMode::Auto] {
+        let task = new_task(&s, &[CraftApp::VectorCraft], mode);
+        let mut c = mcp(&s, &task);
+        let r = c.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
+        assert!(r.is_error && text(&r).contains("without CraftCrew's control channel") && text(&r).contains("none came in time"), "{}", text(&r));
+        c.close();
+        assert!(child.try_wait().unwrap().is_none(), "still running");
+        assert!(s.osascript_log().is_empty(), "nothing was quit");
+        let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
+        assert_eq!(approvals.len(), 1, "{mode}");
+        assert_eq!((approvals[0].action.as_str(), approvals[0].subject.app()), ("apps.restart", Some(CraftApp::VectorCraft)));
+        assert_eq!(approvals[0].decision, Some(craftcrew_proto::ApprovalDecision::TimedOut));
+    }
+
+    // Dangerous mode asks nothing and quits the app the regular way. This one does not go away
+    // (its process is not reaped here, as an app that waits for an answer about unsaved changes
+    // stays): the tool fails with that, nothing is forced, and the audit says what was tried.
     let task = new_task(&s, &[CraftApp::VectorCraft], PermissionMode::Dangerous);
     let mut c = mcp(&s, &task);
     let r = c.call_tool("app_inspect", json!({"app": "vectorcraft"})).unwrap();
-    assert!(r.is_error && text(&r).contains("without CraftCrew's control channel") && text(&r).contains("none came in time"), "{}", text(&r));
+    let said = text(&r);
+    assert!(
+        r.is_error
+            && said.starts_with("VectorCraft is open without CraftCrew's control channel and could not be restarted with it: ")
+            && said.contains("is still running after")
+            && said.contains("A task never quits an app by force"),
+        "{said}"
+    );
     c.close();
-    assert!(child.try_wait().unwrap().is_none(), "still running");
-    assert!(s.osascript_log().is_empty(), "nothing was quit");
-    let db = Db::open(s.home().join("craftcrew.db")).unwrap();
-    let approvals = db.with(|c| list_approvals(c, &task)).unwrap();
-    assert_eq!(approvals.len(), 1);
-    assert_eq!((approvals[0].action.as_str(), approvals[0].subject.app()), ("apps.restart", Some(CraftApp::VectorCraft)));
-    assert_eq!(approvals[0].decision, Some(craftcrew_proto::ApprovalDecision::TimedOut));
+    assert!(db.with(|c| list_approvals(c, &task)).unwrap().is_empty(), "nothing was asked");
+    let log = s.osascript_log();
+    assert!(log.contains("VectorCraft.app\" to quit") && log.matches("to quit").count() == 1, "one regular quit: {log}");
+    let row = db.with(|c| craftcrew_core::repo::list_audit(c, Some("app_restart"), None)).unwrap().remove(0);
+    assert_eq!(row.task_id.as_deref(), Some(task.as_str()));
+    assert_eq!((&row.details["result"], &row.details["asked"], &row.details["mode"]), (&json!("failed"), &json!(false), &json!("dangerous")));
+    assert!(row.details["error"].as_str().unwrap().contains("is still running after"), "{row:?}");
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -460,7 +489,7 @@ fn the_bridge_says_when_the_daemon_stopped() {
         let r = c.call_tool("workspace_info", json!({})).unwrap();
         assert!(r.is_error, "{r:?}");
         let said = text(&r);
-        assert!(said.contains(&format!("the CraftCrew daemon stopped, and task {task} ended with it")), "{said}");
+        assert!(said.contains(&format!("the CraftCrew daemon stopped, and this run of task {task} stopped with it")), "{said}");
         assert!(said.contains(&format!("craftcrew resume {task}")), "{said}");
         // A daemon that runs again does not bring the old task's bridge back.
         s.ok(&["daemon"]);

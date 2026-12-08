@@ -92,6 +92,13 @@ pub fn list_approvals(conn: &Connection, task_id: &str) -> Result<Vec<Approval>,
     Ok(stmt.query_map([task_id], from_row)?.collect::<Result<_, _>>()?)
 }
 
+/// Every approval of every task, oldest first: one query, however many tasks there are.
+pub fn all_approvals(conn: &Connection) -> Result<Vec<Approval>, DbError> {
+    let columns: Vec<String> = COLUMNS.split(", ").map(|c| format!("a.{c} AS {c}", c = c.trim())).collect();
+    let mut stmt = conn.prepare_cached(&format!("SELECT {} FROM approvals a JOIN tasks t ON t.id = a.task_id ORDER BY a.id", columns.join(", ")))?;
+    Ok(stmt.query_map([], from_row)?.collect::<Result<_, _>>()?)
+}
+
 /// Record the decision. Only the first one counts: `false` if the approval was already decided
 /// (or does not exist).
 pub fn decide_approval(conn: &Connection, id: i64, decision: ApprovalDecision) -> Result<bool, DbError> {
@@ -114,6 +121,10 @@ mod tests {
     use super::*;
     use crate::repo::delete_task;
     use crate::repo::testing::{task, temp_db};
+
+    fn quit_again(task: &str) -> NewApproval {
+        NewApproval { task_id: task.to_owned(), subject: CraftApp::PhotoCraft.into(), action: "app.quit".into(), params: json!({}), reason: None }
+    }
 
     #[test]
     fn crud() {
@@ -147,6 +158,13 @@ mod tests {
             assert_eq!(pending_approvals(c)?.iter().map(|x| x.id).collect::<Vec<_>>(), [b.id]);
             assert_eq!(list_approvals(c, &t)?.len(), 2);
             assert!(!decide_approval(c, 999, ApprovalDecision::Always)?);
+            // Every task's approvals at once, oldest first, as each task's own list has them.
+            let other = task(c)?;
+            let third = insert_approval(c, &NewApproval { task_id: other.clone(), action: "file.export".into(), ..quit_again(&t) })?;
+            let all = all_approvals(c)?;
+            assert_eq!(all.iter().map(|x| x.id).collect::<Vec<_>>(), [a.id, b.id, third.id]);
+            assert_eq!(all, [list_approvals(c, &t)?, list_approvals(c, &other)?].concat());
+            assert!(delete_approval(c, third.id)?);
 
             assert!(delete_approval(c, b.id)?);
             assert!(!delete_approval(c, b.id)?);

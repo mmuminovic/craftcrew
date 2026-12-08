@@ -39,8 +39,10 @@ What makes it different from just chatting with an AI:
 
 - **craftcrew daemon** runs in the background (it starts by itself). It keeps the connections to
   the apps, the task queue, the history and the settings. Opening the desktop app restarts it
-  (so it is always the app's own version), and quitting the app stops it; tasks still running
-  are interrupted and can be resumed. When it stops it also quits the apps it started itself
+  (so it is always the app's own version), and quitting the app stops it when nothing works. A
+  stop ends no work for good: when the daemon starts again a message of a session goes on by
+  itself, once, and a task outside a session is marked interrupted and can be resumed; to end
+  work, cancel it. When it stops it also quits the apps it started itself
   (never the ones you opened), the regular way: an app with unsaved changes asks you and stays
   open. Settings › Per app › Apps CraftCrew started turns that off, and can also quit them after
   some minutes with no task running (`craftcrew apps stop --started` does it at once).
@@ -251,7 +253,7 @@ start separate, parallel agents that could not continue one conversation. They s
 | **Recipes** | Built-in and your own recipes: variables, permission mode for the whole recipe and per step, **Dry run** (shows every step, app, prompt and mode without running), **Run**, an editor with validation, and the live graph of a run (with the judge's decision for "Better of two"). |
 | **Updates** | Official releases of all apps from GitHub: install, update (checked with SHA256), roll back to the previous version. An app set to build from source (Settings › Per app › Source, or `craftcrew build <app>`) is marked "from source": its update builds the new release's tag (git and Rust needed), shows the build's steps, and "Open build log" opens its log. |
 | **Settings** | Everything from `~/.craftcrew/config.toml`: default agent, way of working for `craftcrew run`, permission, turns, concurrency, the limits of long work, per-app settings (ports, read/write roots, default mode, always-on channel), updates, notifications. At the bottom, **Health**: what `craftcrew doctor` found on this computer in one line each — whether `config.toml` reads (an unusable file stops every task, and is also said on every screen the moment it happens), the free Edge voices, `afconvert` and `afplay` (without `afplay` voice previews and sounds make no sound), API key variables found in the environment (their names; agents never get them), your own MCP servers that Antigravity and Codex load, and whether the media tools are ready. **Check again** asks anew. |
-| **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks and approval decisions. |
+| **Audit** | Append-only log of runs in dangerous mode, installs, updates, rollbacks, approval decisions and changed permission settings, each with who did it. |
 
 ### Looking at pictures
 
@@ -308,7 +310,7 @@ A click on a picture (a screenshot in a message or a task, a preview of a phase)
 | **Read only** | Look only: read files and app state, take screenshots. Nothing is changed. |
 | **Standard** (default) | All app commands; risky actions ask you first. The agent may edit files only inside `~/CraftCrew`. |
 | **Auto** | All commands; risky actions are refused without asking. |
-| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude and Gemini get `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. |
+| **Dangerously skip permissions** | Everything is allowed, nothing is asked (Claude and Gemini get `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`). The desktop app asks for confirmation first; every such run is written to the audit log. An app you opened yourself (it has no control channel) is restarted with the channel without asking too; it quits the normal way, so it still asks you about unsaved changes. |
 
 The mode comes from (first match wins): your choice for this task → a recipe step's mode → the
 app's `default_permission` → the global `default_permission`. `craftcrew permissions --app
@@ -320,7 +322,11 @@ Risky actions — quitting an app, closing without saving, overwriting an existi
 `~/CraftCrew`, deleting, plug-ins — wait for your answer in Standard mode. Answer in the desktop
 app (task card), in the terminal (`craftcrew approve <id>` / `--deny` / `--always`, or the live
 `y/n/a` question of `craftcrew run`), or from your own Claude via MCP. No answer within
-`approval_timeout_s` (5 minutes) counts as *deny*.
+`approval_timeout_s` (5 minutes) counts as *deny*. The audit says through which of them each
+answer came (`by craftcrew-app`, `by craftcrew`, `by craftcrew-mcp`). The agent that asked cannot
+answer for you: `craftcrew approve`, `craftcrew config set`, `craftcrew permissions` and
+`--dangerously-skip-permissions` run by a task's own agent are refused, unless that task is in
+Dangerously skip permissions mode, where nothing is asked anyway.
 
 ### 6.4 Material folders
 
@@ -1112,7 +1118,10 @@ code, so a script does not have to read the text:
 
 With `--json` an error is one JSON object on stdout, where the script reads, and nothing on
 stderr: `{"error": "no task \"ab12\"", "kind": "not_found", "exit_code": 4}` (`kind`: `failed`,
-`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Output that nobody
+`usage`, `daemon_unavailable`, `not_found`, `task_failed`, `waits_for_user`). Stdout is always
+one JSON document: a check that printed its rows and found something wrong (`craftcrew deps check
+--json` with a required tool missing, `deps install --json` with a row that did not install) ends
+with code 1 and prints nothing after the rows, which say what is wrong. Output that nobody
 reads is dropped quietly: `craftcrew tasks --json | head -1` ends with 0.
 
 ```sh
@@ -1269,20 +1278,32 @@ Tools your Claude gets:
 | Tool | Use |
 |---|---|
 | `apps_status` | which apps are installed and running |
-| `run_task` | prompt, `apps` or `all_apps`, `folders`, `mode`, `agent` (claude, codex, gemini, both), `permission`, `wait_seconds` |
-| `task_status` | state, final text, files, screenshots, pending approvals; can wait up to 600 s |
-| `task_result` | the same plus the last screenshot as an image |
+| `run_task` | prompt, `apps` or `all_apps`, `folders`, `input` (one file to work on, copied into the task folder), `mode`, `agent` (claude, codex, gemini, both), `permission`, `wait_seconds` |
+| `task_status` | state, final text, files (with subfolders, as full paths), screenshots, pending approvals, and how far a session's message is while it works; can wait up to 600 s |
+| `task_result` | the same plus what it made as images your Claude can look at: the newest result pictures and the last screenshot, made small |
 | `continue_task`, `cancel_task`, `list_tasks` | follow-ups |
 | `list_recipes`, `run_recipe`, `recipe_status` | recipes, including the judge's decision |
-| `transfer` | move a document between apps |
-| `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first) |
+| `transfer` | move a document between apps (`name` for the file, `agent` and `permission` when an agent does it) |
+| `list_approvals`, `decide_approval` | answer risky actions (your Claude should ask you first): `approve`, `deny`, `always` for the rest of that task, `always_command` for that command from now on |
 | `session_send` | a message to a session (`session`; none: a new one), answered as one thing however many agents did it: `prompt`, `apps`, `folders`, `agent`, `permission`, `template`, `talk` (only answer: nothing is made), `plan_first`, `auto_accept`, `auto_next`, `wait_seconds`. The agent tells talk from work; the result says what to do next: `questions` (a quiz before it starts), `proposed` (it was not sure and offers to start; how to say yes) |
 | `session_message` | a session's message again (`session`, `task`; none: the last), waiting up to `wait_seconds` for its answer |
 | `session_phases` | a session's work in phases: state, plan, each phase's latest report (files and previews as full paths), why an automatic run stopped; can wait up to 600 s |
 | `decide_phase` | `approve`, `improve` (with `comment`) or `decline` the plan (`target: "plan"`) or a phase (its number), `next` to start the next phase; your Claude asks you first unless you told it to decide |
+| `list_sessions` | your sessions, the latest first; one that works says how far it is, as `craftcrew session list` does |
+| `session_files` | what a session made: per message, by app and version, each file with its path, kind and size |
+| `get_file` | look at a file from the CraftCrew folder: an image comes as a small picture (`max_px`, default 1024), a video as its poster frame with size, length and codecs, a text file as text |
+| `list_templates`, `list_skills` | the prompt templates (for `template` of `session_send`) and the skills the agents work with |
+| `narrate` | speak a text with your narrator: a sound file and subtitles |
+| `app_screenshot` | a picture of a running app's window |
+| `health` | what `craftcrew doctor` checks: agents, apps, the settings file, the narrator, the programs media work needs |
 
 Example of what to say to your Claude: *"Use CraftCrew to retouch the photos in
 ~/Pictures/Concert in PhotoCraft and make a contact sheet; wait for it and show me the result."*
+
+Your Claude sees what was made, not just where it is: *"Show me what the last CraftCrew session
+made"* is `list_sessions`, `session_files` and `get_file` for each picture. Pictures are made
+small on the way (a 4K export does not fit in one answer); the files themselves stay as they are
+in `~/CraftCrew`. `get_file` reads only there.
 
 Or, for a big job in phases: *"Ask CraftCrew for a 15-second promo video for the app launch with a
 voice-over, plan first; show me the plan and each phase's report, and ask me before you approve
@@ -1310,6 +1331,7 @@ The most useful ones:
 | `default_mode` | `per_app` | `per_app` or `single` |
 | `default_permission` | `standard` | `read`, `standard`, `auto`, `dangerous` |
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
+| `ask_before_restart_in_dangerous` | `false` | `true`: a task in Dangerously skip permissions mode asks before it restarts an app you opened yourself (the other modes always ask) |
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
 | `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers: Claude Code with `--strict-mcp-config`, Codex with each server of `~/.codex/config.toml` turned off for the run (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
@@ -1339,6 +1361,8 @@ The most useful ones:
 | `sessions.stall_minutes` | `20` | a running part of a session whose agent gives no sign of life for this long is marked as stalled (not stopped); `0`: never (section 6.5) |
 | `sessions.max_minutes` | `0` | stop a part of a session whose run takes longer than this many minutes (it fails as timed out and can be continued); `0`: no limit (section 6.5) |
 | `sessions.phase_fresh` | `true` | in work in phases, each phase starts a fresh agent conversation (the plan, the reports and `crew.md` carry the context); `false`: it goes on with the one before (section 6.7) |
+| `history.keep_events_days` | `0` | days the steps of a task are kept (what the agent reported as it worked: most of the database); `0`: for good. Older tasks still show their prompt, answer and files (section 11) |
+| `history.keep_days` | `0` | days app commands (tasks of one command), the prompt files of ended tasks and the command lists of old app versions are kept; `0`: for good |
 | `images.generate` | `true` | agents may make a picture from a prompt with `generate_image` (Codex's own image tool, on your ChatGPT plan; no key); `false`: never. A session can say otherwise (Options › Images) |
 | `images.max_per_message` | `8` | how many pictures one message may make before each further one asks you; `0`: every picture asks. In "Auto" the pictures past the limit are refused, in "Dangerously skip permissions" nothing is asked |
 | `narration.provider` | `edge` | who speaks voice-overs: `edge` (Microsoft Edge TTS, free) or `elevenlabs` (your key, Settings › Narrator or `craftcrew tts key set`; skill `voice-over`) |
@@ -1359,14 +1383,31 @@ craftcrew config set max_turns 100
 | `~/CraftCrew/sessions/<id>/` | one folder per session: every file of all its messages, `screenshots/` |
 | `~/CraftCrew/exchange/` | files moved between apps (clean old ones with `craftcrew exchange clean --older-than 30`) |
 | `~/.craftcrew/config.toml` | settings |
-| `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs |
+| `~/.craftcrew/craftcrew.db` | tasks, events, approvals, audit, recipe runs (it only grows until you say how long to keep things: below) |
+| `~/.craftcrew/prompts/` | what each task's agent was started with (`<task>.system.md`, its MCP settings); of no use once the task has ended |
 | `~/.craftcrew/recipes/` | your recipes |
 | `~/.craftcrew/skills/` | your skills (section 6.8) |
 | `~/.craftcrew/templates/` | your prompt templates (section 6.9) |
 | `<task or session folder>/.claude/skills/`, `.agents/skills/` | the skills the agent got (CraftCrew's copies): Claude's, and Codex's and Gemini's |
 | `~/.craftcrew/bin/` | official `<app>-cli` binaries |
 | `~/.craftcrew/old-versions/` | previous app versions for rollback |
-| `~/.craftcrew/logs/` | daemon and app logs |
+| `~/.craftcrew/logs/` | daemon and app logs; `daemon.log` is put aside as `daemon.log.1` at 10 MB, so the two take 20 MB at most |
+
+**Keeping the history small.** CraftCrew keeps everything until you say otherwise. After weeks
+of work most of the database is the steps of old tasks (every tool call an agent made).
+
+```sh
+craftcrew history prune --older-than 30 --dry-run   # what would go, and how much
+craftcrew history prune --older-than 30             # remove it; the database file gets smaller
+craftcrew config set history.keep_events_days 30    # or: the daemon does it once a day
+craftcrew config set history.keep_days 90
+```
+
+What goes: the steps (events) of tasks older than that, tasks that are one command sent to an
+app (a screenshot, `craftcrew app call`), the files in `~/.craftcrew/prompts/` of tasks that
+ended, and the command lists of app versions beyond the newest five. What never goes: the audit,
+a task's prompt, answer and error, every file in `~/CraftCrew`, the steps of each session's last
+message and of tasks that have not ended. `prune` uses one number for both settings.
 
 ## 12. Safety and privacy
 
@@ -1380,14 +1421,19 @@ craftcrew config set max_turns 100
 - Apps are never quit by force: they quit normally and ask about unsaved changes.
 - Your material folders and documents are not changed without your approval; results go to
   `~/CraftCrew`.
-- Dangerous mode, installs, updates, rollbacks and approval decisions are in the audit log
-  (`craftcrew audit`, Audit screen), which cannot be edited or deleted.
+- Dangerous mode, installs, updates, rollbacks, approval decisions (with the program the answer
+  came through) and every change of a permission setting (`default_permission`,
+  `apps.<app>.default_permission`, `confirm_dangerous`, `ask_before_restart_in_dangerous`: from what
+  to what, by whom) and an app restarted without asking in Dangerous mode are in the
+  audit log (`craftcrew audit`, Audit screen), which cannot be edited or deleted. Each record
+  carries the hash of the one before it: `craftcrew audit --verify` follows them and, if a record
+  was changed or removed around CraftCrew, ends with code 1 and names it.
 
 ## 13. Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| "… is running without the control channel" | The app was opened from the Dock. CraftCrew offers to restart it with the channel (it quits normally, asking about unsaved changes); or set `apps.<app>.always_on`. |
+| "… is running without the control channel" | The app was opened from the Dock. CraftCrew asks to restart it with the channel (it quits normally, asking about unsaved changes); a task in Dangerously skip permissions mode restarts it without asking and writes that to the audit (to be asked there too: `craftcrew config set ask_before_restart_in_dangerous true`). Or set `apps.<app>.always_on`, and it has the channel however it is opened. |
 | Screenshot fails: "no frame was presented" | The screen is locked or the app window is minimized or covered. Unlock or bring the window forward. |
 | "The agent used up its maximum number of turns" | Press **Continue**; raise `max_turns` for big jobs. |
 | A task waits with "waiting for plan limit" | Your subscription limit was reached; it continues by itself after the reset. |

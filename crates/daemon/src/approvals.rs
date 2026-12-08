@@ -50,11 +50,20 @@ pub fn info(a: Approval) -> ApprovalInfo {
 fn audit(d: &Daemon, a: &Approval, decision: ApprovalDecision, by: &str) {
     // The subject under its own key, as on the wire: `app`, or `tool` for a hub tool.
     let mut details = json!({"id": a.id, "action": a.action, "params": a.params, "reason": a.reason, "decision": decision, "by": by});
-    match &a.subject {
+    subject_into(&mut details, &a.subject);
+    write_audit(d, a, &details);
+}
+
+/// The request's subject in an audit row, under its own key: `app`, or `tool` for a hub tool.
+fn subject_into(details: &mut serde_json::Value, subject: &Subject) {
+    match subject {
         Subject::App(app) => details["app"] = json!(app),
         Subject::Tool(tool) => details["tool"] = json!(tool),
     }
-    if let Err(e) = d.db.with(|c| insert_audit(c, AUDIT_ACTION, Some(&a.task_id), &details)) {
+}
+
+fn write_audit(d: &Daemon, a: &Approval, details: &serde_json::Value) {
+    if let Err(e) = d.db.with(|c| insert_audit(c, AUDIT_ACTION, Some(&a.task_id), details)) {
         log::warn!("approval audit #{}: {e}", a.id);
     }
 }
@@ -167,10 +176,11 @@ fn wait(d: &Daemon, id: i64, timeout: Duration) -> Option<ApprovalDecision> {
     }
 }
 
-/// `approvals.decide`: the user's answer to a waiting request. With `always_command` (and
-/// `approved`), the request's commands waiting for review are reviewed as edits: "Allow always for
-/// this command", in every task and version from now on.
-pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: bool) -> Result<ApprovalInfo, String> {
+/// `approvals.decide`: the user's answer to a waiting request, given through the client on
+/// `ctx` (its name is written with the decision: `craftcrew`, `craftcrew-app`, `craftcrew-mcp`).
+/// With `always_command` (and `approved`), the request's commands waiting for review are reviewed
+/// as edits: "Allow always for this command", in every task and version from now on.
+pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: bool, ctx: &craftcrew_ipc::Ctx) -> Result<ApprovalInfo, String> {
     if decision == ApprovalDecision::TimedOut {
         return Err("the decision must be approved, denied or always".into());
     }
@@ -192,8 +202,17 @@ pub fn decide(d: &Daemon, id: i64, decision: ApprovalDecision, always_command: b
     if !decided {
         return Err(format!("approval #{id} was decided in the meantime"));
     }
-    audit(d, &approval, decision, if always_command { "user, allow always for this command" } else { "user" });
-    log::info!("approval #{id}: {decision}");
+    // Who decided: the program the answer came through, and the task it runs under if any.
+    let mut details = crate::origin::sign(
+        ctx,
+        json!({"id": approval.id, "action": approval.action, "params": approval.params, "reason": approval.reason, "decision": decision}),
+    );
+    subject_into(&mut details, &approval.subject);
+    if let (true, Some(map)) = (always_command, details.as_object_mut()) {
+        map.insert("always_command".into(), json!(true));
+    }
+    write_audit(d, &approval, &details);
+    log::info!("approval #{id}: {decision} (by {})", crate::origin::who(ctx));
     if let Some(app) = reviewed_app {
         let marked = crate::reviews::allow_always(d, app, &approval.action, &approval.params);
         log::info!("approval #{id}: reviewed as edits: {}", marked.join(", "));
@@ -253,14 +272,7 @@ pub fn list(d: &Daemon, all: bool, task_id: Option<&str>) -> Result<Vec<Approval
     let approvals = match (all, task_id) {
         (_, Some(task)) => d.db.with(|c| list_approvals(c, task)),
         (false, None) => d.db.with(pending_approvals),
-        (true, None) => d.db.with(|c| {
-            let mut all = Vec::new();
-            for t in craftcrew_core::repo::list_tasks(c, &craftcrew_core::repo::TaskFilter::default())? {
-                all.extend(list_approvals(c, &t.id)?);
-            }
-            all.sort_by_key(|a| a.id);
-            Ok(all)
-        }),
+        (true, None) => d.db.with(craftcrew_core::repo::all_approvals),
     }
     .map_err(|e| e.to_string())?;
     Ok(approvals.into_iter().filter(|a| all || a.decision.is_none()).map(info).collect())

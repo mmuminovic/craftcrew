@@ -91,9 +91,11 @@ mod approval_prompt;
 mod daemon_client;
 mod deps_cmd;
 mod exit;
+mod history_cmd;
 mod images_cmd;
 mod mcp_bridge;
 mod mcp_control;
+mod mcp_files;
 mod permission_args;
 mod recipe_cmd;
 mod run;
@@ -372,9 +374,11 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "The same task goes back into the queue and its agent resumes the session it had (Claude with --resume,\n\
-                      Codex with exec resume, Gemini with --conversation). A task is interrupted when the daemon stops while\n\
-                      it runs; `craftcrew show <ID>` says so. To say something new instead, use `craftcrew continue`.\n\
-                      A unique prefix of the ID is enough."
+                      Codex with exec resume, Gemini with --conversation). A task that worked when the daemon stopped has not\n\
+                      ended: at the daemon's next start a part of a session (a message, a crew's step, a plan, a phase)\n\
+                      goes on by itself in its conversation, once; any other task, and a part the daemon stopped under a\n\
+                      second time, is then marked interrupted (`craftcrew show <ID>` says so) and waits for this command.\n\
+                      To say something new instead, use `craftcrew continue`. A unique prefix of the ID is enough."
     )]
     Resume {
         /// ID of the task to resume (a unique prefix is enough)
@@ -417,7 +421,9 @@ enum Command {
         disable_help_flag = true,
         next_help_heading = "Options",
         after_help = "Without options it starts the daemon in the background if it is not running.\n\
-                      Tasks that run when the daemon stops are interrupted; `craftcrew resume <ID>` goes on with one.\n\
+                      Stopping the daemon stops its agents, and ends no work for good: when it starts again a part of a\n\
+                      session goes on by itself, once, and any other task that worked is marked interrupted\n\
+                      (`craftcrew resume <ID>` goes on with it). To end work, cancel it: `craftcrew cancel <ID>` or `--all`.\n\
                       The CraftCrew window uses `--stop --other-build` when it opens and `--stop --if-idle` when it closes,\n\
                       so work started here or by an MCP client goes on while the window comes and goes."
     )]
@@ -711,12 +717,21 @@ enum Command {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
-    /// Audit: work in dangerous mode, installs, updates and rollbacks
-    #[command(help_template = HELP_TEMPLATE, override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]", disable_help_flag = true, next_help_heading = "Options")]
+    /// Audit: work in dangerous mode, approvals and who decided them, changed permission settings, installs, updates and rollbacks
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew audit [--dangerous] [--limit <N>] [--json]\n       craftcrew audit --verify [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = AUDIT_HELP
+    )]
     Audit {
         /// Only runs in Dangerously skip permissions mode
-        #[arg(long)]
+        #[arg(long, conflicts_with = "verify")]
         dangerous: bool,
+        /// Check that no record was changed or removed: every record carries the hash of the one before it
+        #[arg(long)]
+        verify: bool,
         /// At most this many records, newest first
         #[arg(long, value_name = "N", default_value_t = 50)]
         limit: u32,
@@ -726,6 +741,25 @@ enum Command {
         /// Show help
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
+    },
+    /// History: remove what CraftCrew keeps of its own past beyond a number of days
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history <COMMAND>",
+        disable_help_flag = true,
+        disable_help_subcommand = true,
+        subcommand_help_heading = "Commands",
+        subcommand_value_name = "COMMAND",
+        next_help_heading = "Options",
+        arg_required_else_help = true
+    )]
+    History {
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+
+        #[command(subcommand)]
+        action: HistoryCommand,
     },
     /// Sessions: conversations whose messages share one folder and the agent's session
     #[command(
@@ -1267,6 +1301,33 @@ enum SkillsCommand {
         #[arg(long)]
         default: bool,
         /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum HistoryCommand {
+    /// Remove the steps of old tasks, old app commands, prompt files and old command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew history prune --older-than <DAYS> [--dry-run] [--json]",
+        disable_help_flag = true,
+        next_help_heading = "Options",
+        after_help = "Never removed: the audit, a task's prompt, answer and files, and the steps of each session's last message.\n\
+                      To have it done once a day: craftcrew config set history.keep_events_days <DAYS> (and history.keep_days)."
+    )]
+    Prune {
+        /// What is older than this many days goes
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32).range(1..=36_500))]
+        older_than: u32,
+        /// Only say what would go; nothing is removed
+        #[arg(long)]
+        dry_run: bool,
+        /// Print as JSON
         #[arg(long)]
         json: bool,
         /// Show help
@@ -2007,13 +2068,24 @@ where
         Some(Command::Approvals { watch: true, .. }) => daemon().and_then(|c| approval_prompt::watch(&c, None)),
         Some(Command::Approvals { all, json, .. }) => cmd_approvals(all, json),
         Some(Command::Approve { id, deny, always, always_command, .. }) => cmd_approve(id, deny, always, always_command),
-        Some(Command::Mcp { task: Some(task), .. }) => daemon().and_then(|c| {
+        Some(Command::Mcp { task: Some(task), .. }) => {
+            daemon_client::set_client(&format!("hub:{task}"));
+            daemon()
+        }
+        .and_then(|c| {
             let timeout = bridge_timeout(approval_timeout_s(&c), job_request_timeout());
             mcp_bridge::serve(c.with_timeout(timeout), &task)
         }),
-        Some(Command::Mcp { task: None, .. }) => daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve),
+        Some(Command::Mcp { task: None, .. }) => {
+            daemon_client::set_client("craftcrew-mcp");
+            daemon_client::Link::open(APP_REQUEST_TIMEOUT).and_then(mcp_control::serve)
+        }
         Some(Command::Permissions { apps, choice, json, .. }) => cmd_permissions(&apps, &choice, json),
+        Some(Command::Audit { verify: true, json, .. }) => cmd_audit_verify(json),
         Some(Command::Audit { dangerous, limit, json, .. }) => cmd_audit(dangerous, limit, json),
+        Some(Command::History { action: HistoryCommand::Prune { older_than, dry_run, json, .. }, .. }) => {
+            daemon().and_then(|c| history_cmd::prune(c, older_than, dry_run, json))
+        }
         Some(Command::Session { action, .. }) => cmd_session(action),
         Some(Command::Skills { action: SkillsCommand::List { search, all, json, .. }, .. }) => {
             daemon().and_then(|c| skills_cmd::list(&c, &search, all, json))
@@ -2067,8 +2139,9 @@ where
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let exit = exit::of(&e);
-            // Work that stopped for the user is no error: the command has said where it stands.
-            // So has one that ends with no message (a check that printed its findings).
+            // An error without words: the command has printed what there is to say (where the
+            // work stopped for the user; a check that printed its findings; with `--json` the
+            // data that says what is wrong).
             if !e.is_empty() {
                 if as_json {
                     outln!("{}", exit::json(&e, exit));
@@ -3181,6 +3254,43 @@ fn describe_permission(r: &ResolvedPermission, color: bool) -> String {
     text
 }
 
+const AUDIT_HELP: &str = "The audit is only added to. `--verify` follows it from the first record to the last and ends with code 1,\n\
+                          naming the record, when one was changed or removed around CraftCrew. Records from before the check\n\
+                          existed are covered together by the first record written after them.";
+
+/// `craftcrew audit --verify`: exit code 1 when the chain does not hold. With `--json` the
+/// answer is the one document on stdout, whatever it says.
+fn cmd_audit_verify(json: bool) -> Result<(), String> {
+    let value = request(&daemon()?, "audit.verify", Value::Null)?;
+    let check: craftcrew_proto::audit::AuditVerify =
+        serde_json::from_value(value.clone()).map_err(|e| format!("unexpected answer from the daemon: {e}"))?;
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?);
+        return if check.is_whole() { Ok(()) } else { Err(exit::said(exit::Exit::Failure)) };
+    }
+    let older = check.rows.saturating_sub(check.chained);
+    let records = |n: u64| if n == 1 { "1 record".to_owned() } else { format!("{n} records") };
+    match &check.broken {
+        None if check.rows == 0 => outln!("The audit is empty."),
+        None if older == 0 => outln!("The audit is whole: {}, each following the one before it.", records(check.rows)),
+        None if check.chained == 0 => {
+            outln!("The audit has {} from before records were chained: nothing to check yet. The next record covers them.", records(older))
+        }
+        None => outln!(
+            "The audit is whole: {}, each following the one before it; the first of them covers the {} from before records were chained.",
+            records(check.chained),
+            records(older)
+        ),
+        Some(broken) => {
+            return Err(format!(
+                "the audit was changed around CraftCrew: {}. The records that are there can still be read (`craftcrew audit`)",
+                broken.what
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_audit(dangerous: bool, limit: u32, json: bool) -> Result<(), String> {
     let action = dangerous.then_some(craftcrew_core::permissions::DANGEROUS_RUN);
     let value = request(&daemon()?, "audit.list", json!({"action": action, "limit": limit}))?;
@@ -3236,6 +3346,36 @@ fn audit_details(r: &AuditRecord) -> String {
             text("agent").unwrap_or("no agent"),
             if apps.is_empty() { "no apps".to_owned() } else { apps.join(", ") }
         );
+    }
+    // Who did it: the program, and the task whose agent started it.
+    let by = || match (text("by"), text("by_task")) {
+        (Some(by), Some(task)) => format!(" · by {by} (task {task})"),
+        (Some(by), None) => format!(" · by {by}"),
+        _ => String::new(),
+    };
+    if r.action == "approval" {
+        let always = if d.get("always_command").and_then(Value::as_bool) == Some(true) { ", always for this command" } else { "" };
+        return format!(
+            "{} {} → {}{always}{}",
+            text("app").or(text("tool")).unwrap_or("?"),
+            text("action").unwrap_or("?"),
+            text("decision").unwrap_or("?"),
+            by()
+        );
+    }
+    if r.action == craftcrew_core::hub::APP_RESTART {
+        let app = text("app").unwrap_or("?");
+        return match text("error") {
+            None => format!("{app} was open without the control channel: restarted with it, without asking (dangerous mode)"),
+            Some(e) => format!("{app} was open without the control channel and could not be restarted (nothing asked, nothing forced): {e}"),
+        };
+    }
+    if r.action == "permission_setting" {
+        let shown = |key: &str| text(key).unwrap_or("not set");
+        return format!("{}: {} → {}{}", text("key").unwrap_or("?"), shown("from"), shown("to"), by());
+    }
+    if let (Some(app), Some(command)) = (text("app"), text("command")) {
+        return format!("{app} {command} → {}{}", text("verdict").unwrap_or("review withdrawn"), by());
     }
     if let Some(app) = text("app") {
         return format!("{app} {} → {} ({})", text("from").unwrap_or("—"), text("to").unwrap_or("?"), text("result").unwrap_or("?"));
@@ -3431,7 +3571,9 @@ fn daemon_stop(paths: &Paths, if_idle: bool, other_build: bool) -> Result<(), St
     drop(client);
     if !reply.stopping {
         outln!("daemon left running{which}, still working: {}", reply.working());
-        outln!("  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (they can be resumed)");
+        outln!(
+            "  `craftcrew cancel --all` stops them; `craftcrew daemon --stop` stops the daemon now (a session's work goes on when it starts again, other tasks can be resumed)"
+        );
         return Ok(());
     }
     // Done when it has let go of the lock (after removing its socket). It first quits the apps it

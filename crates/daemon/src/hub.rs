@@ -153,6 +153,10 @@ impl HubBackend for DaemonHub<'_> {
         crate::methods::restart_app(self.d, app).map(drop)
     }
 
+    fn ask_before_restart_in_dangerous(&self) -> bool {
+        self.config.ask_before_restart_in_dangerous
+    }
+
     fn event(&mut self, event: AgentEvent) {
         crate::app_calls::record_event(self.d, &self.task.id, event);
     }

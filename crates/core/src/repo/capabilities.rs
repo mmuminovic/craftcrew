@@ -111,6 +111,27 @@ pub fn delete_capabilities(conn: &Connection, app: CraftApp, version: &str) -> R
     Ok(conn.prepare_cached("DELETE FROM capabilities WHERE app = ?1 AND version = ?2")?.execute(params![app.as_str(), version])? > 0)
 }
 
+/// The stored versions a cleanup removes: fetched before `?1`, beyond the newest `?2` of their
+/// app, and not the version that is installed.
+const OLD: &str = "SELECT app, version FROM (
+        SELECT c.app, c.version, c.fetched_at,
+               ROW_NUMBER() OVER (PARTITION BY c.app ORDER BY c.fetched_at DESC, c.version DESC) AS n,
+               (SELECT a.version FROM apps a WHERE a.name = c.app) AS installed
+        FROM capabilities c)
+    WHERE fetched_at < ?1 AND n > ?2 AND (installed IS NULL OR installed <> version)";
+
+/// How many stored versions are older than `before` and beyond the newest `keep` of their app
+/// (the installed version always stays).
+pub fn count_old_capabilities(conn: &Connection, before: i64, keep: u32) -> Result<u64, DbError> {
+    let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM ({OLD})"), params![before, keep], |r| r.get(0))?;
+    Ok(u64::try_from(count).unwrap_or_default())
+}
+
+/// Remove them; returns how many went.
+pub fn delete_old_capabilities(conn: &Connection, before: i64, keep: u32) -> Result<usize, DbError> {
+    Ok(conn.execute(&format!("DELETE FROM capabilities WHERE (app, version) IN ({OLD})"), params![before, keep])?)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -30,6 +30,10 @@ pub struct Config {
     pub default_permission: PermissionMode,
     /// The desktop app asks before running in `dangerous` mode; the CLI never asks.
     pub confirm_dangerous: bool,
+    /// A task in `dangerous` mode still asks before an app that is open without the control
+    /// channel is restarted with it (`Hub::ready`). `false` (the default): it restarts the app
+    /// itself, the regular way, and writes it to the audit; the other modes always ask.
+    pub ask_before_restart_in_dangerous: bool,
     /// Most turns an agent may take in one task.
     pub max_turns: u32,
     /// Seconds to wait for the user to approve a risky action before refusing it.
@@ -57,6 +61,7 @@ pub struct Config {
     pub images: Images,
     pub hub: HubSettings,
     pub media: Media,
+    pub history: History,
 }
 
 impl Default for Config {
@@ -69,6 +74,7 @@ impl Default for Config {
             default_mode: RunMode::PerApp,
             default_permission: PermissionMode::Standard,
             confirm_dangerous: true,
+            ask_before_restart_in_dangerous: false,
             max_turns: 40,
             approval_timeout_s: 300,
             isolate_mcp: true,
@@ -85,6 +91,7 @@ impl Default for Config {
             images: Images::default(),
             hub: HubSettings::default(),
             media: Media::default(),
+            history: History::default(),
         }
     }
 }
@@ -263,6 +270,20 @@ impl Default for AppsLifecycle {
     fn default() -> Self {
         Self { quit_on_daemon_stop: true, idle_quit_minutes: 0 }
     }
+}
+
+/// `[history]`: how long CraftCrew keeps its own past (`crate::retention`). Both `0` (the
+/// default): everything is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Days the tasks that are one app command, the files in `prompts/` and the command lists of
+    /// old app versions are kept; `0`: for good.
+    pub keep_days: u32,
+    /// Days the events of a task (what the agent reported step by step) are kept; `0`: for good.
+    /// A task's prompt, answer and files, the audit and the events of each session's last message
+    /// stay whatever this says.
+    pub keep_events_days: u32,
 }
 
 /// `[sessions]`: conversations in one folder.
@@ -557,6 +578,11 @@ default_mode = "per_app"
 default_permission = "standard"
 # The desktop app asks for confirmation before working in dangerous mode (the CLI does not ask).
 confirm_dangerous = true
+# An app you opened yourself (from the Dock) has no control channel, and CraftCrew must restart it
+# to work in it. A task in dangerous mode does that without asking: the app quits the regular way
+# (it still asks you about unsaved changes, and is never quit by force) and the restart is in the
+# audit. true: ask first, as the other modes always do.
+ask_before_restart_in_dangerous = false
 # Most turns an agent may take in one task.
 max_turns = 40
 # How many seconds to wait for you to approve a risky action before it is denied.
@@ -696,6 +722,19 @@ stall_minutes = 20
 # approval is not counted); what it made stays and Continue goes on. 0: no limit.
 max_minutes = 0
 
+# History: how long CraftCrew keeps its own past. 0 keeps it for good (the default). With a number
+# of days the daemon cleans up once a day; `craftcrew history prune --older-than <DAYS> --dry-run`
+# shows what would go. The audit, every task's prompt, answer and files, and the steps of each
+# session's last message are never removed.
+[history]
+# Days the steps of a task are kept (what the agent reported as it worked: the bulk of the
+# database). Older tasks still show their prompt and their answer.
+keep_events_days = 0
+# Days the rest is kept: tasks that are one command sent to an app (a screenshot, `craftcrew app
+# call`), the files in ~/.craftcrew/prompts of tasks that ended, and the command lists of app
+# versions beyond the newest five.
+keep_days = 0
+
 # The narrator: CraftCrew speaks a text an agent wrote and saves it as a WAV (with SRT subtitles)
 # in the task's or session's folder; the agent then puts it on an audio track.
 [narration]
@@ -819,6 +858,7 @@ const KEYS: &[(&str, Kind)] = &[
     ("default_mode", Kind::Choice(RunMode::NAMES)),
     ("default_permission", Kind::Choice(PermissionMode::NAMES)),
     ("confirm_dangerous", Kind::Bool),
+    ("ask_before_restart_in_dangerous", Kind::Bool),
     ("max_turns", COUNT),
     ("approval_timeout_s", COUNT),
     ("isolate_mcp", Kind::Bool),
@@ -864,6 +904,8 @@ const KEYS: &[(&str, Kind)] = &[
     ("sessions.phase_fresh", Kind::Bool),
     ("sessions.auto_accept", Kind::Bool),
     ("sessions.auto_next", Kind::Bool),
+    ("history.keep_days", Kind::Int { min: 0, max: 36_500 }),
+    ("history.keep_events_days", Kind::Int { min: 0, max: 36_500 }),
     ("sessions.max_turns", COUNT),
     ("sessions.auto_continue", Kind::Int { min: 0, max: 20 }),
     ("sessions.stall_minutes", Kind::Int { min: 0, max: 1440 }),
@@ -1475,6 +1517,9 @@ mod tests {
         set(&paths, "concurrency.global", "5").unwrap();
         set(&paths, "app_dirs", "/Applications, ~/Apps").unwrap();
         set(&paths, "confirm_dangerous", "false").unwrap();
+        assert!(!load_config(&paths).unwrap().ask_before_restart_in_dangerous, "not asked unless the user says so");
+        set(&paths, "ask_before_restart_in_dangerous", "true").unwrap();
+        assert!(load_config(&paths).unwrap().ask_before_restart_in_dangerous);
         set(&paths, "updates.release_url", "file:///tmp/{app}.json").unwrap();
         let text = file(&paths);
         assert!(text.contains("global = 5   # in total"), "{text}");
@@ -1554,6 +1599,7 @@ mod tests {
             ("default_mode", "both", "allowed values: per_app, single"),
             ("apps.lightcraft.default_permission", "all", "allowed values: read, standard, auto, dangerous"),
             ("confirm_dangerous", "yes", "allowed values: true, false"),
+            ("ask_before_restart_in_dangerous", "1", "allowed values: true, false"),
             ("max_turns", "0", "a whole number from 1 to 4294967295 expected"),
             ("concurrency.global", "three", "a whole number from 1"),
             ("ui.control_port", "70000", "a whole number from 1 to 65535 expected"),
