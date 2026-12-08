@@ -420,3 +420,55 @@ rules, the end screen) in its own words, and for the additions to `social-format
 `product-3d` and `music-for-video` (delivery rows and checks, the motion block, the price move,
 the loop seam, the motif, the narrated deck, model sizes, the cue map and the licence table):
 facts and methods restated, nothing copied.
+
+## Polish pass, brand voice and the check before publishing (CC BY 4.0, MIT, Apache 2.0)
+
+**unslop** by Damir Sokolovsky (@heydamir), https://github.com/heydamir/unslop,
+https://heydamir.design/unslop, licensed under the Creative Commons Attribution 4.0 International
+License (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). Adapted in:
+
+- `ux-review`, in its signs.md: the signs of a generated look, each with its fix, and the three
+  levels of how much to change;
+- `ui-screens`, in its polish.md: the five lines of a direction, the nine passes in their order
+  (spacing, color, icons, copy, type, layout, details, pictures, motion), their starting values
+  and the closing checks;
+- `graphic-design`: the rule of one bright element and quiet chrome.
+
+Changes made: the material was summarized and rewritten for designs made in FigCraft and for
+static graphics, in CraftCrew's own wording; everything about code (the class names, the style
+rules, the snapshot and story-video steps and their scripts), the generation of pictures through
+outside services, the example pages and the reference pictures were left out; the list for
+right-to-left screens was shortened to what shows in a design; the levels became part of a scored
+review. No endorsement by the author is implied. The material is provided by its author without
+warranties, as the license states.
+
+**ECC** by Affaan Mustafa (https://github.com/affaan-m/ECC), MIT License (the text is above, under
+marketingskills):
+
+- `brand-kit` (step 5 and reference › Tone) adapts its `brand-voice` skill: the tone read from the
+  brand's own published texts, which texts count first, what to read them for, and a split voice
+  written as two instead of averaged. Rewritten as keys of `brand.json`; its account lookups and
+  its author's own defaults are left out.
+- `social-formats`, in its publishing.md, adapts its `short-video-distribution` skill: the file
+  checked against each platform before anything else, one native text per platform, and the
+  choices that stay with the user (who can see it, the disclosure labels). Rewritten as a check
+  and a sheet the user copies from; every publishing path (connected services, the platforms'
+  interfaces for programs, scheduling) is left out, because CraftCrew never publishes. The text
+  limits in that file follow the `social` skill of **marketingskills** by Corey Haines (MIT,
+  above).
+
+```text
+Copyright (c) 2026 Affaan Mustafa
+```
+
+**knowledge-work-plugins** by Anthropic, PBC (https://github.com/anthropics/knowledge-work-plugins),
+the `brand-review` skill of its marketing plugin, Apache License 2.0 (the text is above, under
+Anthropic skills and Impeccable):
+
+- `creative-review` (reference › Brand voice check): findings by severity, each with the line
+  before and after, and the claims that need backing listed apart;
+- `brand-kit` (reference › Tone): a voice word written with what it means and what it does not,
+  the pairs a voice sits between, and a voice that stays while the tone moves with the place.
+
+Changes: rewritten as review criteria and as keys of `brand.json`; its connectors, its style-guide
+tables and its questions to the user are left out.

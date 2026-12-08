@@ -546,7 +546,9 @@ through CraftCrew's tools in the apps.
 - Built in:
   - `craftcrew-basics` — how to work in the apps through CraftCrew;
   - `brand-kit` — the brand's colors, fonts, logo versions and tone in `brand.json` in the session
-    folder (plus a `brand-sheet.png`), which the other marketing skills follow;
+    folder (plus a `brand-sheet.png`), which the other marketing skills follow; the tone is read
+    from texts the brand really published (rules, words to use and to avoid, quoted samples and
+    their source), or marked as assumed;
   - `marketing-strategy` — before anything is designed: which of five elements is broken
     (message, eyeballs, interest, leads, conversion), one position from a catalog (shelf test),
     a positioning statement, the copy voice, the brand world (characters, sets, events, plot), the
@@ -581,13 +583,15 @@ through CraftCrew's tools in the apps.
   - `graphic-design` — how a static post or ad is laid out so it looks designed: one focal point,
     a reading order, a grid with real margins, a type scale per canvas, brand colors 60/30/10,
     text over photos, generated pictures without generated text and errors, what never to do,
-    and at least two rounds of looking at it at phone size and in grayscale and fixing it
-    (`design-notes.md`);
+    one bright element with quiet chrome around it, and at least two rounds of looking at it at
+    phone size and in grayscale and fixing it (`design-notes.md`);
   - `carousel` — carousels for Instagram, LinkedIn (PDF) and TikTok photo mode in one of five
     structures, a first slide that works alone, one template for every slide, numbered PNGs and
     the caption;
   - `social-formats` — sizes, safe zones and export settings per platform (Reels, TikTok, Shorts,
-    feed, thumbnails, covers) and how to make every format from one master;
+    feed, thumbnails, covers) and how to make every format from one master; before you publish,
+    each file measured against its platform's limits, a title and text per platform and the
+    choices that are yours, in `publish.md` (CraftCrew never uploads or posts);
   - `typography` — the fonts of any piece with text: text roles, a pairing, a size hierarchy per
     format, text over footage and captions, and the check that every app really used the font
     (a missing one is silently drawn in a fallback); it comes along with every skill that puts
@@ -595,7 +599,9 @@ through CraftCrew's tools in the apps.
   - `creative-review` — a marketing audit of a finished image or video (hook, message,
     readability, typography, safe zones, pacing, sound off, brand, CTA, technical; each 1–5) with the three
     changes that matter most, in `review-<file>.md`; for a video also a never-ship list and
-    measured gates (the end hold, the last shot's share, each line's reading time);
+    measured gates (the end hold, the last shot's share, each line's reading time); with a tone in
+    `brand.json`, every line checked against the brand's voice, by severity, with the line before
+    and after;
   - `promo-video` — a short promo in EffectCraft or FilmCraft: a storyboard table, hook / problem /
     product / proof / CTA, one remembered moment, 6 s bumper and 15–30–60 s cuts, each format
     framed for itself, generated clips from key frames, burned-in captions, a voice-over (`voice-over`) and
@@ -625,10 +631,12 @@ through CraftCrew's tools in the apps.
   - `ui-screens` — screens and flows in FigCraft for a website, web app, desktop app, mobile app,
     e-commerce store or productivity app: brief, flows, wireframes, high fidelity with every state,
     sizes, prototype and Dev Mode hand-off, with the rules of each product type and of the
-    screens that ask for a decision (pricing page, paywall, popup, signup, first run);
+    screens that ask for a decision (pricing page, paywall, popup, signup, first run), and a
+    polish pass against a generated look (how much to change, a direction, nine passes in order);
   - `ux-review` — a UX/UI audit of a design, screenshots or a live product: heuristics,
     accessibility (WCAG AA, targets, focus), consistency, flow and platform rules, scored 1–5 with
-    the problems ranked by severity and their fixes, in `ux-review-<name>.md`;
+    the problems ranked by severity and their fixes, in `ux-review-<name>.md`, with the signs of
+    a generated look and their level (heavy, light, none);
   - `pitch-deck` — a presentation in DeckCraft from a storyline: brand theme and fonts, real charts,
     notes, every slide looked at; `.deckcraft`, `.pptx`, `.pdf` and a PNG per slide;
   - `business-documents` — a proposal, brief, case study, one-pager, report or letter in WordCraft with
@@ -702,7 +710,12 @@ through CraftCrew's tools in the apps.
   (Apache 2.0); `shorts-cutdowns` claude-shorts by Daniel Agrici (MIT). `copywriting` adapts
   marketingskills and founder-skills by Ognjen Gatalo (MIT); `web-images` marketingskills and
   claude-seo by AgriciDaniel (MIT); `ui-screens`' conversion screens and `app-store-assets`'
-  listing text marketingskills (MIT). The licenses and sources are in `skills/NOTICE.md`.
+  listing text marketingskills (MIT). The signs of a generated look in `ux-review`, the polish
+  pass of `ui-screens` and the bright-element rule of `graphic-design` adapt unslop by Damir
+  Sokolovsky (CC BY 4.0); the tone of `brand-kit` and the check before publishing of
+  `social-formats` adapt ECC by Affaan Mustafa (MIT); the brand voice check of `creative-review`
+  adapts Anthropic's knowledge-work-plugins (Apache 2.0). The licenses and sources are in
+  `skills/NOTICE.md`.
 - **Your own:** a folder `~/.craftcrew/skills/<name>/` with a `SKILL.md` that starts with
 
   ```markdown

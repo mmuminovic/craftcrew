@@ -49,7 +49,11 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
     ),
     (
         "brand-kit",
-        &[("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")), ("reference.md", include_str!("../../../skills/brand-kit/reference.md"))],
+        &[
+            ("SKILL.md", include_str!("../../../skills/brand-kit/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/brand-kit/reference.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
     ),
     (
         "marketing-strategy",
@@ -77,6 +81,7 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
         &[
             ("SKILL.md", include_str!("../../../skills/social-formats/SKILL.md")),
             ("reference.md", include_str!("../../../skills/social-formats/reference.md")),
+            ("publishing.md", include_str!("../../../skills/social-formats/publishing.md")),
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
@@ -191,12 +196,18 @@ pub const BUILTIN: &[(&str, &[(&str, &str)])] = &[
             ("ecommerce.md", include_str!("../../../skills/ui-screens/ecommerce.md")),
             ("productivity.md", include_str!("../../../skills/ui-screens/productivity.md")),
             ("conversion.md", include_str!("../../../skills/ui-screens/conversion.md")),
+            ("polish.md", include_str!("../../../skills/ui-screens/polish.md")),
             ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
         ],
     ),
     (
         "ux-review",
-        &[("SKILL.md", include_str!("../../../skills/ux-review/SKILL.md")), ("reference.md", include_str!("../../../skills/ux-review/reference.md"))],
+        &[
+            ("SKILL.md", include_str!("../../../skills/ux-review/SKILL.md")),
+            ("reference.md", include_str!("../../../skills/ux-review/reference.md")),
+            ("signs.md", include_str!("../../../skills/ux-review/signs.md")),
+            ("NOTICE.md", include_str!("../../../skills/NOTICE.md")),
+        ],
     ),
     (
         "typography",
@@ -2230,15 +2241,19 @@ mod tests {
         assert!(index_text(Path::new("/w"), &given.skills).contains("copywriting"));
     }
 
-    /// The reference files of the copy, web and conversion skills are linked from their `SKILL.md`:
-    /// an agent reads a file only when the skill points to it.
+    /// The reference files of the copy, web, conversion, polish and publishing work are linked from
+    /// their `SKILL.md`: an agent reads a file only when the skill points to it.
     #[test]
     fn a_reference_file_is_linked_from_its_skill() {
         const LINKED: &[(&str, &[&str])] = &[
             ("copywriting", &["tells.md", "pages.md"]),
             ("web-images", &["reference.md"]),
-            ("ui-screens", &["conversion.md"]),
+            ("ui-screens", &["conversion.md", "polish.md"]),
             ("app-store-assets", &["listing.md"]),
+            ("ux-review", &["signs.md"]),
+            ("social-formats", &["publishing.md"]),
+            ("brand-kit", &["reference.md"]),
+            ("creative-review", &["reference.md"]),
         ];
         for (skill, files) in LINKED {
             let (_, all) = BUILTIN.iter().find(|(n, _)| n == skill).unwrap_or_else(|| panic!("no skill {skill}"));
@@ -2251,6 +2266,71 @@ mod tests {
             if all.iter().any(|(_, t)| t.contains("NOTICE.md next to this file")) {
                 assert!(all.iter().any(|(p, _)| *p == "NOTICE.md"), "{skill}: no NOTICE.md");
             }
+        }
+    }
+
+    /// The polish pass, the brand's voice and the check before publishing say what they promise,
+    /// and the check names only tools of the hub.
+    #[test]
+    fn the_polish_pass_the_voice_and_the_publishing_check_are_in_their_skills() {
+        let file = |skill: &str, path: &str| -> &'static str {
+            let (_, files) = BUILTIN.iter().find(|(n, _)| *n == skill).unwrap_or_else(|| panic!("no skill {skill}"));
+            files.iter().find(|(p, _)| *p == path).map(|(_, t)| *t).unwrap_or_else(|| panic!("{skill}: no {path}"))
+        };
+        // How much to change is decided before anything is changed, in both skills.
+        let signs = file("ux-review", "signs.md");
+        let polish = file("ui-screens", "polish.md");
+        for text in [signs, polish] {
+            for level in ["**Heavy**", "**Light**", "**None"] {
+                assert!(text.contains(level), "{level}");
+            }
+            assert!(text.to_lowercase().contains("never change a good screen to make it different"));
+            assert!(text.contains("unslop by Damir Sokolovsky") && text.contains("CC BY 4.0") && text.contains("NOTICE.md next to this file"));
+        }
+        for group in ["Surfaces and color", "Type", "Icons", "Spacing", "Copy", "Components", "Landing pages and heroes", "Pictures", "Motion"] {
+            assert!(signs.contains(&format!("\n## {group}")), "signs.md: no group {group}");
+        }
+        // Nine passes, in this order.
+        let passes = ["Spacing", "Color", "Icons", "Copy", "Type", "Layout", "Details", "Pictures", "Motion"];
+        let mut from = 0;
+        for (i, pass) in passes.iter().enumerate() {
+            let at = polish[from..].find(&format!("\n{}. **{pass}", i + 1)).unwrap_or_else(|| panic!("polish.md: pass {} is not {pass}", i + 1));
+            from += at;
+        }
+        assert!(file("graphic-design", "SKILL.md").contains("**One bright element, quiet chrome.**"));
+        // The tone is read from texts, and what was read is kept with it.
+        let brand = file("brand-kit", "reference.md");
+        for key in ["\"voice\"", "\"means\"", "\"rules\"", "\"use\"", "\"avoid\"", "\"cta\"", "\"samples\"", "\"channels\"", "\"source\""] {
+            assert!(brand.contains(key), "brand.json: no {key} in tone");
+        }
+        assert!(file("brand-kit", "SKILL.md").contains("read from the brand's real texts, never made up"));
+        let review = file("creative-review", "reference.md");
+        assert!(review.contains("\n## Brand voice check\n") && review.contains("| Where | Before | After | Why |"));
+        for severity in ["| **High** |", "| **Medium** |", "| **Low** |"] {
+            assert!(review.contains(severity), "{severity}");
+        }
+        // The check before publishing: it measures, it never publishes, and its tools are the hub's.
+        let publishing = file("social-formats", "publishing.md");
+        assert!(publishing.contains("**CraftCrew never publishes.**") && publishing.contains("`publish.md`"));
+        let tools: Vec<String> = crate::hub::tool_definitions(craftcrew_proto::CraftApp::ALL)
+            .iter()
+            .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect();
+        // The two media tools are the hub's by contract; they are listed by it once the media
+        // engine is in, and this list is then not needed.
+        let media = ["media_tools", "media_run"];
+        let mut named = BTreeSet::new();
+        for word in publishing.split('`').skip(1).step_by(2) {
+            let name = word.split(' ').next().unwrap_or_default();
+            if (name.starts_with("media_") || name.starts_with("image_")) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                assert!(tools.iter().any(|t| t == name) || media.contains(&name), "publishing.md: `{name}` is not a tool of the hub");
+                named.insert(name);
+            }
+        }
+        assert_eq!(named.into_iter().collect::<Vec<_>>(), ["image_info", "media_run", "media_tools"]);
+        assert!(tools.iter().any(|t| t == "image_info"));
+        for step in ["tool: \"probe\"", "tool: \"check\""] {
+            assert!(publishing.contains(step), "publishing.md: no {step}");
         }
     }
 
