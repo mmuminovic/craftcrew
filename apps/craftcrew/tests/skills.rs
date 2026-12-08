@@ -424,3 +424,80 @@ fn a_session_chooses_a_text_skill_of_the_users_library() {
     assert!(shown.lines().any(|l| l.starts_with("poster-rules") && l.contains("yours")), "{shown}");
     assert!(shown.contains(" skills; their descriptions are ") && shown.contains("of at most 6000 characters"), "{shown}");
 }
+
+/// `craftcrew skills check`: a skill that names a command the installed version does not have is
+/// reported with its file and line (and the command it probably meant), a recipe's app step is
+/// held to its app, the command ends with 1, and a list that is not stored yet is named instead
+/// of guessed at.
+#[test]
+fn skills_check_names_an_unknown_command_with_its_file_and_line() {
+    let (s, apps, _) = sandbox_with_apps();
+    make_fake_app_bundle(&apps, CraftApp::VectorCraft, "0.9.0").unwrap();
+    let skill = s.home().join("skills/badge-maker/SKILL.md");
+    std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    let text = |rectangle: &str| {
+        format!(
+            "---\nname: badge-maker\ndescription: For round badges in VectorCraft.\n---\n# Badges\n\n1. In VectorCraft start with `file.new {{name}}`.\n\
+             2. Draw the plate: `{rectangle} {{width, height}}`, saved as `badge.svg` (colors from `brand.json`, `colors.primary`).\n\
+             3. Look at it with `app_screenshot`, then `file.close`.\n"
+        )
+    };
+    std::fs::write(&skill, text("shape.rectangel")).unwrap();
+
+    // No list is stored for the installed version yet: nothing is guessed, and it says how to get one.
+    let before = s.ok(&["skills", "check", "badge-maker"]);
+    assert!(before.contains("No installed app has a command list stored yet"), "{before}");
+    assert!(before.contains("Not checked: no commands stored for VectorCraft 0.9.0"), "{before}");
+    assert!(before.contains("No errors"), "{before}");
+
+    // Starting the app reads its list (fake-craft's eleven commands).
+    s.ok(&["apps", "start", "vectorcraft"]);
+    let out = s.craftcrew(&["skills", "check", "badge-maker"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    let line = format!("  {}:8: `shape.rectangel` is not a command of any installed app (VectorCraft has `shape.rectangle`)", skill.display());
+    assert!(shown.contains(&format!("skill badge-maker\n{line}\n")), "{shown}");
+    assert!(shown.contains("3 command names in 1 file checked against the commands of VectorCraft 0.9.0 (11)."), "{shown}");
+    assert!(shown.contains("1 name is not a command."), "{shown}");
+    assert!(out.stderr.is_empty(), "the findings are the answer: {}", String::from_utf8_lossy(&out.stderr));
+
+    // As JSON: the report alone on stdout, and the same exit code.
+    let out = s.craftcrew(&["skills", "check", "badge-maker", "--json"]);
+    assert_eq!(out.status.code(), Some(1));
+    let report: craftcrew_proto::skills::SkillsCheck = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((report.errors(), report.names, report.known, report.unchecked), (1, 3, 2, 0));
+    let f = &report.findings[0];
+    assert_eq!((f.group.as_str(), f.file.as_str(), f.line, f.command.as_str()), ("skill badge-maker", skill.to_str().unwrap(), 8, "shape.rectangel"));
+    assert_eq!((report.lists[0].app, report.lists[0].version.as_str(), report.lists[0].commands), (CraftApp::VectorCraft, "0.9.0", 11));
+
+    // A recipe's app step: the command must be one of that step's app.
+    let recipe = s.home().join("recipes/new-badge.toml");
+    std::fs::create_dir_all(recipe.parent().unwrap()).unwrap();
+    std::fs::write(
+        &recipe,
+        "name = \"New badge\"\ndescription = \"A new document.\"\n\n[[steps]]\nid = \"new\"\nkind = \"app\"\napp = \"vectorcraft\"\ncommand = \"file.nwe\"\n",
+    )
+    .unwrap();
+    let out = s.craftcrew(&["skills", "check", "new-badge"]);
+    assert_eq!(out.status.code(), Some(1));
+    let shown = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        shown.contains(&format!(
+            "recipe new-badge\n  {}:8: `file.nwe` is not a command of VectorCraft 0.9.0 (VectorCraft has `file.new`)",
+            recipe.display()
+        )),
+        "{shown}"
+    );
+
+    // Corrected: no errors, and the command ends well.
+    std::fs::write(&skill, text("shape.rectangle")).unwrap();
+    std::fs::write(&recipe, std::fs::read_to_string(&recipe).unwrap().replace("file.nwe", "file.new")).unwrap();
+    let fine = s.ok(&["skills", "check", "badge-maker", "new-badge"]);
+    assert!(fine.contains("4 command names in 2 files") && fine.contains("No errors."), "{fine}");
+
+    // A name there is nothing of.
+    let none = s.craftcrew(&["skills", "check", "no-such-skill"]);
+    assert_eq!(none.status.code(), Some(4), "{none:?}");
+    assert!(String::from_utf8_lossy(&none.stderr).contains("no skill \"no-such-skill\""));
+    s.ok(&["apps", "stop", "vectorcraft"]);
+}

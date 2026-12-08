@@ -1,10 +1,11 @@
-//! `craftcrew skills list [--all] | import | preview`: the skills agents may get, the user's own
-//! skill libraries (`skills.discover`, `skills.import`) and what one message would be given
-//! (`skills.preview`), through the daemon.
+//! `craftcrew skills list [--all] | import | preview | check`: the skills agents may get, the
+//! user's own skill libraries (`skills.discover`, `skills.import`), what one message would be
+//! given (`skills.preview`) and whether the commands the skills name exist (`skills.check`),
+//! through the daemon.
 
 use craftcrew_ipc::Client;
 use craftcrew_proto::ipc::SkillInfo;
-use craftcrew_proto::skills::{FoundSkill, SkillImported, SkillKind, SkillsFound, SkillsPreview};
+use craftcrew_proto::skills::{FoundSkill, SkillImported, SkillKind, SkillsCheck, SkillsFound, SkillsPreview};
 use serde_json::{Value, json};
 
 /// Whether every word is somewhere in `text`.
@@ -138,4 +139,66 @@ pub fn preview(client: &Client, params: &Value, json: bool) -> Result<(), String
         eprintln!("⚠ left out: {problem}");
     }
     Ok(())
+}
+
+/// "1 name" / "3 names".
+fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+}
+
+/// `craftcrew skills check [NAME…] [--notes]`: every app command the skills, templates and
+/// recipes name, against the command lists of the installed versions; by skill, with file and
+/// line. Ends with 1 when a name is not a command (`--json`: the report alone, and the code).
+pub fn check(client: &Client, only: &[String], notes: bool, json: bool) -> Result<(), String> {
+    let report: SkillsCheck = client.call("skills.check", &json!({"only": only})).map_err(|e| e.to_string())?;
+    let errors = report.errors();
+    // The report is the answer; the exit code says whether it found errors.
+    let end = |errors: usize| if errors == 0 { Ok(()) } else { Err(crate::exit::with(crate::exit::Exit::Failure, String::new())) };
+    if json {
+        outln!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+        return end(errors);
+    }
+    let mut group = "";
+    for finding in report.findings.iter().filter(|f| f.certain || notes) {
+        if finding.group != group {
+            group = &finding.group;
+            outln!("{group}");
+        }
+        let mark = if finding.certain { "" } else { "note: " };
+        outln!("  {}:{}: {mark}{}", finding.file, finding.line, finding.text);
+    }
+    if report.findings.iter().any(|f| f.certain || notes) {
+        outln!();
+    }
+    let lists: Vec<String> = report
+        .lists
+        .iter()
+        .map(|l| format!("{} {} ({}{})", l.app.display_name(), l.version, l.commands, if l.partial { ", without its window's" } else { "" }))
+        .collect();
+    if lists.is_empty() {
+        outln!("No installed app has a command list stored yet, so nothing could be checked: `craftcrew apps start <APP>` reads an app's list.");
+    } else {
+        outln!(
+            "{} in {} checked against the commands of {}.",
+            count(report.names, "command name", "command names"),
+            count(report.files, "file", "files"),
+            lists.join(", ")
+        );
+    }
+    for app in &report.no_list {
+        outln!("Not checked: {}", app.why);
+    }
+    let uncertain = report.findings.len() - errors;
+    let mut summary = vec![if errors == 0 { "No errors".to_owned() } else { count(errors, "name is not a command", "names are not commands") }];
+    if uncertain > 0 {
+        summary.push(format!("{} could not be decided{}", count(uncertain, "name", "names"), if notes { "" } else { " (`--notes` lists them)" }));
+    }
+    if report.unchecked > 0 {
+        summary.push(format!(
+            "{} like no command of an installed app (an app that is not installed, or not a command at all)",
+            count(report.unchecked, "name starts", "names start")
+        ));
+    }
+    outln!("{}.", summary.join("; "));
+    end(errors)
 }

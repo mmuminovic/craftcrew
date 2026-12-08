@@ -787,6 +787,15 @@ pub fn builtin() -> Registry {
         let SkillImportParams { id, name } = params("skills.import", p)?;
         to_value(crate::skills::import(d, &id, name.as_deref())?)
     });
+    r.add("skills.check", |d, _, p| {
+        #[derive(Default, Deserialize)]
+        struct Params {
+            #[serde(default)]
+            only: Vec<String>,
+        }
+        let Params { only } = if p.is_null() { Params::default() } else { params("skills.check", p)? };
+        to_value(crate::skills::check(d, &only)?)
+    });
     r.add("skills.preview", |d, _, p| {
         let p: crate::skills::PreviewParams = if p.is_null() { Default::default() } else { params("skills.preview", p)? };
         to_value(crate::skills::preview(d, &p)?)

@@ -136,6 +136,7 @@ fn hello_status_and_permissions() {
             "sessions.set_narrator",
             "sessions.set_skills",
             "shutdown",
+            "skills.check",
             "skills.discover",
             "skills.import",
             "skills.list",

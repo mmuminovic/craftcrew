@@ -178,6 +178,85 @@ pub struct SkillsPreview {
     pub left_out: Vec<String>,
 }
 
+/// A command list `skills.check` compared the names against: the stored one of an installed
+/// version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckedList {
+    pub app: crate::CraftApp,
+    pub version: String,
+    /// How many commands it has.
+    pub commands: usize,
+    /// Read from the app's command-line program, without the commands only its window has, for
+    /// an app that agents also drive in its window: a name it lacks may still be a command.
+    #[serde(default)]
+    pub partial: bool,
+}
+
+/// An installed app whose commands could not be compared, with why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UncheckedApp {
+    pub app: crate::CraftApp,
+    pub version: String,
+    pub why: String,
+}
+
+/// What is wrong with a command name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FindingKind {
+    /// No installed app has a command of this name (some have others that start the same).
+    Unknown,
+    /// A recipe's app step names a command its app does not have.
+    NotInApp,
+    /// A command of other apps than the ones the skill, template or recipe names.
+    OtherApps,
+}
+
+/// One command name that is not a command where it is used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckFinding {
+    /// What names it: `skill promo-video`, `template print-event-poster`, `recipe raw-to-pdf`.
+    pub group: String,
+    /// The file: `skills/<name>/SKILL.md` for a built-in one, the path for the user's.
+    pub file: String,
+    /// The line in it, from 1.
+    pub line: usize,
+    pub command: String,
+    pub kind: FindingKind,
+    /// False: it could not be decided (an app it may belong to has no whole list); a note, not
+    /// an error.
+    pub certain: bool,
+    /// The finding in a sentence, with the commands that are near it.
+    pub text: String,
+}
+
+/// `skills.check`: every app command a skill, template or recipe names, against the command
+/// lists of the installed versions.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillsCheck {
+    pub lists: Vec<CheckedList>,
+    /// Installed apps with no list stored for their version.
+    #[serde(default)]
+    pub no_list: Vec<UncheckedApp>,
+    pub findings: Vec<CheckFinding>,
+    /// Files read.
+    pub files: usize,
+    /// Command names found in them.
+    pub names: usize,
+    /// Of those, the ones some list has.
+    pub known: usize,
+    /// Names no list could say anything of (no list has a command that starts the same: an app
+    /// that is not installed, or not a command at all).
+    pub unchecked: usize,
+}
+
+impl SkillsCheck {
+    /// The findings that are certain: what makes the check fail.
+    pub fn errors(&self) -> usize {
+        self.findings.iter().filter(|f| f.certain).count()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +279,24 @@ mod tests {
         assert_eq!(serde_json::to_value(SkillFlag::ApiKey).unwrap(), "api_key");
         let found: SkillsFound = serde_json::from_str("{}").unwrap();
         assert!(found.sources.is_empty() && found.skills.is_empty());
+    }
+
+    #[test]
+    fn only_certain_findings_are_errors() {
+        let finding = |certain| CheckFinding {
+            group: "skill x".into(),
+            file: "skills/x/SKILL.md".into(),
+            line: 3,
+            command: "file.nwe".into(),
+            kind: FindingKind::Unknown,
+            certain,
+            text: "x".into(),
+        };
+        let check = SkillsCheck { findings: vec![finding(true), finding(false)], ..Default::default() };
+        assert_eq!(check.errors(), 1);
+        assert_eq!(serde_json::to_value(FindingKind::NotInApp).unwrap(), "not_in_app");
+        let read: SkillsCheck =
+            serde_json::from_value(serde_json::json!({"lists": [], "findings": [], "files": 0, "names": 0, "known": 0, "unchecked": 0})).unwrap();
+        assert!(read.no_list.is_empty());
     }
 }

@@ -1114,6 +1114,28 @@ enum SkillsCommand {
         #[arg(short = 'h', long = "help", action = ArgAction::Help)]
         help: Option<bool>,
     },
+    /// Check every app command the skills, templates and recipes name against the installed apps' command lists
+    #[command(
+        help_template = HELP_TEMPLATE,
+        override_usage = "craftcrew skills check [<NAME>...] [--notes] [--json]",
+        after_help = "Ends with 1 when a name is not a command. The lists are the ones CraftCrew stored for the installed versions; no app is started.",
+        disable_help_flag = true,
+        next_help_heading = "Options"
+    )]
+    Check {
+        /// Only these: names of skills, ids of templates, names of recipes
+        #[arg(value_name = "NAME", help_heading = "Arguments")]
+        names: Vec<String>,
+        /// Also what could not be decided (an app the text names has no whole list here)
+        #[arg(long)]
+        notes: bool,
+        /// As JSON
+        #[arg(long)]
+        json: bool,
+        /// Show help
+        #[arg(short = 'h', long = "help", action = ArgAction::Help)]
+        help: Option<bool>,
+    },
     /// The skills a message would be given, each with why
     #[command(
         help_template = HELP_TEMPLATE,
@@ -1887,6 +1909,9 @@ where
         Some(Command::Skills { action: SkillsCommand::Import { id, as_name, json, .. }, .. }) => {
             daemon().and_then(|c| skills_cmd::import(&c, &id, as_name.as_deref(), json))
         }
+        Some(Command::Skills { action: SkillsCommand::Check { names, notes, json, .. }, .. }) => {
+            daemon().and_then(|c| skills_cmd::check(&c, &names, notes, json))
+        }
         Some(Command::Skills { action: SkillsCommand::Preview { prompt, apps, template, session, skills, default, json, .. }, .. }) => {
             let skills: Option<Vec<String>> =
                 skills.map(|list| list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s != "none").collect());
@@ -1931,7 +1956,8 @@ where
         Err(e) => {
             let exit = exit::of(&e);
             // Work that stopped for the user is no error: the command has said where it stands.
-            if exit != exit::Exit::Waits || !e.is_empty() {
+            // So has one that ends with no message (a check that printed its findings).
+            if !e.is_empty() {
                 if as_json {
                     outln!("{}", exit::json(&e, exit));
                 } else {

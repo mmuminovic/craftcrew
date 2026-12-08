@@ -1,15 +1,17 @@
-//! The skills of a task, the user's own skill libraries and the preview of a choice
-//! (`skills.discover`, `skills.import`, `skills.preview`). Which skills fit is decided in
-//! `craftcrew_core::skills::choose`; a library skill a session chose is added here.
+//! The skills of a task, the user's own skill libraries, the preview of a choice and the check of
+//! the command names (`skills.discover`, `skills.import`, `skills.preview`, `skills.check`).
+//! Which skills fit is decided in `craftcrew_core::skills::choose`; a library skill a session
+//! chose is added here.
 
 use std::collections::BTreeSet;
 
 use craftcrew_core::config::{Config, load_config};
 use craftcrew_core::paths::{Dir, user_home};
+use craftcrew_core::skill_check;
 use craftcrew_core::skill_sources::{self, Source};
 use craftcrew_core::skills::{self, Chosen, Request, Skill};
 use craftcrew_proto::CraftApp;
-use craftcrew_proto::skills::{PreviewSkill, SkillImported, SkillWhy, SkillsFound, SkillsPreview};
+use craftcrew_proto::skills::{CheckedList, PreviewSkill, SkillImported, SkillWhy, SkillsCheck, SkillsFound, SkillsPreview, UncheckedApp};
 use serde::Deserialize;
 
 use crate::Daemon;
@@ -221,4 +223,76 @@ pub fn preview(d: &Daemon, p: &PreviewParams) -> Result<SkillsPreview, String> {
         of: picked.of,
         left_out: picked.left_out,
     })
+}
+
+/// The files `skills.check` reads: every skill, template and recipe, built-in and the user's.
+/// `only` (names of skills, ids of templates, names of recipes) limits them.
+fn check_docs(d: &Daemon, only: &[String]) -> Result<Vec<skill_check::Doc>, String> {
+    let wanted = |name: &str| only.is_empty() || only.iter().any(|o| o == name);
+    let mut docs = Vec::new();
+    let own = d.paths.dir(Dir::Skills);
+    for skill in skills::load(&own).0.into_iter().filter(|s| wanted(&s.name)) {
+        let apps = if skill.builtin { skills::apps_of(&skill.name).to_vec() } else { Vec::new() };
+        for (file, text) in &skill.files {
+            // The licences every skill shares: not the skill's own text.
+            if file == "NOTICE.md" {
+                continue;
+            }
+            let shown = if skill.builtin { format!("skills/{}/{file}", skill.name) } else { own.join(&skill.name).join(file).display().to_string() };
+            docs.push(skill_check::Doc {
+                group: format!("skill {}", skill.name),
+                file: shown,
+                text: text.clone(),
+                recipe: false,
+                apps: apps.clone(),
+            });
+        }
+    }
+    for (id, file, text) in craftcrew_core::templates::sources(&d.paths.dir(Dir::Templates)).into_iter().filter(|(id, _, _)| wanted(id)) {
+        docs.push(skill_check::Doc { group: format!("template {id}"), file, text, recipe: false, apps: Vec::new() });
+    }
+    let (recipes, _) = craftcrew_recipes::catalog::catalog(craftcrew_recipes::catalog::BUILTIN, &d.paths.dir(Dir::Recipes));
+    for recipe in recipes.into_iter().filter(|r| wanted(&r.key)) {
+        let file = match &recipe.origin {
+            craftcrew_recipes::catalog::Origin::Builtin(file) => format!("recipes/{file}"),
+            craftcrew_recipes::catalog::Origin::File(path) => path.display().to_string(),
+        };
+        docs.push(skill_check::Doc { group: format!("recipe {}", recipe.key), file, text: recipe.source, recipe: true, apps: Vec::new() });
+    }
+    if let Some(missing) = only.iter().find(|o| !docs.iter().any(|doc| doc.group.split(' ').nth(1) == Some(o.as_str()))) {
+        return Err(format!("no skill \"{missing}\" (nor a template or a recipe of that name)"));
+    }
+    Ok(docs)
+}
+
+/// `skills.check {only?}`: every app command the skills, templates and recipes name, against
+/// the stored command lists of the installed versions. No app is asked or started: an installed
+/// app whose version has no list yet is named instead.
+pub fn check(d: &Daemon, only: &[String]) -> Result<SkillsCheck, String> {
+    let docs = check_docs(d, only)?;
+    let mut lists = Vec::new();
+    let mut out = SkillsCheck { files: docs.len(), ..Default::default() };
+    for app in CraftApp::ALL.iter().copied() {
+        match crate::commands::stored_of_installed(d, app) {
+            None => {}
+            Some(Err((version, why))) => out.no_list.push(UncheckedApp { app, version, why }),
+            Some(Ok(caps)) => {
+                let ids: BTreeSet<String> = craftcrew_craft::capabilities::parse(app, &caps.commands).into_iter().map(|c| c.id).collect();
+                // A list read from the app's command-line program lacks the window's commands,
+                // unless agents never work in that app's window.
+                let whole = caps.source == craftcrew_core::repo::CommandsSource::App || app.works_headless();
+                let methods = craftcrew_craft::adapters::METHODS
+                    .iter()
+                    .filter(|(a, _)| *a == app)
+                    .flat_map(|(_, m)| m.iter().map(|m| (*m).to_owned()))
+                    .collect();
+                out.lists.push(CheckedList { app, version: caps.version.clone(), commands: ids.len(), partial: !whole });
+                lists.push(skill_check::AppList { app, version: caps.version, whole, ids, methods });
+            }
+        }
+    }
+    let checked = skill_check::check(&docs, &lists);
+    out.findings = checked.findings;
+    (out.names, out.known, out.unchecked) = (checked.names, checked.known, checked.unchecked);
+    Ok(out)
 }
