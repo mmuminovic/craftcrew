@@ -159,8 +159,8 @@ Check every command with `app_commands` for the installed version first. In Film
   (position and scale, the face and the product whole), the captions and text moved into its safe
   band; never stretched.
 - **Export:** `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true`,
-  `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project with
-  `file.saveAs`.
+  `loudnessLufs: -14` (the hub follows the export and answers when the file is there); frames
+  with `file.exportFrame`; the project with `file.saveAs`.
 
 ## Phases
 

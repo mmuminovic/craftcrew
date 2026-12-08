@@ -52,7 +52,7 @@ A label on each half in the same position: 2–4 words in the customer's languag
 
 ## Scene prompts
 
-Only for a generated situation. Two prompts in `prompts.md` with product-scenes (Infographic mode: halves identical except the one thing compared; its fixed blocks from craft.md): the same camera, lens, height, framing and light, written once and pasted into both; only the state of the space changes. The real cut-out is Image 1 in the after scene. No text or logo drawn. 2–4 takes per half, named `before_<n>.png` and `after_<n>.png`, into `{{MATERIAL_FOLDER}}/takes/`. `handoff.md` says which prompt, with which image attached, how many takes, where they go, whether the platform asks for an AI-generated label, and that compositing the real product and the final export are the next job.
+Only for a generated situation. Two prompts in `prompts.md` with product-scenes (Infographic mode: halves identical except the one thing compared; its fixed blocks from craft.md): the same camera, lens, height, framing and light, written once and pasted into both; only the state of the space changes. The real cut-out is Image 1 in the after scene. No text or logo drawn. 2–4 takes per half, named `before_<n>.png` and `after_<n>.png`, into `assets/takes/` in the session's folder. `handoff.md` says which prompt, with which image attached, how many takes, where they go, whether the platform asks for an AI-generated label, and that compositing the real product and the final export are the next job.
 
 ## Ad copy
 

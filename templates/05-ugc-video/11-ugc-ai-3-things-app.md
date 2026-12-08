@@ -23,7 +23,7 @@ Make a 30 s UGC video on three things `{{PRODUCT}}` by `{{BRAND}}` does, present
   - `screen/` — one real screen recording per feature, 4–5 s, on a demo account, with demo data (required).
   - `brand/` — the app icon and the logo.
   - `facts.md` — what each feature does, the price or trial, each with its source.
-  - `takes/` — the user's generated reference, stills and clips (only after they have generated them).
+  - `assets/takes/` (in the session's folder, not in `{{MATERIAL_FOLDER}}`) — the user's generated reference, stills and clips (only after they have generated them).
 
 ## Deliverables
 
@@ -35,7 +35,7 @@ Always:
 4. With `voice-over`: `{{SLUG}}_vo.wav` recorded with the narrator, and its timing in `brief.md`.
 5. `handoff.md` — what to generate, in which order, with which prompt, where the takes go, the AI-content label each platform needs, and that this template is sent again for the edit.
 
-When the takes are in `takes/`:
+When the takes are in `assets/takes/`:
 
 6. `{{SLUG}}_ugc-3things_30s_1080x1920.mp4` and `_1080x1350.mp4`; a poster PNG of each; the FilmCraft project; `review.md` with the checks below.
 
@@ -44,7 +44,7 @@ When the takes are in `takes/`:
 1. Read the material in `{{MATERIAL_FOLDER}}`. Write `brief.md`: every field filled, ASSUMPTION for every choice, MISSING for every gap. Without the three screen recordings, stop and list what is needed: screens are never generated or mocked up.
 2. Score at least 5 hooks for `{{PLATFORM}}` (promo-video); write the beats (below) for `{{FEATURES}}` in their order, and about 65 words of script in `{{LANGUAGE}}`, heard as `{{SPEECH}}` sets, each line true from `facts.md`.
 3. Board it (storyboard), write `prompts.md` (below); with `voice-over`, record the script with the narrator now.
-4. Write `handoff.md`. If `takes/` is empty, the job ends here.
+4. Write `handoff.md`. If `assets/takes/` is empty, the job ends here.
 5. Otherwise check every take against the reference. Edit in FilmCraft as the skill ugc-video describes (The native edit), the recordings as cutaways by broll-cutaways, then the 4:5 reframe.
 6. Export frames at 0, 1, 2 and 3 s, review against **Checks**, fix, export, write `review.md`.
 

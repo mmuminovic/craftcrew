@@ -161,8 +161,8 @@ what comes back and offers them to continue; stop there and wait for the takes.
    exact length, the peak on the packshot; sound effects tied to their action (a cap on stone, a
    pour); the music ducked under the voice (`essentialSound.generateDucking`).
 8. **Export**: `file.exportMedia` with `path`, `format: "h264"`, `burnCaptions: true` when there
-   are captions, `loudnessLufs: -14`, `wait: true`; frames with `file.exportFrame`; the project
-   saved with `file.saveAs`.
+   are captions, `loudnessLufs: -14` (the hub follows the export and answers when the file is
+   there); frames with `file.exportFrame`; the project saved with `file.saveAs`.
 
 ## Phases
 

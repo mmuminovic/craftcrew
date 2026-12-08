@@ -745,8 +745,9 @@ through CraftCrew's tools in the apps.
 A template is a ready, detailed brief for one kind of work: a one-take 2.5D spot, a Reels ad, an
 App Store preview, an AI commercial, a UGC review, b-roll over a talking head, product scenes, a
 poster or a billboard, a static social ad, a storyboard or a motion prompt, a voice-over script, a
-whole campaign, a photo to fix or a folder of photos to make ready. CraftCrew has about 220 of
-them in thirteen categories; you can add your own.
+whole campaign, a photo to fix or a folder of photos to make ready, a recording to edit, a YouTube
+package, a product demo or an explainer, name straps and a logo sting. CraftCrew has about 260 of
+them in seventeen categories; you can add your own.
 
 - **Use one:** on the Sessions screen, **Options › Template** in the composer opens the list (search it, or
   pick a category chip; hover a template for its skills and the fields it fills). Pick one, then
