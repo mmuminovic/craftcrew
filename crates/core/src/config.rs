@@ -34,10 +34,13 @@ pub struct Config {
     /// Seconds to wait for the user to approve a risky action before refusing it.
     pub approval_timeout_s: u64,
     /// Agents get only the CraftCrew MCP hub, none of the user's own MCP servers
-    /// (`claude --strict-mcp-config`).
+    /// (`claude --strict-mcp-config`; Codex: `-c mcp_servers.<name>.enabled=false` for each server
+    /// in `~/.codex/config.toml`; `agy` cannot leave its own out).
     pub isolate_mcp: bool,
-    /// Claude Code agents get only CraftCrew's skills (and the CLI's built-in ones), none of the
-    /// user's own from `~/.claude` (`claude --setting-sources project,local`).
+    /// Agents get only CraftCrew's skills (and the CLI's built-in ones), none of the user's own:
+    /// Claude Code none from `~/.claude` (`claude --setting-sources project,local`), Codex none
+    /// from `~/.agents/skills` and `~/.codex/skills` and no plugins (`-c features.plugins=false`,
+    /// `-c skills.config=[…]`).
     pub isolate_skills: bool,
     pub concurrency: Concurrency,
     /// `[agents.<agent>]`: the model and effort each agent uses when a task does not choose.
@@ -429,10 +432,12 @@ confirm_dangerous = true
 max_turns = 40
 # How many seconds to wait for you to approve a risky action before it is denied.
 approval_timeout_s = 300
-# Agents get only the CraftCrew MCP hub, none of your other MCP servers.
+# Agents get only the CraftCrew MCP hub, none of your other MCP servers (Claude Code and Codex;
+# Gemini's agy cannot leave its own out).
 isolate_mcp = true
-# Claude Code agents get only CraftCrew's skills, none of your own from ~/.claude (your
-# ~/.claude settings, CLAUDE.md and plugins stay out too).
+# Agents get only CraftCrew's skills, none of your own: Claude Code none from ~/.claude (your
+# settings, CLAUDE.md and plugins there stay out too), Codex none from ~/.agents/skills and
+# ~/.codex/skills and none of its plugins (with their hooks and MCP servers).
 isolate_skills = true
 
 # How many tasks may run at the same time.

@@ -3,14 +3,35 @@
 //! ```text
 //! codex -c forced_login_method="chatgpt" exec --json --skip-git-repo-check -C <task folder>
 //!       --add-dir ~/CraftCrew/exchange [--add-dir …] <mode flags>
+//!       [<the user's MCP servers off>]
 //!       -c mcp_servers.craftcrew.command="<craftcrew>" -c mcp_servers.craftcrew.args=["mcp","--task","<id>"]
 //!       -c mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]
+//!       [-c features.plugins=false [-c skills.config=[{path="…/SKILL.md",enabled=false},…]]]
 //!       [-m <model>] [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! codex -c forced_login_method="chatgpt" exec resume <thread_id> --json --skip-git-repo-check
-//!       <-c sandbox_mode=… | dangerous flag> <the same -c mcp_servers…> [-m <model>]
+//!       <-c sandbox_mode=… | dangerous flag> <the same MCP, plugin and skill settings> [-m <model>]
 //!       [-c model_reasoning_effort="<effort>"] [--output-schema <file>] -
 //! ```
 //!
+//! - **The user's own skills, plugins and MCP servers stay out** (`isolate_skills`,
+//!   `isolate_mcp`; both on by default), for a new and a resumed run alike, since a `-c` setting
+//!   holds for one process. Checked on codex-cli 0.171.0 with `codex debug prompt-input` and `codex
+//!   mcp list`, which send nothing to the model:
+//!   - `isolate_skills`: [`PLUGINS_OFF`] (`-c features.plugins=false`, what `--disable plugins`
+//!     sets) takes away every plugin with its skills, its hooks and its MCP servers. The key
+//!     rather than the flag, because Codex refuses to start for a feature flag it does not know
+//!     ("Unknown feature flag") but ignores an unknown key, so an older Codex still runs. Then one
+//!     `-c skills.config=[{path="<SKILL.md>",enabled=false},…]` with every skill file of the user's
+//!     ([`user_extras`]: under `~/.agents/skills`, however deep and through links, and under
+//!     `~/.codex/skills`). A path that is not there does no harm. The CLI's own skills in
+//!     `~/.codex/skills/.system` are never listed and stay: `imagegen` is the way to pictures
+//!     through the subscription. So do the skills in the task's own folder.
+//!   - `isolate_mcp`: `-c mcp_servers.<name>.enabled=false` for each server in the user's
+//!     `config.toml` but `craftcrew` (`mcp list`: `disabled`). A name that cannot be a bare key
+//!     (a dot in it) goes in one `-c mcp_servers={"<name>"={enabled=false}}`, which must come
+//!     first: an inline table for `mcp_servers` drops the dotted settings before it. Only servers
+//!     that are in the file may be named: for any other, Codex stops with "invalid transport in
+//!     `mcp_servers.<name>`".
 //! - The MCP hub is given with `-c`, so the user's `~/.codex/config.toml` stays untouched. Checked
 //!   on codex-cli 0.162.1: `codex -c 'mcp_servers.craftcrew.command="/usr/local/bin/craftcrew"' -c
 //!   'mcp_servers.craftcrew.args=["mcp","--task","abc123"]' mcp list` lists `craftcrew
@@ -22,9 +43,9 @@
 //!   look for the daemon of the default home. `env_vars` passes [`HUB_ENV_VARS`] on by name (a
 //!   variable that is not set is left out); their values never land in the arguments.
 //! - Unlike Claude there is no "only these servers": `-c mcp_servers={…}` is merged into the
-//!   user's table, not put in its place. A user's own server can be turned off with `-c
-//!   mcp_servers.<name>.enabled=false` (checked with `mcp list`: `disabled`), or the whole user
-//!   config left out with `--ignore-user-config`; neither is done here (see `isolate_mcp`).
+//!   user's table, not put in its place, hence one setting per server of the user's (above).
+//!   `--ignore-user-config` would leave the whole file out, the user's model and other choices
+//!   with it, and `exec resume` would then not find what the session was started with.
 //! - `exec resume` has no `-C` or `--add-dir`: a resumed run gets the task folder as the process's
 //!   working directory (the runner always starts it there) and keeps the session's folders.
 //! - `--skip-git-repo-check`: the task folder is not a git repository, and Codex refuses to run
@@ -43,7 +64,7 @@
 //! the usage limit ([`detect_limit`]), `Error` otherwise, and `turn.failed` → `Done { ok: false }`.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use craftcrew_proto::{AgentEvent, AgentKind, CraftApp};
 use serde_json::Value;
@@ -56,6 +77,24 @@ use crate::spawn::CODEX_FORCE_CHATGPT_ARGS;
 
 /// Codex's live web search, for `exec` and `exec resume` alike (codex-cli 0.163.0).
 pub const WEB_SEARCH: &str = "web_search=\"live\"";
+
+/// The CraftCrew hub's name among Codex's MCP servers: never turned off.
+pub const HUB_SERVER: &str = "craftcrew";
+
+/// Turns Codex's plugins off for one run (what `--disable plugins` sets): their skills, hooks and
+/// MCP servers.
+pub const PLUGINS_OFF: &str = "features.plugins=false";
+
+/// Under `~/.codex/skills`: the CLI's own skills (`imagegen`, …), which stay.
+pub const SYSTEM_SKILLS_DIR: &str = ".system";
+
+/// A skill's file.
+const SKILL_FILE: &str = "SKILL.md";
+
+/// How deep under a skills folder a `SKILL.md` is looked for, and how many are listed at most (a
+/// link that leads back up ends there instead of going round).
+const SKILL_DEPTH: usize = 8;
+const SKILL_FILES_MAX: usize = 2000;
 
 /// What `craftcrew mcp` needs of the agent's environment to reach the right daemon.
 pub const HUB_ENV_VARS: &[&str] = &["CRAFTCREW_HOME", "CRAFTCREW_WORKSPACE"];
@@ -86,12 +125,23 @@ impl AgentAdapter for CodexAdapter {
         // Live web search (references, templates, stock pictures; files are saved with the hub's
         // `fetch_file`). A setting rather than `--search`, which `exec resume` does not take.
         args.extend(["-c".to_owned(), WEB_SEARCH.to_owned()]);
+        // The user's own MCP servers off, before the hub's keys (an inline table would drop them).
+        if opts.isolate_mcp {
+            args.extend(mcp_off_args(&opts.codex_user_mcp_servers));
+        }
         if let Some(hub) = &opts.mcp_hub {
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.command={}", toml_string(&hub.craftcrew.display().to_string()))]);
             let list: Vec<String> = hub.args().iter().map(|a| toml_string(a)).collect();
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.args=[{}]", list.join(","))]);
             let vars: Vec<String> = HUB_ENV_VARS.iter().map(|v| toml_string(v)).collect();
             args.extend(["-c".to_owned(), format!("mcp_servers.craftcrew.env_vars=[{}]", vars.join(","))]);
+        }
+        // The user's plugins and skills off; the CLI's own skills and the folder's stay.
+        if opts.isolate_skills {
+            args.extend(["-c".to_owned(), PLUGINS_OFF.to_owned()]);
+            if let Some(setting) = skills_off(&opts.codex_user_skills) {
+                args.extend(["-c".to_owned(), setting]);
+            }
         }
         if let Some(model) = &opts.model {
             args.extend(["-m".to_owned(), model.clone()]);
@@ -118,6 +168,105 @@ impl AgentAdapter for CodexAdapter {
 /// A TOML basic string: a JSON string is one (`"`, `\\`, `\n`, `\uXXXX` escapes).
 fn toml_string(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| format!("\"{}\"", s.replace(['"', '\\'], "")))
+}
+
+/// Whether `name` can be written as a bare key in a dotted `-c` setting.
+fn bare_key(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The `-c` settings that turn the user's MCP servers `names` off (never [`HUB_SERVER`]): first
+/// one inline table for the names that are no bare key, then a dotted setting per name.
+fn mcp_off_args(names: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = names.iter().map(String::as_str).filter(|n| !n.is_empty() && *n != HUB_SERVER && seen.insert(*n)).collect();
+    let mut args = Vec::new();
+    let quoted: Vec<String> = names.iter().filter(|n| !bare_key(n)).map(|n| format!("{}={{enabled=false}}", toml_string(n))).collect();
+    if !quoted.is_empty() {
+        args.extend(["-c".to_owned(), format!("mcp_servers={{{}}}", quoted.join(","))]);
+    }
+    for name in names.iter().filter(|n| bare_key(n)) {
+        args.extend(["-c".to_owned(), format!("mcp_servers.{name}.enabled=false")]);
+    }
+    args
+}
+
+/// `skills.config=[{path="…",enabled=false},…]` for the skill files `files`; `None` without any.
+fn skills_off(files: &[PathBuf]) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let entries: Vec<String> = files.iter().map(|f| format!("{{path={},enabled=false}}", toml_string(&f.display().to_string()))).collect();
+    Some(format!("skills.config=[{}]", entries.join(",")))
+}
+
+/// What a Codex run loads of the user's own unless it is told not to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CodexUserExtras {
+    /// Every `SKILL.md` under `~/.agents/skills` and `~/.codex/skills` (the CLI's own in
+    /// [`SYSTEM_SKILLS_DIR`] apart), sorted.
+    pub skills: Vec<PathBuf>,
+    /// The plugins `config.toml` has and does not turn off (`name@marketplace`), sorted. Each may
+    /// bring skills, hooks and MCP servers.
+    pub plugins: Vec<String>,
+    /// The MCP servers in `config.toml` but [`HUB_SERVER`], sorted.
+    pub mcp_servers: Vec<String>,
+}
+
+/// Codex's own folder: `codex_home_var` (the variable `CODEX_HOME`) when set, else `<home>/.codex`.
+pub fn codex_home(home: &Path, codex_home_var: Option<&std::ffi::OsStr>) -> PathBuf {
+    match codex_home_var.filter(|v| !v.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home.join(".codex"),
+    }
+}
+
+/// The user's own skills, plugins and MCP servers a Codex run would load: read from `home` (the
+/// home folder) and `codex_home` ([`codex_home`]), nothing is changed. A `config.toml` that is
+/// missing or does not parse names no plugins and no servers (and is logged).
+pub fn user_extras(home: &Path, codex_home: &Path) -> CodexUserExtras {
+    let mut skills = Vec::new();
+    skill_files(&home.join(".agents").join("skills"), None, SKILL_DEPTH, &mut skills);
+    skill_files(&codex_home.join("skills"), Some(SYSTEM_SKILLS_DIR), SKILL_DEPTH, &mut skills);
+    skills.sort();
+    skills.dedup();
+    let config_file = codex_home.join("config.toml");
+    let config = match std::fs::read_to_string(&config_file) {
+        Ok(text) => text.parse::<toml::Table>().unwrap_or_else(|e| {
+            log::warn!("{}: {e}; the user's Codex MCP servers and plugins are not known", config_file.display());
+            toml::Table::new()
+        }),
+        Err(_) => toml::Table::new(),
+    };
+    let table = |key: &str| config.get(key).and_then(toml::Value::as_table);
+    let mut mcp_servers: Vec<String> = table("mcp_servers").map(|t| t.keys().filter(|n| *n != HUB_SERVER).cloned().collect()).unwrap_or_default();
+    mcp_servers.sort_unstable();
+    let off = |plugin: &toml::Value| plugin.get("enabled").and_then(toml::Value::as_bool) == Some(false);
+    let mut plugins: Vec<String> =
+        table("plugins").map(|t| t.iter().filter(|(_, plugin)| !off(plugin)).map(|(name, _)| name.clone()).collect()).unwrap_or_default();
+    plugins.sort_unstable();
+    CodexUserExtras { skills, plugins, mcp_servers }
+}
+
+/// Every `SKILL.md` under `dir`, through links, at most `depth` folders down; `skip`: a folder
+/// directly in `dir` that is left out.
+fn skill_files(dir: &Path, skip: Option<&str>, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<PathBuf> = entries.filter_map(Result::ok).map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if found.len() >= SKILL_FILES_MAX {
+            return;
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // `metadata` follows a link: a linked skill folder counts, as it does for Codex.
+        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        if meta.is_file() && name == SKILL_FILE {
+            found.push(path);
+        } else if meta.is_dir() && depth > 0 && skip != Some(name.as_str()) {
+            skill_files(&path, None, depth - 1, found);
+        }
+    }
 }
 
 /// `codex exec --json` → events.
@@ -300,6 +449,116 @@ mod tests {
         assert!(!CodexAdapter.build_command(&o).args.iter().any(|a| a.contains("Pictures/Concert")));
     }
 
+    /// The words of `args` that are `-c` settings whose key starts with `prefix`.
+    fn settings<'a>(args: &'a [String], prefix: &str) -> Vec<&'a str> {
+        args.windows(2).filter(|w| w[0] == "-c" && w[1].starts_with(prefix)).map(|w| w[1].as_str()).collect()
+    }
+
+    /// The user's own skills, plugins and MCP servers are turned off for a new and for a resumed
+    /// run, each switch on its own, and with both off nothing of it is sent.
+    #[test]
+    fn the_users_skills_plugins_and_servers_stay_out() {
+        let mut o = opts();
+        o.codex_user_skills = vec!["/Users/ana/.agents/skills/ffmpeg-skill/SKILL.md".into(), "/Users/ana/.codex/skills/my \"own\"/SKILL.md".into()];
+        o.codex_user_mcp_servers = vec!["node_repl".into(), "rea".into(), "craftcrew".into(), "chrome.devtools".into(), "rea".into()];
+        let skills_off = r#"skills.config=[{path="/Users/ana/.agents/skills/ffmpeg-skill/SKILL.md",enabled=false},{path="/Users/ana/.codex/skills/my \"own\"/SKILL.md",enabled=false}]"#;
+        let hub = |args: &[String]| settings(args, "mcp_servers.craftcrew.").len();
+        for resume in [None, Some("0199fa4e-1111-7000-8000-000000000001")] {
+            o.resume_session_id = resume.map(str::to_owned);
+            (o.isolate_skills, o.isolate_mcp) = (true, true);
+            let args = CodexAdapter.build_command(&o).args;
+            assert_eq!(settings(&args, "features."), ["features.plugins=false"], "resume={resume:?}");
+            assert_eq!(settings(&args, "skills."), [skills_off], "resume={resume:?}");
+            // The hub is never turned off; a name with a dot goes in an inline table, first.
+            assert_eq!(
+                settings(&args, "mcp_servers").get(..3).unwrap(),
+                [r#"mcp_servers={"chrome.devtools"={enabled=false}}"#, "mcp_servers.node_repl.enabled=false", "mcp_servers.rea.enabled=false"],
+                "resume={resume:?}"
+            );
+            assert_eq!(hub(&args), 3, "the hub's own settings follow");
+            assert_eq!(args.last().map(String::as_str), Some("-"), "the prompt still comes on stdin");
+            assert_eq!(args.iter().any(|a| a == "resume"), resume.is_some());
+
+            // Only the skills switch: plugins and skills off, the user's servers as they are.
+            (o.isolate_skills, o.isolate_mcp) = (true, false);
+            let args = CodexAdapter.build_command(&o).args;
+            assert_eq!((settings(&args, "features.").len(), settings(&args, "skills.").len()), (1, 1));
+            assert_eq!(settings(&args, "mcp_servers").len(), 3, "only the hub: {args:?}");
+
+            // Only the servers switch.
+            (o.isolate_skills, o.isolate_mcp) = (false, true);
+            let args = CodexAdapter.build_command(&o).args;
+            assert!(settings(&args, "features.").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
+            assert_eq!(settings(&args, "mcp_servers").len(), 6);
+
+            // Isolation off: not one of the flags, whatever the user has.
+            (o.isolate_skills, o.isolate_mcp) = (false, false);
+            let args = CodexAdapter.build_command(&o).args;
+            assert!(settings(&args, "features.").is_empty() && settings(&args, "skills.").is_empty(), "{args:?}");
+            assert_eq!(settings(&args, "mcp_servers"), settings(&args, "mcp_servers.craftcrew."), "only the hub: {args:?}");
+            assert!(!args.iter().any(|a| a.contains("enabled=false") || a == "--disable"), "{args:?}");
+        }
+        // Nothing of the user's to turn off: only the plugins switch, and no empty list.
+        let args = CodexAdapter.build_command(&opts()).args;
+        assert_eq!(settings(&args, "features."), ["features.plugins=false"]);
+        assert!(settings(&args, "skills.").is_empty() && !args.iter().any(|a| a.contains("enabled=false")), "{args:?}");
+    }
+
+    /// What is read from the user's folders: every `SKILL.md` but the CLI's own, the servers but
+    /// the hub, the plugins that are on. Nothing is written.
+    #[test]
+    fn the_users_extras_are_read_from_their_folders() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        let skill = |rel: &str| {
+            let dir = h.join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("SKILL.md"), "---\nname: x\ndescription: y\n---\n").unwrap();
+        };
+        skill(".agents/skills/alpha");
+        skill(".agents/skills/nested/deep/beta");
+        skill(".codex/skills/legacy");
+        skill(".codex/skills/.system/imagegen");
+        skill("elsewhere/gamma");
+        std::fs::write(h.join(".agents/skills/alpha/notes.md"), "not a skill").unwrap();
+        std::os::unix::fs::symlink(h.join("elsewhere/gamma"), h.join(".agents/skills/gamma")).unwrap();
+        // A link that leads back up does not go round for ever.
+        std::os::unix::fs::symlink(h.join(".agents/skills"), h.join(".agents/skills/nested/loop")).unwrap();
+        std::fs::write(
+            h.join(".codex/config.toml"),
+            "model = \"gpt-6\"\n[mcp_servers.rea]\ncommand = \"rea\"\n[mcp_servers.rea.env]\nA = \"b\"\n[mcp_servers.craftcrew]\ncommand = \"x\"\n[mcp_servers.\"two.dots\"]\ncommand = \"y\"\n[plugins.\"ecc@ecc\"]\nenabled = true\n[plugins.\"off@market\"]\nenabled = false\n[plugins.\"bare@market\"]\n",
+        )
+        .unwrap();
+        let codex = codex_home(h, None);
+        assert_eq!(codex, h.join(".codex"));
+        let extras = user_extras(h, &codex);
+        let rel: Vec<String> = extras.skills.iter().map(|p| p.strip_prefix(h).unwrap().display().to_string()).collect();
+        let direct: Vec<&str> = rel.iter().map(String::as_str).filter(|p| !p.contains("/loop/")).collect();
+        assert_eq!(
+            direct,
+            [
+                ".agents/skills/alpha/SKILL.md",
+                ".agents/skills/gamma/SKILL.md",
+                ".agents/skills/nested/deep/beta/SKILL.md",
+                ".codex/skills/legacy/SKILL.md"
+            ]
+        );
+        assert!(!rel.iter().any(|p| p.contains(".system")), "the CLI's own skills are never listed: {rel:?}");
+        assert!(rel.len() < SKILL_FILES_MAX, "the loop ends: {}", rel.len());
+        assert_eq!(extras.mcp_servers, ["rea", "two.dots"]);
+        assert_eq!(extras.plugins, ["bare@market", "ecc@ecc"]);
+
+        // `CODEX_HOME` elsewhere; no config and no skills there: nothing, and no error.
+        let other = tempfile::tempdir().unwrap();
+        assert_eq!(codex_home(h, Some(other.path().as_os_str())), other.path());
+        assert_eq!(codex_home(h, Some(std::ffi::OsStr::new(""))), h.join(".codex"));
+        let extras = user_extras(other.path(), other.path());
+        assert_eq!(extras, CodexUserExtras::default());
+        // A config that does not parse names nothing rather than failing the task.
+        std::fs::write(other.path().join("config.toml"), "[mcp_servers.rea\ncommand = ").unwrap();
+        assert_eq!(user_extras(other.path(), other.path()), CodexUserExtras::default());
+    }
+
     #[test]
     fn a_new_session() {
         let spec = CodexAdapter.build_command(&opts());
@@ -326,6 +585,8 @@ mod tests {
                 r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
+                "-c",
+                "features.plugins=false",
                 "-",
             ])
         );
@@ -359,6 +620,8 @@ mod tests {
                 r#"mcp_servers.craftcrew.args=["mcp","--task","abc123"]"#,
                 "-c",
                 r#"mcp_servers.craftcrew.env_vars=["CRAFTCREW_HOME","CRAFTCREW_WORKSPACE"]"#,
+                "-c",
+                "features.plugins=false",
                 "-m",
                 "gpt-5.5-codex",
                 "-",

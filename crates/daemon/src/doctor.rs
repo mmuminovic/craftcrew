@@ -5,6 +5,7 @@ use craftcrew_agents::auth;
 use craftcrew_agents::env::{is_billing, process_env};
 use craftcrew_proto::AgentKind;
 use craftcrew_proto::ipc::{AgentLogin, AgentStatus, DoctorReport};
+use craftcrew_proto::isolation::CodexUserExtras;
 
 use crate::Daemon;
 
@@ -28,7 +29,24 @@ pub fn report(d: &Daemon, client_env: &[String]) -> Result<DoctorReport, String>
         daemon_api_vars: api_vars(process_env().iter().map(|(name, _)| name.as_str())),
         narration: crate::narration::health(d),
         gemini_user_mcp_servers: std::env::home_dir().map(|h| craftcrew_agents::gemini::user_mcp_servers(&h)).unwrap_or_default(),
+        codex_user: codex_user(d),
     })
+}
+
+/// What a Codex task would load of the user's own, and whether the settings leave it out now.
+fn codex_user(d: &Daemon) -> CodexUserExtras {
+    let Some(home) = std::env::home_dir() else { return CodexUserExtras::default() };
+    let codex_home = craftcrew_agents::codex::codex_home(&home, std::env::var_os("CODEX_HOME").as_deref());
+    let extras = craftcrew_agents::codex::user_extras(&home, &codex_home);
+    // Settings that cannot be read: the defaults, which is what a task would get too.
+    let config = craftcrew_core::config::load_config(&d.paths).unwrap_or_default();
+    CodexUserExtras {
+        skills: u32::try_from(extras.skills.len()).unwrap_or(u32::MAX),
+        plugins: extras.plugins,
+        mcp_servers: extras.mcp_servers,
+        skills_isolated: config.isolate_skills,
+        mcp_isolated: config.isolate_mcp,
+    }
 }
 
 /// The names among `names` that would bill an API instead of the subscription, sorted, each once.

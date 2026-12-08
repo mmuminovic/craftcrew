@@ -1349,6 +1349,10 @@ pub struct DoctorReport {
     /// Gemini task loads them besides the CraftCrew hub, since `agy` cannot leave them out.
     #[serde(default)]
     pub gemini_user_mcp_servers: Vec<String>,
+    /// The user's own skills, plugins and MCP servers a Codex task would load, and whether the
+    /// settings leave them out; absent in answers of a daemon from before it.
+    #[serde(default)]
+    pub codex_user: crate::isolation::CodexUserExtras,
 }
 
 /// A downloaded release file whose SHA256 matched `SHA256SUMS.txt`.

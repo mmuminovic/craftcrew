@@ -45,10 +45,22 @@ pub struct AgentRunOptions {
     /// start of the prompt of a new session).
     pub instructions: Option<String>,
     /// Use only that configuration, none of the user's own MCP servers (config `isolate_mcp`).
+    /// Claude: `--strict-mcp-config`; Codex: each of [`Self::codex_user_mcp_servers`] turned off;
+    /// Gemini has no way to leave its user's servers out.
     pub isolate_mcp: bool,
-    /// Load none of the user's own Claude Code settings, skills, CLAUDE.md or plugins (config
-    /// `isolate_skills`): the agent sees the skills CraftCrew put in its folder.
+    /// Load none of the user's own skills, settings, instruction files or plugins (config
+    /// `isolate_skills`): the agent sees the skills CraftCrew put in its folder and the CLI's
+    /// own. Claude: `--setting-sources project,local`; Codex: plugins off and each of
+    /// [`Self::codex_user_skills`] turned off.
     pub isolate_skills: bool,
+    /// Every `SKILL.md` Codex would load of the user's own (`~/.agents/skills`, `~/.codex/skills`
+    /// without `.system`), found by the runner ([`crate::codex::user_extras`]). Used only with
+    /// `isolate_skills`.
+    pub codex_user_skills: Vec<PathBuf>,
+    /// The MCP servers named in the user's `~/.codex/config.toml`, found by the runner. Used only
+    /// with `isolate_mcp`. Each must exist there: Codex refuses to start when a server that is
+    /// not configured is turned off.
+    pub codex_user_mcp_servers: Vec<String>,
     pub append_system_prompt_file: Option<PathBuf>,
     /// A JSON Schema file the final answer must follow.
     pub output_schema: Option<PathBuf>,
@@ -79,6 +91,8 @@ impl AgentRunOptions {
             instructions: None,
             isolate_mcp: true,
             isolate_skills: true,
+            codex_user_skills: Vec::new(),
+            codex_user_mcp_servers: Vec::new(),
             append_system_prompt_file: None,
             output_schema: None,
             bin: None,

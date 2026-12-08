@@ -108,10 +108,15 @@ You → craftcrew (window) / craftcrew (terminal)
   `agy` always loads the user's own servers from `~/.gemini/config/mcp_config.json` (where `agy mcp
   add` writes; agy 1.4.3) and has nothing like `--strict-mcp-config`; CraftCrew never changes that
   file, and `craftcrew doctor` names its servers (`DoctorReport.gemini_user_mcp_servers`).
+  **Codex** has no "only these servers" either, but a server can be turned off by name: with
+  `isolate_mcp` the runner reads the names in the user's `~/.codex/config.toml` (`$CODEX_HOME`)
+  and sends `-c mcp_servers.<name>.enabled=false` for each but `craftcrew`, on a new and on a
+  resumed run (only names that are in the file: Codex refuses to start for any other).
   **Skills** are kept the same way for Claude (`isolate_skills`, default on): `--setting-sources
   project,local` leaves out the user's `~/.claude` (their skills, settings, `CLAUDE.md`, plugins),
   so the agent sees only the skills CraftCrew copied into its working folder and Claude Code's
-  built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it).
+  built-in ones (Claude Code 2.1.325: 231 skills in `system/init` without it, 20 with it). For
+  Codex see § Skills › What else an agent would load.
 - **Apps start when they are first used.** A task starts no app before its agent runs: the hub
   starts an app with its channel (or asks to restart one opened without it) the first time a tool
   names it, so the task's apps are the ones the agent *may* use and only the ones it needs open.
@@ -668,6 +673,22 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   `<working folder>/.agents/skills/<name>/`, where `agy` finds a workspace's skills (same marker and
   rules, `skills::install_in`), and its `## Skills` points there. A task works without them: a copy
   that fails is logged.
+- **What else an agent would load, and what `isolate_skills` / `isolate_mcp` (both on by default)
+  leave out:**
+
+  | | The user's own skills | The user's plugins | The user's MCP servers | Stays in every task |
+  |---|---|---|---|---|
+  | Claude Code | `~/.claude/skills`, with the settings and `CLAUDE.md` there: out (`--setting-sources project,local`) | out (the same flag) | out (`--strict-mcp-config`) | the folder's `.claude/skills`, the CLI's built-in skills |
+  | Codex | `~/.agents/skills` (however deep, through links) and `~/.codex/skills`: out, one `-c skills.config=[{path="…/SKILL.md",enabled=false},…]` naming every file the runner found | out with `isolate_skills`: `-c features.plugins=false` (what `--disable plugins` sets), with their skills, their hooks (`SessionStart`, …) and their MCP servers | each server in `~/.codex/config.toml` out with `isolate_mcp`: `-c mcp_servers.<name>.enabled=false` | the folder's skills, the CLI's own in `~/.codex/skills/.system` (`imagegen`: pictures through the subscription), the hub |
+  | Gemini (`agy`) | no switch; `agy` reads a workspace's `.agents/skills` (and, not verified, the user's) | no switch | no switch: always loaded, `doctor` names them | the folder's `.agents/skills`, its built-in skills |
+
+  Codex's settings go with a new and with a resumed run (`craftcrew_agents::codex`,
+  `codex::user_extras` reads the user's folders, nothing there is changed). With a switch off,
+  nothing of it is sent and Codex loads everything it finds. `craftcrew doctor` says how many
+  skills, which plugins and which servers of the user's a Codex task leaves out, or loads when a
+  switch is off (`DoctorReport.codex_user`, `craftcrew_proto::isolation`). Checked on codex-cli
+  0.171.0 with `codex debug prompt-input` (the prompt as it would be sent, without sending it):
+  395 skills without the settings (19 of the user's, 372 of plugins), the 4 system ones with them.
 - **What they hold:** knowledge and steps (specs, checklists, which commands of which app), no
   scripts: agents still work only through the CraftCrew tools. A test checks every built-in skill
   (frontmatter, files it points to, only CraftCrew tools that exist).

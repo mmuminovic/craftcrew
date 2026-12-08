@@ -656,6 +656,16 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.instructions = Some(text);
     opts.isolate_mcp = config.isolate_mcp;
     opts.isolate_skills = config.isolate_skills;
+    // Codex has no "only these" switch: what the user has is read now and turned off by name.
+    if agent == AgentKind::Codex
+        && (config.isolate_mcp || config.isolate_skills)
+        && let Some(home) = std::env::home_dir()
+    {
+        let codex_home = craftcrew_agents::codex::codex_home(&home, std::env::var_os("CODEX_HOME").as_deref());
+        let user = craftcrew_agents::codex::user_extras(&home, &codex_home);
+        opts.codex_user_skills = user.skills;
+        opts.codex_user_mcp_servers = user.mcp_servers;
+    }
     opts.read_dirs = read_dirs;
     opts.secret_dirs = secret_dirs;
     opts.secret_files = secret_files;

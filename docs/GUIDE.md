@@ -876,8 +876,8 @@ Edit them on the Settings screen, with `craftcrew config set <key> <value>`, or 
 | `confirm_dangerous` | `true` | the desktop app asks before dangerous runs |
 | `max_turns` | `40` | turns per task |
 | `approval_timeout_s` | `300` | seconds to wait for your approval |
-| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
-| `isolate_skills` | `true` | Claude Code agents get only CraftCrew's skills (and Claude Code's built-in ones), none of your own from `~/.claude`; your `~/.claude` settings, `CLAUDE.md` and plugins stay out too (`--setting-sources project,local`). Codex and Gemini read no `~/.claude` skills |
+| `isolate_mcp` | `true` | agents get only the CraftCrew hub, none of your other MCP servers: Claude Code with `--strict-mcp-config`, Codex with each server of `~/.codex/config.toml` turned off for the run (not possible for Gemini: `agy` always loads `~/.gemini/config/mcp_config.json`; `craftcrew doctor` names them) |
+| `isolate_skills` | `true` | agents get only CraftCrew's skills (and the CLI's built-in ones), none of your own. Claude Code: none from `~/.claude`; your settings, `CLAUDE.md` and plugins there stay out too (`--setting-sources project,local`). Codex: none from `~/.agents/skills` and `~/.codex/skills`, and no plugins (their skills, hooks and MCP servers); its own skills such as `imagegen` stay. Gemini has no such switch. `craftcrew doctor` says what a Codex task leaves out or loads |
 | `concurrency.global` / `per_app` / `claude` / `codex` / `gemini` | 3 / 1 / 2 / 2 / 1 | how many tasks at once |
 | `apps.<app>.default_permission` | — | a mode for one app only |
 | `apps.<app>.automation_read_roots` | your home | where VectorCraft/PhotoCraft may read files |

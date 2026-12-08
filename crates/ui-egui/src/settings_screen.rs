@@ -1054,16 +1054,16 @@ fn agents_group(ui: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<Action
         setting(ui, "Agent MCP servers", None, true, |ui| {
             result(ui, s, "isolate_mcp");
             let mut on = s.flag("isolate_mcp").unwrap_or(true);
-            if kit::checkbox(ui, &mut on, "Only CraftCrew's hub (without your MCP servers)").changed() {
+            let hint = "Claude Code and Codex agents get only CraftCrew's hub (Codex: each server in ~/.codex/config.toml is turned off for the run; the servers of its plugins go with the skills setting below). Gemini (agy) cannot leave your own servers out. Off: they also load your MCP servers.";
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's hub (without your MCP servers)").on_hover_text(hint).changed() {
                 actions.push(Action::SetConfig("isolate_mcp".into(), on.to_string()));
             }
         });
         setting(ui, "Agent skills", None, true, |ui| {
             result(ui, s, "isolate_skills");
             let mut on = s.flag("isolate_skills").unwrap_or(true);
-            let hint =
-                "Claude Code agents see only CraftCrew's skills. Off: they also get your own skills, settings, CLAUDE.md and plugins from ~/.claude.";
-            if kit::checkbox(ui, &mut on, "Only CraftCrew's skills (without your own from ~/.claude)").on_hover_text(hint).changed() {
+            let hint = "Claude Code and Codex agents see only CraftCrew's skills and the CLI's built-in ones. Off: Claude Code also gets your skills, settings, CLAUDE.md and plugins from ~/.claude; Codex also gets your skills from ~/.agents/skills and ~/.codex/skills and your plugins with their hooks and MCP servers. Gemini (agy) has no such switch.";
+            if kit::checkbox(ui, &mut on, "Only CraftCrew's skills (without your own skills and plugins)").on_hover_text(hint).changed() {
                 actions.push(Action::SetConfig("isolate_skills".into(), on.to_string()));
             }
         });

@@ -2499,6 +2499,12 @@ fn describe_doctor(r: &DoctorReport) -> String {
             r.gemini_user_mcp_servers.join(", ")
         ));
     }
+    // The user's own Codex skills, plugins and MCP servers: a note while tasks leave them out, a
+    // warning once a setting lets them in.
+    let mark = if r.codex_user.loads_something() { "⚠" } else { "·" };
+    for line in r.codex_user.lines() {
+        text.push_str(&format!("               {mark} {line}\n"));
+    }
     text.push_str("\nApps\n");
     for s in &r.apps {
         for line in describe_app(s).lines() {

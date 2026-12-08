@@ -227,7 +227,13 @@ fn codex_servers(args: &[String]) -> Result<Vec<McpServer>, String> {
             (None, _) => return Err(format!("-c mcp_servers.{name}: expected a table")),
         }
     }
-    tables.iter().map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true)).collect()
+    // A server turned off (`-c mcp_servers.<name>.enabled=false`, how CraftCrew keeps the user's
+    // own servers out) is not started, as in the real Codex.
+    tables
+        .iter()
+        .filter(|(_, t)| t.get("enabled") != Some(&Value::Bool(false)))
+        .map(|(name, t)| server_from_json(name, &Value::Object(t.clone()), true))
+        .collect()
 }
 
 fn toml_value(raw: &str) -> Value {
