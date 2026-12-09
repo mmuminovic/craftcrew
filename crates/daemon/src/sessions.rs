@@ -338,6 +338,8 @@ pub(crate) const LANE_SINGLE: &str = "single";
 pub(crate) const LANE_COORDINATOR: &str = "coordinator";
 /// `tasks.lane` of the plan of work in phases.
 pub(crate) const LANE_PLAN: &str = "plan";
+/// `tasks.lane` of a crew's media steps (FFmpeg and the image tool, no app).
+pub(crate) const LANE_MEDIA: &str = "media";
 
 /// `tasks.lane` of an app's agent.
 pub(crate) fn app_lane(app: CraftApp) -> String {
@@ -849,6 +851,8 @@ pub(crate) enum Lane {
     App(CraftApp),
     /// The coordinator's: its last plan or answer.
     Coordinator,
+    /// The last media step of the session (FFmpeg and the image tool, no app).
+    Media,
     /// This agent conversation (`session`; none: a new one) of the lane `name`: a coordinator's
     /// retry and its answer go on with its plan, a reply with the conversation that asked.
     Exact { session: Option<String>, name: String },
@@ -861,6 +865,7 @@ impl Lane {
             Lane::Agent => LANE_SINGLE.to_owned(),
             Lane::App(app) => app_lane(*app),
             Lane::Coordinator => LANE_COORDINATOR.to_owned(),
+            Lane::Media => LANE_MEDIA.to_owned(),
             Lane::Exact { name, .. } => name.clone(),
         }
     }

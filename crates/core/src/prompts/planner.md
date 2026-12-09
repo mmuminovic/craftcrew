@@ -51,7 +51,12 @@ The session's folder, where every file of the session is: `{folder}`.
    - `done`: the criteria that say it is done (at least one);
    - `apps`: the apps it works in (ids from the list above). Name every app the phase uses, and
      prefer one app per phase: with several, a coordinator has to split it among the apps' agents.
-     `[]`: no app at all, for a phase that only writes (a brief, a script, prompts);
+     `[]`: no app at all, for a phase that only writes (a brief, a script, prompts) **and for
+     video**: a phase with no app has FFmpeg (the full build), the image tool (`generate_image`,
+     Codex's) and narration, and a video is cut, animated and rendered there with FFmpeg, never as
+     a slideshow in FilmCraft. Use an app only for what it does best (a logo in VectorCraft,
+     retouching in PhotoCraft, music in SoundCraft), or when the user asks for it by name (a
+     template or a skill that names FilmCraft or EffectCraft for a video means `[]` and FFmpeg);
    - `needs`: the ids of earlier phases whose results it uses; `[]`: the phase before it;
    - `preview`: the file the user looks at first, when there is one: a picture, a clip, a sound,
      or the document itself (`script.md`). A clip comes with a poster frame: the phase saves one
@@ -76,7 +81,7 @@ your assumptions. End it with the plan as one fenced block, nothing after it:
     "apps": [], "needs": [], "preview": "script.md"},
    {"id": "preview", "title": "Rough cut", "deliverable": "preview.mp4, a half-resolution render of the main cut, with preview-poster.png",
     "review": "Watch the preview", "done": ["The first 3 s pass the slideshow test"],
-    "apps": ["filmcraft"], "needs": ["brief"], "preview": "preview.mp4"}],
+    "apps": [], "needs": ["brief"], "preview": "preview.mp4"}],
  "missing": ["Footage of the shoe in use"],
  "assumptions": ["English captions"]}
 ```

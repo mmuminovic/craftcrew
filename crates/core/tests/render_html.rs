@@ -87,6 +87,7 @@ fn session(root: &Path) -> HubTask {
         results_by_app: vec![(CraftApp::PhotoCraft, folder.join("photocraft/v1"))],
         assets: folder.join("assets"),
         narrator: None,
+        media: false,
     }
 }
 

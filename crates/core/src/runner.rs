@@ -1448,7 +1448,10 @@ mod tests {
         let mut t = task("abc123", Claude, &[VectorCraft, PhotoCraft], 0);
         t.permission = PermissionMode::Dangerous;
         let text = instructions(&t, Path::new("/Users/ana/CraftCrew"), 40);
-        assert!(text.contains("apps (VectorCraft, PhotoCraft) through the tools of the MCP server\n`craftcrew`"), "{text}");
+        assert!(text.contains("ArtCraft apps\n(VectorCraft, PhotoCraft) through the tools of the MCP server `craftcrew`"), "{text}");
+        // Video with FFmpeg (the full build), pictures with the image tool, never a slideshow in an app.
+        assert!(text.contains("**Video: FFmpeg, never a slideshow in an app.**") && text.contains("`ffmpeg-full`"), "{text}");
+        assert!(text.contains("**Pictures made from a description: `generate_image`**"), "{text}");
         assert!(text.contains("`apps_list`, then `app_commands`"));
         assert!(text.contains("you need with `filter`") && text.contains("The `transfer` tool moves a file"), "{text}");
         assert!(text.contains("You have at most 40 turns"), "{text}");

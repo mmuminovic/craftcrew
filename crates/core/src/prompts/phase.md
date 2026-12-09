@@ -35,7 +35,9 @@ The whole plan is also `plan.md` in the session's folder.
   changed, save a new version beside it (in this message's folders) and say so in your report.
 - Where each file goes: the results of this phase in this message's version folder of the app
   that makes them (CraftCrew's note on this message names it); what is only text and made in no
-  app (a brief, a script, captions, prompts) in `work/`; pieces to build from in `assets/`. The
+  app (a brief, a script, captions, prompts) in `work/`; pieces to build from in `assets/`; a
+  video or a picture made in no app (FFmpeg, the image tool) in `media/`, its name saying the
+  version (`media/promo-v1.mp4`). The
   plan (`plan.md`) and the reports (`phases/`) are CraftCrew's: it writes them from your answer,
   so save nothing there and do not change them.
 - Previews for the user (PNG frames, contact sheets, a half-resolution render, a short clip, a

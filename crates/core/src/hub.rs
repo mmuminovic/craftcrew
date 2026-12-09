@@ -502,6 +502,10 @@ pub struct HubTask {
     pub assets: PathBuf,
     /// The session's narrator; `None`: the settings' (`[narration]`).
     pub narrator: Option<Narrator>,
+    /// A task in no app that makes material (a crew's media step, a phase without apps): it
+    /// gets the tools that make pictures, voice-overs and files besides the media tools. A
+    /// task that only plans (a coordinator, a planner) does not.
+    pub media: bool,
 }
 
 pub const INSTRUCTIONS: &str = "CraftCrew connects you to the user's ArtCraft apps through their control channels \
@@ -544,6 +548,16 @@ with the id it gives until it has ended; a job is stopped when the task ends, so
 /// (a session's coordinator, which only plans) gets none that work in an app; `image_info`,
 /// `images_batch` and the media tools need none and stay.
 pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
+    tool_definitions_for(apps, false)
+}
+
+/// The tools a media task (no app, `media`) gets on top of those of a task without apps: what
+/// makes pictures, voice-overs, captions and files.
+pub const MEDIA_TASK_TOOLS: &[&str] = &["render_html", "generate_image", "narrate", "narration_voices", "captions_merge", "fetch_file"];
+
+/// [`tool_definitions`]; `media`: a task without apps that makes material keeps
+/// [`MEDIA_TASK_TOOLS`] too.
+pub fn tool_definitions_for(apps: &[CraftApp], media: bool) -> Vec<Value> {
     let all = all_tool_definitions(apps);
     if !apps.is_empty() {
         return all;
@@ -562,7 +576,7 @@ pub fn tool_definitions(apps: &[CraftApp]) -> Vec<Value> {
                         | crate::media::RUN_TOOL
                         | crate::media::JOB_TOOL
                 )
-            )
+            ) || (media && t["name"].as_str().is_some_and(|n| MEDIA_TASK_TOOLS.contains(&n)))
         })
         .collect()
 }
@@ -871,7 +885,7 @@ impl Hub {
     /// CraftCrew's tools, then the main official ones of each app as `<app>__<tool>`
     /// ([`official_short_list`]; `app_tools` and `app_tool` reach the others).
     pub fn tools(&self, backend: &mut dyn HubBackend) -> Vec<Value> {
-        let mut tools = tool_definitions(&self.task.apps);
+        let mut tools = tool_definitions_for(&self.task.apps, self.task.media);
         for app in &self.task.apps {
             match backend.official_tools(*app) {
                 Official::Tools(list) => tools.extend(official_short_list(*app, &list, &self.limits)),
@@ -2925,6 +2939,15 @@ mod tests {
     }
 
     #[test]
+    fn a_media_task_makes_pictures_and_voice_overs_without_an_app() {
+        let names: Vec<String> = tool_definitions_for(&[], true).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        for tool in MEDIA_TASK_TOOLS.iter().chain(&["media_run", "image_info"]) {
+            assert!(names.iter().any(|n| n == tool), "{tool}: {names:?}");
+        }
+        assert!(!names.iter().any(|n| n.starts_with("app_") || n == "transfer"), "{names:?}");
+    }
+
+    #[test]
     fn no_apps_no_app_tools() {
         let names: Vec<String> = tool_definitions(&[]).iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         // Speech to text, reading image files, batch work on them and the media tools need no app.
@@ -3119,6 +3142,7 @@ mod tests {
             results_by_app: Vec::new(),
             assets: workdir.into(),
             narrator: None,
+            media: false,
         }
     }
 
@@ -5371,6 +5395,7 @@ mod tests {
             results_by_app: Vec::new(),
             assets: workdir,
             narrator: None,
+            media: false,
         };
         (tmp, root, Hub::new(task))
     }

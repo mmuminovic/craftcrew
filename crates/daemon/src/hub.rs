@@ -39,7 +39,12 @@ fn hub_task(d: &Daemon, task: &Task) -> HubTask {
     };
     // A message of a session (a crew's step too) speaks with the session's narrator.
     let narrator = crate::narration::task_narrator(d, task);
-    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, results, results_by_app, assets, narrator }
+    // A task in no app that does not only plan makes material with FFmpeg and the image tool.
+    let plans = matches!(task.crew_role.as_deref(), Some(crate::crew::COORDINATOR | crate::crew::MERGE))
+        || task.lane.as_deref() == Some(crate::sessions::LANE_PLAN)
+        || matches!(task.intent.as_deref(), Some(crate::sessions::INTENT_TALK | crate::sessions::INTENT_REVIEW));
+    let media = task.apps.is_empty() && !plans;
+    HubTask { id: task.id.clone(), apps: task.apps.clone(), workdir, workspace, exchange, results, results_by_app, assets, narrator, media }
 }
 
 fn hub_for(d: &Daemon, task: &Task, config: &Config) -> Hub {

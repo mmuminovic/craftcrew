@@ -804,7 +804,8 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
   `fresh`, `folders`, `reply_to` and `retry_of` are the message's own. The window always sends
   every choice as shown; the CLI and MCP send only what is given.
 - **Lanes** (`tasks.lane`, migration 19): `single` (the one agent for every app), `app:<id>` (an
-  app's agent), `coordinator` (a crew's plans and answers), `plan` (the plan of work in phases). A
+  app's agent), `coordinator` (a crew's plans and answers), `plan` (the plan of work in phases),
+  `media` (a crew's media steps, in no app). A
   message goes on only with a conversation of its own lane (`sessions::to_resume`): the one agent
   never resumes an app's agent (told "work only in PhotoCraft" for good), a coordinator or a
   planner. `sessions.send {reply_to: <task>}` (the quiz's **Send answers**, **Start working**,
@@ -973,7 +974,9 @@ conversation whose messages are agent tasks in one folder, `~/CraftCrew/sessions
      is not valid is sent back once in the coordinator's conversation ("The plan was not valid: …
      Answer with the corrected JSON only."); a second one fails the message (`crew::check_plan`,
      before the end is stored, with why in `error`).
-  3. **The steps**: each a task of its app's lane (`crew_role = step`, `apps = [app]`, the lane's
+  3. **The steps**: a step's `app` is one of the message's apps or `media` (`crew::MEDIA_STEP`): a
+     step in no app, in the `media` lane, one at a time, with FFmpeg (the full build), the image tool,
+     narration and files (§ Which tool for what). Each a task of its app's lane (`crew_role = step`, `apps = [app]`, the lane's
      conversation and fresh-start rule, the message's permission resolved for that app), started
      when the steps it needs are done. Its prompt: the plan's, "This is step `<id>` of message N",
      the whole plan, and the result (≤ 1500 characters) and files of each step it needs. Steps that
@@ -1413,6 +1416,30 @@ How-tos for common jobs, as Claude Code skills (`skills/README.md`; `craftcrew_c
   it.
 - `phases.cancel` cancels a crew's message through its coordinator and marks a phase that was
   working as not finished.
+
+## Which tool for what
+
+What CraftCrew tells every agent, the coordinator and the planner (`prompts/agent.md`,
+`coordinator.md`, `planner.md`, `phase.md`), since 2026-12-09:
+
+- **Video is made with FFmpeg**, never as a slideshow of stills in FilmCraft: cutting, motion
+  (pushes, pans, scrolls, parallax), animated text and captions, transitions, voice-over and music,
+  the export. FilmCraft or EffectCraft only when the user names it or asks for its project; a
+  template or a skill that names them for a video is read as FFmpeg. A crew plans it as a `media`
+  step, a plan in phases as a phase with `apps: []`; its results go in `media/`.
+- **Pictures from a description: `generate_image`** (Codex's image tool).
+- **The apps for what they do best**: VectorCraft for a logo and vector art, PhotoCraft for
+  retouching and compositing, SoundCraft for music and the mix, the layout apps for documents.
+- **A task in no app that makes material** (`HubTask::media`: no apps, not a coordinator, its
+  answer, a planner, a talk or a review) gets `hub::MEDIA_TASK_TOOLS` (`render_html`,
+  `generate_image`, `narrate`, `narration_voices`, `captions_merge`, `fetch_file`) besides the
+  tools that need no app.
+- **Every agent's `PATH` starts with the registry's media folders** (`deps::media_path`, the full
+  FFmpeg first; the CLI's own folder before them): an agent that runs `ffmpeg` gets the full build.
+- **A job that ended is not followed on**: a job of `jobs.list` with `finished: true`, or with a
+  result at full progress, is done whatever its `state` word says, and one at 100% whose file has
+  not grown for 20 s counts as done (`craft::control`). FilmCraft's export finished in 16 s on
+  2026-12-08 and was followed at "100%" for the whole hour before.
 
 ## Material folders
 

@@ -343,6 +343,15 @@ pub fn path_with_bin_dir(bin: &Path) -> Option<(String, String)> {
     Some(("PATH".to_owned(), path.to_string_lossy().into_owned()))
 }
 
+/// `path` with the folder of `bin` in front (once): the `PATH` an agent CLI is started with when
+/// the caller gives one.
+pub fn path_with_dir_first(bin: &Path, path: &str) -> String {
+    let Some(dir) = bin.parent().filter(|d| !d.as_os_str().is_empty()) else { return path.to_owned() };
+    let mut dirs = vec![dir.to_owned()];
+    dirs.extend(std::env::split_paths(path).filter(|d| d != dir));
+    std::env::join_paths(dirs).map_or_else(|_| path.to_owned(), |p| p.to_string_lossy().into_owned())
+}
+
 /// The binary is Codex: `codex`, on Windows also `codex.cmd` / `codex.exe` (`PATHEXT`).
 fn is_codex(bin: &Path) -> bool {
     let program = |ext: &std::ffi::OsStr| ["exe", "cmd", "bat", "com"].iter().any(|e| ext.eq_ignore_ascii_case(e));
@@ -375,6 +384,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    #[test]
+    fn a_given_path_keeps_the_cli_folder_first() {
+        let path = path_with_dir_first(Path::new("/opt/node/bin/claude"), "/opt/homebrew/opt/ffmpeg-full/bin:/opt/node/bin:/usr/bin");
+        assert_eq!(path, "/opt/node/bin:/opt/homebrew/opt/ffmpeg-full/bin:/usr/bin");
+    }
 
     #[test]
     fn codex_by_its_name_on_every_platform() {

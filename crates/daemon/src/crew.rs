@@ -76,13 +76,30 @@ pub struct Brief {
     pub effort: Option<String>,
 }
 
+/// The `app` of a step that works in no ArtCraft app: FFmpeg (the full build), the image tool
+/// (`generate_image`, Codex's), narration, files. Video is cut, put together and rendered here.
+pub const MEDIA_STEP: &str = "media";
+
 /// One step of a plan, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub id: String,
-    pub app: CraftApp,
+    /// The app it works in; `None`: a [`MEDIA_STEP`], in no app.
+    pub app: Option<CraftApp>,
     pub prompt: String,
     pub needs: Vec<String>,
+}
+
+impl Step {
+    /// The apps of its task: its app, or none.
+    fn apps(&self) -> Vec<CraftApp> {
+        self.app.into_iter().collect()
+    }
+
+    /// Its app's name, or what a media step works with.
+    fn label(&self) -> &'static str {
+        self.app.map_or("FFmpeg / image tool, no app", |a| a.display_name())
+    }
 }
 
 /// A plan, as the coordinator writes it.
@@ -123,10 +140,16 @@ pub fn parse_plan(text: &str, allowed: &[CraftApp]) -> Result<Vec<Step>, String>
         if !ids.insert(id.clone()) {
             return Err(format!("the id `{id}` is used by more than one step"));
         }
-        let app: CraftApp = s.app.trim().parse().map_err(|_| format!("step `{id}`: `{}` is not one of the apps: {}", s.app, ids_of(allowed)))?;
-        if !allowed.contains(&app) {
-            return Err(format!("step `{id}`: {} is not one of the apps of this message: {}", app.display_name(), ids_of(allowed)));
-        }
+        let app = if s.app.trim() == MEDIA_STEP {
+            None
+        } else {
+            let app: CraftApp =
+                s.app.trim().parse().map_err(|_| format!("step `{id}`: `{}` is not one of the apps: {}, {MEDIA_STEP}", s.app, ids_of(allowed)))?;
+            if !allowed.contains(&app) {
+                return Err(format!("step `{id}`: {} is not one of the apps of this message: {}, {MEDIA_STEP}", app.display_name(), ids_of(allowed)));
+            }
+            Some(app)
+        };
         let prompt = s.prompt.trim().to_owned();
         if prompt.is_empty() {
             return Err(format!("step `{id}` has no `prompt`"));
@@ -366,8 +389,8 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
             if !needed.iter().all(|t| t.is_some_and(|t| t.state == TaskState::Done)) {
                 continue;
             }
-            // One of its app at a time: the next goes on with the lane's latest conversation.
-            if tasks.iter().any(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state)) {
+            // One of its app (or one media step) at a time: the next goes on with the lane's latest conversation.
+            if tasks.iter().any(|t| role(t) == Some(STEP) && t.apps == step.apps() && busy(t.state)) {
                 continue;
             }
             // `agy` reads which hub it talks to from a file in the folder it works in, and a
@@ -376,7 +399,7 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                 continue;
             }
             let prompt = step_prompt(&s, &steps, step, n, &tasks, &first.prompt);
-            let (permission, source) = resolve_permission(brief.permission, None, &[step.app], &config);
+            let (permission, source) = resolve_permission(brief.permission, None, &step.apps(), &config);
             let earlier = session_tasks_of(d, &s)?;
             insert_message(
                 d,
@@ -385,9 +408,9 @@ fn advance_batch(d: &Daemon, batch_id: &str) -> Result<(), String> {
                     s: &s,
                     earlier: &earlier,
                     agent: plan_task.agent.unwrap_or(AgentKind::Claude),
-                    apps: vec![step.app],
+                    apps: step.apps(),
                     prompt,
-                    lane: Lane::App(step.app),
+                    lane: step.app.map_or(Lane::Media, Lane::App),
                     fresh: None,
                     permission,
                     source: source.as_str().to_owned(),
@@ -515,7 +538,7 @@ fn skip(d: &Daemon, s: &Session, plan_task: &Task, step: &Step, failed: &str) ->
                 batch_id: None,
                 kind: TaskKind::Agent,
                 mode: Some(RunMode::Single),
-                apps: vec![step.app],
+                apps: step.apps(),
                 agent: plan_task.agent,
                 permission: PermissionMode::Read,
                 permission_source: Some(PermissionSource::Explicit.as_str().to_owned()),
@@ -547,7 +570,7 @@ fn plan_lines(steps: &[Step]) -> String {
             } else {
                 format!(", needs {}", s.needs.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "))
             };
-            format!("- `{}` ({}{needs}): {}", s.id, s.app.display_name(), cut(&s.prompt, PLAN_PROMPT_MAX))
+            format!("- `{}` ({}{needs}): {}", s.id, s.label(), cut(&s.prompt, PLAN_PROMPT_MAX))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -595,7 +618,7 @@ pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgr
     let mut progress = MessageProgress { done: 0, total: u32::try_from(steps.len()).unwrap_or(u32::MAX), parts: Vec::new() };
     progress.parts.extend(coordinators.iter().filter(|c| busy(c.state)).map(|c| part(c, "plan".to_owned())));
     // The apps of the steps that are made next: one step of an app at a time, in the plan's order.
-    let mut next_in: Vec<CraftApp> = Vec::new();
+    let mut next_in: Vec<Option<CraftApp>> = Vec::new();
     for step in &steps {
         let name = format!("step {}", step.id);
         match step_task(tasks, &step.id) {
@@ -608,13 +631,17 @@ pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgr
                 // One step of an app at a time (`advance_batch`): the app has a step at work, or
                 // a step before this one in the plan is made first (between two moves of the
                 // crew neither has a task yet, and only the first is about to start).
-                let in_app = || tasks.iter().find(|t| role(t) == Some(STEP) && t.apps == [step.app] && busy(t.state));
+                let in_app = || tasks.iter().find(|t| role(t) == Some(STEP) && t.apps == step.apps() && busy(t.state));
                 let waits = if !unmet.is_empty() {
                     Some(Waits::Steps { ids: unmet })
                 } else if let Some(t) = in_app() {
-                    Some(Waits::App { app: step.app, by: Some(t.id.clone()) })
+                    match step.app {
+                        Some(app) => Some(Waits::App { app, by: Some(t.id.clone()) }),
+                        // A media step waits for the media step at work.
+                        None => Some(Waits::Steps { ids: t.crew_step.iter().cloned().collect() }),
+                    }
                 } else if next_in.contains(&step.app) {
-                    Some(Waits::App { app: step.app, by: None })
+                    step.app.map(|app| Waits::App { app, by: None })
                 } else {
                     next_in.push(step.app);
                     None
@@ -622,7 +649,7 @@ pub(crate) fn progress(tasks: &[Task], part: &dyn Fn(&Task, String) -> PartProgr
                 progress.parts.push(PartProgress {
                     task: None,
                     name,
-                    app: Some(step.app),
+                    app: step.app,
                     agent: plan.and_then(|c| c.agent),
                     state: TaskState::Queued,
                     tool: None,
@@ -654,7 +681,7 @@ fn step_prompt(s: &Session, steps: &[Step], step: &Step, n: usize, tasks: &[Task
         plan_lines(steps)
     );
     for need in &step.needs {
-        let app = steps.iter().find(|s| &s.id == need).map_or("", |s| s.app.display_name());
+        let app = steps.iter().find(|s| &s.id == need).map_or("", Step::label);
         if let Some(t) = step_task(tasks, need) {
             text.push_str(&format!("\nThe result of step `{need}` ({app}):\n\n{}\n", result_of(s, n, t)));
         }
@@ -667,7 +694,7 @@ fn merge_prompt(s: &Session, steps: &[Step], n: usize, first: &Task, tasks: &[Ta
     let mut text = String::from("The steps of your plan have ended.\n");
     for step in steps {
         let Some(t) = step_task(tasks, &step.id) else { continue };
-        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.app.display_name(), t.state.label(), result_of(s, n, t)));
+        text.push_str(&format!("\n### Step `{}` ({}) — {}\n\n{}\n", step.id, step.label(), t.state.label(), result_of(s, n, t)));
     }
     text.push_str(&format!(
         "\nNow write the answer to the user's message (\"{}\"): what was done, where the files are (in the session folder) and what did not \
@@ -981,11 +1008,27 @@ mod tests {
         let steps = parse_plan(text, BOTH).unwrap();
         assert_eq!(
             steps.iter().map(|s| (s.id.as_str(), s.app)).collect::<Vec<_>>(),
-            [("logo", CraftApp::VectorCraft), ("poster", CraftApp::PhotoCraft)]
+            [("logo", Some(CraftApp::VectorCraft)), ("poster", Some(CraftApp::PhotoCraft))]
         );
         assert_eq!(steps[1].needs, ["logo"]);
         // JSON alone, without a block (a corrected answer).
         assert!(parse_plan(r#"{"steps": [{"id": "a", "app": "vectorcraft", "prompt": "x"}]}"#, BOTH).is_ok());
+    }
+
+    /// A video is put together in a media step, with no app: it runs in the media lane.
+    #[test]
+    fn a_media_step_works_in_no_app() {
+        let steps = parse_plan(
+            r#"{"steps": [{"id": "frames", "app": "media", "prompt": "Generate the key frames"},
+                          {"id": "logo", "app": "vectorcraft", "prompt": "Draw the logo"},
+                          {"id": "video", "app": "media", "prompt": "Cut the video with FFmpeg", "needs": ["frames", "logo"]}]}"#,
+            BOTH,
+        )
+        .unwrap();
+        assert_eq!(steps.iter().map(|s| s.app).collect::<Vec<_>>(), [None, Some(CraftApp::VectorCraft), None]);
+        assert!(steps[0].apps().is_empty());
+        assert_eq!(steps[0].label(), "FFmpeg / image tool, no app");
+        assert!(plan_lines(&steps).contains("- `video` (FFmpeg / image tool, no app, needs `frames`, `logo`)"));
     }
 
     /// The example the coordinator is shown is a plan.
@@ -1026,7 +1069,7 @@ mod tests {
     fn the_order_follows_the_needs() {
         let step = |id: &str, needs: &[&str]| Step {
             id: id.into(),
-            app: CraftApp::VectorCraft,
+            app: Some(CraftApp::VectorCraft),
             prompt: "x".into(),
             needs: needs.iter().map(|n| (*n).to_owned()).collect(),
         };

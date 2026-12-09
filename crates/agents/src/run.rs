@@ -314,7 +314,11 @@ pub fn run_adapter_with(adapter: &dyn AgentAdapter, opts: &AgentRunOptions, stop
     let mut extra_env: Vec<(String, String)> = path_with_bin_dir(&bin).into_iter().collect();
     // How long the CLI waits for the hub; what the caller set itself comes after and wins.
     extra_env.extend(crate::env::tool_deadline(agent, opts.mcp_tool_deadline));
-    extra_env.extend(opts.extra_env.iter().cloned());
+    // A `PATH` of the caller's (the media programs first) still starts with the CLI's own folder.
+    extra_env.extend(opts.extra_env.iter().map(|(name, value)| match name.as_str() {
+        "PATH" => (name.clone(), crate::spawn::path_with_dir_first(&bin, value)),
+        _ => (name.clone(), value.clone()),
+    }));
     let stdin = spec.stdin.map_or(AgentStdin::Null, |s| AgentStdin::Bytes(s.into_bytes()));
     let mut process = spawn_agent_process(&bin, &spec.args, SpawnOptions { cwd: Some(opts.cwd.clone()), stdin, extra_env })?;
     let pid = process.pid();

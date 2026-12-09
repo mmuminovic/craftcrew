@@ -1070,6 +1070,9 @@ fn execute(d: &Daemon, task: &Task) -> Ended {
     opts.read_dirs = read_dirs;
     // Whose the agent is, for what it starts (`craftcrew` run by it says so in `hello`).
     opts.extra_env.push((craftcrew_agents::spawn::TASK_VAR.to_owned(), task.id.clone()));
+    // The FFmpeg the registry found (the full build) before any other: an agent that runs `ffmpeg`
+    // itself gets the one with drawtext, libass and the rest, not a smaller one earlier on `PATH`.
+    opts.extra_env.push(("PATH".to_owned(), crate::deps::media_path(d).to_string_lossy().into_owned()));
     // Room in Claude Code's listing for every skill the task was given.
     opts.extra_env.extend(craftcrew_agents::env::skill_listing_budget(agent, &craftcrew_agents::env::process_env()));
     opts.secret_dirs = secret_dirs;

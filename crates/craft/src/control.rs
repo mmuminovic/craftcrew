@@ -61,6 +61,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const JOB_POLL: Duration = Duration::from_millis(250);
 /// A job that is not in the list yet (or no longer) is looked for this long before that counts.
 const JOB_GRACE: Duration = Duration::from_secs(5);
+/// A job at 100% whose file is there and no longer grows counts as done after this long, even
+/// when the app never says it ended.
+const FULL_GRACE: Duration = Duration::from_secs(20);
 /// At most one progress report in this time.
 const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 /// Reconnect before a call once a connection has been idle this long, for apps that close idle
@@ -159,6 +162,19 @@ fn seen(job: &Value) -> Seen {
             }
         }
     };
+    // `finished: true` (FilmCraft's jobs) or a result next to full progress is the end, whatever
+    // word stays in `state`: unless that word says the job failed or was stopped.
+    let failed_word = matches!(word.as_str(), "failed" | "error" | "errored" | "cancelled" | "canceled" | "stopped" | "userstopped" | "aborted");
+    let has_result = job.get("result").is_some_and(|r| r.is_object() || r.is_string());
+    if !failed_word && (flag("finished") || (has_result && fraction().is_some_and(|f| f >= 1.0))) {
+        if flag("cancelled") || flag("canceled") {
+            return Seen::Cancelled;
+        }
+        if job.get("error").is_some_and(Value::is_string) {
+            return Seen::Failed(message());
+        }
+        return Seen::Done(result());
+    }
     match word.as_str() {
         "done" | "finished" | "complete" | "completed" | "succeeded" | "success" | "ok" | "rendered" => Seen::Done(result()),
         "failed" | "error" | "errored" => Seen::Failed(message()),
@@ -495,6 +511,10 @@ impl ControlClient {
         let began = Instant::now();
         let mut told: Option<Instant> = None;
         let mut listed = false;
+        // Since when the job has been at 100%, and its file's size then.
+        let mut full: Option<(Instant, Option<u64>)> = None;
+        let path = started.get("path").and_then(Value::as_str).map(str::to_owned);
+        let size = |p: &Option<String>| p.as_deref().and_then(|p| std::fs::metadata(p).ok()).filter(|m| m.is_file() && m.len() > 0).map(|m| m.len());
         let app = self.app;
         let failed = |message: String| ControlError::AppError { app, method: what.to_owned(), message };
         while began.elapsed() < limit {
@@ -518,6 +538,25 @@ impl ControlClient {
                 Some(Seen::Cancelled) => return Err(failed(format!("job {id} was cancelled"))),
                 Some(Seen::Running(fraction)) => {
                     listed = true;
+                    if fraction.is_some_and(|f| f >= 0.999) {
+                        let now = size(&path);
+                        match full {
+                            Some((since, before)) if before == now && now.is_some() && since.elapsed() >= FULL_GRACE => {
+                                log::info!(
+                                    "{}: {what}: job {id} at 100% for {} s with its file complete; taken as done",
+                                    app.display_name(),
+                                    since.elapsed().as_secs()
+                                );
+                                return Ok(
+                                    json!({"job": job, "path": path, "bytes": now, "note": "the job stayed at 100% and its file stopped growing; taken as done"}),
+                                );
+                            }
+                            Some((_, before)) if before == now => {}
+                            _ => full = Some((Instant::now(), now)),
+                        }
+                    } else {
+                        full = None;
+                    }
                     self.report(what, Some(&id), fraction, began, &mut told, on)?;
                 }
                 Some(Seen::Waiting | Seen::Idle) => {
@@ -1007,6 +1046,25 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FilmCraft's export job as `jobs.list` gives it once it has ended (FilmCraft 0.23, the
+    /// AfaBaby session of 2026-12-08): `finished` and a result, whatever else it carries. Read as
+    /// still running, the export was followed at "100%" for the whole hour.
+    #[test]
+    fn a_finished_job_is_done_whatever_its_state_word_says() {
+        let job = json!({"done": 900, "etaSeconds": null, "finished": true, "id": 1, "label": "Export draft1.mp4", "offlineMedia": [],
+                         "progress": 1.0, "result": {"bytes": 13451459, "path": "/s/draft1.mp4"}, "state": "exporting"});
+        assert_eq!(seen(&job), Seen::Done(json!({"bytes": 13451459, "path": "/s/draft1.mp4"})));
+        // A result next to full progress, with no flag at all.
+        let job = json!({"id": 2, "progress": 1.0, "result": {"path": "/s/b.mp4"}, "status": "encoding"});
+        assert_eq!(seen(&job), Seen::Done(json!({"path": "/s/b.mp4"})));
+        // Still running: no result yet, or not finished.
+        assert_eq!(seen(&json!({"id": 3, "progress": 1.0, "result": null, "finished": false})), Seen::Running(Some(1.0)));
+        assert_eq!(seen(&json!({"id": 4, "progress": 0.4, "finished": false})), Seen::Running(Some(0.4)));
+        // Finished, but failed or stopped.
+        assert_eq!(seen(&json!({"id": 5, "finished": true, "error": "disk full"})), Seen::Failed("disk full".into()));
+        assert_eq!(seen(&json!({"id": 6, "finished": true, "state": "cancelled"})), Seen::Cancelled);
+    }
 
     #[test]
     fn base64_round_trip() {
