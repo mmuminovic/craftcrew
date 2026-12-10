@@ -34,6 +34,10 @@ pub enum Auth<'a> {
     None,
     /// `auth {token}` first ([`TokenStyle::AuthFirst`], [`TokenStyle::AuthFirstEnv`]).
     First(Option<&'a str>),
+    /// `auth {token}` first when there is a token, for an app whose earlier versions had none
+    /// ([`TokenStyle::AuthFirstEnvOptional`]): a version without the method `auth` is used
+    /// without it, and with no token the request goes without it.
+    FirstIfAny(Option<&'a str>),
     /// The token in every request, as the top-level `field` ([`TokenStyle::EveryRequest`]:
     /// `token`; [`TokenStyle::AppFile`]); without one the request goes without it, as an app
     /// version from before the token wants.
@@ -50,6 +54,7 @@ impl<'a> Auth<'a> {
     pub fn with_style(style: Option<TokenStyle>, token: Option<&'a str>) -> Self {
         match style {
             None => Auth::None,
+            Some(TokenStyle::AuthFirstEnvOptional) => Auth::FirstIfAny(token),
             Some(s) if s.auth_first() => Auth::First(token),
             Some(s) => Auth::Every { token, field: s.request_field().unwrap_or("token") },
         }
@@ -100,6 +105,13 @@ pub fn call(port: u16, auth: Auth<'_>, method: &str, params: Value, timeout: Dur
             Some(_) => return Err(CallError::TokenRejected),
             None => return Err(CallError::NoAnswer),
         },
+        Auth::FirstIfAny(None) => None,
+        Auth::FirstIfAny(Some(token)) => match ask(json!({"id": "auth", "method": "auth", "params": {"token": token}})) {
+            Some(reply) if reply.get("ok") == Some(&Value::Bool(true)) => None,
+            Some(reply) if reply.get("error").and_then(Value::as_str).is_some_and(no_auth_method) => None,
+            Some(_) => return Err(CallError::TokenRejected),
+            None => return Err(CallError::NoAnswer),
+        },
         Auth::Every { token, field } => token.map(|t| (field, t)),
     };
     let reply = ask(request_with(json!(1), method, &params, in_request)).ok_or(CallError::NoAnswer)?;
@@ -109,7 +121,7 @@ pub fn call(port: u16, auth: Auth<'_>, method: &str, params: Value, timeout: Dur
             let error = reply.get("error").and_then(Value::as_str).unwrap_or("error");
             match auth {
                 // Some apps keep our `id` on the refusal (CADCraft), most drop it.
-                Auth::Every { token, .. } if is_auth_failure(error) => {
+                Auth::Every { token, .. } | Auth::FirstIfAny(token) if is_auth_failure(error) => {
                     Err(if token.is_some() { CallError::TokenRejected } else { CallError::TokenMissing })
                 }
                 _ => Err(CallError::Refused(error.to_owned())),
@@ -126,6 +138,14 @@ pub fn probe(port: u16, auth: Auth<'_>, timeout: Duration) -> ChannelState {
         Readiness::Ready | Readiness::Starting => ChannelState::Responds,
         Readiness::Not(state) => state,
     }
+}
+
+/// The answer to `auth` of an app version that has no such method (VectorCraft before 0.25:
+/// "unknown method `auth`"): it takes requests without a token.
+pub fn no_auth_method(error: &str) -> bool {
+    let e = error.to_ascii_lowercase();
+    !is_auth_failure(&e)
+        && (e.contains("unknown method") || e.contains("method not found") || e.contains("no such method") || e.contains("unknown command"))
 }
 
 /// The error of an app whose channel listens before the app is ready: "FilmCraft is still
@@ -186,6 +206,31 @@ mod tests {
         assert_eq!(probe(fake.port(), Auth::First(Some(token)), T), ChannelState::Responds);
         assert_eq!(probe(fake.port(), Auth::First(Some(&"0".repeat(64))), T), ChannelState::TokenRejected);
         assert_eq!(probe(fake.port(), Auth::First(None), T), ChannelState::TokenMissing);
+    }
+
+    #[test]
+    fn vectorcraft_tokens_when_there_is_one() {
+        let fake = craftcrew_testkit::FakeCraftConfig::new(CraftApp::VectorCraft)
+            .auth(craftcrew_testkit::SpawnAuth::FirstEnv { var: "VECTORCRAFT_CONTROL_TOKEN".into() })
+            .spawn()
+            .unwrap();
+        let token = fake.token().unwrap();
+        assert_eq!(probe(fake.port(), Auth::of(CraftApp::VectorCraft, Some(token)), T), ChannelState::Responds);
+        assert_eq!(probe(fake.port(), Auth::FirstIfAny(Some(&"0".repeat(64))), T), ChannelState::TokenRejected);
+        // 0.25 says "authentication required" to a request without the token.
+        assert_eq!(probe(fake.port(), Auth::FirstIfAny(None), T), ChannelState::TokenMissing);
+        // A version from before the token takes the requests with or without it.
+        let old = spawn_fake_craft(CraftApp::VectorCraft).unwrap();
+        assert_eq!(probe(old.port(), Auth::FirstIfAny(None), T), ChannelState::Responds);
+        assert_eq!(probe(old.port(), Auth::FirstIfAny(Some(token)), T), ChannelState::Responds);
+    }
+
+    #[test]
+    fn a_version_without_auth_says_so() {
+        assert!(no_auth_method("unknown method `auth`"));
+        assert!(no_auth_method("method not found: auth"));
+        assert!(!no_auth_method("authentication required"));
+        assert!(!no_auth_method("invalid token"));
     }
 
     #[test]

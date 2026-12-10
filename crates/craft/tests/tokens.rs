@@ -31,6 +31,27 @@ fn auth_first_with_the_token_from_the_environment() {
 }
 
 #[test]
+fn vectorcraft_sends_its_token_first_when_there_is_one() {
+    let fake = FakeCraftConfig::new(CraftApp::VectorCraft).auth(SpawnAuth::FirstEnv { var: "VECTORCRAFT_CONTROL_TOKEN".into() }).spawn().unwrap();
+    let token = fake.token().unwrap().to_owned();
+    // The catalog's way: `auth {token}` first.
+    let mut c = ControlClient::new(CraftApp::VectorCraft, fake.port(), Some(token.clone()));
+    assert_eq!(c.call_read("ui.inspect", json!({})).unwrap()["app"], "vectorcraft");
+    let methods: Vec<String> = fake.requests().unwrap().iter().filter_map(|r| r["method"].as_str().map(str::to_owned)).collect();
+    assert_eq!(methods.iter().rev().take(2).collect::<Vec<_>>(), ["ui.inspect", "auth"], "auth first: {methods:?}");
+    // Without a token the app's refusal says what is missing, and nothing was run.
+    let mut none = ControlClient::new(CraftApp::VectorCraft, fake.port(), None);
+    match none.call_read("ui.inspect", json!({})) {
+        Err(ControlError::NotSent { reason, .. }) => assert!(reason.starts_with("the app requires a token, and CraftCrew has none"), "{reason}"),
+        other => panic!("{other:?}"),
+    }
+    // A VectorCraft from before the token takes the requests, whether a token comes first or not.
+    let old = FakeCraftConfig::new(CraftApp::VectorCraft).spawn().unwrap();
+    assert_eq!(ControlClient::new(CraftApp::VectorCraft, old.port(), Some(token)).call_read("ui.inspect", json!({})).unwrap()["app"], "vectorcraft");
+    assert_eq!(ControlClient::new(CraftApp::VectorCraft, old.port(), None).call_read("ui.inspect", json!({})).unwrap()["app"], "vectorcraft");
+}
+
+#[test]
 fn a_token_the_app_writes_itself_in_another_field() {
     let fake = FakeCraftConfig::new(CraftApp::VectorCraft).auth(SpawnAuth::AppFile { field: "key".into(), keeps_id: false }).spawn().unwrap();
     let token = fake.token().unwrap().to_owned();

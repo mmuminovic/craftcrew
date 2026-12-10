@@ -247,7 +247,7 @@ fn config_goes_through_the_daemon() {
     let new = std::fs::read_to_string(&path).unwrap();
     assert!(new.trim().len() == 64 && new != old, "{old} {new}");
     assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert!(c.request("apps.new_token", json!({"app": "vectorcraft"})).unwrap_err().to_string().contains("has no control channel token"));
+    assert!(c.request("apps.new_token", json!({"app": "lightcraft"})).unwrap_err().to_string().contains("has no control channel token"));
 }
 
 #[test]

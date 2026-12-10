@@ -203,8 +203,8 @@ fn the_window_is_raised_only_when_asked() {
     }
     let methods: Vec<(String, Value)> = requests(&s)
         .into_iter()
-        // Starting reads `ui.inspect` and the command list.
-        .filter(|r| !matches!(r["method"].as_str(), Some("ui.inspect" | "engine.commands")))
+        // Starting reads `ui.inspect` and the command list; VectorCraft's connections begin with `auth`.
+        .filter(|r| !matches!(r["method"].as_str(), Some("ui.inspect" | "engine.commands" | "auth")))
         .map(|r| (r["method"].as_str().unwrap().to_owned(), r["params"]["focus"].clone()))
         .collect();
     // VectorCraft's screenshot takes `focus`; LightCraft's has none, so `ui.focus` comes first.

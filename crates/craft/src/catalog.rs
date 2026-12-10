@@ -73,6 +73,11 @@ pub enum TokenStyle {
     /// CraftCrew's token itself in the env `token_env`, for the app and for its `<app>-cli`;
     /// `auth {token}` is the first request on every connection. The app has no token-file flag.
     AuthFirstEnv,
+    /// As [`TokenStyle::AuthFirstEnv`], for an app whose earlier versions had no token
+    /// (VectorCraft before 0.25): `auth {token}` goes first when CraftCrew has a token, and a
+    /// version that answers it has no method `auth` is used without; with no token the requests
+    /// go without it.
+    AuthFirstEnvOptional,
     /// CraftCrew's token itself in the env `token_env`, for the app and for its `<app>-cli`; every
     /// request carries it as a top-level `token`. A wrong or missing one gets an error line
     /// without `id` and the connection closes (FilmCraft 0.13.0+; earlier ones ignore it).
@@ -93,7 +98,7 @@ impl TokenStyle {
         match self {
             TokenStyle::EveryRequest => Some("token"),
             TokenStyle::AppFile(t) => Some(t.field),
-            TokenStyle::AuthFirst | TokenStyle::AuthFirstEnv => None,
+            TokenStyle::AuthFirst | TokenStyle::AuthFirstEnv | TokenStyle::AuthFirstEnvOptional => None,
         }
     }
 
@@ -105,7 +110,7 @@ impl TokenStyle {
 
     /// The app (and its CLI) take CraftCrew's token itself from the env `token_env`.
     pub const fn from_env(self) -> bool {
-        matches!(self, TokenStyle::AuthFirstEnv | TokenStyle::EveryRequest)
+        matches!(self, TokenStyle::AuthFirstEnv | TokenStyle::AuthFirstEnvOptional | TokenStyle::EveryRequest)
     }
 }
 
@@ -259,9 +264,13 @@ pub const CATALOG: [CatalogEntry; 17] = [
         port_env: Some("VECTORCRAFT_CONTROL_PORT"),
         default_port: 7979,
         documented_port: 7979,
-        token: None,
+        // 0.25 wants `auth {token}` first ("authentication required" otherwise), and so does
+        // `vectorcraft-cli mcp --connect`. The token goes only in the environment: 0.24 and
+        // earlier stop at a `--control-token-file` they do not know. The token-file variable
+        // stays unset: the app refuses a token and a token file together.
+        token: Some(TokenStyle::AuthFirstEnvOptional),
         token_file_env: None,
-        token_env: None,
+        token_env: Some("VECTORCRAFT_CONTROL_TOKEN"),
         automation_roots: true,
         automation_root_env: Some(("VECTORCRAFT_AUTOMATION_READ_ROOT", "VECTORCRAFT_AUTOMATION_WRITE_ROOT")),
         profile_env: "VECTORCRAFT_CONFIG_DIR",
@@ -891,6 +900,8 @@ mod tests {
         assert_eq!((style.request_field(), style.auth_first(), style.craftcrew_makes(), style.from_env()), (Some("key"), false, false, false));
         assert_eq!(TokenStyle::AuthFirstEnv.request_field(), None);
         assert!(TokenStyle::AuthFirstEnv.auth_first() && TokenStyle::AuthFirstEnv.from_env() && TokenStyle::AuthFirstEnv.craftcrew_makes());
+        let optional = TokenStyle::AuthFirstEnvOptional;
+        assert!(!optional.auth_first() && optional.from_env() && optional.craftcrew_makes() && optional.request_field().is_none());
         assert_eq!(TokenStyle::EveryRequest.request_field(), Some("token"));
         assert_eq!((McpAddr::HostPort.of(7), McpAddr::Port.of(7)), ("127.0.0.1:7".to_owned(), "7".to_owned()));
     }
@@ -902,6 +913,7 @@ mod tests {
         assert_eq!(
             simple,
             [
+                (CraftApp::VectorCraft, TokenStyle::AuthFirstEnvOptional),
                 (CraftApp::PhotoCraft, TokenStyle::AuthFirst),
                 (CraftApp::FilmCraft, TokenStyle::EveryRequest),
                 (CraftApp::GridCraft, TokenStyle::AuthFirstEnv),

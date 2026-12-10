@@ -296,7 +296,7 @@ fn always_on_through_launchctl_and_again_at_daemon_start() {
     s.ok(&["apps", "always-on", "vectorcraft", "--off"]);
     assert!(
         s.launchctl_log()
-            .ends_with("unsetenv VECTORCRAFT_CONTROL_PORT\nunsetenv VECTORCRAFT_AUTOMATION_READ_ROOT\nunsetenv VECTORCRAFT_AUTOMATION_WRITE_ROOT\n")
+            .ends_with("unsetenv VECTORCRAFT_CONTROL_PORT\nunsetenv VECTORCRAFT_CONTROL_TOKEN\nunsetenv VECTORCRAFT_AUTOMATION_READ_ROOT\nunsetenv VECTORCRAFT_AUTOMATION_WRITE_ROOT\n")
     );
     assert!(s.config().contains("always_on = false"), "{}", s.config());
 }

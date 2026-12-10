@@ -746,6 +746,18 @@ impl ControlClient {
                 Ok(Reply::Err(message) | Reply::Refused(message)) => return Err(self.not_sent(format!("token refused: {message}"))),
                 Err(e) => return Err(self.not_sent(format!("auth: {e}"))),
             }
+        } else if let (Some(TokenStyle::AuthFirstEnvOptional), Some(token)) = (self.style, self.token.as_deref()) {
+            let line = format!("{}\n", json!({"id": "auth", "method": "auth", "params": {"token": token}}));
+            conn.writer.write_all(line.as_bytes()).map_err(|e| self.not_sent(format!("auth: {e}")))?;
+            match read_reply(&mut conn.reader, &json!("auth")) {
+                Ok(Reply::Ok(_)) => {}
+                // A version from before the token: it takes requests without one.
+                Ok(Reply::Err(message) | Reply::Refused(message)) if crate::probe::no_auth_method(&message) => {
+                    log::info!("{} has no `auth` (a version from before the token): {message}", self.app.display_name());
+                }
+                Ok(Reply::Err(message) | Reply::Refused(message)) => return Err(self.not_sent(format!("token refused: {message}"))),
+                Err(e) => return Err(self.not_sent(format!("auth: {e}"))),
+            }
         }
         Ok(conn)
     }
@@ -792,7 +804,9 @@ impl ControlClient {
         self.next_id += 1;
         let app = self.app;
         let field = self.style.and_then(TokenStyle::request_field);
-        let every = field.is_some();
+        // A refusal for the token is checked when the app wants it in every request, or first
+        // when there is one (the request went without it).
+        let every = field.is_some() || self.style == Some(TokenStyle::AuthFirstEnvOptional);
         let line = format!("{}\n", request_with(json!(id), method, params, field.zip(self.token.as_deref())));
         let deadline = self.this_reply.unwrap_or(self.reply_timeout);
         let conn = self.connection()?;
@@ -809,9 +823,14 @@ impl ControlClient {
                 Ok(Reply::Ok(result)) => Ok(result),
                 // An app that keeps our `id` on a token refusal (CADCraft) closes the connection
                 // too: the request was not taken.
-                Ok(Reply::Err(message)) if every && is_auth_failure(&message) => {
-                    Err(ControlError::NotSent { app, reason: format!("token refused: {message}") })
-                }
+                Ok(Reply::Err(message)) if every && is_auth_failure(&message) => Err(ControlError::NotSent {
+                    app,
+                    reason: if self.token.is_some() {
+                        format!("token refused: {message}")
+                    } else {
+                        format!("the app requires a token, and CraftCrew has none: {message}")
+                    },
+                }),
                 Ok(Reply::Err(message)) => Err(ControlError::AppError { app, method: method.to_owned(), message }),
                 // An error without our id (connection limit, line too long): the request was
                 // not taken.
